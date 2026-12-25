@@ -1422,9 +1422,7 @@ def test_market_regime_current_includes_us_uk_regime_labels(client):
 
     Seeds every Market Volatility column (not just the two labels) because this INSERT OR
     REPLACE can make this row "the latest" market_regimes row for the whole shared-session test
-    DB — regime_engine.get_latest_regime() (used by /market-sentiment) does a bare
-    `SELECT * ... ORDER BY date DESC LIMIT 1` with no NULL guard on us_turbulence/uk_turbulence,
-    so a partially-seeded row here previously broke that page's Jinja "%.2f" formatting."""
+    DB."""
     from db import database as _db
 
     conn = _db.get_connection()

@@ -74,12 +74,20 @@ class AIRegimePromptEngine:
         with self._db() as cur:
             try:
                 cur.execute(
-                    "SELECT price_hmm_state, price_hmm_label, price_hmm_prob, date, "
-                    "vix_close, spy_volatility FROM market_regimes ORDER BY date DESC LIMIT 1"
+                    "SELECT price_hmm_state, price_hmm_label, price_hmm_prob, date "
+                    "FROM market_regimes WHERE price_hmm_state IS NOT NULL ORDER BY date DESC LIMIT 1"
                 )
                 row = cur.fetchone()
                 if row:
                     data["regime"] = dict(row)
+                # An on-demand Price HMM run adds a row without these.
+                cur.execute(
+                    "SELECT date, vix_close, spy_volatility "
+                    "FROM market_regimes WHERE us_regime_label IS NOT NULL ORDER BY date DESC LIMIT 1"
+                )
+                row = cur.fetchone()
+                if row:
+                    data["volatility"] = dict(row)
             except Exception as e:
                 logger.error("ai_regime_engine: market_regimes query failed: %s", e)
 
@@ -161,8 +169,10 @@ class AIRegimePromptEngine:
         cur_state = regime.get("price_hmm_label") or "Unknown"
         cur_prob = self._fmt(regime.get("price_hmm_prob"), 1, "")
         cur_date = regime.get("date") or "unknown date"
-        vix = self._fmt(regime.get("vix_close"), 2)
-        spy_vol = self._fmt(regime.get("spy_volatility"), 2, "%")
+        volatility = data.get("volatility", {})
+        vix = self._fmt(volatility.get("vix_close"), 2)
+        spy_vol = self._fmt(volatility.get("spy_volatility"), 2, "%")
+        volatility_date = volatility.get("date") or "unknown date"
         us_threat = macro.get("us_threat_level") or "N/A"
         tnx = self._fmt(macro.get("tnx_close"), 3, "%")
         tyx = self._fmt(macro.get("tyx_close"), 3, "%")
@@ -179,6 +189,7 @@ Regime Confidence: {cur_prob}
 Days in Current Regime: {days_stable_str}
 VIX (Fear Gauge): {vix}
 SPY Annualised Volatility: {spy_vol}
+Date of VIX and SPY Volatility: {volatility_date}
 
 === EMPIRICAL REGIME TRANSITION PROBABILITIES ===
 (Probability of moving FROM each state TO each state, based on 5-year daily history)

@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from db.database import get_connection
-from helpers.macro_indicator_helpers import MACRO_MAX_AGE_DAYS, latest_macro_values, macro_values_on
+from helpers.macro_indicator_helpers import MACRO_MAX_AGE_DAYS, latest_macro_values, macro_history, macro_values_on
 
 pytestmark = pytest.mark.restore_tables("macro_indicators", "macro_publication_dates")
 
@@ -92,3 +92,43 @@ def test_the_many_date_helper_agrees_with_the_one_date_helper(column, rows, publ
     finally:
         conn.close()
     assert [None if pd.isna(v) else v for v in many] == one
+
+
+class TestMacroHistory:
+    @staticmethod
+    def _history(column):
+        conn = get_connection()
+        try:
+            return macro_history(conn, column)
+        finally:
+            conn.close()
+
+    def test_a_stopped_series_is_nan_past_its_limit_on_every_stored_date(self):
+        _store([(_day(n), {"us_yield_curve": 0.5}) for n in range(20, -1, -1)], [("us_yield_curve", _day(20))])
+        series = self._history("us_yield_curve")
+        assert [d.strftime("%Y-%m-%d") for d in series.index] == [_day(n) for n in range(20, -1, -1)]
+        assert series[series.notna()].index[-1] == pd.Timestamp(_day(20 - MACRO_MAX_AGE_DAYS["us_yield_curve"]))
+        assert series.iloc[-1:].isna().all()
+
+    def test_a_healthy_series_equals_the_stored_values(self):
+        values = [0.1 * n for n in range(10)]
+        _store([(_day(9 - n), {"us_yield_curve": v}) for n, v in enumerate(values)],
+               [("us_yield_curve", _day(9 - n)) for n in range(10)])
+        assert self._history("us_yield_curve").tolist() == pytest.approx(values)
+
+    def test_an_empty_column_gives_an_empty_series(self):
+        _store([])
+        assert self._history("uk_m4").empty
+
+    def test_rows_without_a_value_past_the_limit_are_a_gap(self):
+        rows = [(_day(n), {"us_yield_curve": 0.5} if n >= 30 or n <= 2 else {"us_m2": 1.0}) for n in range(40, -1, -1)]
+        _store(rows, [("us_yield_curve", _day(n)) for n in (30, 2)])
+        series = self._history("us_yield_curve")
+        limit = MACRO_MAX_AGE_DAYS["us_yield_curve"]
+        assert len(series) == 41
+        assert series.notna().tolist() == [n >= 30 - limit or n <= 2 for n in range(40, -1, -1)]
+
+    def test_rows_before_the_first_figure_are_left_out(self):
+        _store([(_day(2), {"us_m2": 1.0}), (_day(1), {"uk_m4": 2.0})])
+        assert self._history("uk_m4").index.tolist() == [pd.Timestamp(_day(1))]
+        assert self._history("us_yield_curve").empty

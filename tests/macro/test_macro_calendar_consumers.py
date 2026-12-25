@@ -99,10 +99,10 @@ class TestAiEngineRadar:
         assert "7-Day Radar" not in AIPromptEngine()._get_macro_context()
 
     def test_an_unlabelled_regime_row_reads_as_unknown_without_a_unit(self, calendar):
-        row = {"us_regime_label": None, "us_turbulence": None, "uk_regime_label": "Raised", "uk_turbulence": 24.0}
-        with patch("ai_prompts.ai_engine.get_latest_regime", return_value=row):
+        levels = {"us": None, "uk": {"label": "Raised", "yearly_rate": 24.0, "as_of": "2031-03-01"}}
+        with patch("ai_prompts.ai_engine.latest_volatility_levels", return_value=levels):
             context = AIPromptEngine()._get_macro_context()
-        assert "US: Unknown (yearly rate N/A) | UK: Raised (yearly rate 24.00%)" in context
+        assert "US: Unknown (yearly rate N/A) | UK: Raised (yearly rate 24.00%, 2031-03-01)" in context
 
 
 class TestMarketSentimentPage:
@@ -118,12 +118,22 @@ class TestMarketSentimentPage:
             assert client.get("/market-sentiment").status_code == 200
         return captured
 
-    @pytest.mark.parametrize("regime", [None, {"us_regime_label": None, "us_turbulence": None, "uk_regime_label": None, "uk_turbulence": None}])
-    def test_missing_market_volatility_is_not_shown_as_a_number(self, client, calendar, regime):
-        with patch.object(page_routes_macro, "get_latest_regime", return_value=regime):
+    _UNRATED = {"label": "Normal", "yearly_rate": None, "as_of": "2031-03-01"}
+
+    @pytest.mark.parametrize("levels", [{"us": None, "uk": None}, {"us": _UNRATED, "uk": _UNRATED}])
+    def test_missing_market_volatility_is_not_shown_as_a_number(self, client, calendar, levels):
+        with patch.object(page_routes_macro, "latest_volatility_levels", return_value=levels):
             response = client.get("/market-sentiment")
         assert response.status_code == 200
         assert response.text.count("no reading</abbr>") == 2
+
+    @pytest.mark.parametrize("uk_label, banner", [("Normal", "not available for every market"), ("Raised", "larger than usual in at least one market")])
+    def test_the_banner_with_one_market_known(self, client, calendar, uk_label, banner):
+        levels = {"us": None, "uk": {"label": uk_label, "yearly_rate": 24.0, "as_of": "2031-03-01"}}
+        with patch.object(page_routes_macro, "latest_volatility_levels", return_value=levels):
+            response = client.get("/market-sentiment")
+        assert response.status_code == 200
+        assert f"<strong>{banner}</strong>" in response.text
         assert "0.00% a year" not in response.text and ">None</abbr>" not in response.text
 
     def test_one_week_read_is_split_into_urgent_us_and_uk_lists(self, client, calendar):

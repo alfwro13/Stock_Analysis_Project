@@ -1375,10 +1375,11 @@ class TestLatestVolatilityLevels:
 
     def test_skips_a_newer_row_without_labels_and_dates_each_label(self, isolated_regime_tables):
         from macro.regime_engine import latest_volatility_levels
-        _insert_regime_row("2026-05-01", us_regime_label="Normal", uk_regime_label="Raised")
+        _insert_regime_row("2026-05-01", us_regime_label="Normal", us_turbulence=14.0, uk_regime_label="Raised", uk_turbulence=24.0)
         _insert_regime_row("2026-05-02", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7)
         assert latest_volatility_levels() == {
-            "us": {"label": "Normal", "as_of": "2026-05-01"}, "uk": {"label": "Raised", "as_of": "2026-05-01"},
+            "us": {"label": "Normal", "yearly_rate": 14.0, "as_of": "2026-05-01"},
+            "uk": {"label": "Raised", "yearly_rate": 24.0, "as_of": "2026-05-01"},
         }
 
     def test_one_market_null_falls_back_independently_of_the_other(self, isolated_regime_tables):
@@ -1386,10 +1387,11 @@ class TestLatestVolatilityLevels:
         _insert_regime_row("2026-05-01", us_regime_label="Extreme", uk_regime_label="Normal")
         _insert_regime_row("2026-05-02", us_regime_label="Raised", uk_regime_label=None)
         assert latest_volatility_levels() == {
-            "us": {"label": "Raised", "as_of": "2026-05-02"}, "uk": {"label": "Normal", "as_of": "2026-05-01"},
+            "us": {"label": "Raised", "yearly_rate": None, "as_of": "2026-05-02"},
+            "uk": {"label": "Normal", "yearly_rate": None, "as_of": "2026-05-01"},
         }
 
     def test_a_market_never_labelled_is_none(self, isolated_regime_tables):
         from macro.regime_engine import latest_volatility_levels
         _insert_regime_row("2026-05-02", us_regime_label="Normal")
-        assert latest_volatility_levels() == {"us": {"label": "Normal", "as_of": "2026-05-02"}, "uk": None}
+        assert latest_volatility_levels() == {"us": {"label": "Normal", "yearly_rate": None, "as_of": "2026-05-02"}, "uk": None}

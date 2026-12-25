@@ -15,15 +15,15 @@
     <div class="regime-callout-title">🌍 Market Volatility</div>
     <p class="regime-callout-text">
         <strong>🇺🇸 US:</strong>
-        <abbr title="How large recent daily moves are: Normal, Raised or Extreme. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ regime_data.us_regime_label or 'Unknown' }}</abbr>
-        (<abbr title="Recent daily moves as a yearly rate, whatever the direction. Below 20% is Normal, 20% to under 35% is Raised, 35% or more is Extreme." class="text-help">{% if regime_data.us_turbulence is not none %}{{ "%.2f"|format(regime_data.us_turbulence) }}% a year{% else %}no reading{% endif %}</abbr>)<br>
+        <abbr title="How large recent daily moves are: Normal, Raised or Extreme. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ volatility.us.label if volatility.us else 'Unknown' }}</abbr>
+        (<abbr title="Recent daily moves as a yearly rate, whatever the direction. Below 20% is Normal, 20% to under 35% is Raised, 35% or more is Extreme." class="text-help">{% if volatility.us and volatility.us.yearly_rate is not none %}{{ "%.2f"|format(volatility.us.yearly_rate) }}% a year{% else %}no reading{% endif %}</abbr>{% if volatility.us %}, as of {{ volatility.us.as_of }}{% endif %})<br>
         <strong>🇬🇧 UK:</strong>
-        <abbr title="How large recent daily moves are: Normal, Raised or Extreme. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ regime_data.uk_regime_label or 'Unknown' }}</abbr>
-        (<abbr title="Recent daily moves as a yearly rate, whatever the direction. Below 20% is Normal, 20% to under 35% is Raised, 35% or more is Extreme." class="text-help">{% if regime_data.uk_turbulence is not none %}{{ "%.2f"|format(regime_data.uk_turbulence) }}% a year{% else %}no reading{% endif %}</abbr>)
+        <abbr title="How large recent daily moves are: Normal, Raised or Extreme. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ volatility.uk.label if volatility.uk else 'Unknown' }}</abbr>
+        (<abbr title="Recent daily moves as a yearly rate, whatever the direction. Below 20% is Normal, 20% to under 35% is Raised, 35% or more is Extreme." class="text-help">{% if volatility.uk and volatility.uk.yearly_rate is not none %}{{ "%.2f"|format(volatility.uk.yearly_rate) }}% a year{% else %}no reading{% endif %}</abbr>{% if volatility.uk %}, as of {{ volatility.uk.as_of }}{% endif %})
     </p>
     <p class="regime-callout-text">
         Recent daily moves are
-        <strong>{% if regime_data.us_regime_label in ['Extreme', 'Raised'] or regime_data.uk_regime_label in ['Extreme', 'Raised'] %}larger than usual in at least one market{% elif regime_data.us_regime_label == 'Normal' and regime_data.uk_regime_label == 'Normal' %}small to moderate in both markets{% else %}not available for every market{% endif %}</strong>.
+        <strong>{% if (volatility.us and volatility.us.label in ['Extreme', 'Raised']) or (volatility.uk and volatility.uk.label in ['Extreme', 'Raised']) %}larger than usual in at least one market{% elif volatility.us and volatility.uk %}small to moderate in both markets{% else %}not available for every market{% endif %}</strong>.
         This label is context only: it does not change any score or signal in the app.
     </p>
 </div>

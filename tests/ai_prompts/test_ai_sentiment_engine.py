@@ -189,3 +189,19 @@ def test_us_prompt_shows_unknown_inversion_and_frozen_figures_as_na(inverted, sh
     assert f"Yield Curve Inverted: {shown}\n" in prompt
     assert "US CPI Inflation (YoY): N/A\n" in prompt
     assert "US Yield Curve Spread: 0.500%" in prompt
+
+
+@pytest.mark.restore_tables("market_regimes")
+def test_a_newer_hmm_row_without_labels_leaves_the_labelled_volatility_and_its_date():
+    conn = _db_module.get_connection()
+    conn.execute("DELETE FROM market_regimes")
+    conn.execute("INSERT INTO market_regimes (date, us_regime_label, us_turbulence, uk_regime_label, uk_turbulence, vix_close, ftse_volatility) "
+                 "VALUES ('2031-03-01', 'Normal', 14.0, 'Raised', 24.0, 15.5, 23.0)")
+    conn.execute("INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label) VALUES ('2031-03-02', 1, 'Chop')")
+    conn.commit()
+    conn.close()
+    engine = AISentimentPromptEngine()
+    us = engine.generate_us_prompt("US Market Health Check")
+    uk = engine.generate_uk_prompt("UK Market Health Check")
+    assert "(Normal, Raised or Extreme): Normal\nMarket Volatility, as of: 2031-03-01\nMarket Volatility, yearly rate: 14.00%\nVIX (Fear Gauge): 15.50" in us
+    assert "(Normal, Raised or Extreme): Raised\nMarket Volatility, as of: 2031-03-01\nMarket Volatility, yearly rate: 24.00%\nFTSE Volatility: 23.00%" in uk

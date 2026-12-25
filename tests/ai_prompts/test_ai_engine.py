@@ -472,7 +472,7 @@ class TestPastEarningsDate:
             conn.close()
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("accounts.accounts_engine.get_combined_holdings", return_value={}),
         ):
             result = AIPromptEngine().generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
@@ -660,7 +660,7 @@ class TestADXAndBollingerBands:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
@@ -680,7 +680,7 @@ class TestADXAndBollingerBands:
         ENGINE.invalidate_cache()
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
@@ -799,7 +799,7 @@ class TestXRayContext:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, "Risk/Reward Audit")
@@ -817,7 +817,7 @@ class TestPromptCache:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             first = engine.generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
@@ -829,7 +829,7 @@ class TestPromptCache:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result_a = engine.generate_prompt(CORE_TICKER, "Risk/Reward Audit")
@@ -841,7 +841,7 @@ class TestPromptCache:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             engine.generate_prompt(CORE_TICKER, "Risk/Reward Audit")
@@ -866,7 +866,7 @@ class TestGeneratePrompt:
     def test_unknown_ticker_returns_none(self):
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
         ):
             result = ENGINE.generate_prompt("TICKER_DOES_NOT_EXIST_XYZ", "Quantamental Deep-Dive")
         assert result is None
@@ -881,7 +881,7 @@ class TestGeneratePrompt:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("accounts.accounts_engine.get_combined_holdings", return_value={}),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, mode)
@@ -893,7 +893,7 @@ class TestGeneratePrompt:
         import logging
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
             caplog.at_level(logging.WARNING, logger="ai_prompts.ai_engine"),
         ):
@@ -908,7 +908,7 @@ class TestGeneratePrompt:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, "Quantamental Deep-Dive")
@@ -920,8 +920,24 @@ class TestGeneratePrompt:
         _seed_core_stock(CORE_TICKER)
         with (
             patch("ai_prompts.ai_engine.get_rate_to_base", return_value=1.0),
-            patch("ai_prompts.ai_engine.get_latest_regime", return_value=None),
+            patch("ai_prompts.ai_engine.latest_volatility_levels", return_value={"us": None, "uk": None}),
             patch("builtins.open", MagicMock(side_effect=FileNotFoundError)),
         ):
             result = ENGINE.generate_prompt(CORE_TICKER, "Risk/Reward Audit")
         assert CORE_TICKER in result
+
+
+@pytest.mark.restore_tables("market_regimes")
+def test_a_newer_hmm_row_without_labels_leaves_the_labelled_volatility_and_its_date():
+    from db import database as db
+    conn = db.get_connection()
+    try:
+        conn.execute("DELETE FROM market_regimes")
+        conn.execute("INSERT INTO market_regimes (date, us_regime_label, us_turbulence, uk_regime_label, uk_turbulence) "
+                     "VALUES ('2031-03-01', 'Normal', 14.0, 'Raised', 24.0)")
+        conn.execute("INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label) VALUES ('2031-03-02', 1, 'Chop')")
+        conn.commit()
+    finally:
+        conn.close()
+    context = ENGINE._get_macro_context()
+    assert "US: Normal (yearly rate 14.00%, 2031-03-01) | UK: Raised (yearly rate 24.00%, 2031-03-01)" in context

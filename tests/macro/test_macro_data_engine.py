@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
+
+import time_engine
 import requests
 
 
@@ -1103,6 +1105,81 @@ class TestGetUkCpiYoySeries:
             cleanup.close()
 
 
+class TestGdpQuarterComparison:
+    """A year-on-year change compares the same quarter, whatever rows are missing."""
+
+    @staticmethod
+    def _levels(region, count=12):
+        quarters = pd.period_range("2022Q1", periods=count, freq="Q")
+        if region == "US":
+            releases = [q.end_time.normalize() + pd.DateOffset(days=30) for q in quarters]
+        else:
+            releases = [q.end_time.normalize() + pd.DateOffset(days=45) for q in quarters]
+        return pd.Series([100.0 + i * i for i in range(count)], index=pd.DatetimeIndex(releases))
+
+    @staticmethod
+    def _expected(levels, positions):
+        return {levels.index[i]: pytest.approx((levels.iloc[i] / levels.iloc[i - 4] - 1) * 100) for i in positions}
+
+    @pytest.mark.parametrize("region", ["US", "UK"])
+    def test_each_release_is_compared_four_quarters_back(self, region):
+        levels = self._levels(region)
+        yoy = nominal_gdp_yoy_by_release(levels, datetime(2022, 1, 1))
+        assert yoy.to_dict() == self._expected(levels, range(4, 12))
+
+    @pytest.mark.parametrize("region", ["US", "UK"])
+    def test_a_missing_quarter_leaves_a_gap_there_and_four_quarters_later(self, region):
+        levels = self._levels(region)
+        yoy = nominal_gdp_yoy_by_release(levels.drop(levels.index[5]), datetime(2022, 1, 1))
+        assert yoy.to_dict() == self._expected(levels, [4, 6, 7, 8, 10, 11])
+
+    def test_a_duplicate_date_keeps_the_last_row(self):
+        levels = self._levels("US")
+        repeated = pd.concat([levels, pd.Series([999.0], index=levels.index[[6]])]).sort_index(kind="stable")
+        yoy = nominal_gdp_yoy_by_release(repeated, datetime(2022, 1, 1))
+        assert not yoy.index.has_duplicates
+        assert yoy[levels.index[6]] == pytest.approx((999.0 / levels.iloc[2] - 1) * 100)
+
+    def test_all_nan_levels_give_nothing(self):
+        assert nominal_gdp_yoy_by_release(self._levels("UK") * float("nan"), datetime(2022, 1, 1)).empty
+
+
+class TestGdpPublicationDates:
+    def test_release_dates_are_stored_and_the_window_start_seed_is_not(self):
+        us = TestGdpQuarterComparison._levels("US", 16)
+        uk = TestGdpQuarterComparison._levels("UK", 16)
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_publication_dates")
+        conn.commit()
+        conn.close()
+
+        def run(today):
+            with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
+                 patch("macro.macro_data_engine.get_retry_session"), \
+                 patch("macro.macro_data_engine.fetch_fred_api",
+                       side_effect=lambda s, series_id, *a: us.to_frame("GDP") if series_id == "GDP" else pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_boe_data", return_value=pd.DataFrame()), \
+                 patch("macro.macro_data_engine.fetch_ons_taxonomy_data",
+                       side_effect=lambda s, series_id, *a: uk.to_frame("YBHA") if series_id == "YBHA" else pd.DataFrame()), \
+                 patch("macro.macro_data_engine.time_engine") as mock_te:
+                mock_te.now_local.return_value = today
+                update_macro_indicators()
+            conn = _db_module.get_connection()
+            try:
+                return {tuple(r) for r in conn.execute("SELECT indicator, published_on FROM macro_publication_dates")}
+            finally:
+                conn.close()
+
+        first = run(datetime(2025, 12, 31))
+        expected = {
+            (column, day.strftime("%Y-%m-%d"))
+            for column, levels in (("us_nominal_gdp_yoy", us), ("uk_nominal_gdp_yoy", uk))
+            for day in levels.index if pd.Timestamp("2023-12-31") < day <= pd.Timestamp("2025-12-31")
+        }
+        assert first == expected
+        assert run(datetime(2026, 1, 7)) == first
+
+
 class TestNominalGdpYoyByRelease:
     """Quarterly levels are already dated by release, so YoY is a 4-observation change, not a calendar resample."""
 
@@ -1185,11 +1262,37 @@ class TestGetNominalGdpYoySeries:
             get_nominal_gdp_yoy_series("EU")
 
 
+def _ago(days):
+    return (time_engine.now_local().date() - timedelta(days=days)).isoformat()
+
+
+_OLDER, _NEWER = _ago(2), _ago(1)
+
+
 class TestYieldGdpLink:
     """The one calculation behind the warning-box line on the Portfolio and Market Sentiment pages."""
 
+    @pytest.fixture(autouse=True)
+    def _empty_macro_tables(self):
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("DELETE FROM macro_publication_dates")
+        conn.commit()
+        conn.close()
+
+    @pytest.mark.parametrize("age, known", [(200, True), (201, False)])
+    def test_a_gdp_figure_is_used_for_200_days_after_its_release(self, age, known):
+        _seed_gdp_rows([(_ago(0), 5.1, 4.0)])
+        conn = _db_module.get_connection()
+        conn.executemany("INSERT INTO macro_publication_dates (indicator, published_on) VALUES (?, ?)",
+                         [("us_nominal_gdp_yoy", _ago(age)), ("uk_nominal_gdp_yoy", _ago(age))])
+        conn.commit()
+        conn.close()
+        link = yield_gdp_link({"tnx_close": 4.30, "uk_gilt_close": 4.60})
+        assert (link["US"] is not None, link["UK"] is not None) == (known, known)
+
     def test_yield_below_growth_is_below(self):
-        _seed_gdp_rows([("2999-01-01", 5.1, 4.0)])
+        _seed_gdp_rows([(_OLDER, 5.1, 4.0)])
         try:
             link = yield_gdp_link({"tnx_close": 4.30, "uk_gilt_close": 4.60})
             assert link["US"]["status"] == "BELOW"
@@ -1197,42 +1300,42 @@ class TestYieldGdpLink:
             assert link["US"]["gdp_yoy"] == pytest.approx(5.1)
             assert link["US"]["gap_pp"] == pytest.approx(-0.8)
         finally:
-            _delete_gdp_rows(["2999-01-01"])
+            _delete_gdp_rows([_OLDER])
 
     def test_yield_above_growth_is_above(self):
-        _seed_gdp_rows([("2999-01-01", 5.1, 4.0)])
+        _seed_gdp_rows([(_OLDER, 5.1, 4.0)])
         try:
             link = yield_gdp_link({"tnx_close": 4.30, "uk_gilt_close": 4.60})
             assert link["UK"]["status"] == "ABOVE"
             assert link["UK"]["gap_pp"] == pytest.approx(0.6)
         finally:
-            _delete_gdp_rows(["2999-01-01"])
+            _delete_gdp_rows([_OLDER])
 
     def test_latest_gdp_value_is_used(self):
-        _seed_gdp_rows([("2999-01-01", 3.0, 3.0), ("2999-02-01", 5.1, 4.0)])
+        _seed_gdp_rows([(_OLDER, 3.0, 3.0), (_NEWER, 5.1, 4.0)])
         try:
             link = yield_gdp_link({"tnx_close": 4.30, "uk_gilt_close": 4.60})
             assert link["US"]["gdp_yoy"] == pytest.approx(5.1)
         finally:
-            _delete_gdp_rows(["2999-01-01", "2999-02-01"])
+            _delete_gdp_rows([_OLDER, _NEWER])
 
     def test_region_without_gdp_is_none_so_the_line_is_omitted(self):
-        _seed_gdp_rows([("2999-01-01", 5.1, None)])
+        _seed_gdp_rows([(_OLDER, 5.1, None)])
         try:
             link = yield_gdp_link({"tnx_close": 4.30, "uk_gilt_close": 4.60})
             assert link["US"] is not None
             assert link["UK"] is None
         finally:
-            _delete_gdp_rows(["2999-01-01"])
+            _delete_gdp_rows([_OLDER])
 
     def test_region_without_a_yield_is_none(self):
-        _seed_gdp_rows([("2999-01-01", 5.1, 4.0)])
+        _seed_gdp_rows([(_OLDER, 5.1, 4.0)])
         try:
             link = yield_gdp_link({"tnx_close": None, "uk_gilt_close": 4.60})
             assert link["US"] is None
             assert link["UK"] is not None
         finally:
-            _delete_gdp_rows(["2999-01-01"])
+            _delete_gdp_rows([_OLDER])
 
     def test_no_macro_regime_yields_none_for_both_regions(self):
         assert yield_gdp_link(None) == {"US": None, "UK": None}

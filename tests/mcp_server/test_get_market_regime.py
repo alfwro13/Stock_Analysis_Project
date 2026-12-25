@@ -257,6 +257,16 @@ class TestGetMarketRegime:
         assert part["market_volatility_as_of"] == {"us": _day(1), "uk": _day(1)}
         assert not any("Market Volatility" in m for m in body["missing"])
 
+    def test_the_answer_holds_only_the_label_and_date_of_each_volatility_level(self, mcp_client):
+        _hmm(_day(1), us="Raised", uk="Extreme")
+        _hmm(_day(0), us=None, uk=None)
+        levels = tool.latest_volatility_levels()
+        answer = json.dumps(self._regime(mcp_client)["data"]["market_regime"])
+        narrow = {market: {"label": part["label"], "as_of": part["as_of"]} for market, part in levels.items()}
+        with patch.object(tool, "latest_volatility_levels", return_value=narrow):
+            assert json.dumps(self._regime(mcp_client)["data"]["market_regime"]) == answer
+        assert "yearly_rate" not in answer
+
     def test_no_label_on_any_row_lists_both_markets(self, mcp_client):
         _hmm(_day(0), us=None, uk=None)
         body = self._regime(mcp_client)
