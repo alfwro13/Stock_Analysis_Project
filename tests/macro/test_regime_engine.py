@@ -15,7 +15,6 @@ from macro.regime_engine import (
     calculate_systemic_macro_threat,
     classify_regime,
     credit_stress,
-    regime_inputs,
     recompute_macro_regime_labels,
     classify_macro_regime,
     _build_if_features,
@@ -32,7 +31,7 @@ from data_sources.types import Dataset
 from db import data_source_stores
 from tests.data_sources.test_lsedata import KEY, LIMITS, FakeVendor, http_error
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations", "bond_yields", "data_provenance", "data_source_call_stats", "data_source_call_log", "data_source_state", "alert_state")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_publication_dates", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations", "bond_yields", "data_provenance", "data_source_call_stats", "data_source_call_log", "data_source_state", "alert_state")]
 
 
 def _make_spy_vix_ftse(spy_daily_std, ftse_daily_std=None, n=252):
@@ -539,35 +538,6 @@ def _indicators(*rows):
         conn.close()
 
 
-class TestRegimeInputs:
-    AS_OF = "2099-06-30"
-
-    def _read(self):
-        conn = database.get_connection()
-        try:
-            return regime_inputs(conn.cursor(), self.AS_OF)
-        finally:
-            conn.close()
-
-    @pytest.mark.parametrize("column, max_age", [
-        ("us_yield_curve", 10), ("us_cpi_inflation", 60), ("us_high_yield_spread", 10), ("us_real_yield_10y", 10),
-    ])
-    def test_a_value_is_used_up_to_its_age_limit_and_not_past_it(self, column, max_age):
-        as_of = pd.Timestamp(self.AS_OF)
-        _indicators(((as_of - pd.Timedelta(days=max_age)).strftime("%Y-%m-%d"), {column: 2.5}))
-        assert self._read()[column] == 2.5
-        _indicators(((as_of - pd.Timedelta(days=max_age + 1)).strftime("%Y-%m-%d"), {column: 2.5}))
-        assert self._read()[column] is None
-
-    def test_the_newest_stored_value_counts_and_later_rows_are_ignored(self):
-        _indicators(
-            ("2099-06-25", {"us_yield_curve": 0.3, "us_high_yield_spread": 4.0}),
-            ("2099-06-29", {"us_yield_curve": None, "us_high_yield_spread": 4.5}),
-            ("2099-07-01", {"us_yield_curve": -1.0, "us_high_yield_spread": 9.0}),
-        )
-        assert self._read() == {"us_yield_curve": 0.3, "us_cpi_inflation": None, "us_high_yield_spread": 4.5, "us_real_yield_10y": None}
-
-
 class TestRecomputeMacroRegimeLabels:
     def _relabel(self, *dates):
         conn = database.get_connection()
@@ -697,6 +667,37 @@ class TestClassifyMacroRegime:
             conn.close()
         classify_macro_regime()
         assert self._read_result()["regime_label"] == "Not enough data"
+
+    def _freeze(self, column, days_earlier):
+        """The row keeps repeating the figure; the series last published `days_earlier` before it."""
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM macro_publication_dates WHERE indicator = ?", (column,))
+            conn.execute("INSERT INTO macro_publication_dates (indicator, published_on) VALUES (?, date(?, ?))",
+                         (column, self._DATE, f"-{days_earlier} days"))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("column, age, seed, expected", [
+        ("us_high_yield_spread", 15, {"us_yield_curve": 0.5}, "Not enough data"),
+        ("us_high_yield_spread", 14, {"us_yield_curve": 0.5}, "Neutral"),
+        ("us_cpi_inflation", 76, {"us_yield_curve": 0.1, "us_cpi": 3.5}, "Not enough data"),
+        ("us_cpi_inflation", 75, {"us_yield_curve": 0.1, "us_cpi": 3.5}, "Late Cycle"),
+        ("us_high_yield_spread", 15, {"us_yield_curve": 0.5, "us_cpi": 4.5, "us_real_yield": -0.5}, "Stagflation"),
+    ])
+    def test_a_frozen_input_blocks_the_label_only_where_it_decides(self, column, age, seed, expected):
+        self._seed(**seed)
+        self._freeze(column, age)
+        classify_macro_regime()
+        assert self._read_result()["regime_label"] == expected
+
+    def test_a_frozen_curve_leaves_the_inversion_fields_empty(self):
+        self._seed(us_yield_curve=-0.15)
+        self._freeze("us_yield_curve", 15)
+        classify_macro_regime()
+        result = self._read_result()
+        assert result["yield_curve_inverted"] is None and result["days_inverted"] is None
 
 
 def _make_if_raw(n=60):

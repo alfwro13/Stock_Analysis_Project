@@ -55,7 +55,7 @@ Omega    = Σ(daily excess return above rf/252, where positive)
 Profit Factor = Σ(positive daily returns) / |Σ(negative daily returns)|
 ```
 
-**Risk-free rate.** Each day takes the stored Bank Rate (GBP) or Fed funds rate (USD) of the base currency (`helpers.short_rate_helpers.short_rates_on()`, `assets/portfolio_xray.md`, section 4), as X-ray's Sharpe ratio does. A day without a stored rate takes `RISK_FREE_RATE` (default 4.5%), and `data_warnings` says for how many days it is assumed.
+**Risk-free rate.** Each day takes the stored Bank Rate (GBP) or Fed funds rate (USD) of the base currency (`helpers.short_rate_helpers.short_rates_on()`, `assets/portfolio_xray.md`, section 4), as X-ray's Sharpe ratio does. A day without a recent stored rate takes `RISK_FREE_RATE` (default 4.5%), and `data_warnings` says for how many days it is assumed.
 
 ### Drawdown Analytics
 

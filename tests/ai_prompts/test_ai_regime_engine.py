@@ -240,3 +240,15 @@ class TestGatherDataRegimeDaily:
             {"date": "2026-06-21", "price_hmm_state": 2, "price_hmm_label": "High Volatility", "price_hmm_prob": 0.7},
             {"date": "2026-06-22", "price_hmm_state": 0, "price_hmm_label": "Bull", "price_hmm_prob": 0.8},
         ]
+
+
+@pytest.mark.restore_tables("market_regimes", "macro_regimes", "price_hmm_states")
+@pytest.mark.parametrize("inverted, shown", [(None, "N/A"), (0, "No"), (1, "Yes")])
+def test_prompt_shows_unknown_inversion_as_na(inverted, shown):
+    conn = _db_module.get_connection()
+    _seed_regime(conn, _SEED_DATE)
+    conn.execute("INSERT OR REPLACE INTO macro_regimes (date, yield_curve_inverted) VALUES ('2099-01-01', ?)", (inverted,))
+    conn.commit()
+    conn.close()
+    prompt = AIRegimePromptEngine().generate_prompt("Plain English Briefing")
+    assert f"Yield Curve Inverted: {shown}\n" in prompt

@@ -148,7 +148,7 @@
                     <li><strong>Credit Stress:</strong> Starts when the US high-yield spread passes 6% and ends only when it falls below 5%. It has no target mix. It is not a signal to sell: past episodes also included strong recoveries.</li>
                     <li><strong>Late Cycle:</strong> The 10-year minus 2-year yield curve is at 0.20 percentage points or below, inverted curves included, and CPI is above 3%. It has a target mix.</li>
                     <li><strong>Neutral:</strong> No rule applies. It is not a signal to buy, and it has no target mix.</li>
-                    <li><strong>Not enough data:</strong> An input that could change the result has no stored value from the last 10 days (60 days for CPI).</li>
+                    <li><strong>Not enough data:</strong> An input that could change the result has had no new figure for more than 14 days (75 days for CPI).</li>
                 </ul>
                 <div class="rule">Computed nightly by <code>macro.regime_engine.classify_macro_regime()</code>. The high-yield spread is read in percent, as FRED publishes it. The Macro Regime panel on the Portfolio page shows the label and, where the label has a target mix, the target asset class weights.</div>
             </div>

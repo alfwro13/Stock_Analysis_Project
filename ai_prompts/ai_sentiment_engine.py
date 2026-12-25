@@ -3,11 +3,13 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional
+from typing import Dict
 
 from db.database import get_connection
+import time_engine
 from constants import MACRO_HIGH_IMPACT
 from db.helpers import get_upcoming_macro_events, macro_event_value, macro_release_history_text
+from helpers.macro_indicator_helpers import latest_macro_values
 
 logger = logging.getLogger(__name__)
 
@@ -141,13 +143,7 @@ class AISentimentPromptEngine:
                 logger.error("ai_sentiment_engine: market_regimes (US) query failed: %s", e)
 
             try:
-                cur.execute(
-                    "SELECT us_cpi_inflation, us_yield_curve, us_high_yield_spread, us_m2 "
-                    "FROM macro_indicators ORDER BY date DESC LIMIT 1"
-                )
-                row = cur.fetchone()
-                if row:
-                    data["indicators"] = dict(row)
+                data["indicators"] = latest_macro_values(cur, ("us_cpi_inflation", "us_yield_curve", "us_high_yield_spread", "us_m2"), time_engine.now_local().date().isoformat())
             except Exception as e:
                 logger.error("ai_sentiment_engine: macro_indicators (US) query failed: %s", e)
 
@@ -205,13 +201,7 @@ class AISentimentPromptEngine:
                 logger.error("ai_sentiment_engine: market_regimes (UK) query failed: %s", e)
 
             try:
-                cur.execute(
-                    "SELECT uk_cpi_inflation, uk_corporate_spread, uk_m4 "
-                    "FROM macro_indicators ORDER BY date DESC LIMIT 1"
-                )
-                row = cur.fetchone()
-                if row:
-                    data["indicators"] = dict(row)
+                data["indicators"] = latest_macro_values(cur, ("uk_cpi_inflation", "uk_corporate_spread", "uk_m4"), time_engine.now_local().date().isoformat())
             except Exception as e:
                 logger.error("ai_sentiment_engine: macro_indicators (UK) query failed: %s", e)
 
@@ -250,7 +240,8 @@ class AISentimentPromptEngine:
         contagion = us.get("contagion", {})
         events_str = self._fmt_events(us.get("us_events", []))
 
-        yield_inverted = "Yes" if macro.get("yield_curve_inverted") else "No"
+        inverted = macro.get("yield_curve_inverted")
+        yield_inverted = "N/A" if inverted is None else "Yes" if inverted else "No"
         days_inv = macro.get("days_inverted")
 
         return f"""=== US MARKET DATA ===

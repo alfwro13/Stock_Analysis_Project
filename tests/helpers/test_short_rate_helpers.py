@@ -8,7 +8,7 @@ import pytest
 from db.database import get_connection
 from helpers.short_rate_helpers import short_rates_on
 
-pytestmark = pytest.mark.restore_tables("macro_indicators")
+pytestmark = pytest.mark.restore_tables("macro_indicators", "macro_publication_dates")
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +44,7 @@ def test_pence_is_sterling_and_dollars_read_the_fed_funds_rate():
 def test_a_rate_is_used_for_45_days_and_the_note_counts_the_assumed_ones():
     rates, note = short_rates_on(_dates("2031-01-01", "2031-02-20", "2031-02-21"), "GBP")
     assert rates.tolist() == pytest.approx([0.03, 0.05, 0.03])
-    assert note == "Risk-free rate: 3.00% a year is assumed for 2 of 3 days, because no Bank Rate is stored for those dates."
+    assert note == "Risk-free rate: 3.00% a year is assumed for 2 of 3 days, because no recent Bank Rate is stored for those dates."
 
 
 def test_the_caller_can_give_the_assumed_rate():
@@ -57,3 +57,16 @@ def test_a_currency_without_a_stored_history_is_assumed_throughout():
     rates, note = short_rates_on(_dates("2031-01-02", "2031-01-03"), "EUR")
     assert rates.tolist() == pytest.approx([0.03, 0.03])
     assert "2 of 2 days, because no short-rate history is stored for EUR" in note
+
+
+def test_a_bank_rate_that_stopped_publishing_is_assumed_although_rows_continue():
+    conn = get_connection()
+    conn.execute("DELETE FROM macro_indicators")
+    conn.executemany("INSERT INTO macro_indicators (date, uk_base_rate) VALUES (?, 4.0)",
+                     [(d.strftime("%Y-%m-%d"),) for d in pd.date_range("2031-01-02", "2031-03-31")])
+    conn.execute("INSERT INTO macro_publication_dates (indicator, published_on) VALUES ('uk_base_rate', '2031-01-02')")
+    conn.commit()
+    conn.close()
+    rates, note = short_rates_on(_dates("2031-02-16", "2031-02-17"), "GBP")
+    assert rates.tolist() == pytest.approx([0.04, 0.03])
+    assert note == "Risk-free rate: 3.00% a year is assumed for 1 of 2 days, because no recent Bank Rate is stored for those dates."

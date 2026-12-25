@@ -7,7 +7,7 @@ Covers:
   • API endpoints: GET/POST /api/bubble-radar/*
 """
 
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -25,6 +25,7 @@ from risk.bubble_radar_engine import (
     _score_spy_rsp,
     _flag_from_score,
     _get_fundamentals,
+    _get_real_yield,
     _record_history,
     _backfill_outcomes,
     _compute_iv_skew,
@@ -323,6 +324,27 @@ def test_the_scan_records_a_finviz_skew_and_a_yahoo_one_clears_it(conn):
         conn.execute("DELETE FROM bubble_radar_metrics WHERE ticker=?", (ticker,))
         conn.execute("DELETE FROM data_provenance WHERE key=?", (key,))
         conn.commit()
+
+
+@pytest.mark.restore_tables("macro_indicators", "macro_publication_dates", "bubble_radar_metrics", "bubble_radar_history", "data_provenance")
+def test_a_frozen_real_yield_is_not_used_and_the_scan_stores_none(conn):
+    today = date.today()
+    conn.execute("DELETE FROM macro_indicators")
+    conn.execute("DELETE FROM macro_publication_dates")
+    conn.execute("INSERT INTO macro_indicators (date, us_real_yield_10y) VALUES (?, 2.0)", (today.isoformat(),))
+    conn.commit()
+    assert _get_real_yield(conn) == 2.0
+    conn.execute("INSERT INTO macro_publication_dates (indicator, published_on) VALUES ('us_real_yield_10y', ?)",
+                 ((today - timedelta(days=16)).isoformat(),))
+    conn.commit()
+    assert _get_real_yield(conn) is None
+
+    with patch("risk.bubble_radar_engine._compute_iv_skew", return_value=None), patch("risk.bubble_radar_engine._is_us_ticker", return_value=False), \
+         patch("risk.bubble_radar_engine._get_spy_rsp_spread", return_value=None), patch("risk.bubble_radar_engine._backfill_outcomes"):
+        results = run_bubble_scan(["SCANOLD"])
+
+    assert "SCANOLD" in results
+    assert conn.execute("SELECT riskfree_rate FROM bubble_radar_metrics WHERE ticker='SCANOLD'").fetchone()[0] is None
 
 
 # ── API endpoints ─────────────────────────────────────────────────────────────

@@ -6,10 +6,12 @@ from typing import Optional
 
 import pandas as pd
 
+import time_engine
 from config import HISTORICAL_DIR, load_config
 from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection
+from helpers.macro_indicator_helpers import latest_macro_values
 
 logger = logging.getLogger(__name__)
 
@@ -154,13 +156,8 @@ def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[floa
 
 
 def _get_real_yield(conn) -> Optional[float]:
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT us_real_yield_10y FROM macro_indicators WHERE us_real_yield_10y IS NOT NULL ORDER BY date DESC LIMIT 1"
-    )
-    row = cursor.fetchone()
-    return row["us_real_yield_10y"] if row else None
-
+    column = "us_real_yield_10y"
+    return latest_macro_values(conn.cursor(), (column,), time_engine.now_local().date().isoformat())[column]
 
 
 def _get_spy_rsp_spread() -> Optional[float]:

@@ -10,6 +10,7 @@ from sklearn.ensemble import IsolationForest
 
 from db.database import get_connection, get_auction_summary
 from helpers.cpu_helpers import compute_threads
+from helpers.macro_indicator_helpers import latest_macro_values
 from ml.model_compatibility_engine import dump_sklearn_artifact
 from config import HISTORICAL_DIR
 from markets.gilt_engine import GiltDataService
@@ -31,8 +32,7 @@ REGIME_NEUTRAL = "Neutral"
 REGIME_CREDIT_STRESS = "Credit Stress"
 CREDIT_STRESS_ENTER = 6.0
 CREDIT_STRESS_EXIT = 5.0
-# The weekly data fetch leaves the newest daily row up to 9 days old around a market holiday; CPI is monthly.
-REGIME_INPUT_MAX_AGE_DAYS = {"us_yield_curve": 10, "us_cpi_inflation": 60, "us_high_yield_spread": 10, "us_real_yield_10y": 10}
+REGIME_INPUTS = ("us_yield_curve", "us_cpi_inflation", "us_high_yield_spread", "us_real_yield_10y")
 REGIME_NO_DATA = "Not enough data"
 
 _HMM_CACHE_PATH = HISTORICAL_DIR / "SPY_hmm.parquet"
@@ -505,20 +505,8 @@ def classify_regime(
     return REGIME_NEUTRAL
 
 
-def regime_inputs(cursor, as_of: str) -> Dict[str, Optional[float]]:
-    """Newest stored value of each Macro Regime input on or before `as_of`, None when it is older than its REGIME_INPUT_MAX_AGE_DAYS."""
-    inputs: Dict[str, Optional[float]] = {}
-    for column, max_age in REGIME_INPUT_MAX_AGE_DAYS.items():
-        row = cursor.execute(
-            f"SELECT {column} FROM macro_indicators WHERE {column} IS NOT NULL AND date <= ? AND date >= date(?, ?) ORDER BY date DESC LIMIT 1",
-            (as_of, as_of, f"-{max_age} days"),
-        ).fetchone()
-        inputs[column] = row[0] if row else None
-    return inputs
-
-
 def _regime_label(cursor, as_of: str) -> str:
-    inputs = regime_inputs(cursor, as_of)
+    inputs = latest_macro_values(cursor, REGIME_INPUTS, as_of)
     spread = inputs["us_high_yield_spread"]
     stress = None
     if spread is not None:
@@ -548,29 +536,28 @@ def classify_macro_regime() -> None:
             logger.warning("classify_macro_regime: no macro_regimes row to update.")
             return
 
-        # most recent inversion streak
-        cursor.execute(
-            "SELECT us_yield_curve FROM macro_indicators "
-            "WHERE us_yield_curve IS NOT NULL ORDER BY date DESC LIMIT 365"
-        )
-        history = [r['us_yield_curve'] for r in cursor.fetchall()]
-        days_inverted = 0
-        for val in history:
-            if val < 0:
+        # most recent inversion streak; unknown (NULL) while the curve has no recent value
+        currently_inverted = days_inverted = None
+        if latest_macro_values(cursor, ("us_yield_curve",), date_row['date'])["us_yield_curve"] is not None:
+            cursor.execute(
+                "SELECT us_yield_curve FROM macro_indicators "
+                "WHERE us_yield_curve IS NOT NULL ORDER BY date DESC LIMIT 365"
+            )
+            days_inverted = 0
+            for r in cursor.fetchall():
+                if r['us_yield_curve'] >= 0:
+                    break
                 days_inverted += 1
-            else:
-                break
-
-        currently_inverted = days_inverted > 0
+            currently_inverted = int(days_inverted > 0)
         regime_label = _regime_label(cursor, date_row['date'])
 
         cursor.execute(
             "UPDATE macro_regimes SET yield_curve_inverted=?, days_inverted=?, regime_label=? WHERE date=?",
-            (1 if currently_inverted else 0, days_inverted, regime_label, date_row['date'])
+            (currently_inverted, days_inverted, regime_label, date_row['date'])
         )
         conn.commit()
         logger.info(
-            "Macro regime: %s | Inverted: %s | Days inverted: %d",
+            "Macro regime: %s | Inverted: %s | Days inverted: %s",
             regime_label, currently_inverted, days_inverted,
         )
     except Exception as e:

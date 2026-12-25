@@ -816,6 +816,14 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS macro_publication_dates (
+                indicator    TEXT NOT NULL,
+                published_on TEXT NOT NULL,
+                PRIMARY KEY (indicator, published_on)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS treasury_auction_results (
                 cusip          TEXT NOT NULL,
                 maturity_label TEXT NOT NULL,

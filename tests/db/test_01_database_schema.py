@@ -73,6 +73,7 @@ EXPECTED_TABLES = [
     "intraday_monitors",
     "intraday_monitor_results",
     "macro_regimes",
+    "macro_publication_dates",
     "scheduler_run_log",
     "scheduler_run_history",
     "news_articles",

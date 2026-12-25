@@ -166,7 +166,8 @@ class AIRegimePromptEngine:
         us_threat = macro.get("us_threat_level") or "N/A"
         tnx = self._fmt(macro.get("tnx_close"), 3, "%")
         tyx = self._fmt(macro.get("tyx_close"), 3, "%")
-        yield_inverted = "Yes" if macro.get("yield_curve_inverted") else "No"
+        inverted = macro.get("yield_curve_inverted")
+        yield_inverted = "N/A" if inverted is None else "Yes" if inverted else "No"
         days_inverted = macro.get("days_inverted")
         days_inv_str = str(days_inverted) if days_inverted is not None else "N/A"
         days_stable_str = str(days_stable) if days_stable is not None else "N/A"
