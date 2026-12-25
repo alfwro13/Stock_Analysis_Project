@@ -8,6 +8,7 @@ from .helpers import ACCOUNT_TABLES
 HELD, WATCHED, NEW_BUYABLE, NEW_NOT_BUYABLE, NEW_ODD = "ZZDSH", "ZZDSW", "ZZDSN", "ZZDSX", "ZZDSO"
 NEW_LOW, NEW_ETF = "ZZDSL", "ZZDSE"
 CAND_SECTOR = "ZZCandSector"
+NO_CURRENCY = "ZZDSK.L"
 TICKERS = (HELD, WATCHED, NEW_BUYABLE, NEW_NOT_BUYABLE, NEW_ODD, NEW_LOW, NEW_ETF)
 SECTOR = "ZZDiscoverySector"
 TABLES = ("market_universe", "quant_signals", "stock_signals", "asset_profiles", "sector_relative_momentum_results", "reverse_dcf", "watchlist_target_changes")
@@ -63,6 +64,19 @@ def _signal(conn, ticker, name, score, pe, roe=0.2, debt=40, margin=0.2, growth=
         "VALUES (?, ?, ?, ?, 'USD', 'EQUITY', ?, ?, 'BUY', ?, ?, ?, ?, ?, ?, ?, ?)",
         (ticker, stamp(), name, SECTOR, price, score, roe, debt, margin, growth, ratio, pe, dividend, ex_dividend),
     )
+
+
+def seed_unknown_currency_listing():
+    """A London listing whose quote currency no table holds; TABLES covers its rows."""
+    conn = get_connection()
+    try:
+        _universe(conn, NO_CURRENCY, "No Currency Plc", 1, exchange="LSE")
+        _quant(conn, NO_CURRENCY, rsi=0.30, close=130.0, sma_200=100.0)
+        _signal(conn, NO_CURRENCY, "No Currency", score=80, pe=18.0, price=130.0)
+        conn.execute("UPDATE stock_signals SET currency = NULL, market_cap = 5e9 WHERE ticker = ?", (NO_CURRENCY,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def seed_universe():

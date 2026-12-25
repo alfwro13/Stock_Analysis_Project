@@ -57,9 +57,12 @@ def ewma_volatility(returns: np.ndarray) -> Optional[float]:
     return float(np.sqrt(variance))
 
 
-def fill_closed_days(returns: pd.DataFrame, limit: int) -> pd.DataFrame:
-    """A zero return on the days a ticker's own exchange was shut inside its history (at most `limit` in a row): its next return already holds the whole move."""
+def fill_closed_days(returns: pd.DataFrame, limit: int, native: Optional[Dict[str, pd.Series]] = None) -> pd.DataFrame:
+    """A zero return on the days a ticker's own exchange was shut inside its history (at most `limit` in a row): its next return already holds the whole move. `native` holds the returns before currency conversion: a day that only the conversion lost was not a closed day and stays missing."""
     closed = returns.isna() & returns.ffill(limit=limit).notna() & returns.bfill().notna()
+    for ticker, series in (native or {}).items():
+        if ticker in closed.columns:
+            closed.loc[closed.index.isin(series.index), ticker] = False
     return returns.mask(closed, 0.0)
 
 

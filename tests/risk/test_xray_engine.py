@@ -2014,11 +2014,10 @@ def _reference_candidate_correlations(returns, portfolio, held, candidates):
 
 class TestCandidateCorrelationsEqualsPairLoop:
     @staticmethod
-    def _run(candidates_frame, held, portfolio, tickers):
+    def _run(candidates_frame, held, tickers):
         held_series = {symbol: held[symbol] for symbol in held.columns}
         holdings = [{"symbol": symbol, "weight": 1.0 / len(held.columns)} for symbol in held.columns]
         with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, 1.0)), \
-                patch("risk.xray_engine.get_scope_return_series", return_value=(portfolio, None, [])), \
                 patch("risk.xray_engine._cached_returns", return_value=held_series), \
                 patch("risk.xray_engine.native_currencies", side_effect=lambda names: {n: "GBP" for n in names}), \
                 patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=candidates_frame):
@@ -2037,7 +2036,7 @@ class TestCandidateCorrelationsEqualsPairLoop:
         candidates_frame["CNAN"] = np.nan
         portfolio = held.mean(axis=1)
         tickers = list(candidates_frame.columns) + ["MISSINGFILE"]
-        result = self._run(candidates_frame, held, portfolio, tickers)
+        result = self._run(candidates_frame, held, tickers)
         assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, tickers)
         assert result["C0"]["corr_to_portfolio"] is not None and result["C1"]["corr_to_portfolio"] is None
 
@@ -2047,9 +2046,102 @@ class TestCandidateCorrelationsEqualsPairLoop:
         held = pd.DataFrame({"HB": base, "HA": base, "HC": base}, index=pd.bdate_range("2025-01-01", periods=300))
         candidates_frame = pd.DataFrame({"X": base * 0.5 + rng.normal(0, 0.002, 300)}, index=held.index)
         portfolio = held.mean(axis=1)
-        result = self._run(candidates_frame, held, portfolio, ["X"])
+        result = self._run(candidates_frame, held, ["X"])
         assert result == _reference_candidate_correlations(candidates_frame, portfolio, held, ["X"])
         assert result["X"]["max_holding_corr_with"] == "HC"
+
+
+class TestCandidateCorrelationsBlend:
+    """The portfolio series is the weighted sum of each holding's own filled returns."""
+
+    DATES = pd.bdate_range("2024-01-01", periods=420)
+    US_SHUT = DATES[20:400:23]
+    UK_SHUT = DATES[30:400:29]
+
+    def _series(self, seed, skip=()):
+        series = pd.Series(np.random.default_rng(seed).normal(0, 0.01, len(self.DATES)), index=self.DATES)
+        return series.drop(pd.DatetimeIndex(skip))
+
+    def _candidate(self, us, uk):
+        noise = self._series(63)
+        return 0.5 * us.reindex(self.DATES, fill_value=0.0) + 0.3 * uk.reindex(self.DATES, fill_value=0.0) + noise
+
+    @staticmethod
+    def _run(weights, held, candidate, currencies=None, fx=None):
+        holdings = [{"symbol": s, "weight": w} for s, w in weights.items()]
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, 1.0)), \
+                patch("risk.xray_engine._cached_returns", side_effect=lambda names: {n: held[n] for n in names if n in held}), \
+                patch("risk.xray_engine.native_currencies", side_effect=lambda names: {n: (currencies or {}).get(n, "GBP") for n in names}), \
+                patch("risk.xray_engine.load_daily_close", return_value=fx), \
+                patch("risk.xray_engine.fetch_close_returns_from_parquet", return_value=candidate.to_frame("ZZC")):
+            return candidate_correlations("all", ["ZZC"])["ZZC"]
+
+    @staticmethod
+    def _figures(candidate, portfolio):
+        """(corr_to_portfolio, risk_vs_portfolio) from 5-day log returns; a window holding a missing portfolio day is dropped."""
+        five_day = pd.concat([np.log1p(candidate).rolling(5).sum(), np.log1p(portfolio).rolling(5).sum()], axis=1, keys=["c", "p"])
+        both = five_day.dropna().tail(504)
+        rho = both["c"].corr(both["p"])
+        return round(float(rho), 3), round(float(rho * both["c"].std() / both["p"].std()), 2)
+
+    def test_a_day_only_one_exchange_traded_keeps_that_exchanges_move(self):
+        us, uk = self._series(61, self.US_SHUT), self._series(62, self.UK_SHUT)
+        candidate = self._candidate(us, uk)
+        result = self._run({"ZZUS": 0.6, "ZZUK": 0.4}, {"ZZUS": us, "ZZUK": uk}, candidate)
+
+        blended = 0.6 * us.reindex(self.DATES, fill_value=0.0) + 0.4 * uk.reindex(self.DATES, fill_value=0.0)
+        shared_days_only = (0.6 * us + 0.4 * uk).dropna()
+        assert (result["corr_to_portfolio"], result["risk_vs_portfolio"]) == self._figures(candidate, blended)
+        assert self._figures(candidate, blended) != self._figures(candidate, shared_days_only)
+
+    @pytest.mark.parametrize("kept", [slice(-30, None), slice(None, 200)], ids=["short_history", "ended_history"])
+    def test_a_holding_of_weight_zero_changes_nothing(self, kept):
+        us, uk = self._series(61), self._series(62)
+        candidate = self._candidate(us, uk)
+        without = self._run({"ZZUS": 0.6, "ZZUK": 0.4}, {"ZZUS": us, "ZZUK": uk}, candidate)
+        held = {"ZZUS": us, "ZZUK": uk, "ZZZERO": self._series(64).iloc[kept]}
+        assert self._run({"ZZUS": 0.6, "ZZUK": 0.4, "ZZZERO": 0.0}, held, candidate) == without
+        assert without["corr_to_portfolio"] is not None
+
+    def test_a_holding_without_a_rate_is_left_out_and_the_rest_scaled_up(self):
+        us, uk, other = self._series(61), self._series(62), self._series(64)
+        candidate = self._candidate(us, uk)
+        result = self._run(
+            {"ZZUS": 0.3, "ZZUK": 0.2, "ZZNORATE": 0.5}, {"ZZUS": us, "ZZUK": uk, "ZZNORATE": other}, candidate,
+            currencies={"ZZNORATE": "USD"},
+        )
+        assert (result["corr_to_portfolio"], result["risk_vs_portfolio"]) == self._figures(candidate, 0.6 * us + 0.4 * uk)
+        assert result["max_holding_corr_with"] != "ZZNORATE"
+
+    def test_a_treasury_bill_share_lowers_the_portfolio_risk(self):
+        us = self._series(61)
+        candidate = self._candidate(us, self._series(62))
+        alone = self._run({"ZZUS": 1.0}, {"ZZUS": us}, candidate)
+        with_bill = self._run({"ZZUS": 0.5, "TBILL-1": 0.5}, {"ZZUS": us}, candidate)
+
+        assert with_bill["corr_to_portfolio"] == pytest.approx(alone["corr_to_portfolio"], abs=0.005)
+        assert (with_bill["corr_to_portfolio"], with_bill["risk_vs_portfolio"]) == self._figures(candidate, 0.5 * us)
+        assert with_bill["risk_vs_portfolio"] == pytest.approx(2 * alone["risk_vs_portfolio"], abs=0.02)
+
+    def test_an_fx_gap_stays_missing_and_a_closed_day_is_a_zero_return(self):
+        us, uk = self._series(61, self.US_SHUT), self._series(62)
+        candidate = self._candidate(us, uk)
+        gap = self.DATES[200:206]  # longer than the days a rate is carried
+        rates = pd.Series(0.8 * np.cumprod(1 + np.random.default_rng(65).normal(0, 0.004, len(self.DATES))), index=self.DATES)
+        result = self._run({"ZZUS": 0.6, "ZZUK": 0.4}, {"ZZUS": us, "ZZUK": uk}, candidate, currencies={"ZZUS": "USD"}, fx=rates.drop(gap))
+
+        stored = rates.drop(gap)
+        latest = [stored[:day] for day in us.index]
+        carried = pd.Series([s.iloc[-1] if (day - s.index[-1]).days <= 3 else np.nan for day, s in zip(us.index, latest)], index=us.index)
+        converted = (1 + us) * (carried / carried.shift(1)) - 1
+        converted.iloc[0] = np.nan
+        us_base = converted.reindex(self.DATES)
+        closed = us_base.index.isin(self.US_SHUT)
+        portfolio = (0.6 * us_base.mask(closed, 0.0) + 0.4 * uk).iloc[1:]
+        lost = us.index[converted.isna()][1:]
+        assert len(lost) >= 3 and portfolio[lost].isna().all()
+        assert (result["corr_to_portfolio"], result["risk_vs_portfolio"]) == self._figures(candidate, portfolio)
+        assert self._figures(candidate, portfolio) != self._figures(candidate, portfolio.fillna(0.0))
 
 
 class TestResolveScopeHoldings:

@@ -38,6 +38,11 @@ def exchange_label_sql(ticker_column: str) -> str:
             END"""
 
 
+def quote_currency_sql(ticker_column: str) -> str:
+    """The quote currency (asset_profiles `p` before stock_signals `s`; SQL needs both aliases joined); unknown is USD only for a ticker without a dot, so a non-US listing never counts as US dollars."""
+    return f"COALESCE(p.currency, s.currency, CASE WHEN {ticker_column} NOT LIKE '%.%' THEN 'USD' END)"
+
+
 def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
     """{ticker: {company_name, sector, currency, exchange}} for tickers with a stock_signals row: the quote currency as stored (GBp stays pence) and the report exchange label."""
     if not tickers:
@@ -105,7 +110,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             COALESCE(p.company_name, s.company_name, m.company_name, q.ticker) as company_name,
             COALESCE(p.sector, s.sector, 'Unclassified') as sector,
             {exchange_label_sql('q.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('q.ticker')} as currency,
             q.date, q.close_price,
             q.volume, q.rsi_14, q.macd_hist, q.sma_50, q.sma_200,
             q.volume_surge, q.bullish_cross,
@@ -116,7 +121,7 @@ def get_screener_rows(freetrade_only: bool = False) -> List[Dict[str, Any]]:
             s.composite_score, s.overall_signal,
             s.roe, s.peter_lynch_peg, s.trailing_pe, s.debt_to_equity, s.expense_ratio,
             CASE WHEN m.market_cap_at >= ? THEN m.market_cap ELSE s.market_cap END AS market_cap,
-            CASE WHEN m.market_cap_at >= ? THEN m.market_cap_currency ELSE COALESCE(p.currency, s.currency, 'USD') END AS market_cap_currency,
+            CASE WHEN m.market_cap_at >= ? THEN m.market_cap_currency ELSE {quote_currency_sql('q.ticker')} END AS market_cap_currency,
             s.next_earnings_date,
             rd.implied_fcf_cagr, rd.expectation_gap, rd.verdict AS dcf_verdict, rd.implied_revenue_cagr, rd.na_reason AS dcf_na_reason,
             m.is_freetrade, m.freetrade_subtitle, m.freetrade_url,
@@ -213,7 +218,7 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
         conn = get_connection()
         cursor = conn.cursor()
 
-        query = """
+        query = f"""
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
@@ -225,7 +230,7 @@ def get_mean_reversion_setups(max_rsi: float = MEAN_REVERSION_DEFAULT_MAX_RSI, m
             COALESCE(p.company_name, m.company_name, q.ticker) as company_name,
             COALESCE(m.country, p.country, 'US') as country,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('q.ticker')} as currency,
             q.close_price,
             ROUND(q.rsi_14, 2) as rsi_14,
             ROUND(q.sma_200, 2) as sma_200,
@@ -269,7 +274,7 @@ def get_leaders_laggards(max_rows: Optional[int] = REPORT_MAX_ROWS) -> List[Dict
             COALESCE(m.country, p.country, 'US') as country,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             {exchange_label_sql('q.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('q.ticker')} as currency,
             q.close_price,
             ROUND(q.rsi_14, 2) as rsi_14,
             ROUND(q.macd_hist, 3) as macd_hist,
@@ -314,7 +319,7 @@ def get_dividend_harvest_setups(
             COALESCE(p.country, m.country, 'US') as country,
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             {exchange_label_sql('q.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('q.ticker')} as currency,
             q.close_price,
             s.dividend_yield,
             s.ex_dividend_date,
@@ -366,7 +371,7 @@ def get_quality_compounders() -> List[Dict[str, Any]]:
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
             {exchange_label_sql('s.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('s.ticker')} as currency,
             lp.close_price,
             ROUND(s.roe * 100.0, 2) as roe_pct,
             ROUND(s.profit_margin * 100.0, 2) as margin_pct,
@@ -422,7 +427,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
             {exchange_label_sql('s.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('s.ticker')} as currency,
             lp.close_price,
             ROUND(s.fifty_two_week_low, 4) as fifty_two_week_low,
             ROUND((lp.close_price / s.fifty_two_week_low - 1.0) * 100.0, 2) as pct_above_52w_low,
@@ -481,7 +486,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
             COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
             COALESCE(p.country, m.country, 'US') as country,
             {exchange_label_sql('s.ticker')} as exchange,
-            COALESCE(p.currency, s.currency, 'USD') as currency,
+            {quote_currency_sql('s.ticker')} as currency,
             lq.close_price,
             ROUND(s.peter_lynch_peg, 3) as peter_lynch_peg,
             ROUND(s.revenue_growth * 100.0, 2) as revenue_growth_pct,

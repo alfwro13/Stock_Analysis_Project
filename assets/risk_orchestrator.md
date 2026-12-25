@@ -72,6 +72,11 @@ standalone volatilities, all from overlapping 5-day returns (up to 504 of them; 
 1 means everything moves as one; near 0 means the holdings are well spread. 5-day returns are used
 because exchanges that close hours apart make same-day returns look less related than they are.
 
+**Days without a return.** A day a holding's exchange was shut, inside its own history, counts as a
+zero return (up to 5 in a row): its next return holds the whole move. A day whose return cannot be converted,
+because that day or the one before it has no usable exchange rate, stays missing, so no figure reads
+it as a quiet day.
+
 - **Why not the highest single pair:** it ignores the weights (two tiny positions can set it), and it
   says nothing about what is inside a fund.
 - **Look-through.** A fund (ETF or mutual fund) counts as the shares inside it: its standalone
@@ -195,7 +200,7 @@ execution to actually block a purchase.
 
 **Second caller.** The MCP Server's `pretrade_check` tool calls `evaluate_pretrade_check(..., read_only=True)` directly and never logs: the log write lives in the route, not the engine. `read_only` stops the price-history loader from fetching or queueing a refresh for a ticker with no parquet on disk (it is then named as having no stored return history); the route keeps the default `read_only=False`. The result also carries `risk_cache_date`, the date of the X-ray risk cache the baseline report read.
 
-**Correlation of a candidate.** `risk.xray_engine.candidate_correlations(scope, tickers)` serves the MCP Server's `find_candidates`. From overlapping 5-day returns in the base currency it gives each ticker's correlation with the scope's weighted portfolio (`corr_to_portfolio`), with its most correlated holding (`max_holding_corr`) and its sensitivity to the portfolio (`risk_vs_portfolio`: under 1, a small purchase paid with new money lowers the portfolio's volatility). All candidates are correlated in one vectorised pass (`overlap_correlation_matrix()`). A pair needs at least 250 shared 5-day returns; fewer, no price history or no exchange rate gives `null`, never a neutral `0.0`. It reads stored price files only and does not simulate VaR or the verdict.
+**Correlation of a candidate.** `risk.xray_engine.candidate_correlations(scope, tickers)` serves the MCP Server's `find_candidates`. From overlapping 5-day returns in the base currency it gives each ticker's correlation with the scope's weighted portfolio (`corr_to_portfolio`), with its most correlated holding (`max_holding_corr`) and its sensitivity to the portfolio (`risk_vs_portfolio`: under 1, a small purchase paid with new money lowers the portfolio's volatility). The portfolio's daily return is the weighted sum of the holdings' returns, each with the closed days above filled first, so a day on which only some exchanges traded keeps the moves of the others. A holding without a return series or exchange rate is left out and the others are scaled up; a UK Treasury Bill keeps its share of the weights and adds no return. All candidates are correlated in one vectorised pass (`overlap_correlation_matrix()`). A pair needs at least 250 shared 5-day returns; fewer, no price history or no exchange rate gives `null`, never a neutral `0.0`. It reads stored price files only and does not simulate VaR or the verdict.
 
 **Audit trail.** Every check call from the route is logged to `pretrade_check_log` (ticker, scope, proposed
 value, verdict, breached constraint, PHI score, VaR%, Risk-Weighted Correlation, suggested reduced value,

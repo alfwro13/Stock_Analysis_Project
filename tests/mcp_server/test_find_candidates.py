@@ -148,6 +148,14 @@ def test_the_freetrade_switch_drops_new_tickers_and_counts_them(mcp_client, engi
     assert seed.NEW_NOT_BUYABLE in [r["ticker"] for r in data["rows"]] and data["excluded_by_freetrade_switch"] == 0
 
 
+def test_a_listing_without_a_stored_currency_is_answered(mcp_client, engine):
+    seed.seed_unknown_currency_listing()
+    data = _find(mcp_client, min_market_cap_m=1, limit=25)
+    row = {r["ticker"]: r for r in data["rows"]}[seed.NO_CURRENCY]
+    assert row["currency"] is None and row.get("market_cap_m") is None
+    assert data["market_cap_not_checked"] >= 1
+
+
 def test_score_floor_and_asset_type(mcp_client, engine):
     assert set(_tickers(mcp_client, min_composite_score=70)) == {seed.NEW_BUYABLE, seed.NEW_ETF}
     assert _tickers(mcp_client, asset_type="ETF") == [seed.NEW_ETF]
