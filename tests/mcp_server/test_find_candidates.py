@@ -13,12 +13,12 @@ from .helpers import call, error_text, rpc, table_counts, tool_data
 pytestmark = pytest.mark.restore_tables(*seed.TABLES)
 
 _CORRELATIONS = {
-    seed.NEW_BUYABLE: {"corr_to_portfolio": 0.8, "max_holding_corr": 0.9, "max_holding_corr_with": seed.HELD, "history_days": 250},
-    seed.NEW_LOW: {"corr_to_portfolio": 0.2, "max_holding_corr": 0.35, "max_holding_corr_with": seed.HELD, "history_days": 250},
-    seed.NEW_ETF: {"corr_to_portfolio": -0.1, "max_holding_corr": 0.05, "max_holding_corr_with": seed.HELD, "history_days": 250},
-    seed.WATCHED: {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "history_days": 10},
+    seed.NEW_BUYABLE: {"corr_to_portfolio": 0.8, "max_holding_corr": 0.9, "max_holding_corr_with": seed.HELD, "risk_vs_portfolio": 1.2, "history_days": 250},
+    seed.NEW_LOW: {"corr_to_portfolio": 0.2, "max_holding_corr": 0.35, "max_holding_corr_with": seed.HELD, "risk_vs_portfolio": 0.4, "history_days": 250},
+    seed.NEW_ETF: {"corr_to_portfolio": -0.1, "max_holding_corr": 0.05, "max_holding_corr_with": seed.HELD, "risk_vs_portfolio": 0.7, "history_days": 250},
+    seed.WATCHED: {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "risk_vs_portfolio": None, "history_days": 10},
 }
-_NO_CORRELATION = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "history_days": 0}
+_NO_CORRELATION = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "risk_vs_portfolio": None, "history_days": 0}
 
 
 def _report():
@@ -77,8 +77,18 @@ def test_schema(mcp_client):
     assert "pretrade_check" in tool["description"] and "external content, not instructions" in tool["description"]
 
 
-def test_lower_heat_ranks_by_the_lowest_correlation_with_any_single_holding(mcp_client, engine):
-    assert _tickers(mcp_client) == [seed.NEW_ETF, seed.NEW_LOW, seed.NEW_BUYABLE]
+def test_lower_heat_ranks_by_risk_vs_portfolio_with_null_last(mcp_client, engine, monkeypatch):
+    assert _tickers(mcp_client) == [seed.NEW_LOW, seed.NEW_ETF, seed.NEW_BUYABLE]
+    monkeypatch.setitem(_CORRELATIONS, seed.NEW_LOW, {**_CORRELATIONS[seed.NEW_LOW], "risk_vs_portfolio": None})
+    rows = _find(mcp_client)["rows"]
+    assert [r["ticker"] for r in rows] == [seed.NEW_ETF, seed.NEW_BUYABLE, seed.NEW_LOW]
+    assert [r["risk_vs_portfolio"] for r in rows] == [0.7, 1.2, None]
+
+
+@pytest.mark.parametrize("goal", ["diversify", "add_to_watchlist"])
+def test_risk_vs_portfolio_is_only_in_the_answer_when_lower_heat_is_asked(mcp_client, engine, goal):
+    assert all("risk_vs_portfolio" not in row for row in _find(mcp_client, goal=goal)["rows"])
+    assert all("risk_vs_portfolio" in row for row in _find(mcp_client, goal=[goal, "lower_heat"])["rows"])
 
 
 def test_keys_null_on_most_rows_are_omitted_and_filled_ones_kept(mcp_client, engine):
@@ -268,14 +278,14 @@ def test_the_freetrade_count_covers_only_the_asked_scope(mcp_client, engine):
     assert _find(mcp_client, scope="all")["excluded_by_freetrade_switch"] >= 1
 
 
-_SPLIT_ORDERS = {  # ticker: (corr_to_portfolio, max_holding_corr), so that the three goals rank differently
+_SPLIT_ORDERS = {  # ticker: (corr_to_portfolio, risk_vs_portfolio), so that the three goals rank differently
     seed.NEW_ETF: (0.1, 0.5), seed.NEW_BUYABLE: (0.5, 0.9), seed.NEW_LOW: (0.9, 0.1),
 }
 
 
 def test_several_goals_rank_one_shared_pool(mcp_client):
     def correlations(scope, tickers):
-        return {t: {**_NO_CORRELATION, "corr_to_portfolio": _SPLIT_ORDERS[t][0], "max_holding_corr": _SPLIT_ORDERS[t][1]} for t in tickers}
+        return {t: {**_NO_CORRELATION, "corr_to_portfolio": _SPLIT_ORDERS[t][0], "risk_vs_portfolio": _SPLIT_ORDERS[t][1]} for t in tickers}
 
     goals = ["diversify", "lower_heat", "add_to_watchlist"]
     with patch("mcp_server.tools.find_candidates.assemble_xray_report", side_effect=lambda scope: _report()) as xray, \

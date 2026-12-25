@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from db.database import get_connection
 from scheduling import scheduler_jobs
 from scheduling.scheduler_manifest import job_label
 
@@ -1032,3 +1033,46 @@ def test_run_system_check_job_checks_overdue_providers_and_still_checks_the_conf
         scheduler_jobs.run_system_check_job()
     overdue.assert_called_once_with()
     checks.assert_called_once_with()
+
+
+class TestRiskOrchestratorCriticalAlertGate:
+    """The Heat Index alerts with the real dedup gate."""
+
+    pytestmark = pytest.mark.restore_tables("alert_state", "system_notifications")
+
+    @staticmethod
+    def _row(**overrides):
+        row = {
+            "scope": "acct:777", "scope_label": "Test scope", "phi_score": 80.0, "raw_tier": "RED", "var_pct_of_equity": 3.2,
+            "weighted_correlation": 0.8, "correlation_tier": "RED", "fund_contents_unknown": None,
+        }
+        return {**row, **overrides}
+
+    @staticmethod
+    def _fire(row):
+        config = {"NOTIFICATIONS": {"RISK_ORCHESTRATOR_ALERTS": {"ENABLED": True}}}
+        with patch("scheduling.scheduler_jobs.load_config", return_value=config), \
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as notify:
+            scheduler_jobs._fire_risk_orchestrator_critical_alerts([row])
+        return [c.args[1] for c in notify.call_args_list]
+
+    def test_the_scans_own_red_fires_even_while_a_cooler_colour_would_not(self):
+        assert self._fire(self._row(correlation_tier="YELLOW")) == ["PhiCritical"]
+
+    def test_a_held_red_with_a_cooler_scan_is_silent(self):
+        assert self._fire(self._row(raw_tier="YELLOW", tier="RED", correlation_tier="YELLOW")) == []
+
+    def test_correlation_alert_is_silent_while_fund_contents_are_unknown(self):
+        assert self._fire(self._row(fund_contents_unknown="FUND.L")) == ["PhiCritical"]
+
+    def test_state_of_the_earlier_method_does_not_suppress_the_first_alert(self):
+        orchestrator = scheduler_jobs.IntradayOrchestrator()
+        conn = get_connection()
+        try:
+            orchestrator.record_alert_fired("PhiCritical", "acct:777", 80.0, "PHI_RED_acct:777", conn)
+            orchestrator.record_alert_fired("CorrelationSpike", "acct:777", 0.99, "CORRELATION_SPIKE_acct:777", conn)
+            conn.commit()
+        finally:
+            conn.close()
+        assert self._fire(self._row()) == ["PhiCritical", "CorrelationSpike"]
+        assert self._fire(self._row()) == []

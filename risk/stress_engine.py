@@ -5,6 +5,7 @@ from typing import Dict, List, Optional
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from config import load_config
 from db.database import get_connection
+from helpers.portfolio_service import risk_currency
 from risk.xray_engine import resolve_scope_holdings
 
 logger = logging.getLogger(__name__)
@@ -104,8 +105,8 @@ def _get_betas(tickers: List[str], conn) -> Dict[str, Optional[float]]:
         return {}
     placeholders = ",".join("?" * len(tickers))
     rows = conn.execute(
-        f"SELECT ticker, beta FROM xray_risk_cache WHERE ticker IN ({placeholders})",
-        tickers,
+        f"SELECT ticker, beta FROM xray_risk_cache WHERE base_currency = ? AND ticker IN ({placeholders})",
+        [risk_currency()] + tickers,
     ).fetchall()
     return {row["ticker"]: row["beta"] for row in rows}
 

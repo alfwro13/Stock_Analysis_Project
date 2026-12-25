@@ -1449,6 +1449,8 @@ Requires a password step-up (see `POST /api/step-up`).
 
 A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the body is rejected with a 422, so it can never be written to `config.json`. Every nested settings model inherits `api.deps.FiniteModel`, and the untyped blocks (`XRAY_TARGETS`, `META_SCORING`, `NOTIFICATION_ROUTING`, `FREETRADE_MAPPINGS.EXCHANGES`, `GHOSTFOLIO_ACCOUNTS.discovered`, `UI_PREFERENCES.*_VIEWS`) are walked by `api.deps.reject_non_finite`.
 
+**Heat Index limits.** `SCHEDULING.RISK_ORCHESTRATOR.THRESHOLDS` takes optional numbers: `PHI_YELLOW` (default 40), `PHI_RED` (75), `VAR_PCT_YELLOW` (2.0), `VAR_PCT_RED` (4.0), `VAR_PCT_INDEX_RED` (3.0), `WEIGHTED_CORR_YELLOW` (0.5), `WEIGHTED_CORR_RED` (0.75), `PORTFOLIO_DRAWDOWN_PCT_YELLOW` (10.0) and `PORTFOLIO_DRAWDOWN_PCT_RED` (20.0) for the Portfolio Heat Index, and `MAX_CORR_YELLOW` (0.5), `MAX_CORR_RED` (0.75), `DRAWDOWN_PCT_YELLOW` (5.0) and `DRAWDOWN_PCT_RED` (10.0) for the per-ticker Risk Contribution tier (`assets/risk_orchestrator.md`, sections 2 and 3).
+
 **Shapes and paths.** The free-form blocks and the log folder are checked at the boundary, so a bad value is a `422` and never reaches `config.json`:
 
 | Field | Rule |
@@ -3973,9 +3975,9 @@ Returns the full X-ray report JSON for the given account scope.
 | `account_id=<ghostfolio-uuid>` | One active Ghostfolio account only |
 | `account_id=acct:{id}` | One built-in Trading account only (no Ghostfolio) |
 
-`risk_metrics` carries two windows. `portfolio_beta`, `annualized_vol`, `max_drawdown`, `var_95_1d`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
+`risk_metrics` carries several windows, all in `BASE_CURRENCY`. `portfolio_beta` and the pairwise correlations (`avg_pairwise_correlation`, `max_pairwise_correlation`) come from 5-day returns over up to two years; `var_95_1d` is an amount, 1.6449 times the recent volatility of the current mix times the portfolio value; `annualized_vol`, `max_drawdown`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `weighted_correlation` (0 to 1, Risk-Weighted Correlation, `null` when unmeasured), `fund_contents_unknown` (tickers of funds counted as one holding) and `risk_input_warnings` (holdings left out of VaR or the correlation, unknown fund contents, missing history or FX rate; also in `data_warnings`) describe these two measures (`assets/risk_orchestrator.md`, section 2). `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
 
-The figures derived from returns are computed at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings, so they work for any scope (Ghostfolio, built-in, or combined). A UK Treasury Bill is a zero return at its own weight and has beta 0. The one-year figures take each holding's last 252 returns and need 30 days shared among those, else the historical VaR, CVaR, drawdown, tracking error and skewness fields are `null` with a `data_warnings` entry (so they can be `null` while `return_days` is 30 or more); below 252 shared days of all history the annual return, Sharpe, its range, `calmar_ratio` and `history_max_drawdown` are `null` with a warning naming the ticker with the shortest history.
+The figures derived from returns are computed at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings, so they work for any scope (Ghostfolio, built-in, or combined). A UK Treasury Bill earns the short rate at its own weight and has beta 0. The one-year figures take each holding's last 252 returns and need 30 days shared among those, else the historical VaR, CVaR, drawdown, tracking error and skewness fields are `null` with a `data_warnings` entry (so they can be `null` while `return_days` is 30 or more); below 252 shared days of all history the annual return, Sharpe, its range, `calmar_ratio` and `history_max_drawdown` are `null` with a warning naming the ticker with the shortest history.
 
 Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry). `fx_exposure` (`[{currency, weight}]`) is the weight by the currency each position is recorded in; `currency_look_through` (`[{currency, weight}]`, descending, adding up to 1) is the Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' countries, a fund whose stored full name says it is hedged counts fully in its hedge currency, shares and Treasury Bills keep their recorded currency, and `UNKNOWN` is capital whose currency could not be resolved. The `tooltips` object carries a `currency_look_through` text.
 
@@ -4318,7 +4320,7 @@ Returns per-account portfolio values for every active Ghostfolio account (if Gho
 
 ### `POST /api/monte-carlo/run`
 
-Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data for the holdings of the requested account scope (`risk.xray_engine.resolve_scope_holdings()`). Computes 1,000 correlated GBM paths. Volatility comes from `xray_risk_cache` and pairwise correlations from `xray_correlation_matrix` (projected to the nearest valid correlation matrix, then Cholesky decomposition), both read under the X-ray benchmark key. A missing volatility is assumed to be 20% a year and a pair without a measured correlation is treated as unrelated; each is named in `warnings`. Drift is set per holding by its class. Results are not persisted: they are computed fresh on every call. Amounts are in `BASE_CURRENCY`.
+Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan data for the holdings of the requested account scope (`risk.xray_engine.resolve_scope_holdings()`). Computes 1,000 correlated GBM paths. Volatility comes from `xray_risk_cache` and pairwise correlations from the daily-return matrix (`daily_matrix_json`) of `xray_correlation_matrix`, both measured in `BASE_CURRENCY` (projected to the nearest valid correlation matrix, then Cholesky decomposition), both read under the X-ray benchmark key. A missing volatility is assumed to be 20% a year and a pair without a measured correlation is treated as unrelated; each is named in `warnings`. Drift is set per holding by its class. Results are not persisted: they are computed fresh on every call. Amounts are in `BASE_CURRENCY`.
 
 Drift classes:
 
@@ -4608,7 +4610,7 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
 }
 ```
 
-`growth` holds one series per mix (`current`, `mv`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns `risk_free_rate`, `current` uses the rescaled current weights and is absent when none of the compared tickers is held. It is in-sample for the Steadiest Mix. `null` when no weights are returned.
+`growth` holds one series per mix (`current`, `mv`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns each day's short rate, `current` uses the rescaled current weights and is absent when none of the compared tickers is held. It is in-sample for the Steadiest Mix. `null` when no weights are returned.
 
 `current_weight` is each compared ticker's share of the scope rescaled once so that the compared tickers add up to 100% (all `0.0` when none is held). That one vector is used for `weights[].current_weight`, `efficient_frontier.current`, the `current` growth line and `trade_value`. When the compared tickers are not about 100% of the portfolio (more than 1 percentage point away) and at least one of them is held, a `data_warnings` entry gives their share.
 
@@ -4632,9 +4634,9 @@ If the selected tickers share fewer than 30 overlapping trading days, the ticker
 
 In `unconstrained` mode `suggested_weight_mv` is the closed-form result `w ∝ Σ⁻¹·1`, normalized to sum to 1, with no shorting/position-cap constraints, so a weight can be negative (`is_short: true`); it is never clipped. `max_weight`/`cash_reserve` are echoed as `null` and ignored. The frontier `points` use two-fund separation: the Min-Variance weights plus a multiple of the zero-sum shift `Σ⁻¹·(μ − r_mv·1)`, where `r_mv` is the Min-Variance return. There are 25 target returns from `r_mv` up to the best single ticker's return (if short positions already lift `r_mv` to or above that, up to `r_mv` plus the spread of ticker returns), or a single point when all returns are equal. The curve does not depend on the risk-free rate.
 
-In `long_only` mode Min-Variance minimises `wᵀΣw` with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`). The solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow, and their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
+In `long_only` mode Min-Variance minimises `wᵀΣw` with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`, the mean short rate of the window). The solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow, and their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
 
-`suggested_weight_ew` is the Equal Weight Mix, `(1 − c)/N` per ticker (`1/N` in `unconstrained`), plotted as `efficient_frontier.equal_weight`. `estimation_window` gives the first/last date and count of the overlapping daily returns used. `risk_free_rate` is read from `config.json`'s `RISK_FREE_RATE` key, the same value X-ray/Tearsheet use for their own Sharpe/Sortino/Omega calculations.
+`suggested_weight_ew` is the Equal Weight Mix, `(1 − c)/N` per ticker (`1/N` in `unconstrained`), plotted as `efficient_frontier.equal_weight`. `estimation_window` gives the first/last date and count of the overlapping daily returns used. `risk_free_rate` is the mean over `estimation_window` of the daily short rate (`helpers.short_rate_helpers.short_rates_on()`: the stored Bank Rate or Fed funds rate of `BASE_CURRENCY`, else `config.json`'s `RISK_FREE_RATE`), the same daily series X-ray and the Tearsheet use. With a Cash Reserve, `data_warnings` says for how many days the configured rate is assumed.
 
 ---
 
@@ -6166,7 +6168,7 @@ frontend logic.
 
 ## 30. Portfolio Heat Index (Risk Orchestrator)
 
-Synthesizes portfolio VaR, max pairwise correlation, and max drawdown into a single 0-100
+Synthesizes VaR (95%, 1-day, recent volatility), Risk-Weighted Correlation and max drawdown into a single 0-100
 Portfolio Heat Index (PHI) per account scope (`"all"` or `"acct:{id}"`), plus a per-ticker
 Risk Contribution tier for the combined `"all"` scope. Computed daily by the
 `risk_orchestrator_job` scheduler job (`risk/risk_orchestrator_engine.py`); scoring math is
@@ -6181,6 +6183,11 @@ Triggers an immediate background Risk Orchestrator scan across every eligible sc
 ### `GET /api/risk-orchestrator/status`
 
 Returns every scope's latest Portfolio Heat Index row plus all per-ticker Risk Contribution rows.
+Only rows of the current method version are returned. `tier` is the colour shown and `raw_tier` the
+scan's own (`assets/risk_orchestrator.md`, section 2); `weighted_correlation` (0 to 1) is the
+correlation input and `max_correlation` the highest single pair; `fund_contents_unknown` is a
+comma-separated list of funds counted as one holding, or `null`; `method_note` says that earlier
+scores are not comparable for 30 days after the method's first scan, else `null`.
 `phi_score` and `tier` are `null` when the scope's VaR, correlation or drawdown input could not be
 computed (the matching `*_tier` and value are `null` too, and `breakdown` starts with a "Score
 unavailable" line); `risk_score` and `risk_tier` are `null` when a ticker's VaR share, correlation or
@@ -6192,13 +6199,18 @@ stop distance is missing. Rows with a `null` score sort last.
 {
   "status": "success",
   "scopes": [
-    {"scope": "all", "scope_label": "All Accounts", "phi_score": 42.5, "tier": "YELLOW",
-     "var_pct_of_equity": 2.1, "var_tier": "YELLOW", "max_correlation": 0.6, "correlation_tier": "YELLOW",
-     "drawdown_pct": 3.0, "drawdown_tier": "GREEN", "breakdown": ["VaR (95%, 1d): 2.1% of equity (YELLOW)"],
+    {"scope": "all", "scope_label": "All Accounts", "phi_score": 48.0, "tier": "YELLOW", "raw_tier": "YELLOW",
+     "var_pct_of_equity": 2.1, "var_tier": "YELLOW", "weighted_correlation": 0.55, "correlation_tier": "YELLOW",
+     "max_correlation": 0.7, "drawdown_pct": 6.0, "drawdown_tier": "GREEN", "fund_contents_unknown": null,
+     "method_version": 2,
+     "breakdown": ["VaR (95%, 1-day, recent volatility): 2.1% of equity (YELLOW)",
+                   "Risk-Weighted Correlation: 0.55 (YELLOW); highest single pair 0.7",
+                   "Max drawdown (current mix, last 252 days): 6.0% (GREEN)"],
      "last_updated": "2026-07-22 19:15:00"}
   ],
+  "method_note": null,
   "tickers": [
-    {"ticker": "AAPL", "risk_score": 25.0, "risk_tier": "GREEN",
+    {"ticker": "AAPL", "risk_score": 56.5, "risk_tier": "YELLOW",
      "marginal_var_contribution_pct": 12.0, "max_pairwise_correlation": 0.4, "stop_distance_pct": 8.5,
      "last_updated": "2026-07-22 19:15:00"}
   ]
@@ -6209,9 +6221,10 @@ stop distance is missing. Rows with a `null` score sort last.
 
 Pillar A pre-trade gatekeeper: an advisory-only what-if check for adding a hypothetical
 position to a scope, run on demand from the Stock Detail page's Position Sizing panel — never
-scheduled. Recomputes VaR and max pairwise correlation as if `value` (in `BASE_CURRENCY`) of
-`ticker` were added to `scope`, using the same normalize/tier thresholds and weights as the
-Portfolio Heat Index; max drawdown is reused unchanged from the scope's current state. Every
+scheduled. Works out VaR (95%, 1-day, recent volatility) and Risk-Weighted Correlation as if `value`
+(in `BASE_CURRENCY`) of `ticker` were added to `scope`, with the same limits, weights and VaR Index Red
+rule as the Portfolio Heat Index but without its step-down delay; before and after are measured on the
+same days. Max drawdown is the scope's current one. Every
 call is logged to `pretrade_check_log` (see `assets/db_schema_and_architecture.md`). Since this
 app has no trade execution, the verdict can never actually block a purchase — it is display-only.
 
@@ -6225,15 +6238,15 @@ app has no trade execution, the verdict can never actually block a purchase — 
   "status": "success",
   "check": {
     "scope": "all", "ticker": "AAPL", "proposed_value": 2000.0,
-    "verdict": "warn", "breached_constraint": "Correlation",
+    "verdict": "warn", "breached_constraint": "VaR",
     "red_constraints": [],
-    "phi_score": 55.0, "tier": "YELLOW",
+    "phi_score": 55.2, "tier": "YELLOW",
     "phi_score_before": 48.0, "tier_before": "YELLOW",
     "var_pct_of_equity": 2.4, "var_tier": "YELLOW",
-    "max_correlation": 0.62, "correlation_tier": "YELLOW",
-    "drawdown_pct": 3.0, "drawdown_tier": "GREEN",
+    "weighted_correlation": 0.62, "correlation_tier": "YELLOW",
+    "drawdown_pct": 6.0, "drawdown_tier": "GREEN",
     "hypothetical_weight": 0.08, "new_portfolio_total_value": 25000.0,
-    "suggested_reduced_value": 900.0,
+    "suggested_reduced_value": null,
     "risk_cache_date": "2026-10-15",
     "unavailable_inputs": [],
     "data_warnings": []
@@ -6241,14 +6254,14 @@ app has no trade execution, the verdict can never actually block a purchase — 
 }
 ```
 
-`verdict` is one of `approve` / `warn` / `reject`, mirroring the PHI tier after the addition (`GREEN`/`YELLOW`/`RED`), with one exception: when the scope's Heat Index is already `RED` before the addition and the addition lowers the score (any decrease, compared at 2 decimals) while it stays `RED`, the verdict is `warn` (it reduces risk but leaves the scope Red). A `RED` result that does not lower the score, or that starts below `RED`, is `reject`.
-`phi_score_before` and `tier_before` are the scope's Heat Index and tier before the addition, recomputed the same way as the score after the addition (a zero-size what-if, so both cover the same holdings; it can differ slightly from the stored Heat Index) (`null` when an input is missing). `red_constraints` lists every input (`VaR`, `Correlation`, `Drawdown`) that is `RED` after the addition (empty when none); `breached_constraint` still names only the first.
+`verdict` is one of `approve` / `warn` / `reject`, mirroring the PHI tier after the addition (`GREEN`/`YELLOW`/`RED`), with one exception: when the scope's Heat Index is already `RED` before the addition and the addition lowers the score (any decrease, compared at 2 decimals) while it stays `RED`, the verdict is `warn` (it reduces risk but leaves the scope Red); when VaR is at or above the Index Red limit after the addition, VaR must also not rise. Any other `RED` result, or one that starts below `RED`, is `reject`.
+`phi_score_before` and `tier_before` are the scope's Heat Index and tier before the addition, recomputed the same way as the score after the addition (a zero-size what-if, so both cover the same holdings and days; it can differ from the stored Heat Index) (`null` when an input is missing). `red_constraints` lists every input (`VaR`, `Correlation`, `Drawdown`) that is `RED` after the addition (empty when none); `breached_constraint` still names only the first.
 When the VaR, correlation or drawdown input could not be computed (a missing input would score as zero
 risk), `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` are `null`,
 the tier of each missing input is `null`, `red_constraints` is empty, `unavailable_inputs` lists the missing inputs
-(`"VaR"`, `"correlation"`, `"drawdown"`) and `data_warnings` says why (`"correlation"` is also listed, with `null` `max_correlation`, when the candidate has no measured correlation with any current holding); the call is logged with verdict `unavailable`.
-`breached_constraint` names the worst RED sub-metric (`VaR`, `Correlation`, or `Drawdown`), falling
-back to the worst YELLOW one when nothing is RED, or `null` on approve. `suggested_reduced_value`
+(`"VaR"`, `"correlation"`, `"drawdown"`) and `data_warnings` says why (`"VaR"` and `"correlation"` are listed when the candidate has too little return history: under 120 and 254 daily returns); the call is logged with verdict `unavailable`.
+`breached_constraint` names the first RED sub-metric in the order `VaR`, `Correlation`, `Drawdown`, falling
+back to the first YELLOW one when nothing is RED, or `null` on approve. `suggested_reduced_value`
 is a binary-searched smaller `value` that resolves to a better tier, or `null` when the verdict is
 already `approve`, or when reducing size doesn't change the tier (e.g. the constraint is driven by
 `Drawdown`, which doesn't scale with this position's size). `risk_cache_date` is the date of the nightly X-ray risk cache the check read (`null` when none exists); the MCP Server's `pretrade_check` tool uses it as its `as_of`. Returns `400` (not `500`) if the scope

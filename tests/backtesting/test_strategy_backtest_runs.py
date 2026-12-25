@@ -27,7 +27,7 @@ from db.database import add_transaction, create_account
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from risk.xray_engine import resolve_scope_holdings
 
-pytestmark = [pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats", "daily_history_cuts"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("account_transactions", "market_pulse_cache", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats", "daily_history_cuts", "macro_indicators"), pytest.mark.usefixtures("offline_yahoo")]
 
 SBT_A, SBT_B, SBT_C, SBT_USD, SBT_BENCH = "SBT_A", "SBT_B", "SBT_C", "SBT_USD", "SBT_BENCH"
 DAYS = 400
@@ -163,6 +163,48 @@ class TestSavedRunRatios:
         conn.close()
         warnings = sbq.get_run(run_id)["result"]["warnings"]
         assert any("less than a year" in w for w in warnings) is warned
+
+
+class TestSavedRunShortRate:
+    @pytest.fixture(autouse=True)
+    def _configured_rate(self):
+        with patch("backtesting.strategy_backtest_runs.load_config", return_value={"RISK_FREE_RATE": 0.045}):
+            yield
+
+    @staticmethod
+    def _sharpe(run_id):
+        return sbq.get_run(run_id)["result"]["strategies"][0]["summary"]["sharpe_ratio"]
+
+    def test_sharpe_uses_the_stored_bank_rate_of_each_day(self, account, histories):
+        conn = db.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.commit()
+        run_id = _run(account, [SBT_A, SBT_B])
+        assumed = sbq.get_run(run_id)["result"]
+        assert any("4.50% a year is assumed" in w for w in assumed["warnings"])
+        equity = pd.read_parquet(sbr.run_dir(run_id) / "equity.parquet")["buy_hold_ew"]
+        conn.executemany("INSERT INTO macro_indicators (date, uk_base_rate) VALUES (?, 20.0)",
+                         [(d.strftime("%Y-%m-%d"),) for d in equity.index])
+        conn.commit()
+        conn.close()
+
+        result = sbq.get_run(run_id)["result"]
+
+        excess = equity.pct_change().dropna() - 0.20 / 252
+        stored = result["strategies"][0]["summary"]["sharpe_ratio"]
+        assert stored == pytest.approx(excess.mean() / excess.std() * np.sqrt(252), abs=1e-3)
+        assert stored < assumed["strategies"][0]["summary"]["sharpe_ratio"]
+        assert not any("is assumed for" in w for w in result["warnings"])
+
+    def test_a_later_change_of_the_setting_does_not_change_a_saved_run(self, account, histories):
+        conn = db.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.commit()
+        conn.close()
+        run_id = _run(account, [SBT_A, SBT_B])
+        before = self._sharpe(run_id)
+        with patch("helpers.short_rate_helpers.load_config", return_value={"RISK_FREE_RATE": 0.30}):
+            assert self._sharpe(run_id) == before
 
 
 class TestCurrencyConversion:

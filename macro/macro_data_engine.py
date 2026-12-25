@@ -438,6 +438,13 @@ def update_macro_indicators() -> None:
             + " WHERE date = ?",
             [r[1:] + (r[0],) for r in recent],
         )
+        # Policy rates are never revised, so a row stored before their columns existed takes the rate of its own date.
+        rate_columns = [_MACRO_INDICATOR_VALUE_COLUMNS.index(col) + 1 for col in ("uk_base_rate", "us_fed_funds_rate")]
+        cursor.executemany(
+            "UPDATE macro_indicators SET uk_base_rate = COALESCE(uk_base_rate, ?), us_fed_funds_rate = COALESCE(us_fed_funds_rate, ?) "
+            "WHERE date = ? AND (uk_base_rate IS NULL OR us_fed_funds_rate IS NULL)",
+            [tuple(r[i] for i in rate_columns) + (r[0],) for r in records],
+        )
         conn.commit()
         logger.info("Successfully bulk-inserted up to %s new Macro Regime historical days; restated %d day(s) from %s.", inserted, len(recent), restate_from)
 

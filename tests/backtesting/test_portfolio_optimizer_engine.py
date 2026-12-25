@@ -44,7 +44,7 @@ from backtesting.portfolio_optimizer_engine import (
     optimize_portfolio,
 )
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "asset_profiles", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "asset_profiles", "xray_returns_cache", "data_source_call_log", "data_source_call_stats", "macro_indicators"), pytest.mark.usefixtures("offline_yahoo")]
 
 T1 = "POE_T1"
 T2 = "POE_T2"
@@ -662,6 +662,22 @@ class TestOptimizePortfolioLongOnly:
         for key in ("suggested_weight_mv", "suggested_weight_ew"):
             assert sum(w[key] for w in report["weights"]) == pytest.approx(0.9, abs=1e-3)
         assert all(w["suggested_weight_ew"] == pytest.approx(0.15, abs=1e-4) for w in report["weights"])
+
+    def test_cash_earns_the_stored_bank_rate_of_the_estimation_window(self):
+        aid = _seed_long_only_account("PoeLoRateAcc", LO_TICKERS, seed=26)
+        conn = db.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.commit()
+        assumed = _run(aid, mode=MODE_LONG_ONLY, max_weight=0.3, cash_reserve=0.1)
+        assert any("is assumed for 252 of 252 days" in w for w in assumed["data_warnings"])
+        conn.executemany("INSERT INTO macro_indicators (date, uk_base_rate) VALUES (?, 10.0)", [(d,) for d in _bdate_strings(252)])
+        conn.commit()
+        conn.close()
+
+        report = _run(aid, mode=MODE_LONG_ONLY, max_weight=0.3, cash_reserve=0.1)
+
+        assert report["risk_free_rate"] == pytest.approx(0.10)
+        assert not any("is assumed for" in w for w in report["data_warnings"])
 
     def test_infeasible_cap_returns_no_weights_with_warning(self):
         aid = _seed_long_only_account("PoeLoInfeasibleAcc", LO_TICKERS[:3], seed=23)

@@ -6,6 +6,7 @@ import numpy as np
 
 from accounts.accounts_engine import native_currencies
 from db.database import get_connection
+from helpers.portfolio_service import risk_currency
 from risk.xray_engine import BENCHMARK_SYMBOL, XRayScopeUnavailable, _psd_fix_corr, resolve_scope_holdings
 from utils import normalize_currency_bucket
 
@@ -50,12 +51,12 @@ def _load_corr_and_vols() -> tuple:
     try:
         conn = get_connection()
         row = conn.execute(
-            "SELECT tickers_json, matrix_json FROM xray_correlation_matrix WHERE benchmark = ?",
-            (BENCHMARK_SYMBOL,),
+            "SELECT tickers_json, daily_matrix_json FROM xray_correlation_matrix WHERE benchmark = ? AND base_currency = ?",
+            (BENCHMARK_SYMBOL, risk_currency()),
         ).fetchone()
         vol_rows = conn.execute(
-            "SELECT ticker, annualized_vol FROM xray_risk_cache WHERE benchmark = ? AND annualized_vol IS NOT NULL",
-            (BENCHMARK_SYMBOL,),
+            "SELECT ticker, annualized_vol FROM xray_risk_cache WHERE benchmark = ? AND base_currency = ? AND annualized_vol IS NOT NULL",
+            (BENCHMARK_SYMBOL, risk_currency()),
         ).fetchall()
     finally:
         if conn:
@@ -63,7 +64,7 @@ def _load_corr_and_vols() -> tuple:
     vol_map = {r["ticker"]: r["annualized_vol"] for r in vol_rows}
     if not row:
         return {}, vol_map
-    raw = json.loads(row["matrix_json"])
+    raw = json.loads(row["daily_matrix_json"])
     return {
         "tickers": json.loads(row["tickers_json"]),
         "matrix": np.array(_psd_fix_corr(raw)),

@@ -23,7 +23,7 @@
 
 <div id="pt-warning" class="alert alert-warning d-none" role="alert"></div>
 
-<div id="pt-content">
+<div id="pt-content" data-base-currency="{{ base_currency }}">
     <p id="pt-window" class="text-muted small mb-0"></p>
     <h5 class="mt-3">Risk-Adjusted Return Ratios</h5>
     <div class="xray-cards-row" id="pt-cards-risk_adjusted_ratios"></div>
@@ -62,7 +62,7 @@
                 <div class="sentiment-footer">
                     <span class="sentiment-footer-title">How to read this chart:</span>
                     <div class="sentiment-footer-text">
-                        This chart tracks how £100 invested at the start of the period would have grown over time, for both the portfolio (solid line) and a broad market benchmark (dotted line) — the <strong>iShares Core MSCI World UCITS ETF (SWDA.L)</strong>, a globally diversified index of ~1,500 large/mid-cap developed-market stocks used consistently across this app. If the portfolio's line sits above the benchmark's, it has outperformed the market over that period; if it sits below, the benchmark has done better. Note this comparison is most meaningful for a broadly diversified portfolio — a bond-heavy or single-sector/region portfolio will naturally diverge from a global equity index for reasons that aren't simply "good" or "bad" performance.
+                        This chart tracks how {{ {'GBP': '£', 'USD': '$', 'EUR': '€'}.get(base_currency, base_currency ~ ' ') }}100 invested at the start of the period would have grown over time, for both the portfolio (solid line) and a broad market benchmark (dotted line) — the <strong>iShares Core MSCI World UCITS ETF (SWDA.L)</strong>, a globally diversified index of ~1,500 large/mid-cap developed-market stocks used consistently across this app. If the portfolio's line sits above the benchmark's, it has outperformed the market over that period; if it sits below, the benchmark has done better. Note this comparison is most meaningful for a broadly diversified portfolio — a bond-heavy or single-sector/region portfolio will naturally diverge from a global equity index for reasons that aren't simply "good" or "bad" performance.
                     </div>
                 </div>
             </div>
@@ -90,7 +90,7 @@
                 <div class="sentiment-footer">
                     <span class="sentiment-footer-title">How to read this chart:</span>
                     <div class="sentiment-footer-text">
-                        This histogram shows how often the portfolio's daily returns fell into each range, giving a sense of typical day-to-day movement rather than just the average. Most days cluster near the middle close to zero, with fewer days far to the left (large losses) or right (large gains). The dashed green line marks the average daily return, and the dotted red line marks the 5th-percentile worst-case daily loss (VaR 95%) — on 95% of days, the loss was no worse than this line.
+                        This histogram shows how often the portfolio's daily returns fell into each range, giving a sense of typical day-to-day movement rather than just the average. Most days cluster near the middle close to zero, with fewer days far to the left (large losses) or right (large gains). The dashed green line marks the average daily return, and the dotted red line marks the 5th-percentile worst-case daily loss (historical VaR 95%, of the current mix over the days shown) — on 95% of days, the loss was no worse than this line.
                     </div>
                 </div>
             </div>

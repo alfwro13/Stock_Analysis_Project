@@ -300,7 +300,7 @@ def _heat_entry(label: str, scope: str, entry: Optional[dict], window: _Window, 
 
     if entry is None:
         current = get_portfolio_heat_row(scope)
-        if not pending("heat_index_history"):
+        if not pending("heat_index_method"):
             notes.append(f"Heat Index history is empty for {label} (recorded from the first Risk Orchestrator Scan after the history began), so its change is null")
         latest = None if current is None else point(current, iso_from_stored_utc(current["last_updated"])[:10])
         return {"scope": scope, "label": label, "start": None, "latest": latest, "phi_change": None}
@@ -316,7 +316,8 @@ def _heat_entry(label: str, scope: str, entry: Optional[dict], window: _Window, 
 def _heat_index(window: _Window, missing: list) -> dict:
     scopes = heat_index_scopes()
     if not scopes:
-        missing.append("Portfolio Heat Index has not been computed yet")
+        if not pending("heat_index_method"):
+            missing.append("Portfolio Heat Index has not been computed yet")
         return dated_part(None, {"scopes": []}, as_of=None, ages=False)
     series = history_window("portfolio_heat_index_history", window.since)
     with_history = {s: series[s] for s, _ in scopes if s in series}
@@ -449,7 +450,7 @@ _PARTS: dict[str, Callable] = {
     "heat_index": _heat_index, "regime": _regime, "watchlist_and_targets": _change_log, "transactions": _transactions,
     "account_values": _account_values, "news": _news,
 }
-_PART_FEATURES = {"heat_index": "heat_index_history", "buy_recommendation_flips": "buy_recommendation_history"}
+_PART_FEATURES = {"heat_index": "heat_index_method", "buy_recommendation_flips": "buy_recommendation_history"}
 _SNAPSHOT_PARTS = ("signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "account_values")
 
 

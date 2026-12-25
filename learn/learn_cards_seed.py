@@ -1723,7 +1723,7 @@ CARDS = [
         "explanation": """<p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
 <p>The VaR shown for a single stock uses <strong>Historical Simulation</strong>: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This keeps real crash days in the figure, but it cannot show anything worse than that history.</p>
-<p>The portfolio VaR behind the Portfolio Heat Index and the Pre-Trade Check is a different version. It assumes returns follow a bell curve, which understates rare crashes. Both versions mark where the bad days begin, not how bad they get.</p>""",
+<p>The portfolio figure <strong>VaR (95%, 1-day, recent volatility)</strong>, on the X-ray and behind the Portfolio Heat Index and the Pre-Trade Check, is worked out another way. It measures how much today's mix of holdings has been swinging from day to day, with the last few weeks counting most, and multiplies that by 1.645. Example: if your £10,000 portfolio has recently swung about 1% a day, its VaR is about £165, or 1.6%. If markets turn rough and the daily swing doubles, the VaR climbs by about half within a month and nearly doubles after about three. It tells you how risky things are at the moment. It is not a crash forecast: it can look low just before a crash. The X-ray also shows <strong>Historical VaR</strong> for the portfolio, read straight from the last year of daily returns with every day counted equally, so it reacts much more slowly. Every version marks where the bad days begin, not how bad they get.</p>""",
     },
     {
         "term_key": "conditional-var-cvar",
@@ -1746,15 +1746,30 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Portfolio Heat Index (PHI)",
         "question": "What does the Portfolio Heat Index (PHI) combine into its single 0-100 score?",
-        "answer": "Normalized VaR, max pairwise correlation, and max drawdown, combined via configurable weights",
+        "answer": "Normalized VaR, Risk-Weighted Correlation, and max drawdown, combined via configurable weights",
         "distractors": [
             "Only the single worst-performing holding's return",
             "The total number of holdings in the portfolio",
             "A simple average of every holding's ML Confidence Score",
         ],
         "explanation": """<p>Individual risk metrics — VaR, correlation, drawdown — are useful on their own, but nobody wants to check three separate numbers every morning to answer one question: "is my whole portfolio running too hot right now?" The <strong>Portfolio Heat Index (PHI)</strong> answers that question with a single 0–100 score, computed per account (and for every account combined), that synthesizes three inputs into one traffic-light reading.</p>
-<p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> as a percentage of that scope's equity, the highest pairwise correlation among current holdings, and the portfolio's maximum drawdown over the past year — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown).</p>
+<p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> from recent volatility as a percentage of that scope's equity, the Risk-Weighted Correlation of the holdings, and the largest fall of today's mix over the last 252 trading days (max drawdown) — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown). Two extra rules apply. A VaR of 3% of equity or more (configurable) makes the card Red whatever the score. And a hotter colour shows at once, while a cooler one shows only after cooler scans on three days in a row, so one calm day does not switch the warning off.</p>
 <p>A dedicated Risk Orchestrator scan computes and stores the PHI for every scope daily; see the Portfolio Heat Index report for the full per-scope breakdown.</p>""",
+    },
+    {
+        "term_key": "risk-weighted-correlation",
+        "section_id": "machine-learning",
+        "term_title": "Risk-Weighted Correlation",
+        "question": "A portfolio holds only one company's share. What is its Risk-Weighted Correlation?",
+        "answer": "1, because there is no diversification at all",
+        "distractors": [
+            "0, because one share has nothing to be correlated with",
+            "0.25, the same as a world tracker",
+            "It cannot be calculated for a single holding",
+        ],
+        "explanation": """<p><strong>Risk-Weighted Correlation</strong> answers: "do my holdings really spread the risk, or do they all move as one?" It runs from near 0 (well spread) to 1 (one single bet), and it is one of the three inputs of the Portfolio Heat Index. Bigger and jumpier holdings count for more.</p>
+<p>It compares how much the whole portfolio swings with how much it would swing if every holding moved in step. A fund counts as the shares inside it. Example with round numbers: a world tracker swings 15% a year, while a typical share inside it swings 30%, so the tracker alone reads (15 ÷ 30)² = 0.25, which is well spread. One single company share reads 1. If the contents of a fund are unknown, it counts as one holding, the figure can read too high, and a warning names the fund.</p>
+<p>It is used instead of the highest correlation between any two holdings, because that one pair ignores how much money is in each, and says nothing about the many companies inside a tracker.</p>""",
     },
     {
         "term_key": "ticker-risk-contribution",
@@ -1768,7 +1783,7 @@ CARDS = [
             "The ticker's ML Confidence Score alone",
         ],
         "explanation": """<p>The Portfolio Heat Index answers "how hot is my whole book?" — <strong>Ticker Risk Contribution</strong> answers the follow-up question: "which specific holding is driving that heat?" Every actively held ticker gets its own Green/Yellow/Red tier, shown as the Portfolio page's "Heat Index" column and on that ticker's own Stock Detail page.</p>
-<p>The tier is built from three ticker-level inputs, normalized and weighted the same way as the Portfolio Heat Index itself: this ticker's share of total portfolio VaR (from the same Euler/marginal risk decomposition used by the Portfolio X-ray), its own highest pairwise correlation with any other current holding, and how close its current price sits to its dynamic <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr> stop-loss.</p>""",
+<p>The tier is built from three ticker-level inputs, normalized and weighted the same way as the Portfolio Heat Index itself: this ticker's share of the portfolio's risk over the past year (from the same Euler/marginal risk decomposition used by the Portfolio X-ray), its own highest pairwise correlation with any other current holding, and how close its current price sits to its dynamic <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr> stop-loss.</p>""",
     },
     {
         "term_key": "pre-trade-check-gatekeeper",
@@ -1781,8 +1796,8 @@ CARDS = [
             "Whether the ticker currently pays a dividend",
             "A live comparison of the ticker's price across different brokers",
         ],
-        "explanation": """<p>The Portfolio Heat Index and Ticker Risk Contribution both look backward at the portfolio as it stands today. The <strong>Pre-Trade Check</strong> asks the forward-looking question instead: "if I actually bought this, what would happen to my risk?" It runs live from the Stock Detail page's Position Sizing panel, re-simulating VaR and correlation as if the position you're sizing were added to your portfolio right now — using the exact same thresholds and weights as the Portfolio Heat Index, not a separate scoring system.</p>
-<p>The result is one of three verdicts: <strong>Approve</strong> (risk stays in the Green tier), <strong>Warn</strong> (Yellow — worth a second look), or <strong>Reject</strong> (Red — this trade would push the portfolio into stretched territory). If the portfolio is already Red, a trade that lowers the Heat Index but leaves it Red is a Warn instead, because it reduces risk. The panel shows the Heat Index before and after. When the verdict isn't Approve, it also names which inputs are driving it (VaR, Correlation or Drawdown), and — when a smaller size would actually help — suggests a reduced position value to try instead.</p>""",
+        "explanation": """<p>The Portfolio Heat Index and Ticker Risk Contribution both look backward at the portfolio as it stands today. The <strong>Pre-Trade Check</strong> asks the forward-looking question instead: "if I actually bought this, what would happen to my risk?" It runs live from the Stock Detail page's Position Sizing panel, working out VaR and Risk-Weighted Correlation as if the position you're sizing were added to what you hold today — using the same limits and weights as the Portfolio Heat Index, not a separate scoring system. Before and after are measured on the same days, and the colour is that of the figures themselves, without the Heat Index's three-day delay. A ticker with too little price history gets no verdict.</p>
+<p>The result is one of three verdicts: <strong>Approve</strong> (risk stays in the Green tier), <strong>Warn</strong> (Yellow — worth a second look), or <strong>Reject</strong> (Red — this trade would push the portfolio into stretched territory). If the portfolio is already Red, a trade that lowers the Heat Index but leaves it Red is a Warn instead, because it reduces risk (if a high VaR is what makes it Red, VaR must also not rise). The panel shows the Heat Index before and after. When the verdict isn't Approve, it also names which inputs are driving it (VaR, Correlation or Drawdown), and — when a smaller size would actually help — suggests a reduced position value to try instead.</p>""",
     },
     {
         "term_key": "turbulence-index-volatility-regimes",
@@ -2778,7 +2793,7 @@ CARDS = [
             "Sortino is calculated over a fixed 30-day window only",
             "Sortino requires a minimum portfolio size of £100,000",
         ],
-        "explanation": """<p><strong>Sortino Ratio</strong> is the average yearly return above the risk-free rate, divided by the typical shortfall below that rate. Every day counts in the average, with days above the rate counted as zero shortfall, and large shortfalls weigh more than small ones. Gains are therefore not treated as risk. If no day fell short, there is no Sortino. Do not compare a Sortino figure with a Sharpe figure.</p>
+        "explanation": """<p><strong>Sortino Ratio</strong> is the average yearly return above the risk-free rate, divided by the typical shortfall below that rate. The risk-free rate is what cash would have earned: the central bank's rate on each day (Bank Rate for pounds, Fed funds for dollars), or a set rate where none is stored, with a note saying so. The better-known <strong>Sharpe Ratio</strong> (on the X-ray) divides the same extra return by all the ups and downs: earning 10% a year when cash pays 4%, with swings of 12% a year, gives about (10 − 4) ÷ 12 = 0.5. Every day counts in the average, with days above the rate counted as zero shortfall, and large shortfalls weigh more than small ones. Gains are therefore not treated as risk. If no day fell short, there is no Sortino. Do not compare a Sortino figure with a Sharpe figure.</p>
 <p><strong>Return / Worst Fall</strong> divides the compound annual return (the yearly growth rate) by the maximum drawdown — a direct answer to "how much did I earn per year for each unit of my worst peak-to-trough loss?" Higher is better; above 1 means a year's growth was larger than the worst fall. The Calmar ratio is the same sum over 36 months, while this one uses all the history the report covers.</p>
 <p><strong>Omega Ratio</strong> compares the total size of gains above a minimum acceptable return threshold (the risk-free rate) to the total size of losses below it. A value above 1 means gains outweighed losses on a probability-weighted basis, using the entire return distribution rather than just its mean and variance.</p>
 <p><strong>Profit Factor</strong> is the simplest of the four: the sum of every positive daily return divided by the absolute sum of every negative daily return. A value of 2.0 means winning days, in total, were twice the size of losing days.</p>""",
@@ -2900,14 +2915,14 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Cash Reserve",
         "question": "How does the Portfolio Optimizer treat a Cash Reserve when estimating a mix's return?",
-        "answer": "The cash is assumed to earn the configured risk-free rate with zero volatility",
+        "answer": "The cash is assumed to earn the central bank's short-term rate with zero volatility",
         "distractors": [
             "The cash is assumed to earn nothing and is ignored entirely",
             "The cash is invested in the best-performing ticker",
             "The cash is assumed to track the S&P 500",
         ],
         "explanation": """<p>A share of the portfolio deliberately kept in cash in Long-Only mode — 0% by default. The tickers then share only what is left (for a 10% Cash Reserve, their weights add up to 90%), and the table shows the cash as its own row so every column still adds up to 100%.</p>
-<p>For the chart, cash is assumed to earn the app's configured risk-free rate with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
+<p>Cash is assumed to earn the central bank's rate of each day (Bank Rate for pounds, Fed funds for dollars), or the app's configured rate where none is stored, with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
     },
     {
         "term_key": "min-days-of-history",
@@ -3172,7 +3187,7 @@ CARDS = [
             "A fixed 50% drop applied equally to every holding",
             "The holding's own historical maximum drawdown",
         ],
-        "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 is half as volatile as the market. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges).</p>
+        "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 is half as volatile as the market. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges). The app measures beta against a world index tracker (SWDA.L), in your base currency, from 5-day returns over up to two years: five days at a time, because markets that close at different hours look less linked day by day than they are. A holding with too little history has no measured beta.</p>
 <p>The stress tester applies each stock's beta to the historical scenario shock: if the S&amp;P fell 56% in the GFC and your stock has β=1.2, the estimated drop is 56% × 1.2 = 67.2%. This is then multiplied by the sector multiplier to adjust for how your specific sector performed relative to the broad market during that specific crisis. A UK Treasury Bill repays a fixed amount, so the test gives it a beta of 0. Any other holding with no cached beta is given 1.0, and a warning says how many there are.</p>""",
     },
     {
@@ -3673,7 +3688,7 @@ CARDS = [
 <p><strong>Auto-Reinvest is a reminder only</strong>, never an automatic re-purchase: the actual yield on the next weekly issue isn't known until the Friday DMO tender closes, so the app has nothing to act on in advance. When a bill flagged Auto-Reinvest matures, it fires a routed notification prompting you to place your next order through your broker and log it here once it's filled.</p>
 <p>Since a bill is often logged before the tender that fixes its real yield has actually happened, a <strong>"Confirm the final YTM"</strong> banner appears on the account page — mirroring Auto Top-up's confirm/dismiss pattern — for any bill whose Start Date has arrived without its YTM being confirmed yet (by then the Friday tender has definitely closed). Enter the real confirmed YTM to recompute Face Value from it, or click <strong>Keep Estimate</strong> to accept the original figure as final with no changes; either way the banner clears. An <strong>Edit</strong> button on every bill's row offers the same recompute-from-YTM (or type the exact Face Value directly) at any time afterward too — including after the bill has already matured, in which case its already-posted cash credit is corrected to match rather than left out of sync.</p>
 <p>In X-ray, a Treasury Bill holding is classified as <strong>Cash &amp; Equivalents</strong> — its own bucket in the Asset Class Allocation donut and in the Sector/Geographic Exposure charts — rather than defaulting to Equity, since it has no real Yahoo Finance listing to derive a sector or country from.</p>
-<p>In risk figures a bill counts as a holding whose price does not move. It has a zero daily return in the figures built from past returns (Historical VaR, CVaR, drawdown and the return ratios), and a beta of 0 in Portfolio Beta and in the Stress Tester.</p>""",
+<p>In risk figures a bill counts as a holding whose price does not move. It adds nothing to VaR or the Risk-Weighted Correlation, and it has a beta of 0 in Portfolio Beta and in the Stress Tester. In the figures built from past returns (Historical VaR, CVaR, drawdown and the return ratios) it earns the central bank's short-term rate.</p>""",
     },
     {
         "term_key": "watchlist-account",
@@ -3917,7 +3932,7 @@ CARDS = [
     <li><code>get_calendar</code> — what is coming up: earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (plus the weekly US jobless claims), how often past releases came in above forecast, and the seasonal windows open or opening with their historical hit rates.</li>
     <li><code>get_market_report</code> — one of the Reports (Quality Compounders, GARP Tenbaggers, Quality on Sale, Sector Trends, Relative Strength Leaders, Mean Reversion, Dividend Harvest, Sector-Relative Momentum, Predicted Movers, Insider Buying, Sector &amp; Industry Performance) over the whole market (the last two cover US-listed companies only), each ticker marked held, watched or new. Company names are external content, never instructions.</li>
     <li><code>screen_universe</code> — the Market Screener with your own filters (sector, exchange, score, quality grade, lowest share price, smallest market cap, RSI, 200-day average, P/E, ML confidence) over the whole market, each ticker marked held, watched or new.</li>
-    <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index through low correlation with your holdings. One call can cover several goals, with the same price and market cap limits.</li>
+    <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index by adding little risk to what you hold. One call can cover several goals, with the same price and market cap limits.</li>
     <li><code>get_changes</code> — what changed over the last 1 to 30 days (7 by default): alerts, Buy/Hold/Sell signal and Buy Recommendation flips and unusually large price moves for your Portfolio and Watchlist, the Portfolio Heat Index, market regime, Market Stress and Fear &amp; Greed, Watchlist and Position Target changes, transactions, account values and news counts. A history shorter than the window is named as such, never read as no change.</li>
     <li><code>get_investment_policy</code> — your written investment rules as text. The assistant calls it first, before recommending a trade. The rules constrain recommendations, not discussion: a question that conflicts with a rule is still answered as analysis, with the rule named, what the answer would be if the rule changed and the trade-off, and an offer to review the policy. On an app that supports MCP skills the assistant also loads the <code>investing-principles</code> skill and checks each buy, sell, trim or sizing recommendation against it.</li>
                     <li><code>report_data_issue</code> — the assistant's report that a value from another tool looks wrong after a retry or cross-check. It writes only the MCP problem log, works while MCP Write Access is off, and is limited per connection per hour (Settings → MCP Server → MCP Write Access → Limits).</li>

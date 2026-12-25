@@ -42,17 +42,19 @@ def _run(holdings=None, **overrides):
 
 
 def _seed_risk(vols, matrix=None, tickers=None):
+    """`matrix` is the daily one the simulation reads; the stored 5-day matrix differs so reading it would show."""
     conn = get_connection()
     conn.execute("DELETE FROM xray_risk_cache")
     conn.execute("DELETE FROM xray_correlation_matrix")
     conn.executemany(
-        "INSERT INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol) VALUES (?, ?, '2026-06-03', 1.0, ?)",
+        "INSERT INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol, base_currency) VALUES (?, ?, '2026-06-03', 1.0, ?, 'GBP')",
         [(t, BENCHMARK_SYMBOL, v) for t, v in vols.items()],
     )
     if matrix is not None:
         conn.execute(
-            "INSERT INTO xray_correlation_matrix (benchmark, last_updated, tickers_json, matrix_json) VALUES (?, '2026-06-03', ?, ?)",
-            (BENCHMARK_SYMBOL, json.dumps(tickers or list(vols)), json.dumps(matrix)),
+            "INSERT INTO xray_correlation_matrix (benchmark, last_updated, tickers_json, matrix_json, daily_matrix_json, base_currency) "
+            "VALUES (?, '2026-06-03', ?, ?, ?, 'GBP')",
+            (BENCHMARK_SYMBOL, json.dumps(tickers or list(vols)), json.dumps(np.eye(len(matrix)).tolist()), json.dumps(matrix)),
         )
     conn.commit()
     conn.close()

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from constants import MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_TEXT_MAX_CHARS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
+from constants import HEAT_INDEX_METHOD_VERSION, MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_TEXT_MAX_CHARS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS
 from db.change_history import record_change
 from db.database import add_transaction, create_account, get_connection, upsert_value_snapshot
 from db.helpers import parse_utc_epoch
@@ -58,19 +58,19 @@ def buy_rec(ticker, offset, recommended, direction=None, rr=None):
     )
 
 
-def heat_history(scope, offset, phi, tier="GREEN", var_tier="GREEN"):
+def heat_history(scope, offset, phi, tier="GREEN", var_tier="GREEN", method=HEAT_INDEX_METHOD_VERSION):
     sql(
-        "INSERT INTO portfolio_heat_index_history (scope, snapshot_date, phi_score, tier, var_tier, correlation_tier, drawdown_tier, recorded_at) "
-        "VALUES (?, ?, ?, ?, ?, 'GREEN', 'GREEN', ?)",
-        (scope, day(offset), phi, tier, var_tier, stamp(offset)),
+        "INSERT INTO portfolio_heat_index_history (scope, snapshot_date, phi_score, tier, var_tier, correlation_tier, drawdown_tier, method_version, recorded_at) "
+        "VALUES (?, ?, ?, ?, ?, 'GREEN', 'GREEN', ?, ?)",
+        (scope, day(offset), phi, tier, var_tier, method, stamp(offset)),
     )
 
 
-def heat_now(scope, label, phi, tier):
+def heat_now(scope, label, phi, tier, method=HEAT_INDEX_METHOD_VERSION):
     sql(
-        "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_tier, correlation_tier, drawdown_tier, last_updated) "
-        "VALUES (?, ?, ?, ?, 'GREEN', 'GREEN', 'GREEN', ?)",
-        (scope, label, phi, tier, stamp(0)),
+        "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_tier, correlation_tier, drawdown_tier, method_version, last_updated) "
+        "VALUES (?, ?, ?, ?, 'GREEN', 'GREEN', 'GREEN', ?, ?)",
+        (scope, label, phi, tier, method, stamp(0)),
     )
 
 
@@ -561,6 +561,23 @@ class TestHeatIndex:
         assert answer["data"]["heat_index"]["scopes"][0]["phi_change"] is None
         assert any("unavailable at the start or now for All Accounts" in line for line in answer["missing"])
 
+    @pytest.mark.parametrize("older", [None, HEAT_INDEX_METHOD_VERSION - 1])
+    def test_history_of_an_older_method_is_never_compared(self, mcp_client, book, older):
+        heat_now("all", "All Accounts", 62.0, "YELLOW")
+        heat_history("all", 8, 90.0, "RED", method=older)
+        heat_history("all", 3, 50.0)
+        heat_history("all", 0, 62.0, "YELLOW")
+        entry = part(mcp_client, "heat_index")["scopes"][0]
+        assert (entry["start"]["date"], entry["start"]["phi_score"], entry["phi_change"]) == (day(3), 50.0, 12.0)
+
+    def test_with_only_older_history_the_change_is_null(self, mcp_client, book):
+        heat_now("all", "All Accounts", 62.0, "YELLOW")
+        heat_now("acct:1", "Older only", 30.0, "GREEN", method=None)
+        heat_history("all", 8, 90.0, "RED", method=None)
+        scopes = part(mcp_client, "heat_index")["scopes"]
+        assert [s["scope"] for s in scopes] == ["all"]
+        assert scopes[0]["start"] is None and scopes[0]["phi_change"] is None and scopes[0]["latest"]["phi_score"] == 62.0
+
 
 class TestRegime:
     def _seed(self):
@@ -849,7 +866,7 @@ class TestReadOnly:
 
 
 class TestNewHistoriesArePendingFeatures:
-    MARKS = ("feature_live:heat_index_history", "feature_live:buy_recommendation_history")
+    MARKS = ("feature_live:heat_index_method", "feature_live:buy_recommendation_history")
 
     @pytest.fixture(autouse=True)
     def _live_since_now(self, monkeypatch):
@@ -868,7 +885,7 @@ class TestNewHistoriesArePendingFeatures:
         with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
             answer = changes(mcp_client)
         pending = {entry["feature"] for entry in answer["pending_features"]}
-        assert {"Heat Index history", "Buy Recommendation history"} <= pending
+        assert {"Heat Index by recent volatility", "Buy Recommendation history"} <= pending
         assert not any("Heat Index history" in line or "Buy Recommendation" in line for line in answer["missing"])
         assert answer["data"]["buy_recommendation_flips"]["notes"] == []
         assert not any("Heat Index history is empty" in line for line in (answer["data"]["heat_index"] or {}).get("notes", []))
@@ -876,5 +893,13 @@ class TestNewHistoriesArePendingFeatures:
     def test_a_part_left_out_lists_no_pending_feature(self, mcp_client):
         with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
             pending = {entry["feature"] for entry in changes(mcp_client, sections=["heat_index"])["pending_features"]}
-        assert "Heat Index history" in pending and "Buy Recommendation history" not in pending
+        assert "Heat Index by recent volatility" in pending and "Buy Recommendation history" not in pending
 
+
+    def test_rows_of_an_older_method_are_pending_not_reported_as_never_computed(self, mcp_client):
+        with emptied_tables("portfolio_heat_index", "portfolio_heat_index_history"):
+            heat_now("all", "All Accounts", 90.0, "RED", method=None)
+            answer = changes(mcp_client, sections=["heat_index"])
+        assert answer["data"]["heat_index"]["scopes"] == []
+        assert not any("Heat Index" in line for line in answer["missing"])
+        assert "Heat Index by recent volatility" in {entry["feature"] for entry in answer["pending_features"]}

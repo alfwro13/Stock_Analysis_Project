@@ -11,6 +11,7 @@ from config import load_config
 from db.helpers import get_profile_names
 from db.account_store import get_watchlist_tickers
 from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
+from helpers.short_rate_helpers import short_rates_on
 from utils import normalize_currency_bucket
 from risk.xray_engine import (
     fetch_close_returns_from_parquet,
@@ -312,8 +313,8 @@ def long_only_allocations(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float
     return {"w_mv": w_mv, "w_ms": w_ms, "warnings": warnings}
 
 
-def _growth_series(returns_df: pd.DataFrame, mixes: List[Tuple[str, str, np.ndarray]], rf: float) -> Dict:
-    daily_cash = rf / TRADING_DAYS
+def _growth_series(returns_df: pd.DataFrame, mixes: List[Tuple[str, str, np.ndarray]], short_rates: pd.Series) -> Dict:
+    daily_cash = short_rates.to_numpy() / TRADING_DAYS
     series = []
     for key, label, weights in mixes:
         daily = returns_df.to_numpy() @ weights + max(0.0, 1.0 - float(weights.sum())) * daily_cash
@@ -424,7 +425,10 @@ def optimize_portfolio(
     mu = returns_df.mean(axis=0).to_numpy() * TRADING_DAYS
     cov = returns_df.cov().to_numpy() * TRADING_DAYS
     app_config = load_config()
-    rf = float(app_config.get("RISK_FREE_RATE", 0.045))
+    short_rates, rate_note = short_rates_on(returns_df.index)
+    rf = float(short_rates.mean())
+    if rate_note and budget < 1.0:
+        data_warnings.append(rate_note)
     config_base_currency = app_config.get("BASE_CURRENCY", "GBP")
     cash_return = (1.0 - budget) * rf
 
@@ -519,7 +523,7 @@ def optimize_portfolio(
         "base_currency": config_base_currency,
         "risk_free_rate": rf,
         "efficient_frontier": frontier,
-        "growth": _growth_series(returns_df, mixes, rf),
+        "growth": _growth_series(returns_df, mixes, short_rates),
         "estimation_window": estimation_window,
         "data_warnings": data_warnings,
     }

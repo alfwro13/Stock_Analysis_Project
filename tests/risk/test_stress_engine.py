@@ -35,7 +35,7 @@ def _seed_beta(ticker: str, beta: float) -> None:
     try:
         conn.execute(
             "INSERT OR REPLACE INTO xray_risk_cache "
-            "(ticker, benchmark, last_updated, beta, annualized_vol) VALUES (?, 'SPY', '2026-01-01', ?, 0.2)",
+            "(ticker, benchmark, last_updated, beta, annualized_vol, base_currency) VALUES (?, 'SPY', '2026-01-01', ?, 0.2, 'GBP')",
             (ticker, beta),
         )
         conn.commit()

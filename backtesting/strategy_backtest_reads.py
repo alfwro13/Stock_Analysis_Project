@@ -16,6 +16,7 @@ from backtesting.strategy_backtest_runs import (
     get_run_row,
     run_dir,
 )
+from helpers.short_rate_helpers import short_rates_on
 from risk.xray_engine import MIN_ANNUALISED_RETURNS, native_max_drawdown
 from utils import sanitize_floats
 
@@ -84,6 +85,7 @@ def get_run(run_id: str) -> Dict:
     transactions = pd.read_parquet(directory / "transactions.parquet")
     if "strategy" not in transactions.columns:
         transactions = pd.DataFrame(columns=["strategy"])
+    short_rates, rate_note = short_rates_on(equity.index, basket["currency"], config["risk_free_rate"])
     strategies = []
     for sid in config["strategies"]:
         item = summary["strategies"][sid]
@@ -91,13 +93,13 @@ def get_run(run_id: str) -> Dict:
         if item["available"]:
             own = transactions[transactions["strategy"] == sid]
             entry.update({
-                "summary": {**item["summary"], **sanitize_floats(series_metrics(equity[sid], config["risk_free_rate"]))}, "equity": _series(equity, sid, 2), "drawdown": _drawdown(equity[sid]),
+                "summary": {**item["summary"], **sanitize_floats(series_metrics(equity[sid], short_rates))}, "equity": _series(equity, sid, 2), "drawdown": _drawdown(equity[sid]),
                 "cash_fraction": _series(equity, f"{sid}|cash", 4), "decisions": decisions.get(sid, []),
                 "transactions": own.drop(columns="strategy").head(MAX_TRANSACTIONS_PER_STRATEGY).to_dict("records"),
                 "transactions_total": int(len(own)),
             })
         strategies.append(entry)
-    warnings = summary["warnings"]
+    warnings = summary["warnings"] + ([rate_note] if rate_note else [])
     if summary["period"]["sessions"] <= MIN_ANNUALISED_RETURNS:
         warnings = warnings + [
             f"The tested period is only {summary['period']['sessions']} sessions, less than a year. CAGR, Sharpe, Sortino and Return / Worst Fall "
@@ -106,7 +108,7 @@ def get_run(run_id: str) -> Dict:
     benchmark = None
     if summary["benchmark"] is not None:
         benchmark = {
-            "label": config["benchmark"], "summary": sanitize_floats(series_metrics(equity["benchmark"], config["risk_free_rate"])),
+            "label": config["benchmark"], "summary": sanitize_floats(series_metrics(equity["benchmark"], short_rates)),
             "equity": _series(equity, "benchmark", 2), "drawdown": _drawdown(equity["benchmark"]),
         }
     payload["result"] = {

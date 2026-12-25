@@ -7,7 +7,7 @@ import pytest
 from ops import maintenance_engine
 from quant import score_analysis
 from accounts import accounts_engine, portfolio_metrics_engine
-from constants import CHANGE_HISTORY_RETENTION_DAYS
+from constants import CHANGE_HISTORY_RETENTION_DAYS, HEAT_INDEX_METHOD_VERSION
 from db import account_store, change_history, schema as db_schema
 from db.database import get_connection
 from risk.risk_orchestrator_engine import persist_heat_index
@@ -36,7 +36,7 @@ def changes(ticker=TICKER):
 def heat(scope="zz:all", phi=42.5, tier="YELLOW", **extra):
     return {
         "scope": scope, "scope_label": scope, "phi_score": phi, "tier": tier, "var_pct_of_equity": 2.1, "var_tier": "YELLOW",
-        "max_correlation": 0.6, "correlation_tier": "YELLOW", "drawdown_pct": 3.0, "drawdown_tier": "GREEN", "breakdown_json": "[]", **extra,
+        "max_correlation": 0.6, "weighted_correlation": 0.55, "raw_tier": "GREEN", "fund_contents_unknown": None, "correlation_tier": "YELLOW", "drawdown_pct": 3.0, "drawdown_tier": "GREEN", "breakdown_json": "[]", **extra,
     }
 
 
@@ -46,6 +46,7 @@ class TestHeatIndexHistory:
         [row] = rows("SELECT * FROM portfolio_heat_index_history WHERE scope = 'zz:all'")
         assert row["snapshot_date"] == change_history_date()
         assert (row["phi_score"], row["tier"], row["var_pct_of_equity"], row["max_correlation"], row["drawdown_tier"]) == (42.5, "YELLOW", 2.1, 0.6, "GREEN")
+        assert (row["weighted_correlation"], row["raw_tier"], row["method_version"]) == (0.55, "GREEN", HEAT_INDEX_METHOD_VERSION)
         assert rows("SELECT phi_score FROM portfolio_heat_index WHERE scope = 'zz:all'") == [{"phi_score": 42.5}]
 
     def test_the_last_run_of_a_day_wins_and_each_scope_has_one_row(self):

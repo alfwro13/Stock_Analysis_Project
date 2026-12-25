@@ -4,6 +4,7 @@ import logging
 from typing import Dict, Any, Optional
 
 from config import HISTORICAL_DIR, INTRADAY_DIR, load_config
+from constants import HEAT_INDEX_METHOD_VERSION
 from db.database import get_connection
 from db.helpers import report_quant_fresh_since
 from risk.position_sizing import get_position_sizing_config
@@ -234,12 +235,12 @@ def calculate_pnl(
 
 
 def get_portfolio_heat_row(scope: str = "all") -> Optional[dict]:
-    """Latest Portfolio Heat Index row for `scope`, with its breakdown parsed from JSON."""
+    """Latest Portfolio Heat Index row for `scope`, with its breakdown parsed from JSON; None while the only row comes from an earlier method."""
     conn = None
     try:
         conn = get_connection()
         row = conn.execute(
-            "SELECT * FROM portfolio_heat_index WHERE scope = ?", (scope,)
+            "SELECT * FROM portfolio_heat_index WHERE scope = ? AND method_version = ?", (scope, HEAT_INDEX_METHOD_VERSION)
         ).fetchone()
         if not row:
             return None

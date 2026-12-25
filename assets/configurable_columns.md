@@ -71,7 +71,7 @@ added anywhere in the app, not an optional nice-to-have.
 Five columns that need their own JOIN:
 
 - `xray_beta` / `xray_annualized_vol` — from `xray_risk_cache`, joined on
-  `(ticker, benchmark)` where `benchmark` is pinned to the fixed
+  `(ticker, benchmark)` and on `base_currency`, where `benchmark` is pinned to the fixed
   `risk.xray_engine.BENCHMARK_SYMBOL` constant (`"SWDA.L"`) — passed as a bound SQL
   parameter, never hardcoded inline, so the query stays correct if that constant
   ever changes. Refreshed by the always-on nightly X-ray job (Mon–Fri 23:05 by default).
