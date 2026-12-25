@@ -271,7 +271,7 @@
                         </div>
                         <div class="divider-line"></div>
                         <div class="data-row">
-                            <span class="data-label"><abbr title="1-day 95% Value at Risk (historical simulation). Expected max % loss in a single day with 95% confidence.">VaR (95%):</abbr></span>
+                            <span class="data-label"><abbr title="1-day 95% Value at Risk (historical simulation). The one-day percentage loss exceeded on only the worst 5% of days; a bad day can lose much more.">VaR (95%):</abbr></span>
                             <span class="data-value">
                                 {% if quant.var_95 is not none %}
                                     {% set var_class = 'metric-poor' if quant.var_95 > 0.05 else 'metric-neutral' %}

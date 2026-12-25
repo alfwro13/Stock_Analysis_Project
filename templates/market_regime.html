@@ -154,7 +154,7 @@
                                 <h4 class="text-primary hmm-state-label">&#9881; Model Details</h4>
                                 <p class="mb-0 small text-muted lh-base">
                                     <strong>Algorithm:</strong> <code>GaussianHMM</code> (hmmlearn, full covariance).<br>
-                                    <strong>Features:</strong> SPY daily log-return + 20-day EWMA annualised vol (&#955;=0.94).<br>
+                                    <strong>Features:</strong> SPY daily log-return + EWMA annualised vol (&#955;=0.94).<br>
                                     <strong>Training:</strong> 5-year rolling window, refitted daily. State labels assigned by mean vol ascending so ordering is stable across retrains.<br>
                                     <strong>Caveat:</strong> HMM states are statistical constructs — treat them as a probabilistic context layer, not a trading signal.
                                 </p>
