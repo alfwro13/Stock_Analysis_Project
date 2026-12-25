@@ -16,7 +16,7 @@ from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs, repaired_dates
 from utils import contained_ticker_path, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
-from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
+from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 import time_engine
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ STORED_PREFIX_RATIO_RANGE = (0.9, 1.1)
 # yfinance's repair rebuilds a day Yahoo left out from hourly bars, which misses the closing auction and can miss hours; a stored bar further than this from it is kept only when it fits the days around it at least as well.
 REBUILT_BAR_TOLERANCE = 0.05
 MAX_REBUILT_RUN = 5
+MAX_UNUSABLE_BARS = 3
 _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 
 _session_lookup_failed: Dict[str, float] = {}
@@ -118,6 +119,29 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     return fixed
 
 
+def _without_bars(df: pd.DataFrame, keep: np.ndarray) -> pd.DataFrame:
+    kept = df[keep].copy()
+    if DAILY_DIVIDEND_COLUMN in df.columns:
+        # A dividend booked on a dropped day moves to the next bar, or pending_dividend_adjustment() would apply it a second time.
+        for i in np.flatnonzero(~keep[:-1]):
+            paid = df[DAILY_DIVIDEND_COLUMN].iloc[i]
+            if paid > 0:
+                kept.loc[df.index[i + 1], DAILY_DIVIDEND_COLUMN] = paid
+    return kept
+
+
+def drop_unusable_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Drops up to MAX_UNUSABLE_BARS single bars with an impossible price (unusable_price_rows()); more of them, or two in a row, make the whole answer untrustworthy, so nothing is returned and the caller keeps the stored file."""
+    bad = unusable_price_rows(ticker, df)
+    if not bad.any():
+        return df
+    if bad.sum() > MAX_UNUSABLE_BARS or (bad[1:] & bad[:-1]).any():
+        logger.error("Yahoo's daily bars of %s hold %s prices of 0 or less; the answer is not stored.", ticker, int(bad.sum()))
+        return df.iloc[:0]
+    logger.warning("Dropped %s daily bar(s) of %s with a price of 0 or less.", int(bad.sum()), ticker)
+    return _without_bars(df, ~bad)
+
+
 def drop_off_scale_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     """Yahoo sends some London days as one flat bar in another currency's scale. An untraded one 15% or more away from the last good close is dropped when the next bar is back within OFF_SCALE_RETURN_RATIO; one with volume needs OFF_SCALE_TRADED_BAR_RATIO and the next traded bar back there too, because a real trade can sit between stale untraded quotes. A newest bar, or a traded one with no trade after it yet, is held back until one confirms it, except a trade that follows an untraded bar, which trim_listing_break() needs to see; a level that lasts is kept."""
     if not ticker.endswith(".L") or len(df) < 2 or not set(DAILY_BAR_COLUMNS) <= set(df.columns):
@@ -145,14 +169,7 @@ def drop_off_scale_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     if keep.all():
         return df
     logger.info("Dropped %s off-scale daily bar(s) for %s: %s.", int((~keep).sum()), ticker, ", ".join(str(d.date()) for d in df.index[~keep]))
-    kept = df[keep].copy()
-    if DAILY_DIVIDEND_COLUMN in df.columns:
-        # A dividend booked on a dropped day moves to the next bar, or pending_dividend_adjustment() would apply it a second time.
-        for i in np.flatnonzero(~keep[:-1]):
-            paid = df[DAILY_DIVIDEND_COLUMN].iloc[i]
-            if paid > 0:
-                kept.loc[df.index[i + 1], DAILY_DIVIDEND_COLUMN] = paid
-    return kept
+    return _without_bars(df, keep)
 
 
 def stored_cut(ticker: str) -> Optional[pd.Timestamp]:
@@ -218,7 +235,7 @@ def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.Da
         if col in df.columns:
             mask = (df[col] == 0) & (df["Close"] > 0)
             df.loc[mask, col] = df.loc[mask, "Close"]
-    df = clean_bars(ticker, after_cut(df, stored_cut(ticker)))
+    df = clean_bars(ticker, drop_unusable_bars(ticker, after_cut(df, stored_cut(ticker))))
     _learn_reported_session(ticker)
     session = reported_session(ticker)
     if session is not None:
@@ -313,7 +330,7 @@ def _own_recent_bars(ticker: str, cut: Optional[pd.Timestamp]) -> Optional[pd.Da
     recent = recent_bars.load(ticker)
     if recent is None:
         return None
-    recent = after_cut(recent, cut)
+    recent = after_cut(recent[~unusable_price_rows(ticker, recent)], cut)
     corrected = repaired_dates(ticker)
     return recent[[day not in corrected for day in iso_days(recent)]]
 
@@ -381,11 +398,11 @@ def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fill
         elif DAILY_DIVIDEND_COLUMN in df.columns and DAILY_DIVIDEND_COLUMN not in row.columns:
             row[DAILY_DIVIDEND_COLUMN] = np.nan
         elif dividend > 0 and DAILY_DIVIDEND_COLUMN in df.columns:
-            # yfinance books the dividend of a day without a bar on the bar before it.
-            previous = df.index[df.index < stamp][-1]
-            if np.isclose(df.at[previous, DAILY_DIVIDEND_COLUMN], dividend, rtol=1e-3):
-                df = df.copy()
-                df.loc[previous, DAILY_DIVIDEND_COLUMN] = 0.0
+            # A day without a bar has its dividend on a neighbour: the bar before (yfinance) or after (_without_bars()).
+            for neighbour in (*df.index[df.index < stamp][-1:], *df.index[df.index > stamp][:1]):
+                if np.isclose(df.at[neighbour, DAILY_DIVIDEND_COLUMN], dividend, rtol=1e-3):
+                    df = df.copy()
+                    df.loc[neighbour, DAILY_DIVIDEND_COLUMN] = 0.0
         rows.append(row)
     if not rows:
         return df, []
@@ -475,6 +492,7 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         return 0
+    stored = stored[~unusable_price_rows(ticker, stored)]
     spliced = splice(stored, bar_fills.open_fills(ticker), bars, dividends, AGREEING_SHARE.get(source, 1.0))
     if spliced is None:
         return 0
@@ -514,6 +532,8 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
+    if stored is not None and "Close" in stored.columns:
+        stored = stored[~unusable_price_rows(ticker, stored)]
     cut = stored_cut(ticker)
     if cut is not None:
         if stored is not None:

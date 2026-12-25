@@ -488,6 +488,102 @@ class TestGetPriceHistory:
         assert "MSFT" in args[2]
 
 
+# ─── unusable repaired prices ─────────────────────────────────────────────────
+
+def _download_answers(column: str = "Close", value: float = -5.0, bad: str = "AAPL", plain="clean"):
+    """A yf.download stand-in: the repair=True answer holds one bad price for *bad*; the answer without repair is clean, empty or raises."""
+    calls = []
+
+    def download(asked, **kwargs):
+        calls.append((list(asked), kwargs))
+        if kwargs["repair"]:
+            frame = _yf_multi_df(list(asked))
+            for ticker in asked:
+                frame[(ticker, "Repaired?")] = False
+                frame.loc[frame.index[1], (ticker, "Repaired?")] = True
+            if bad in asked:
+                frame.loc[frame.index[3], (bad, column)] = value
+            return frame
+        if plain == "raises":
+            raise RuntimeError("network error")
+        if plain == "empty":
+            return pd.DataFrame()
+        return _yf_multi_df(list(asked))
+
+    return calls, download
+
+
+class TestUnusableRepairedPrices:
+
+    @pytest.fixture(autouse=True)
+    def _boundary_and_download(self, monkeypatch):
+        boundary = MagicMock()
+        boundary.return_value.__enter__.return_value = MagicMock()
+        boundary.return_value.__exit__.return_value = False
+        monkeypatch.setattr("data_sources.yahoo_engine.yahoo_connection_boundary", boundary)
+        self.monkeypatch = monkeypatch
+
+    def _serve(self, **options):
+        calls, download = _download_answers(**options)
+        self.monkeypatch.setattr("data_sources.yahoo_engine.yf.download", download)
+        return calls
+
+    def setup_method(self):
+        self.eng = YahooEngine()
+
+    @pytest.mark.parametrize("column", ["Close", "Open", "High", "Low"])
+    def test_only_the_broken_ticker_is_downloaded_again_without_repair(self, column):
+        calls = self._serve(column=column)
+
+        result = self.eng.get_price_history(["AAPL", "MSFT"], repair=True)
+
+        assert [(asked, kw["repair"], kw["actions"]) for asked, kw in calls] == [
+            (["AAPL", "MSFT"], True, True), (["AAPL"], False, True)]
+        assert (result["AAPL"][["Open", "High", "Low", "Close"]] > 0).all().all()
+        assert REPAIRED_DAYS_ATTR not in result["AAPL"].attrs
+        assert result["MSFT"].attrs[REPAIRED_DAYS_ATTR] == (result["MSFT"].index[1].strftime("%Y-%m-%d"),)
+        cached = self.eng.get_price_history(["AAPL", "MSFT"], repair=True)
+        assert len(calls) == 2
+        pd.testing.assert_frame_equal(cached["AAPL"], result["AAPL"])
+
+    @pytest.mark.parametrize("plain", ["raises", "empty"])
+    def test_a_broken_ticker_is_left_out_when_the_second_download_gives_nothing(self, plain):
+        calls = self._serve(plain=plain)
+
+        result = self.eng.get_price_history(["AAPL", "MSFT"], repair=True)
+
+        assert result.get("AAPL") is None
+        assert (result["MSFT"]["Close"] > 0).all()
+        assert calls[-1][0] == ["AAPL"] and calls[-1][1]["repair"] is False
+        assert self.eng.get_price_history(["AAPL"], repair=True).get("AAPL") is None
+
+    def test_a_plain_request_is_never_downloaded_twice(self):
+        calls = []
+
+        def download(asked, **kwargs):
+            calls.append(kwargs["repair"])
+            frame = _yf_multi_df(list(asked))
+            frame.loc[frame.index[3], ("AAPL", "Close")] = -5.0
+            return frame
+
+        self.monkeypatch.setattr("data_sources.yahoo_engine.yf.download", download)
+        self.eng.get_price_history(["AAPL"])
+        assert calls == [False]
+
+    @pytest.mark.parametrize("column", ["Open", "High", "Low"])
+    def test_a_zero_open_high_or_low_is_ordinary(self, column):
+        calls = self._serve(column=column, value=0.0)
+        self.eng.get_price_history(["AAPL", "MSFT"], repair=True)
+        assert len(calls) == 1
+
+    @pytest.mark.parametrize("ticker", ["CL=F", "^TNX", "TNX_BASELINE"])
+    def test_futures_indices_and_baselines_may_be_negative(self, ticker):
+        calls = self._serve(bad=ticker)
+        result = self.eng.get_price_history([ticker], repair=True)
+        assert len(calls) == 1
+        assert result[ticker]["Close"].min() == -5.0
+
+
 # ─── TestGetIntraday ─────────────────────────────────────────────────────────
 
 class TestGetIntraday:

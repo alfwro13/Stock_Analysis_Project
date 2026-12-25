@@ -174,6 +174,17 @@ _ESTIMATE_MODULES = ["recommendationTrend", "earningsTrend", "earningsHistory"]
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
+def unusable_price_rows(ticker: str, df: pd.DataFrame) -> np.ndarray:
+    """True for each bar with a Close of 0 or less, or an Open, High or Low below 0 (0 there means "no trade", which prepare_daily_history() fills). Futures, ^ indices and the *_BASELINE files are never judged: oil and yields can be negative."""
+    if ticker.startswith("^") or ticker.endswith(("=F", "_BASELINE")):
+        return np.zeros(len(df), dtype=bool)
+    bad = (df["Close"] <= 0).to_numpy(dtype=bool, na_value=False)
+    for column in ("Open", "High", "Low"):
+        if column in df.columns:
+            bad = bad | (df[column] < 0).to_numpy(dtype=bool, na_value=False)
+    return bad
+
+
 def _epoch_or_none(value) -> Optional[float]:
     """A tick time as epoch seconds; yfinance turns some payload shapes into a formatted string, which is no usable time."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
@@ -338,6 +349,33 @@ class YahooEngine:
             df.attrs[REPAIRED_DAYS_ATTR] = tuple(df.index[repaired].strftime("%Y-%m-%d"))
         return df
 
+    @classmethod
+    def _frames_by_ticker(cls, df_bulk: pd.DataFrame, tickers: list[str]) -> dict[str, Optional[pd.DataFrame]]:
+        frames = {t: cls._slice_bulk(df_bulk, t, len(tickers) == 1) for t in tickers}
+        return {t: None if df is None or "Close" not in df.columns or df["Close"].isna().all() else df for t, df in frames.items()}
+
+    def _replace_broken_repairs(self, frames: dict[str, Optional[pd.DataFrame]], period: str, interval: str) -> None:
+        """yfinance's repair can turn good closes into negative ones; such a ticker takes Yahoo's unrepaired answer (the writers fix unit flips themselves), or none when that download fails."""
+        broken = [t for t, df in frames.items() if df is not None and unusable_price_rows(t, df).any()]
+        if not broken:
+            return
+        logger.warning("Repaired prices of 0 or less for %s; downloading again without repair.", ", ".join(broken))
+        plain: dict[str, Optional[pd.DataFrame]] = {}
+        try:
+            plain = self._frames_by_ticker(_yahoo_call(
+                f"Price History {period}/{interval} (no repair)",
+                lambda session: yf.download(
+                    broken, period=period, interval=interval,
+                    group_by="ticker", auto_adjust=True, actions=True, progress=False,
+                    session=session, repair=False,
+                ),
+                dataset=Dataset.DAILY_BARS.value,
+            ), broken)
+        except Exception:
+            logger.error("The download without repair failed for %s", broken, exc_info=True)
+        for t in broken:
+            frames[t] = plain.get(t)
+
     def get_price_history(
         self,
         tickers: list[str],
@@ -387,11 +425,10 @@ class YahooEngine:
                     dataset=Dataset.DAILY_BARS.value,
                 )
                 if not df_bulk.empty:
-                    is_single = len(missing) == 1
-                    for t in missing:
-                        df = self._slice_bulk(df_bulk, t, is_single)
-                        if df is not None and ("Close" not in df.columns or df["Close"].isna().all()):
-                            df = None
+                    frames = self._frames_by_ticker(df_bulk, missing)
+                    if repair:
+                        self._replace_broken_repairs(frames, period, interval)
+                    for t, df in frames.items():
                         if not force_refresh:
                             self._set(key_fn(t), df, ttl)
                         result[t] = df

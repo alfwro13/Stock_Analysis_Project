@@ -11,9 +11,10 @@ import pytest
 
 import daily_history_writer as writer
 import sqlite3
-from data_sources import bar_fills
+from data_sources import bar_fills, recent_bars
 from db import schema as db_schema
 from db.database import get_connection
+from ops import price_repair_engine
 from ops.price_repair_engine import PriceRepairError, clean_stored_bar_artifacts
 
 pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations", "daily_history_cuts")
@@ -799,3 +800,118 @@ class TestSettledBarsYahooLeavesOut:
         saved = pd.read_parquet(tmp_path / "KO.parquet")
         assert saved["Close"].iloc[3] == 13.0
         assert writer.REPAIRED_DAYS_ATTR not in saved.attrs
+
+
+def _with_negative(closes, *positions):
+    df = _bars(closes, volume=1_000.0)
+    df.loc[df.index[list(positions)], list(writer._PRICE_COLUMNS)] = -5.0
+    return df
+
+
+class TestUnusableBars:
+    CLOSES = [100.0 + i for i in range(12)]
+
+    @pytest.mark.parametrize("positions", [(2,), (2, 6), (2, 5, 8)])
+    def test_a_few_single_bad_bars_are_dropped_and_a_dividend_moves_on(self, positions):
+        df = _with_negative(self.CLOSES, *positions)
+        df["Dividends"] = 0.0
+        df.loc[df.index[2], "Dividends"] = 1.5
+
+        out = writer.prepare_daily_history("KO", df, None)
+
+        assert out.index.tolist() == df.index.delete(list(positions)).tolist()
+        assert out["Dividends"].at[df.index[3]] == 1.5
+        assert out["Dividends"].sum() == 1.5
+
+    @pytest.mark.parametrize("column", ["Open", "High", "Low"])
+    def test_a_negative_open_high_or_low_makes_the_bar_unusable(self, column):
+        df = _bars(self.CLOSES, volume=1_000.0)
+        df.loc[df.index[4], column] = -1.0
+        assert df.index[4] not in writer.prepare_daily_history("KO", df, None).index
+
+    def test_a_zero_close_is_unusable(self):
+        df = _bars(self.CLOSES, volume=1_000.0)
+        df.loc[df.index[4], "Close"] = 0.0
+        assert df.index[4] not in writer.prepare_daily_history("KO", df, None).index
+
+    @pytest.mark.parametrize("positions", [(4, 5), (1, 4, 7, 10)])
+    def test_too_many_bad_bars_leave_the_stored_file_alone(self, tmp_path, caplog, positions):
+        path = tmp_path / "KO.parquet"
+        _bars(self.CLOSES[:8], volume=1_000.0).to_parquet(path)
+        before = path.read_bytes()
+        with patch.object(writer, "HISTORICAL_DIR", tmp_path), caplog.at_level("ERROR", logger=writer.logger.name):
+            assert writer.persist_daily_history("KO", _with_negative(self.CLOSES, *positions), None) is False
+        assert path.read_bytes() == before
+        assert "the answer is not stored" in caplog.text
+        assert bar_fills.history_cut("KO") is None
+
+    def test_a_stored_negative_bar_of_a_day_the_answer_lacks_is_not_kept(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000.0)
+        stored = week.copy()
+        stored.loc[stored.index[3], list(writer._PRICE_COLUMNS)] = -5.0
+        path = tmp_path / "KO.parquet"
+        stored.to_parquet(path)
+
+        written = writer.write_daily_history(week.drop(week.index[3]), path)
+
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0, 14.0]
+        pd.testing.assert_frame_equal(pd.read_parquet(path), written, check_freq=False)
+        assert (recent_bars.load("KO")[list(writer._PRICE_COLUMNS)] > 0).all().all()
+
+    def test_a_restored_ex_dividend_bar_leaves_the_dividend_on_it_alone(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000.0)
+        week["Dividends"] = 0.0
+        week.loc[week.index[3], "Dividends"] = 0.5
+        week.to_parquet(tmp_path / "KO.parquet")
+        answer = week.copy()
+        answer.loc[answer.index[3], list(writer._PRICE_COLUMNS)] = -5.0
+
+        with patch.object(writer, "HISTORICAL_DIR", tmp_path):
+            assert writer.persist_daily_history("KO", answer, None) is True
+
+        assert pd.read_parquet(tmp_path / "KO.parquet")["Dividends"].tolist() == [0.0, 0.0, 0.0, 0.5, 0.0]
+
+    def test_a_baseline_file_keeps_a_stored_negative_yield(self, tmp_path):
+        stored = _bars([0.5, -0.25, 0.4, 0.45, 0.5], 1000.0)
+        path = tmp_path / "TNX_BASELINE.parquet"
+        stored.to_parquet(path)
+
+        written = writer.write_daily_history(_bars([0.6], 1000.0, start="2026-01-12"), path)
+
+        assert written["Close"].tolist() == [0.5, -0.25, 0.4, 0.45, 0.5, 0.6]
+
+    def test_a_file_with_only_bad_bars_takes_the_answer(self, tmp_path):
+        week = _bars([10.0, 11.0, 12.0], 1000.0)
+        path = tmp_path / "KO.parquet"
+        _with_negative([10.0, 11.0, 12.0], 0, 1, 2).to_parquet(path)
+
+        written = writer.write_daily_history(week, path)
+
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0]
+
+    @pytest.mark.parametrize("bad", [(3,), (0, 1, 2, 3, 4)])
+    def test_a_negative_recent_bar_is_not_brought_back(self, tmp_path, caplog, bad):
+        week = _bars([10.0, 11.0, 12.0, 13.0, 14.0], 1000.0)
+        held = week.copy()
+        held.loc[held.index[list(bad)], list(writer._PRICE_COLUMNS)] = -5.0
+        recent_bars.save("KO", held)
+        path = tmp_path / "KO.parquet"
+        answer = week.drop(week.index[3])
+        answer.to_parquet(path)
+
+        with caplog.at_level("ERROR", logger=writer.logger.name):
+            written = writer.write_daily_history(answer, path)
+
+        assert written["Close"].tolist() == [10.0, 11.0, 12.0, 14.0]
+        assert recent_bars.load("KO")["Close"].tolist() == [10.0, 11.0, 12.0, 14.0]
+        assert not caplog.records
+
+    @pytest.mark.parametrize("ticker", ["VOD.L", "KO"])
+    @pytest.mark.parametrize("live", [None, "frame"])
+    def test_a_rejected_answer_prepares_to_an_empty_frame(self, ticker, live):
+        df = _with_negative(self.CLOSES, 4, 5)
+        df["Dividends"] = 0.0
+        saved = {ticker: {"2026-01-07": {field: 1.0 for field in price_repair_engine.BAR_FIELDS}}}
+        with patch.object(price_repair_engine, "_saved_repairs", return_value=saved):
+            out = writer.prepare_daily_history(ticker, df, None if live is None else df.iloc[-1:], drop_missing_volume=True)
+        assert out.empty

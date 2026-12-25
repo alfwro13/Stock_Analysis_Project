@@ -2111,15 +2111,16 @@ def test_market_baseline_keeps_stored_history_when_yahoo_returns_the_newest_bar_
     assert len(pd.read_parquet(tmp_path / "FTSE_BASELINE.parquet")) == len(stored) + 1
 
 
-def _run_universe_night(tmp_path, pool_size, missing, trips_per_call=0):
+def _run_universe_night(tmp_path, pool_size, missing, trips_per_call=0, rejected=frozenset()):
     engine = _universe_engine()
     frame = _ohlcv(["2026-07-01", "2026-07-02"], [10.0, 11.0])
-    tickers = [f"U{i:03d}" for i in range(pool_size)]
+    bad_frame = _ohlcv(["2026-07-01", "2026-07-02"], [-5.0, -5.0])
+    tickers = [f"U{i:03d}" for i in range(pool_size)] + sorted(t for t in rejected if "." in t)
     trips = [0]
 
     def fake_history(batch, **kwargs):
         trips[0] += trips_per_call
-        return {t: frame.copy() for t in batch if t not in missing}
+        return {t: (bad_frame if t in rejected else frame).copy() for t in batch if t not in missing}
 
     with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
          patch("data_engine.yahoo_rate_limit_trips", side_effect=lambda: trips[0]), \
@@ -2135,6 +2136,12 @@ def test_universe_history_clean_night_counts_the_unwritten_tickers(tmp_path):
     record = _run_universe_night(tmp_path, 200, {"U007"})
 
     record.assert_called_once()
+    assert list(record.call_args.args[0]) == ["U007"]
+
+
+def test_universe_history_rejected_answer_earns_no_strike(tmp_path):
+    record = _run_universe_night(tmp_path, 600, {"U007"}, rejected={"U008", "U009.L"})
+
     assert list(record.call_args.args[0]) == ["U007"]
 
 
