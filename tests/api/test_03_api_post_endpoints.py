@@ -1686,7 +1686,7 @@ def test_portfolio_optimizer_run_returns_200_for_empty_scope(client):
 @pytest.mark.api
 def test_portfolio_optimizer_run_full_report(client):
     """POST /api/portfolio-optimizer/run with two held tickers plus 252 days of cached returns
-    must return closed-form Min-Variance/Max-Sharpe weights and an efficient frontier."""
+    must return closed-form Min-Variance weights and an efficient frontier."""
     import json as _json_mod
     import numpy as np
     import pandas as pd
@@ -1792,6 +1792,7 @@ def test_portfolio_optimizer_run_long_only_respects_cap(client):
 @pytest.mark.api
 @pytest.mark.parametrize("body", [
     {"mode": "short_only"},
+    {"strategy": "max_sharpe"},
     {"mode": "long_only", "max_weight": 0},
     {"mode": "long_only", "max_weight": 1.5},
     {"mode": "long_only", "cash_reserve": 1.0},

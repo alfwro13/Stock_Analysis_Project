@@ -31,6 +31,7 @@ from risk.xray_engine import (
     annualized_return,
     sharpe_with_range,
     get_scope_return_series,
+    get_scope_returns_matrix,
     candidate_correlations,
     overlap_correlation_matrix,
     _overlap_correlation,
@@ -2156,6 +2157,42 @@ class TestReturnRatioWindows:
     def test_no_beta_is_claimed_while_only_the_treasury_bill_is_known(self):
         report = self._report(*_make_holdings([{"symbol": T_NORETURNS, "value": 5_000}, {"symbol": "TBILL-9", "value": 5_000}]))
         assert report["risk_metrics"]["portfolio_beta"] is None
+
+
+class TestStaleReturnRows:
+    def _precompute(self, held, frame):
+        computer = XRayRiskComputer()
+        with patch.object(computer, "_fetch_returns", return_value=frame):
+            assert computer.compute_and_cache([{"symbol": t} for t in held])
+
+    def _frame(self, tickers):
+        rng = np.random.default_rng(9)
+        return pd.DataFrame({t: rng.normal(0, 0.01, 60) for t in tickers}, index=pd.bdate_range("2025-01-01", periods=60))
+
+    def _cached(self):
+        conn = db.get_connection()
+        rows = {r[0] for r in conn.execute("SELECT ticker FROM xray_returns_cache WHERE benchmark = ?", (BENCHMARK_SYMBOL,))}
+        conn.close()
+        return rows
+
+    def test_precompute_deletes_a_ticker_sold_since_a_run_on_the_same_day(self):
+        self._precompute([T1, T2], self._frame([T1, T2, BENCHMARK_SYMBOL]))
+        self._precompute([T1], self._frame([T1, BENCHMARK_SYMBOL]))
+        assert self._cached() == {T1, BENCHMARK_SYMBOL}
+
+    def test_a_run_without_benchmark_data_keeps_the_cached_benchmark_readable(self):
+        self._precompute([T1], self._frame([T1, BENCHMARK_SYMBOL]))
+        self._precompute([T1], self._frame([T1]))
+        assert self._cached() == {T1, BENCHMARK_SYMBOL}
+        assert get_scope_returns_matrix([T1])[0] is not None
+
+    def test_reader_ignores_a_row_the_latest_run_did_not_refresh(self):
+        dates = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2025-01-01", periods=60)]
+        _seed_returns_cache({T1: [0.001] * 60, BENCHMARK_SYMBOL: [0.001] * 60}, dates, last_updated="2026-06-02")
+        _seed_returns_cache({T2: [0.001] * 60}, dates, last_updated="2026-06-03")
+        assert get_scope_returns_matrix([T1], include_benchmark=False)[0] is None
+        frame, _ = get_scope_returns_matrix([T1, T2])
+        assert set(frame.columns) == {T2, BENCHMARK_SYMBOL}
 
 
 class TestPrecomputeWindows:

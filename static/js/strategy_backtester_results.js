@@ -112,7 +112,8 @@ function sbDateCell(date, utc) {
 function sbRenderOptimizerLink(strategyId) {
     var link = sbEl("sb-open-optimizer");
     var run = sbState.run;
-    var linkable = run && run.basket.account_id;
+    var strategy = sbState.meta.strategies.find(function (s) { return s.id === strategyId; });
+    var linkable = run && run.basket.account_id && strategy.in_optimizer;
     link.classList.toggle("d-none", !linkable);
     if (!linkable) return;
     link.href = "/portfolio-optimizer?" + new URLSearchParams({

@@ -1174,8 +1174,12 @@ class PortfolioOptimizerRunRequest(FiniteModel):
     @field_validator("strategy")
     @classmethod
     def _known_strategy(cls, value):
-        if value is not None and value not in _BACKTEST_STRATEGIES:
+        if value is None:
+            return value
+        if value not in _BACKTEST_STRATEGIES:
             raise ValueError("Unknown strategy.")
+        if not _BACKTEST_STRATEGIES[value].in_optimizer:
+            raise ValueError("This strategy is available only in the Strategy Backtester.")
         return value
 
 
@@ -1206,7 +1210,7 @@ def api_portfolio_optimizer_candidates(request: Request, account_id: str = "all"
 @limiter.limit("10/minute")
 async def api_portfolio_optimizer_run(request: Request, req: PortfolioOptimizerRunRequest):
     """
-    Min-Variance / Max-Sharpe / Equal Weight suggested weights for the given account scope plus
+    Min-Variance / Equal Weight suggested weights for the given account scope plus
     any opted-in Watchlist tickers — informational only, no order execution.
     """
     try:

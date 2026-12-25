@@ -12,7 +12,7 @@
             <div class="term-box">
                 <span class="term-title">What the Strategy Backtester Does</span>
                 <p>In plain terms: it replays the past. You pick a basket of tickers and a few ways of splitting the money between them, and it shows what each way would have turned the starting capital into, day by day, so you can compare the rules against each other before trusting any of them.</p>
-                <p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing and rolling versions of the Portfolio Optimizer's Steadiest and Best Reward-for-Risk mixes over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>
+                <p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing, a rolling version of the Portfolio Optimizer's Steadiest Mix and a rolling Best Reward-for-Risk Mix over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>
             </div>
 
             <div class="term-box">
@@ -51,9 +51,17 @@
 
             <div class="term-box">
                 <span class="term-title">Rolling Strategies and the Training Lookback</span>
-                <p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies re-run the Portfolio Optimizer's long-only maths at every rebalance date, but using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
+                <p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver as the Portfolio Optimizer page), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
                 <div class="rule">Each decision date solves the Long-Only problem (Weight Cap default 20%, Cash Reserve default 0%) on the trailing Training Lookback window. The first decision can only be made once that many sessions exist, so every selected strategy starts on the same day: the latest start any of them needs.</div>
                 <p>If the solver cannot produce a valid mix on the very first date, or the Weight Cap is too small for the number of tickers, that strategy is reported as unavailable with the reason. Later failed decisions simply keep the existing holdings and are logged.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Max-Sharpe Portfolio ("Best Reward-for-Risk Mix")</span>
+                <p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> over the past days used — the best trade-off between reward and risk, not simply the highest return on its own. In the Strategy Backtester it is the Rolling Best Reward-for-Risk Mix strategy; the Portfolio Optimizer does not offer it.</p>
+                <div class="rule">Long-Only: maximise (wᵀμ + c·rf − rf) / √(wᵀΣw) subject to Σw = 1 − c and 0 ≤ w ≤ Weight Cap, where w = weights, μ = annualised past returns, Σ = annualised covariance matrix, rf = the app's configured risk-free rate and c = the Cash Reserve.</div>
+                <p>The mix mostly follows the winners of the Training Lookback period, and past average returns are a weak guide to future ones. That is why it is judged only in the Strategy Backtester, on days the solver had not seen: each mix is built from earlier prices and then measured on what happened next.</p>
+                <p>If no allowed mix has a historical return above the risk-free rate, or the best mix has zero volatility, the ratio is meaningless, so no mix is produced. On the first decision date the strategy is reported as unavailable with the reason; on a later date the existing holdings are kept and the decision is logged.</p>
             </div>
 
             <div class="term-box">

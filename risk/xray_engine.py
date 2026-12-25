@@ -539,6 +539,13 @@ class XRayRiskComputer:
                     ),
                 )
 
+            # The benchmark is never a sold ticker, and without its row no scope has a return series.
+            kept = [s for s in all_symbols if s in returns_df.columns and returns_df[s].notna().any()] + [BENCHMARK_SYMBOL]
+            conn.execute(
+                f"DELETE FROM xray_returns_cache WHERE benchmark = ? AND ticker NOT IN ({','.join('?' * len(kept))})",
+                [BENCHMARK_SYMBOL] + kept,
+            )
+
             available = [s for s in portfolio_symbols if s in returns_df.columns]
             if len(available) >= 2:
                 corr_raw = trailing_year[available].corr(min_periods=MIN_CORRELATION_OVERLAP_DAYS).to_numpy(copy=True)
@@ -638,7 +645,7 @@ def get_scope_returns_matrix(
     date-aligned on the days every ticker has a return, before any weighting/blending — the shared read path behind
     get_scope_return_series() (portfolio-level blend) and backtesting/portfolio_optimizer_engine.py (needs
     the raw per-ticker matrix). None if no ticker resolves or fewer than MIN_RETURN_DAYS
-    overlapping cached days. `lookback` keeps each ticker's last N returns; None reads all stored history, and then a
+    overlapping cached days. A row the latest precompute did not refresh (a sold ticker) counts as not cached. `lookback` keeps each ticker's last N returns; None reads all stored history, and then a
     short shared window is returned as it is, with a warning naming the ticker with the shortest history. `series_transform(ticker, returns)` may rewrite each ticker's own series before
     alignment (None drops the ticker); the benchmark series is never transformed."""
     data_warnings: List[str] = []
@@ -654,8 +661,9 @@ def get_scope_returns_matrix(
         rt_placeholders = ",".join("?" * len(returns_tickers))
         returns_rows = conn.execute(
             f"SELECT ticker, dates_json, returns_json FROM xray_returns_cache "
-            f"WHERE benchmark = ? AND ticker IN ({rt_placeholders})",
-            [BENCHMARK_SYMBOL] + returns_tickers,
+            f"WHERE benchmark = ? AND ticker IN ({rt_placeholders}) "
+            "AND (ticker = benchmark OR last_updated = (SELECT MAX(last_updated) FROM xray_returns_cache WHERE benchmark = ?))",
+            [BENCHMARK_SYMBOL] + returns_tickers + [BENCHMARK_SYMBOL],
         ).fetchall()
         returns_cache = {
             row["ticker"]: (json.loads(row["dates_json"]), json.loads(row["returns_json"]))
