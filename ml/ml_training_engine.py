@@ -59,6 +59,7 @@ class _Split(NamedTuple):
     X_test: pd.DataFrame
     y_test: pd.Series
     train_dates: pd.Series
+    train_exits: pd.Series
     calib_dates: pd.Series
     calib_groups: pd.Series
     test_dates: pd.Series
@@ -139,36 +140,41 @@ def _save_feature_stats(df: pd.DataFrame) -> None:
     logger.info('✅ Feature statistics saved to %s', FEATURE_STATS_PATH)
 
 
-def _add_forward_return(df: pd.DataFrame) -> pd.Series:
-    """Entry proxy is close[T+1], exit close[T+PREDICTION_HORIZON_DAYS]; a 10-day horizon has a better signal-to-noise ratio than 5. Drops rows without a resolved exit."""
-    df['next_close']   = df.groupby('ticker')['close_price'].shift(-1)
-    df['future_close'] = df.groupby('ticker')['close_price'].shift(-PREDICTION_HORIZON_DAYS)
+def _add_label_bars(df: pd.DataFrame) -> None:
+    """Adds the closes each label is measured between and the date of its exit, and drops rows without a resolved exit. Runs before rows with missing features are dropped, so the bars are counted on the ticker's own rows."""
+    by_ticker = df.groupby('ticker')
+    df['next_close']   = by_ticker['close_price'].shift(-1)
+    df['future_close'] = by_ticker['close_price'].shift(-PREDICTION_HORIZON_DAYS)
+    df['exit_date']    = by_ticker['date'].shift(-PREDICTION_HORIZON_DAYS)
     df.dropna(subset=['next_close', 'future_close'], inplace=True)
+
+
+def _forward_return(df: pd.DataFrame) -> pd.Series:
+    """Entry proxy is close[T+1], exit close[T+PREDICTION_HORIZON_DAYS]; a 10-day horizon has a better signal-to-noise ratio than 5."""
     return (df['future_close'] - df['next_close']) / df['next_close']
 
 
-def _add_band_return(df: pd.DataFrame) -> pd.Series:
-    """Measured from close[T], because score_quantile_predictions multiplies the predicted return by that close. Drops rows without a resolved exit."""
-    df['future_close'] = df.groupby('ticker')['close_price'].shift(-PREDICTION_HORIZON_DAYS)
-    df.dropna(subset=['future_close'], inplace=True)
+def _band_return(df: pd.DataFrame) -> pd.Series:
+    """Measured from close[T], because score_quantile_predictions multiplies the predicted return by that close."""
     return df['future_close'] / df['close_price'] - 1
 
 
 def _add_classifier_target(df: pd.DataFrame) -> pd.DataFrame:
     """Positive when the 10-day return beats that date's median on the ticker's own exchange: a fixed return threshold labels volatility, and a pooled median labels one market beating another."""
-    forward_return = _add_forward_return(df)
+    forward_return = _forward_return(df)
     df['target'] = (forward_return > within_exchange(forward_return, df['date'], df['exchange_group'], 'median')).astype(int)
     return df
 
 
-def _embargoed_row_indices(date_series: pd.Series, unique_dates: np.ndarray, region_ends: List[int]) -> List[List[int]]:
-    """Row positions of the consecutive date regions ending at `region_ends` plus the remainder; every region but the last drops its final PREDICTION_HORIZON_DAYS dates so forward labels cannot bleed into the next region."""
-    starts = [0] + region_ends
-    stops = [end - PREDICTION_HORIZON_DAYS for end in region_ends] + [len(unique_dates)]
-    return [
-        date_series.index[date_series.isin(set(unique_dates[start:stop]))].tolist()
-        for start, stop in zip(starts, stops)
-    ]
+def _purged_row_indices(dates: pd.Series, exit_dates: pd.Series, unique_dates: np.ndarray, region_ends: List[int]) -> List[List[int]]:
+    """Row positions of the consecutive date regions ending at `region_ends` plus the remainder. A row whose label exits on or after the next region's first date is left out: a fixed number of calendar dates is not enough, because tickers trade on different days."""
+    regions = []
+    for start, end in zip([0] + region_ends, region_ends + [None]):
+        rows = dates >= unique_dates[start]
+        if end is not None:
+            rows &= exit_dates < unique_dates[end]
+        regions.append(dates.index[rows].tolist())
+    return regions
 
 
 def _log_class_distribution(df: pd.DataFrame) -> None:
@@ -188,7 +194,7 @@ def _temporal_split(df: pd.DataFrame) -> _Split:
     df.sort_values('date', inplace=True)
     df.reset_index(drop=True, inplace=True)
 
-    df = df[FEATURE_COLS + ['date', 'target', 'exchange_group']]
+    df = df[FEATURE_COLS + ['date', 'exit_date', 'target', 'exchange_group']]
     X_full = df[FEATURE_COLS]
     y_full = df['target']
 
@@ -200,13 +206,14 @@ def _temporal_split(df: pd.DataFrame) -> _Split:
     train_end = int(n_dates * 0.60)
     calib_end = int(n_dates * 0.80)
 
-    train_idx, calib_idx, test_idx = _embargoed_row_indices(date_series, unique_dates, [train_end, calib_end])
+    train_idx, calib_idx, test_idx = _purged_row_indices(date_series, df['exit_date'], unique_dates, [train_end, calib_end])
 
     split = _Split(
         X_train=X_full.iloc[train_idx], y_train=y_full.iloc[train_idx],
         X_calib=X_full.iloc[calib_idx], y_calib=y_full.iloc[calib_idx],
         X_test=X_full.iloc[test_idx],   y_test=y_full.iloc[test_idx],
         train_dates=date_series.iloc[train_idx].reset_index(drop=True),
+        train_exits=df['exit_date'].iloc[train_idx].reset_index(drop=True),
         calib_dates=date_series.iloc[calib_idx], calib_groups=group_series.iloc[calib_idx],
         test_dates=date_series.iloc[test_idx],   test_groups=group_series.iloc[test_idx],
     )
@@ -214,32 +221,30 @@ def _temporal_split(df: pd.DataFrame) -> _Split:
     logger.info(
         'Temporal split — Train: %s rows (%s → %s)  |  Calib: %s rows (%s → %s)  |  Test: %s rows (%s → %s)',
         format(len(split.X_train), ','),
-        unique_dates[0],
-        unique_dates[train_end - PREDICTION_HORIZON_DAYS - 1],
+        split.train_dates.min(),
+        split.train_dates.max(),
         format(len(split.X_calib), ','),
-        unique_dates[train_end],
-        unique_dates[calib_end - PREDICTION_HORIZON_DAYS - 1],
+        split.calib_dates.min(),
+        split.calib_dates.max(),
         format(len(split.X_test), ','),
-        unique_dates[calib_end],
-        unique_dates[-1],
+        split.test_dates.min(),
+        split.test_dates.max(),
     )
     return split
 
 
-def _walk_forward_splits(train_dates: pd.Series) -> List[Tuple[List[int], List[int]]]:
+def _walk_forward_splits(train_dates: pd.Series, train_exits: pd.Series) -> List[Tuple[List[int], List[int]]]:
     logger.info("Constructing Strict 5-Fold Walk-Forward Splits on training region...")
 
     train_unique_dates = np.sort(train_dates.unique())
 
     cv_splits = []
-    for tr_date_idx, te_date_idx in TimeSeriesSplit(n_splits=5).split(train_unique_dates):
-        if len(tr_date_idx) > PREDICTION_HORIZON_DAYS:
-            tr_dates = set(train_unique_dates[tr_date_idx[:-PREDICTION_HORIZON_DAYS]])
-            te_dates = set(train_unique_dates[te_date_idx])
-            tr_idx   = train_dates.index[train_dates.isin(tr_dates)].tolist()
-            te_idx   = train_dates.index[train_dates.isin(te_dates)].tolist()
-            if tr_idx and te_idx:
-                cv_splits.append((tr_idx, te_idx))
+    for _, te_date_idx in TimeSeriesSplit(n_splits=5).split(train_unique_dates):
+        first_test, last_test = train_unique_dates[te_date_idx[0]], train_unique_dates[te_date_idx[-1]]
+        tr_idx = train_dates.index[train_exits < first_test].tolist()
+        te_idx = train_dates.index[train_dates.between(first_test, last_test)].tolist()
+        if tr_idx and te_idx:
+            cv_splits.append((tr_idx, te_idx))
     return cv_splits
 
 
@@ -378,6 +383,7 @@ def train_global_ml_model() -> bool:
 
         df = _model_frame(df)
         memory_helpers.log_sample("ML Training after the feature build")
+        _add_label_bars(df)
         df.dropna(subset=FEATURE_COLS, inplace=True)
         df = _add_classifier_target(df)
 
@@ -391,7 +397,7 @@ def train_global_ml_model() -> bool:
         del df
         memory_helpers.log_sample("ML Training after the temporal split")
 
-        cv_splits = _walk_forward_splits(split.train_dates)
+        cv_splits = _walk_forward_splits(split.train_dates, split.train_exits)
         best_rf, best_xgb = _search_hyperparameters(split.X_train, split.y_train, cv_splits)
         del cv_splits
 
@@ -443,9 +449,10 @@ def train_quantile_models() -> bool:
 
         df = _model_frame(build_model_features(df))
         memory_helpers.log_sample("Quantile training after the feature build")
+        _add_label_bars(df)
         df.dropna(subset=FEATURE_COLS, inplace=True)
 
-        df['return_target'] = _add_band_return(df).clip(-1.0, 1.0)
+        df['return_target'] = _band_return(df).clip(-1.0, 1.0)
 
         if len(df) < 1000:
             logger.warning('Insufficient training samples (%s) for quantile training.', len(df))
@@ -454,13 +461,13 @@ def train_quantile_models() -> bool:
         df.sort_values('date', inplace=True)
         df.reset_index(drop=True, inplace=True)
 
-        df = df[FEATURE_COLS + ['date', 'return_target']]
+        df = df[FEATURE_COLS + ['date', 'exit_date', 'return_target']]
         X_full = df[FEATURE_COLS]
         y_full = df['return_target']
 
         unique_dates = np.sort(df['date'].unique())
         date_series  = df['date'].reset_index(drop=True)
-        train_idx, test_idx = _embargoed_row_indices(date_series, unique_dates, [int(len(unique_dates) * 0.80)])
+        train_idx, test_idx = _purged_row_indices(date_series, df['exit_date'], unique_dates, [int(len(unique_dates) * 0.80)])
 
         X_train = X_full.iloc[train_idx]
         y_train = y_full.iloc[train_idx]

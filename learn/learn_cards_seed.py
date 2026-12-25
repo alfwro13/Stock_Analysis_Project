@@ -1721,7 +1721,7 @@ CARDS = [
             "So recent news has time to reach prices",
         ],
         "explanation": f"""<p><strong>Walk-forward testing</strong> means the model learns from earlier dates and is scored on later ones, as it would be in real life. Mixing the dates at random would let it learn from the future.</p>
-<p>Each training example is judged by what happened over the following {PREDICTION_HORIZON_DAYS} trading days. The app therefore leaves out {PREDICTION_HORIZON_DAYS} trading days before each test period, to keep those outcomes from reaching into it. The ML Confidence Score model is tested this way: tuned on the earliest 60% of dates, calibrated on the next 20% and scored on the last 20%.</p>""",
+<p>Each training example is judged by what happened over the following {PREDICTION_HORIZON_DAYS} trading days. The app therefore leaves out each stock's last {PREDICTION_HORIZON_DAYS} trading days before each test period, to keep those outcomes from reaching into it. The ML Confidence Score model is tested this way: tuned on the earliest 60% of dates, calibrated on the next 20% and scored on the last 20%.</p>""",
     },
     {
         "term_key": "pr-auc-base-rate",

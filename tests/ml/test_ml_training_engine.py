@@ -1,11 +1,11 @@
 """
-tests/test_ml_training_engine.py — ML training unit tests
+tests/ml/test_ml_training_engine.py — ML training unit tests
 
 Covers:
   • _load_training_history reads in batches without changing rows and closes its connection on failure
   • train_global_ml_model / train_quantile_models complete after releasing intermediates
-  • train_global_ml_model stages: search budget by RAM, target labels, embargoed temporal split,
-    walk-forward folds and the saved feature statistics
+  • train_global_ml_model stages: search budget by RAM, target labels, temporal split purged by label
+    exit date, walk-forward folds and the saved feature statistics
 """
 
 from unittest.mock import MagicMock, patch
@@ -184,6 +184,7 @@ def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unre
         "close_price": np.concatenate([np.where(np.arange(n) >= 13, 130.0, 100.0), big_jump, small_jump]),
     })
     df["exchange_group"] = exchange_groups(df)
+    engine._add_label_bars(df)
     result = engine._add_classifier_target(df)
 
     assert len(result) == 3 * (n - PREDICTION_HORIZON_DAYS)
@@ -202,6 +203,7 @@ def test_classifier_target_gives_a_small_rise_above_the_median_a_positive_label(
         "close_price": np.concatenate([np.where(np.arange(n) >= 13, 90.0, 100.0), flat, np.where(np.arange(n) >= 13, 100.5, 100.0)]),
     })
     df["exchange_group"] = exchange_groups(df)
+    engine._add_label_bars(df)
     result = engine._add_classifier_target(df)
 
     row = result[result["date"] == 3].set_index("ticker")["target"].to_dict()
@@ -228,6 +230,7 @@ def test_classifier_target_takes_the_median_per_exchange_not_pooled(small_exchan
         ]),
     })
     df["exchange_group"] = exchange_groups(df)
+    engine._add_label_bars(df)
     result = engine._add_classifier_target(df)
 
     row = result[result["date"] == 3].set_index("ticker")["target"].to_dict()
@@ -249,6 +252,7 @@ def test_classifier_target_labels_a_lone_small_exchange_ticker_against_the_whole
         ]),
     })
     df["exchange_group"] = exchange_groups(df)
+    engine._add_label_bars(df)
     result = engine._add_classifier_target(df)
 
     rows = result[result["date"] == 3].set_index("ticker")
@@ -278,7 +282,7 @@ def test_refit_production_ensemble_calibrates_on_calib_and_test_ranks_and_carrie
     X_test, y_test, test_dates, test_groups = region(3, 20)
     split = engine._Split(
         X_train=X_train, y_train=y_train, X_calib=X_calib, y_calib=y_calib, X_test=X_test, y_test=y_test,
-        train_dates=pd.Series(dtype=str), calib_dates=calib_dates, calib_groups=calib_groups,
+        train_dates=pd.Series(dtype=str), train_exits=pd.Series(dtype=str), calib_dates=calib_dates, calib_groups=calib_groups,
         test_dates=test_dates, test_groups=test_groups,
     )
     calib_u = np.tile(np.linspace(0.025, 0.975, 20), 3)
@@ -296,13 +300,16 @@ def test_refit_production_ensemble_calibrates_on_calib_and_test_ranks_and_carrie
     assert probs.shape == (60,) and ((probs > 0) & (probs < 1)).all()
 
 
-def test_temporal_split_regions_are_ordered_and_embargoed():
+def test_temporal_split_regions_are_ordered_and_purged():
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
-    dates = [f"2025-{i // 28 + 1:02d}-{i % 28 + 1:02d}" for i in range(100)]
+    dates = [f"2025-{i // 28 + 1:02d}-{i % 28 + 1:02d}" for i in range(100 + PREDICTION_HORIZON_DAYS)]
     rng = np.random.default_rng(0)
-    df = pd.DataFrame({"date": np.repeat(dates, 3), "target": rng.integers(0, 2, 300), "exchange_group": "whole_date"})
+    df = pd.DataFrame({
+        "date": np.repeat(dates[:100], 3), "exit_date": np.repeat(dates[PREDICTION_HORIZON_DAYS:], 3),
+        "target": rng.integers(0, 2, 300), "exchange_group": "whole_date",
+    })
     for col in engine.FEATURE_COLS:
         df[col] = rng.normal(size=300)
     df = df.sample(frac=1.0, random_state=1)
@@ -316,46 +323,152 @@ def test_temporal_split_regions_are_ordered_and_embargoed():
     assert split.train_dates.index.equals(pd.RangeIndex(len(split.X_train)))
     assert split.train_dates.max() == dates[60 - PREDICTION_HORIZON_DAYS - 1]
     assert dates[60 - PREDICTION_HORIZON_DAYS] not in set(split.train_dates)
+    assert split.train_exits.max() == dates[59]
+    assert split.train_exits.index.equals(split.train_dates.index)
     assert len(split.calib_dates) == len(split.calib_groups) == len(split.X_calib)
     assert len(split.test_dates) == len(split.test_groups) == len(split.X_test)
 
 
-def test_embargoed_row_indices_drop_the_label_horizon_from_every_region_but_the_last():
+def test_purged_row_indices_drop_rows_exiting_in_the_next_region_and_keep_the_last_region_whole():
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     unique_dates = np.arange(100)
     date_series = pd.Series(np.repeat(unique_dates, 2))
+    exit_dates = date_series + PREDICTION_HORIZON_DAYS
 
-    train, test = engine._embargoed_row_indices(date_series, unique_dates, [80])
+    train, test = engine._purged_row_indices(date_series, exit_dates, unique_dates, [80])
     assert date_series.iloc[train].max() == 80 - PREDICTION_HORIZON_DAYS - 1
     assert date_series.iloc[test].min() == 80
     assert len(test) == 2 * 20
 
-    train, calib, test = engine._embargoed_row_indices(date_series, unique_dates, [60, 80])
+    train, calib, test = engine._purged_row_indices(date_series, exit_dates, unique_dates, [60, 80])
     assert date_series.iloc[train].max() == 60 - PREDICTION_HORIZON_DAYS - 1
     assert date_series.iloc[calib].min() == 60
     assert date_series.iloc[calib].max() == 80 - PREDICTION_HORIZON_DAYS - 1
     assert date_series.iloc[test].min() == 80
 
 
-def test_quantile_training_uses_the_embargoed_80_20_split(training_history, tmp_path):
+def _uneven_calendar_history():
+    """Weekdays for two US and two LSE tickers, with LSE-only holidays and Saturday bars carried by one ticker."""
+    weekdays = pd.date_range("2025-01-01", periods=300, freq="B")
+    lse = weekdays[np.arange(len(weekdays)) % 7 != 3]
+    saturdays = pd.date_range("2025-01-04", weekdays[-1], freq="W-SAT")
+    calendars = {"UA": weekdays, "UB": weekdays, "LA.L": lse, "LB.L": lse, "SOLO": weekdays.union(saturdays)}
+    return pd.concat(
+        [pd.DataFrame({"ticker": ticker, "date": days.strftime("%Y-%m-%d"), "close_price": 100.0})
+         for ticker, days in calendars.items()],
+        ignore_index=True,
+    )
+
+
+def test_no_label_reaches_the_next_region_when_tickers_trade_on_different_days():
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+    from sklearn.model_selection import TimeSeriesSplit
+
+    df = _uneven_calendar_history()
+    engine._add_label_bars(df)
+    df.sort_values("date", inplace=True)
+    df.reset_index(drop=True, inplace=True)
+    df["target"], df["exchange_group"] = 0, "whole_date"
+    for col in engine.FEATURE_COLS:
+        df[col] = 0.0
+    row_id = engine.FEATURE_COLS[0]
+    df[row_id] = np.arange(len(df))
+    dates, exits = df["date"], df["exit_date"]
+    unique_dates = np.sort(dates.unique())
+
+    def check_boundary(kept, region, first_next):
+        previous = unique_dates[np.searchsorted(unique_dates, first_next) - 1]
+        assert set(kept) == set(df.index[region & (exits < first_next)])
+        assert (region & (exits == first_next)).any()
+        assert set(df.index[region & (exits == previous)]) <= set(kept)
+        assert (region & (exits == previous)).any()
+
+    split = engine._temporal_split(df.copy())
+    calib_start, test_start = unique_dates[int(len(unique_dates) * 0.60)], unique_dates[int(len(unique_dates) * 0.80)]
+    check_boundary(split.X_train[row_id], dates < calib_start, calib_start)
+    check_boundary(split.X_calib[row_id], (dates >= calib_start) & (dates < test_start), test_start)
+    assert set(split.X_test[row_id]) == set(df.index[dates >= test_start])
+
+    old_train_stop = unique_dates[int(len(unique_dates) * 0.60) - PREDICTION_HORIZON_DAYS]
+    assert (exits[dates < old_train_stop] >= calib_start).any()
+
+    train_unique = np.sort(split.train_dates.unique())
+    folds = engine._walk_forward_splits(split.train_dates, split.train_exits)
+    test_blocks = [train_unique[te] for _, te in TimeSeriesSplit(n_splits=5).split(train_unique)]
+    assert len(folds) == len(test_blocks) == 5
+    for (train_idx, test_idx), block in zip(folds, test_blocks):
+        first_test = block[0]
+        previous = train_unique[np.searchsorted(train_unique, first_test) - 1]
+        assert (split.train_exits.iloc[train_idx] < first_test).all()
+        assert (split.train_exits == first_test).any()
+        assert set(split.train_exits.index[split.train_exits == previous]) <= set(train_idx)
+        assert (split.train_exits == previous).any()
+        assert set(test_idx) == set(split.train_dates.index[split.train_dates.isin(block)])
+
+    train_idx, test_idx = engine._purged_row_indices(dates, exits, unique_dates, [int(len(unique_dates) * 0.80)])
+    check_boundary(train_idx, dates < test_start, test_start)
+    assert set(test_idx) == set(df.index[dates >= test_start])
+
+
+@pytest.mark.parametrize("trainer, stop_at", [("train_global_ml_model", "_temporal_split"), ("train_quantile_models", "_band_return")])
+def test_a_row_without_a_feature_still_counts_as_a_bar_of_its_tickers_label(trainer, stop_at):
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+
+    n, gap = 400, 100
+    dates = pd.date_range("2024-01-01", periods=n, freq="B").strftime("%Y-%m-%d")
+    history = pd.concat(
+        [pd.DataFrame({"ticker": ticker, "date": dates, "close_price": (1 + growth) ** np.arange(n)})
+         for ticker, growth in [("LOW", 0.001), ("MID", 0.002), ("HIGH", 0.01)]],
+        ignore_index=True,
+    )
+    history["exchange_group"] = "whole_date"
+    for col in engine.FEATURE_COLS:
+        history[col] = 0.0
+    history.loc[(history["ticker"] == "HIGH") & (history["date"] == dates[gap]), engine.FEATURE_COLS[0]] = np.nan
+    captured = []
+
+    def capture(df):
+        captured.append(df.copy())
+        raise RuntimeError("stop after capture")
+
+    with patch.object(engine, "_load_training_history", return_value=history), \
+         patch.object(engine, "build_model_features", side_effect=lambda df: df), \
+         patch.object(engine, "_save_feature_stats"), \
+         patch.object(engine, "_log_remaining_fundamental_nulls"), \
+         patch.object(engine, "log_notification"), \
+         patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
+         patch.object(engine, stop_at, side_effect=capture):
+        assert getattr(engine, trainer)() is False
+
+    rows = captured[0].set_index(["ticker", "date"])
+    assert ("HIGH", dates[gap]) not in rows.index
+    assert rows.loc[("HIGH", dates[gap - PREDICTION_HORIZON_DAYS]), "exit_date"] == dates[gap]
+    if stop_at == "_temporal_split":
+        assert rows.loc[("MID", dates[gap]), "target"] == 1
+        assert rows.loc[("MID", dates[gap - 1]), "target"] == 0
+
+
+def test_quantile_training_splits_80_20_by_label_exit_date(training_history, tmp_path):
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     captured = {}
-    real = engine._embargoed_row_indices
+    real = engine._purged_row_indices
     regressor_class = engine.XGBRegressor
 
     def small_regressor(**kwargs):
         return regressor_class(**{**kwargs, "n_estimators": 2, "max_depth": 2})
 
-    def spy(date_series, unique_dates, region_ends):
-        captured["ends"] = region_ends
-        captured["n_dates"] = len(unique_dates)
-        return real(date_series, unique_dates, region_ends)
+    def spy(date_series, exit_dates, unique_dates, region_ends):
+        regions = real(date_series, exit_dates, unique_dates, region_ends)
+        captured.update(dates=date_series, exits=exit_dates, unique=unique_dates, ends=region_ends, regions=regions)
+        return regions
 
-    with patch.object(engine, "_embargoed_row_indices", side_effect=spy), \
+    with patch.object(engine, "_purged_row_indices", side_effect=spy), \
          patch.object(engine, "QUANTILE_Q10_PATH", tmp_path / "q10.joblib"), \
          patch.object(engine, "QUANTILE_Q90_PATH", tmp_path / "q90.joblib"), \
          patch.object(engine, "log_notification"), \
@@ -363,8 +476,15 @@ def test_quantile_training_uses_the_embargoed_80_20_split(training_history, tmp_
          patch.object(engine, "XGBRegressor", side_effect=small_regressor):
         assert engine.train_quantile_models() is True
 
-    assert captured["ends"] == [int(captured["n_dates"] * 0.80)]
-    assert captured["n_dates"] > PREDICTION_HORIZON_DAYS
+    unique = captured["unique"]
+    assert captured["ends"] == [int(len(unique) * 0.80)]
+    train_idx, test_idx = captured["regions"]
+    first_test = unique[captured["ends"][0]]
+    assert (captured["exits"].iloc[train_idx] < first_test).all()
+    assert captured["dates"].iloc[test_idx].min() == first_test
+    calendar = pd.Index(np.sort(training_history["date"].unique()))
+    bars_ahead = calendar.get_indexer(captured["exits"]) - calendar.get_indexer(captured["dates"])
+    assert (bars_ahead == PREDICTION_HORIZON_DAYS).all()
 
 
 def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_later():
@@ -372,20 +492,21 @@ def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_
     from constants import PREDICTION_HORIZON_DAYS
 
     closes = [100.0, 110.0] + [120.0] * (PREDICTION_HORIZON_DAYS - 2) + [132.0, 140.0]
-    frame = pd.DataFrame({"ticker": "A", "close_price": closes})
-    band, label = frame.copy(), frame.copy()
+    frame = pd.DataFrame({"ticker": "A", "date": range(len(closes)), "close_price": closes})
+    engine._add_label_bars(frame)
 
-    assert engine._add_band_return(band).tolist() == pytest.approx([0.32, 140 / 110 - 1])
-    assert engine._add_forward_return(label).tolist() == pytest.approx([0.2, 140 / 120 - 1])
+    assert frame["exit_date"].tolist() == [PREDICTION_HORIZON_DAYS, PREDICTION_HORIZON_DAYS + 1]
+    assert engine._band_return(frame).tolist() == pytest.approx([0.32, 140 / 110 - 1])
+    assert engine._forward_return(frame).tolist() == pytest.approx([0.2, 140 / 120 - 1])
 
 
-def test_walk_forward_folds_keep_the_label_embargo_between_train_and_test():
+def test_walk_forward_folds_train_only_on_labels_resolved_before_the_test_block():
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
     n_dates = 60
     train_dates = pd.Series(np.repeat(np.arange(n_dates), 2))
-    folds = engine._walk_forward_splits(train_dates)
+    folds = engine._walk_forward_splits(train_dates, train_dates + PREDICTION_HORIZON_DAYS)
 
     assert len(folds) == 4
     for train_idx, test_idx in folds:

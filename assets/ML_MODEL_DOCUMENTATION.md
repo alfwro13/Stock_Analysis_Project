@@ -28,7 +28,7 @@ The ML ensemble is a binary classification model that predicts whether a given s
 
 The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50 and each exchange's mean score is about 50 every day. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is a relative ranking signal, not an expected return; it is a smooth function of the ticker's rank among its exchange's tickers on that date (§5.3).
 
-The model is an ensemble of a Random Forest and an XGBoost classifier, trained using Anchored Walk-Forward Validation with 5 temporal folds and a 5-day embargo gap between training and test sets to prevent target leakage.
+The model is an ensemble of a Random Forest and an XGBoost classifier, trained using Anchored Walk-Forward Validation with 5 temporal folds. A training row is used only if its label's exit date is before the first test date, to prevent target leakage (§5.5).
 
 ---
 
@@ -183,7 +183,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_classifier_target` measures its return with `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]); the quantile models use `_add_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_label_bars`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_label_bars` adds `next_close`, `future_close` and `exit_date` per ticker and drops rows without a resolved exit. It runs before rows with a missing feature are dropped, so the bars are counted on the ticker's rows as the training query loads them. `_add_classifier_target` measures its return with `_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and takes the exchange median over the feature-complete rows; the quantile models use `_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), and `_purged_row_indices` (consecutive date regions, where every region but the last keeps only rows whose label exits before the next region's first date; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
 
 ### 5.1 Base Estimators
 
@@ -259,16 +259,17 @@ confidence_score = round(calibrated_probability(mean(rf_proba, xgb_proba), rank 
 
 ### 5.5 Walk-Forward Validation
 
-Training uses Anchored Walk-Forward (expanding window) cross-validation with 5 folds:
+Training uses Anchored Walk-Forward (expanding window) cross-validation with 5 folds. The folds cover the Train region only (the first 60% of dates, §5.3). `TimeSeriesSplit(n_splits=5)` cuts its dates into six blocks of about equal size:
 
 ```
-Fold 1: Train [dates 0 → 20%]    Test [dates 20% → 40%]
-Fold 2: Train [dates 0 → 40%]    Test [dates 40% → 60%]
-Fold 3: Train [dates 0 → 60%]    Test [dates 60% → 80%]
-Fold 4: Train [dates 0 → 80%]    Test [dates 80% → 100%]
+Fold 1: Train [block 1]       Test [block 2]
+Fold 2: Train [blocks 1-2]    Test [block 3]
+Fold 3: Train [blocks 1-3]    Test [block 4]
+Fold 4: Train [blocks 1-4]    Test [block 5]
+Fold 5: Train [blocks 1-5]    Test [block 6]
 ```
 
-A **5-day embargo gap** is applied between the last training date and the first test date in each fold. This prevents the model from learning the target variable (which uses future close prices) through temporal proximity.
+**Purge by label exit date:** a row's label uses closes up to the ticker's own `PREDICTION_HORIZON_DAYS`-th bar ahead (its exit date). A row stays in a fold's training set only if its exit date is before the first date of the test block. The same rule applies between Train and Calib, between Calib and Test, and at the quantile models' 80/20 boundary. A fixed number of calendar dates does not give this guarantee, because tickers trade on different days (one-market holidays, bars that only some tickers have).
 
 Standard k-fold cross-validation is explicitly avoided because it allows future data to appear in training folds, producing spuriously optimistic evaluation metrics on financial time series.
 
