@@ -14,12 +14,14 @@ from constants import (
     MCP_WATCHLIST_QUOTE_REFRESH_WAIT_SECONDS,
     ML_FEATURE_MAX_AGE_TRADING_DAYS,
     QUOTE_CLOSE_GRACE_SECONDS,
+    REGIME_INPUT_MAX_AGE_TRADING_DAYS,
 )
 from data_sources import lsedata
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
 from helpers.price_history_helpers import short_history_tickers
+from macro.regime_engine import crash_veto_inputs
 from markets.market_pulse import get_all_cached_pulse
 from pages.page_data_signal_rows import fetch_watchlist_signal_rows
 from quant.score_analysis import (
@@ -59,7 +61,7 @@ _UNITS = {
     "pillar_confluence": "bullish or bearish when at least two of the technical, statistical and ML pillars agree over the last 5 trading days and none disagrees; omitted means no confluence, not missing data",
     "buy_recommendation": "only for a bullish confluence with reward:risk inputs; recommended is true when risk_reward (a ratio) reaches the Settings minimum; omitted otherwise",
     "bullish_confluence_count/buy_recommended_count": "Watchlist tickers passing scope and min_composite_score (all pages, ignoring only_buy_recommended) with a bullish confluence, and with a recommended Buy Recommendation. When bullish_confluence_count is 0, buy_recommendation is omitted on every row by design",
-    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score, weighted for the market regime named once beside tickers in regime; null when the Crash Veto blanks every score (expected names the cause), no regime exists yet, or composite score or ML confidence is missing",
+    "regime_weighted_score": "0-100 Regime-Weighted Conviction Score, weighted for the market regime named once beside tickers in regime; null when the Crash Veto blanks every score (expected names the cause), no current regime exists, or composite score or ML confidence is missing",
     "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
     "position_targets": "the Watchlist's low_limit (buy) and high_limit (sell) prices in price.currency; each limit and the whole key omitted when unset",
     "next_earnings_date": NEXT_EARNINGS_UNITS,
@@ -175,9 +177,11 @@ def get_watchlist(
 
     targets_view = view == "targets"
     confluence, regime_scores, recommendations = {}, {}, {}
+    veto_inputs = None
     if not targets_view or only_buy_recommended:
+        veto_inputs = crash_veto_inputs()
         confluence = evaluate_pillar_confluence_batch(tickers)
-        regime_scores = compute_regime_weighted_score_batch(tickers)
+        regime_scores = compute_regime_weighted_score_batch(tickers, inputs=veto_inputs)
         recommendations = evaluate_buy_recommendation_batch(
             tickers, confluence_by_ticker=confluence, regime_score_by_ticker=regime_scores,
         )
@@ -299,9 +303,11 @@ def get_watchlist(
                 f"{len(group)} Watchlist ticker(s) have no week52_pct on their newest Quant Scan row, so week52_pct is null "
                 f"(it needs {WEEK52_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
             ))
-    veto = None if targets_view or not entries else crash_veto_reason()
+    veto = None if targets_view or not entries else crash_veto_reason(veto_inputs)
     if veto:
         missing.append(ExpectedGap(f"regime_weighted_score is null on every row: the Crash Veto is on because {veto} (Settings)"))
+    elif not targets_view and entries and veto_inputs["price_hmm_label"] is None:
+        missing.append(f"regime_weighted_score is null on every row: no Market Regime (HMM) from the last {REGIME_INPUT_MAX_AGE_TRADING_DAYS} trading days is available")
     if no_ml and not freshness.pending("ml_confidence"):
         short = short_history_tickers(no_ml, ML_MIN_BARS)
         for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):

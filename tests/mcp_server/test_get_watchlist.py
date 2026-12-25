@@ -2,11 +2,12 @@
 import contextlib
 import time
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from data_sources import yahoo_engine
+from macro import regime_engine
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
 
@@ -634,6 +635,78 @@ class TestCrashVetoLine:
 
     def test_the_units_name_the_expected_line_as_the_cause(self, mcp_client, watchlist):
         assert "expected names the cause" in _watchlist(mcp_client)["units"]["regime_weighted_score"]
+
+
+@pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "market_regimes")
+class TestRegimeScoreFromStoredRows:
+    @staticmethod
+    def _seed(*rows):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM market_regimes")
+            for days_ago, label, stress in rows:
+                conn.execute(
+                    "INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label, market_stress_score) VALUES (?, ?, ?, ?)",
+                    (_day(-days_ago), None if label is None else 0, label, stress),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _answer(client):
+        data = _watchlist(client)
+        return _row(data, HELD)["regime_weighted_score"], data["data"].get("regime"), TestCrashVetoLine._line(data)
+
+    def test_a_complete_row_scores_the_ticker(self, mcp_client, watchlist):
+        self._seed((0, "Bull", 0.1))
+        assert self._answer(mcp_client) == (68.8, "Bull", None)
+
+    def test_a_newest_row_with_only_stress_keeps_the_score_of_the_earlier_regime(self, mcp_client, watchlist):
+        self._seed((1, "Bull", None), (0, None, 0.1))
+        assert self._answer(mcp_client) == (68.8, "Bull", None)
+
+    def test_a_newest_row_with_only_the_regime_keeps_the_veto_of_the_earlier_stress_score(self, mcp_client, watchlist):
+        self._seed((1, None, 0.9), (0, "Bull", None))
+        score, regime, line = self._answer(mcp_client)
+        assert score is None and regime is None and "market stress score, 0.90," in line
+
+    @staticmethod
+    def _regime_lines(data):
+        return [[line for line in data[key] if "Crash Veto is on" in line or "no Market Regime (HMM)" in line] for key in ("missing", "expected")]
+
+    def test_a_complete_row_adds_no_line(self, mcp_client, watchlist):
+        self._seed((0, "Bull", 0.1))
+        assert self._regime_lines(_watchlist(mcp_client)) == [[], []]
+
+    @pytest.mark.parametrize("rows", [(), ((30, "Bull", None), (0, None, 0.1))], ids=["no_regime_stored", "stale_regime"])
+    def test_no_current_regime_blanks_the_score_with_a_missing_line(self, mcp_client, watchlist, rows):
+        self._seed(*rows)
+        data = _watchlist(mcp_client)
+        missing, expected = self._regime_lines(data)
+        assert missing == ["regime_weighted_score is null on every row: no Market Regime (HMM) from the last 5 trading days is available"]
+        assert expected == [] and data["incomplete"] is True
+        assert _row(data, HELD)["regime_weighted_score"] is None and "regime" not in data["data"]
+
+    def test_a_veto_without_a_current_regime_gives_only_the_expected_line(self, mcp_client, watchlist):
+        self._seed((30, "Bull", None), (0, None, 0.9))
+        missing, expected = self._regime_lines(_watchlist(mcp_client))
+        assert missing == [] and len(expected) == 1 and "Crash Veto is on" in expected[0]
+
+    @pytest.mark.parametrize("arguments", [{"view": "targets"}, {"offset": MCP_WATCHLIST_MAX_OFFSET}], ids=["targets_view", "empty_page"])
+    def test_an_answer_without_scores_carries_no_regime_line(self, mcp_client, watchlist, arguments):
+        self._seed()
+        assert self._regime_lines(_watchlist(mcp_client, **arguments)) == [[], []]
+
+    def test_one_answer_reads_the_inputs_once(self, mcp_client, watchlist):
+        self._seed((0, "Bull", 0.1))
+        read = MagicMock(side_effect=regime_engine.crash_veto_inputs)
+        with patch("mcp_server.tools.get_watchlist.crash_veto_inputs", read), patch("macro.regime_engine.crash_veto_inputs", read):
+            _watchlist(mcp_client)
+        assert read.call_count == 1
+
+    def test_the_units_say_a_missing_current_regime_blanks_the_score(self, mcp_client, watchlist):
+        assert "no current regime exists" in _watchlist(mcp_client)["units"]["regime_weighted_score"]
 
 
 class TestReadOnly:

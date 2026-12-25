@@ -1,5 +1,6 @@
 import tempfile
 from contextlib import contextmanager
+from datetime import date, datetime
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,7 +12,7 @@ from macro import regime_engine
 from db import database, schema as db_schema
 from macro.regime_engine import (
     calculate_market_regime,
-    get_latest_regime,
+    crash_veto_inputs,
     calculate_systemic_macro_threat,
     classify_regime,
     credit_stress,
@@ -86,6 +87,15 @@ def _run_macro(curr_tnx, past_tnx):
         conn.close()
 
 
+def _newest_regime_row():
+    conn = database.get_connection()
+    try:
+        row = conn.execute("SELECT * FROM market_regimes ORDER BY date DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 class TestCalculateMarketRegime:
 
     def setup_method(self):
@@ -103,7 +113,7 @@ class TestCalculateMarketRegime:
              patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
              patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
-        row = get_latest_regime()
+        row = _newest_regime_row()
         assert row is not None
         assert row["us_regime_label"] == "Extreme"
         assert row["spy_volatility"] >= REGIME_EXTREME_VOL
@@ -115,7 +125,7 @@ class TestCalculateMarketRegime:
              patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
              patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
-        row = get_latest_regime()
+        row = _newest_regime_row()
         assert row is not None
         assert row["us_regime_label"] == "Normal"
         assert row["spy_volatility"] < REGIME_RAISED_VOL
@@ -126,7 +136,7 @@ class TestCalculateMarketRegime:
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
              patch("macro.regime_engine.run_market_stress_if", return_value={}):
             calculate_market_regime()
-        row = get_latest_regime()
+        row = _newest_regime_row()
         assert row is not None
         for key in ("date", "vix_close", "spy_volatility", "us_turbulence",
                     "us_regime_label", "ftse_volatility", "uk_turbulence", "uk_regime_label"):
@@ -173,35 +183,88 @@ class TestCalculateMarketRegimeRerun:
         assert (row["price_hmm_label"], row["market_stress_score"]) == ("Bull", 0.42)
 
 
-class TestGetLatestRegime:
+_TODAY = date(2026, 4, 9)
+_AT_LIMIT, _PAST_LIMIT = "2026-04-01", "2026-03-31"
+_NO_INPUTS = {"price_hmm_label": None, "price_hmm_mean_return": None, "market_stress_score": None}
 
-    def test_returns_none_when_table_empty(self):
+
+def _regime_row(day, **columns):
+    conn = database.get_connection()
+    try:
+        conn.execute(
+            f"INSERT INTO market_regimes (date, {', '.join(columns)}) VALUES (?, {', '.join('?' * len(columns))})",
+            (day, *columns.values()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _hmm_row(day, label="Bull", mean_return=0.04, state=0):
+    _regime_row(day, price_hmm_state=state, price_hmm_label=label, price_hmm_mean_return=mean_return)
+
+
+class TestCrashVetoInputs:
+
+    @pytest.fixture(autouse=True)
+    def _empty_table_on_a_fixed_day(self):
         conn = database.get_connection()
         try:
             conn.execute("DELETE FROM market_regimes")
             conn.commit()
         finally:
             conn.close()
-        assert get_latest_regime() is None
+        with patch("time_engine.now_local", return_value=datetime.combine(_TODAY, datetime.min.time())):
+            yield
 
-    def test_returns_most_recent_row(self):
-        conn = database.get_connection()
-        try:
-            conn.execute(
-                "INSERT OR REPLACE INTO market_regimes "
-                "(date, vix_close, spy_volatility, us_turbulence, us_regime_label, "
-                " ftse_volatility, uk_turbulence, uk_regime_label) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ("2025-06-01", 18.5, 12.3, 12.3, "Normal", 11.0, 11.0, "Normal")
-            )
-            conn.commit()
-        finally:
-            conn.close()
+    def test_an_empty_table_gives_no_inputs(self):
+        assert crash_veto_inputs() == _NO_INPUTS
 
-        row = get_latest_regime()
-        assert row is not None
-        assert row["us_regime_label"] == "Normal"
-        assert row["date"] == "2025-06-01"
+    def test_a_newest_row_with_only_stress_keeps_the_regime_of_an_earlier_row(self):
+        _hmm_row("2026-04-08", label="Chop", mean_return=0.01, state=1)
+        _regime_row("2026-04-09", market_stress_score=0.3)
+        assert crash_veto_inputs() == {"price_hmm_label": "Chop", "price_hmm_mean_return": 0.01, "market_stress_score": 0.3}
+
+    def test_a_newest_row_with_only_the_regime_keeps_the_stress_of_an_earlier_row(self):
+        _regime_row("2026-04-08", market_stress_score=0.9)
+        _hmm_row("2026-04-09")
+        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.9}
+
+    def test_a_newest_row_with_only_the_volatility_labels_hides_neither_part(self):
+        _regime_row("2026-04-08", price_hmm_state=0, price_hmm_label="Bull", price_hmm_mean_return=0.04, market_stress_score=0.2)
+        _regime_row("2026-04-09", us_regime_label="Extreme")
+        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.2}
+
+    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
+    def test_the_regime_counts_for_five_sessions_across_a_weekend_and_a_holiday(self, day, current):
+        _hmm_row(day)
+        _regime_row("2026-04-09", market_stress_score=0.3)
+        assert crash_veto_inputs() == {
+            "price_hmm_label": "Bull" if current else None, "price_hmm_mean_return": 0.04 if current else None, "market_stress_score": 0.3,
+        }
+
+    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
+    def test_the_stress_score_counts_for_five_sessions_across_a_weekend_and_a_holiday(self, day, current):
+        _regime_row(day, market_stress_score=0.9)
+        _hmm_row("2026-04-09")
+        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.9 if current else None}
+
+    def test_a_failing_second_read_gives_no_inputs(self):
+        _regime_row("2026-04-09", price_hmm_state=0, price_hmm_label="Bull", price_hmm_mean_return=0.04, market_stress_score=0.3)
+        real = database.get_connection()
+        queries = []
+
+        def execute(sql, *args):
+            queries.append(sql)
+            if len(queries) == 2:
+                raise RuntimeError("read failed")
+            return real.execute(sql, *args)
+
+        proxy = MagicMock(execute=execute, close=MagicMock(side_effect=real.close))
+        with patch("macro.regime_engine.get_connection", return_value=proxy):
+            assert crash_veto_inputs() == _NO_INPUTS
+        assert len(queries) == 2
+        proxy.close.assert_called_once()
 
 
 class TestMacroThreatVelocityRules:

@@ -404,54 +404,53 @@ def _composite_to_100(composite_score: float) -> float:
     return (composite_score + COMPOSITE_SCORE_MAX) / 2
 
 
-def _regime_veto(regime_row: Optional[dict]) -> Optional[str]:
+def _regime_veto(inputs: dict) -> Optional[str]:
     from macro.regime_engine import crash_veto_mean_return_floor, crash_veto_stress_threshold
-    if not regime_row:
-        return None
-    if regime_row.get("price_hmm_label") == "High Volatility":
-        mean_return, floor = regime_row.get("price_hmm_mean_return"), crash_veto_mean_return_floor()
+    if inputs["price_hmm_label"] == "High Volatility":
+        mean_return, floor = inputs["price_hmm_mean_return"], crash_veto_mean_return_floor()
         if mean_return is None:
             return "the regime is High Volatility and its fitted average daily return was not stored"
         if mean_return < floor:
             return f"the regime is High Volatility and its fitted average daily return, {mean_return:.4g}%, is below the {floor:g}% floor"
-    stress, threshold = regime_row.get("market_stress_score"), crash_veto_stress_threshold()
+    stress, threshold = inputs["market_stress_score"], crash_veto_stress_threshold()
     if stress is not None and stress >= threshold:
         return f"the market stress score, {stress:.2f}, is at or above the {threshold:g} threshold"
     return None
 
 
-def crash_veto_reason() -> Optional[str]:
+def crash_veto_reason(inputs: Optional[dict] = None) -> Optional[str]:
     """Why the Crash Veto blanks every Regime-Weighted Conviction Score at the moment; None when it does not."""
-    from macro.regime_engine import get_latest_regime
-    return _regime_veto(get_latest_regime())
+    from macro.regime_engine import crash_veto_inputs
+    return _regime_veto(inputs if inputs is not None else crash_veto_inputs())
 
 
-def compute_regime_weighted_score_batch(tickers: list[str]) -> dict[str, Optional[dict]]:
+def compute_regime_weighted_score_batch(tickers: list[str], *, inputs: Optional[dict] = None) -> dict[str, Optional[dict]]:
     """Regime-Weighted Conviction Score: a 0-100 blend of stock_signals.composite_score (-100..+100,
     rescaled to 0-100 first), stock_signals.ml_confidence, and Idea A's two Technical-pillar sources (Pattern Detection,
     Trap Monitor — kept separate here since the weight vector moves them independently, unlike
     Idea A's merged single vote), weighted by the current market regime
-    (regime_engine.get_latest_regime()'s price_hmm_label).
+    (regime_engine.crash_veto_inputs()'s price_hmm_label).
 
     Every ticker maps to None (no signal) rather than a reweighted number whenever: the regime
     is High Volatility and the fitted state's mean daily return is below the configured floor (or
     was not stored, as on rows fitted before it was recorded), the Isolation Forest market_stress_score is at or above the configured threshold,
-    no regime has been computed yet, or the ticker itself is missing composite_score/ml_confidence
+    there is no current regime, or the ticker itself is missing composite_score/ml_confidence
     (never scanned/never run through ML inference). None of these are a "bug" — a hard veto is
     more honest than fabricating a number the underlying inputs were never validated to support."""
     from config import load_config
-    from macro.regime_engine import get_latest_regime
+    from macro.regime_engine import crash_veto_inputs
 
     tickers = list(dict.fromkeys(tickers))
     results: dict[str, Optional[dict]] = {t: None for t in tickers}
     if not tickers:
         return results
 
-    regime_row = get_latest_regime()
-    regime = regime_row.get("price_hmm_label") if regime_row else None
+    if inputs is None:
+        inputs = crash_veto_inputs()
+    regime = inputs["price_hmm_label"]
     meta_cfg = load_config().get("META_SCORING", {})
     weights = None
-    if _regime_veto(regime_row) is None and regime in _REGIME_WEIGHTED_SCORE_REGIMES:
+    if _regime_veto(inputs) is None and regime in _REGIME_WEIGHTED_SCORE_REGIMES:
         weights = meta_cfg.get("REGIME_WEIGHTS", {}).get(regime)
     if weights is None:
         return results

@@ -1,5 +1,6 @@
 from typing import Any
 
+from constants import REGIME_INPUT_MAX_AGE_TRADING_DAYS
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
@@ -20,7 +21,7 @@ _REGIME_UNITS = {
     "market_regime.market_volatility_as_of": "YYYY-MM-DD data date of each market's level; can be a session older than the HMM label",
     "market_regime.crash_veto": "why the Crash Veto blanks every Regime-Weighted Conviction Score; omitted while it is off",
     "market_stress.score": "0-1 Isolation Forest anomaly score over VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
-    "market_stress.crash_veto_threshold": "score at or above which the Crash Veto turns on (Settings, default 0.75)",
+    "market_stress.crash_veto_threshold": f"score at or above which the Crash Veto turns on (Settings, default 0.75); a score over {REGIME_INPUT_MAX_AGE_TRADING_DAYS} trading days old does not count",
     "market_stress.features": "the six inputs: vix_level (index points), vix_ma_ratio (ratio to its 20-day average), hyg_return and spy_return (percent, one session), tnx_change (10Y yield, basis points, one session), spy_vol_zscore (z-score of SPY trading volume vs its 20-day average)",
     "macro_threat.*.threat_level": "GREEN, YELLOW or RED from yield_velocity_bps and the yield level; US uses the 10Y (^TNX), UK the gilt",
     "macro_threat.*.yield_velocity_bps": "basis points: change since the newest close at least 4 calendar days earlier (UK gilt: a stored close 4-10 days earlier), not a one-day move",

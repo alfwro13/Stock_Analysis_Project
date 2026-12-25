@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
+
+import time_engine
 from db import database as _db_module, schema as _db_schema
 from quant.score_analysis import (
     _available_from,
@@ -20,7 +22,7 @@ from quant.score_analysis import (
     pillar_confluence_label,
 )
 
-pytestmark = pytest.mark.restore_tables("data_migrations", "pattern_detection_history", "quant_signals", "stock_signals", "trap_phase_history")
+pytestmark = pytest.mark.restore_tables("data_migrations", "market_regimes", "pattern_detection_history", "quant_signals", "stock_signals", "trap_phase_history")
 
 _DEFAULT_META_SCORING = {
     "REGIME_WEIGHTS": {
@@ -449,13 +451,13 @@ class TestGetScoreAnalysisWithData:
 # ---------------------------------------------------------------------------
 
 def _patched_regime(regime, market_stress_score=0.1, meta_scoring=None, mean_return=None):
-    regime_row = (
-        {"price_hmm_label": regime, "price_hmm_mean_return": mean_return, "market_stress_score": market_stress_score}
-        if regime else None
-    )
+    inputs = {
+        "price_hmm_label": regime, "price_hmm_mean_return": mean_return,
+        "market_stress_score": market_stress_score if regime else None,
+    }
     cfg = {"META_SCORING": meta_scoring or _DEFAULT_META_SCORING}
     return (
-        patch("macro.regime_engine.get_latest_regime", return_value=regime_row),
+        patch("macro.regime_engine.crash_veto_inputs", return_value=inputs),
         patch("config.load_config", return_value=cfg),
     )
 
@@ -504,6 +506,67 @@ class TestCrashVetoReason:
         with patches[0], patches[1]:
             assert crash_veto_reason() is not None
             assert compute_regime_weighted_score_batch(["CVR"]) == {"CVR": None}
+
+
+def _seed_regimes(*rows):
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("DELETE FROM market_regimes")
+        for days_ago, columns in rows:
+            conn.execute(
+                f"INSERT INTO market_regimes (date, {', '.join(columns)}) VALUES (?, {', '.join('?' * len(columns))})",
+                ((time_engine.now_local().date() - timedelta(days=days_ago)).isoformat(), *columns.values()),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _hmm(label="Bull", mean_return=0.04, **more):
+    return {"price_hmm_state": 0, "price_hmm_label": label, "price_hmm_mean_return": mean_return, **more}
+
+
+def _stress_only(score):
+    return {"market_stress_score": score}
+
+
+class TestCrashVetoOnStoredRows:
+    """Rows up to 5 calendar days old are inside the age limit on any day, rows 30 days old outside it."""
+
+    @staticmethod
+    def _score_and_reason():
+        _seed_stock_signals("CVS", 80, 60)
+        with patch("config.load_config", return_value={"META_SCORING": _DEFAULT_META_SCORING}):
+            return compute_regime_weighted_score_batch(["CVS"])["CVS"], crash_veto_reason()
+
+    def test_a_newest_row_without_stress_keeps_the_veto_of_the_previous_row(self):
+        _seed_regimes((1, _hmm(market_stress_score=0.9)), (0, {"us_regime_label": "Normal"}))
+        score, reason = self._score_and_reason()
+        assert score is None and "market stress score, 0.90," in reason
+
+    def test_a_manual_regime_row_without_stress_keeps_the_scores_blank_and_the_reason(self):
+        _seed_regimes((1, _stress_only(0.9)), (0, _hmm()))
+        score, reason = self._score_and_reason()
+        assert score is None and "market stress score, 0.90," in reason
+
+    def test_a_manual_regime_row_without_stress_keeps_a_falling_high_volatility_veto(self):
+        _seed_regimes((1, _stress_only(0.1)), (0, _hmm("High Volatility", -0.2)))
+        score, reason = self._score_and_reason()
+        assert score is None and "High Volatility" in reason
+
+    def test_scores_are_not_blank_when_the_newest_row_lacks_the_regime(self):
+        _seed_regimes((1, _hmm()), (0, _stress_only(0.1)))
+        score, reason = self._score_and_reason()
+        assert (score["regime"], score["score"], reason) == ("Bull", pytest.approx(69.0), None)
+
+    def test_a_stale_regime_gives_no_scores_and_no_veto(self):
+        _seed_regimes((30, _hmm()), (0, _stress_only(0.1)))
+        assert self._score_and_reason() == (None, None)
+
+    def test_a_stale_high_stress_score_gives_no_veto(self):
+        _seed_regimes((30, _stress_only(0.9)), (0, _hmm()))
+        score, reason = self._score_and_reason()
+        assert score["regime"] == "Bull" and reason is None
 
 
 class TestComputeRegimeWeightedScore:
