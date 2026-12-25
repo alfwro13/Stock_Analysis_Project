@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from config import load_config
-from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
+from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import actual_due_at, has_actual_source
 from scheduling.scheduler_engine import get_all_job_last_runs, job_label
@@ -14,7 +14,7 @@ from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import EARNINGS_ESTIMATE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, PROBABILITY_PLACES, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
+from ..envelope import EARNINGS_ESTIMATE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
 from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
@@ -33,8 +33,8 @@ _UNITS = {
     "macro_events": f"High- and Medium-impact US (USD) and UK (GBP) releases and central-bank decisions (impact \"High\" or \"Medium\"; ISM, S&P PMIs and JOLTS are Medium), and the weekly US Unemployment Claims at any impact (often \"Low\"), from a current-week feed, starting {MACRO_ACTUALS_LOOKBACK_DAYS} days back so a release's actual stays visible. at is UTC (YYYY-MM-DDTHH:MM:SSZ). forecast, previous, actual are in the release's own unit (percent, persons, index level). actual is filled from the first print at FRED (US CPI, Core CPI, PPI, Core PCE, Retail Sales, Core Retail Sales, Unemployment Rate, Non-Farm Employment Change, Average Hourly Earnings, Unemployment Claims, GDP, Federal Funds Rate upper bound), ONS (UK CPI y/y, GDP m/m, Claimant Count Change, Unemployment Rate, Average Earnings Index 3m/y) and the Bank of England (Official Bank Rate), so it is omitted until the source publishes; LSE Data, where switched on, gives ISM, JOLTS, UoM, ADP and flash PMI figures and any of the others its source lacks a day later; other events (speeches, minutes, statements) never get one; missing names a released event whose actual is still due. A vote split such as 7-0-2 is not a number: that field is null (actual omitted) and forecast_text, previous_text or actual_text holds it (_text fields left out when empty)",
     "macro_events.covered_to": "last day (a Saturday) of the feed's newest week: it lists every High and Medium release of that week, so a window day up to it with no event has none (other Low releases are not listed; a holiday can move a weekly release to another day), and later releases are not published yet",
     "macro_events.note": "only on a weekend (your timezone) when the feed's week is over or ends before the window: next week's releases arrive with the Sunday evening or Monday run; not a fault",
-    "macro_events.ai_consensus_miss_probability": "0-1: the dashboard's model of how likely the release misses the consensus; null until scored (it scores the next 48 hours) and always null on rows below High",
-    "macro_events.ai_volatility_forecast_pct": "the model's absolute S&P 500 move after the release, in percent, direction unknown; null with the probability or while that model is untrained",
+    "macro_events.past_results": f"earlier releases of this name in the last {MACRO_RELEASE_HISTORY_YEARS} years: count of actuals above, in_line with and below forecast; a base rate, not a forecast, and above is not the same as good (unemployment); left out under {MACRO_RELEASE_MIN_RESULTS} results",
+    "macro_events.past_spy_move": f"largest absolute SPY move in the 30 minutes after earlier releases of this name, percent, either direction, never a signal: median, min, max over releases; releases at the same time share it; left out under {MACRO_RELEASE_MIN_MOVES} releases",
     "seasonal_windows": f"calendar windows (Seasonal Windows) open today or opening within days, each on its main index, with uk for the FTSE 100 or 250 where also measured; {SEASONAL_FIGURES_UNITS}",
     "seasonal_windows.kind": "bullish, bearish or volatility (October: volatility against the year before, not direction)",
     "seasonal_windows.median_return": "fraction: median return against that drift (volatility: ratio minus 1); recent_hit_rate weights recent years more",
@@ -90,6 +90,15 @@ def _actuals_schedule() -> str:
     return text
 
 
+def _past(history: dict) -> dict:
+    part = {}
+    if "results" in history:
+        part["past_results"] = {"releases": history["results"], **{key: history[key] for key in ("above", "in_line", "below")}}
+    if "moves" in history:
+        part["past_spy_move"] = {"releases": history["moves"], **{key: rounded(history[f"move_{key}_pct"], PERCENT_PLACES) for key in ("median", "min", "max")}}
+    return part
+
+
 def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     note = None
     result = get_upcoming_macro_events(start, end)
@@ -128,8 +137,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
             "at": iso_from_stored_utc(e["event_date"]), "currency": e["currency"], "impact": e["impact"], "name": e["event_name"],
             "forecast": e["forecast_val"], "previous": e["previous_val"], "actual": e["actual_val"],
             **{f"{field}_text": e[f"{field}_text"] for field in ("forecast", "previous", "actual") if e[f"{field}_text"] is not None},
-            "ai_consensus_miss_probability": rounded(e["ai_consensus_miss_prob"], PROBABILITY_PLACES),
-            "ai_volatility_forecast_pct": None if e["ai_consensus_miss_prob"] is None else rounded(e["ai_volatility_warning"], PERCENT_PLACES),
+            **_past(e["history"]),
         }, ("actual",))
         for e in result["events"]
     ]
@@ -142,7 +150,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     return part, run_epoch
 
 
-_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium, Low for US jobless claims, and only High rows get the surprise model) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and the dashboard's surprise model; and the seasonal calendar windows open or opening, with their historical hit rates; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are not listed yet: an expected entry says so (a missing one if the feed has not moved to the new week; on a Saturday or Sunday, macro_events.note instead)."
+_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium, Low for US jobless claims) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and, with enough earlier releases, how often they came in above forecast; and the seasonal calendar windows open or opening, with their historical hit rates; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are not listed yet: an expected entry says so (a missing one if the feed has not moved to the new week; on a Saturday or Sunday, macro_events.note instead)."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS, inline=True)  # most chats never call this tool, so its units stay out of tools/list
 
 

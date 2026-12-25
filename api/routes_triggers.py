@@ -41,7 +41,6 @@ from constants import FREETRADE_SYMBOL_MAX_CHARS
 from universe.profile_engine import get_profiler_queue_breakdown, load_blacklist, remove_from_blacklist
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
-from macro.macro_ai_engine import MacroAIEngine
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +105,7 @@ def bg_execute_ml_inference():
 
 def bg_init_macro_pipeline():
     try:
-        logger.info("Starting Macro AI Initialization Sequence...")
+        logger.info("Starting macro data initialization...")
 
         update_macro_calendar()
         update_macro_indicators()
@@ -114,27 +113,17 @@ def bg_init_macro_pipeline():
         from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
         calculate_systemic_macro_threat()
         calculate_market_regime()
-
-        ai_engine = MacroAIEngine()
-        try:
-            ai_engine.train_regime_clustering()
-            ai_engine.train_consensus_miss_probability()
-            ai_engine.train_volatility_magnitude()
-            scan_date = time_engine.now_local().strftime('%Y-%m-%d')
-            ai_engine.run_macro_inference(scan_date)
-        finally:
-            ai_engine.close()
 
         update_config_atomic({"SCHEDULING": {"MACRO_ENGINE": {"INITIALIZED": True}}})
 
-        log_notification("Success", "Macro AI Pipeline successfully initialized and trained.")
+        log_notification("Success", "Macro data successfully initialized.")
     except Exception as e:
-        logger.error("Macro AI Pipeline initialization failed: %s", e)
-        log_notification("Error", f"Macro AI Pipeline Initialization failed: {e}")
+        logger.error("Macro data initialization failed: %s", e)
+        log_notification("Error", f"Macro data initialization failed: {e}")
 
 def bg_run_macro_pipeline():
     try:
-        logger.info("Starting Macro AI Run Sequence...")
+        logger.info("Starting macro data run...")
 
         update_macro_calendar()
         update_macro_indicators()
@@ -143,20 +132,10 @@ def bg_run_macro_pipeline():
         calculate_systemic_macro_threat()
         calculate_market_regime()
 
-        ai_engine = MacroAIEngine()
-        try:
-            ai_engine.train_regime_clustering()
-            ai_engine.train_consensus_miss_probability()
-            ai_engine.train_volatility_magnitude()
-            scan_date = time_engine.now_local().strftime('%Y-%m-%d')
-            ai_engine.run_macro_inference(scan_date)
-        finally:
-            ai_engine.close()
-
-        log_notification("Success", "Macro AI Pipeline executed successfully.")
+        log_notification("Success", "Macro data run completed.")
     except Exception as e:
-        logger.error("Macro AI Pipeline execution failed: %s", e)
-        log_notification("Error", f"Macro AI Pipeline execution failed: {e}")
+        logger.error("Macro data run failed: %s", e)
+        log_notification("Error", f"Macro data run failed: {e}")
 
 
 @triggers_router.post("/macro/init-pipeline")
@@ -168,7 +147,7 @@ def trigger_macro_init_endpoint(request: Request, background_tasks: BackgroundTa
     background_tasks.add_task(run_manual_job, "macro_calendar_job", bg_init_macro_pipeline)
     return JSONResponse(content={
         "status": "success",
-        "message": "Macro AI Initialization started in the background. Check notifications."
+        "message": "Macro data initialization started in the background. Check notifications."
     })
 
 @triggers_router.post("/macro/run-pipeline")
@@ -180,7 +159,7 @@ def trigger_macro_run_endpoint(request: Request, background_tasks: BackgroundTas
     background_tasks.add_task(run_manual_job, "macro_calendar_job", bg_run_macro_pipeline)
     return JSONResponse(content={
         "status": "success",
-        "message": "Macro AI Run initiated in the background. Check notifications."
+        "message": "Macro data run started in the background. Check notifications."
     })
 
 

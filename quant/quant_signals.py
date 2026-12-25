@@ -21,7 +21,7 @@ from patterns.pattern_geometry_helpers import (
 )
 from utils import age_bounded_info, contained_ticker_path, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
 from constants import (
-    DAILY_BAR_COLUMNS, MACRO_HIGH_IMPACT, QUANT_SCAN_ALWAYS_TICKERS,
+    DAILY_BAR_COLUMNS, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
     COMPOSITE_SCORE_MAX,
     SCORE_STRONG_BUY, SCORE_BULLISH, SCORE_NEUTRAL, SCORE_BEARISH, SCORE_STRONG_SELL,
@@ -370,7 +370,7 @@ class QuantEngine:
         return False
 
     def analyze_ticker(self, ticker: str) -> None:
-        """Combined technical + fundamental analysis with dynamic ATR stop-loss per Macro AI regime."""
+        """Combined technical + fundamental analysis with dynamic ATR stop-loss."""
         try:
             df = self.load_parquet(ticker)
             info = self.load_fundamentals(ticker)
@@ -398,27 +398,6 @@ class QuantEngine:
                         yield_correlation = float(rolling_corr.iloc[-1])
                 except Exception as ex:
                     logger.debug("Failed rolling yield correlation for %s: %s", ticker, ex)
-
-            has_volatility_warning = False
-            try:
-                conn = get_connection()
-                try:
-                    cursor = conn.cursor()
-                    cursor.execute('''
-                        SELECT COUNT(*) as cnt FROM macro_calendar 
-                        WHERE currency = ? 
-                        AND impact = ?
-                        AND ai_volatility_warning > 2.0 
-                        AND date(event_date) >= date('now') 
-                        AND date(event_date) <= date('now', '+1 day')
-                    ''', (currency, MACRO_HIGH_IMPACT))
-                    row = cursor.fetchone()
-                    if row and row['cnt'] > 0:
-                        has_volatility_warning = True
-                finally:
-                    conn.close()
-            except Exception as e:
-                logger.error("Failed AI Macro defense check: %s", e)
 
             current_price = None
             ma5 = ma10 = ma21 = ma50 = ma200 = None
@@ -482,9 +461,7 @@ class QuantEngine:
                             atr_stability = atr_val / atr_ma_val
                             
                             # Institutional Dynamic ATR Stop-Loss Multipier Logic
-                            if has_volatility_warning:
-                                multiplier = 3.0  # Widen stop defensively to survive imminent macro shock whipsaws
-                            elif atr_stability > 1.2:
+                            if atr_stability > 1.2:
                                 multiplier = 2.5  # Volatility expanding, widen stop to avoid noise whipsaws
                             elif atr_stability < 0.8:
                                 multiplier = 1.8  # Volatility dying down, can afford slightly tighter stops
@@ -691,9 +668,6 @@ class QuantEngine:
                     score -= 30
                     breakdown.append("-30: Algorithmic Bearish Divergence")
                 
-                if has_volatility_warning:
-                    breakdown.append("-0: 🛡️ Preemptive Defense Active: Stop-Loss tightened defensively due to imminent high-volatility macro event.")
-
             else:
                 breakdown.append("+0: Technical indicators skipped (Insufficient Historical Data)")
 

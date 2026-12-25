@@ -2,7 +2,7 @@
 tests/test_macro_allocator_engine.py — MACRO ALLOCATOR ENGINE
 
 Covers:
- - get_ideal_allocation  : midpoint calculation, unknown-regime fallback
+ - get_ideal_allocation  : midpoint calculation, labels without targets
  - score_portfolio_alignment : cosine similarity correctness, edge cases
  - get_rebalance_deltas  : sign and magnitude correctness
  - get_regime_history    : returns list; empty on fresh DB
@@ -20,7 +20,7 @@ from macro.macro_allocator_engine import (
     _get_portfolio_asset_class_weights,
 )
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("account_transactions", "asset_profiles", "macro_regimes", "stock_signals")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("account_transactions", "asset_profiles", "macro_indicators", "macro_regimes", "stock_signals")]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -57,27 +57,15 @@ def _clear_regime_history() -> None:
 
 class TestGetIdealAllocation:
 
-    def test_risk_on_returns_midpoints(self):
-        result = get_ideal_allocation("Risk-On")
-        # Risk-On equities range [65, 80] → midpoint 72.5
-        assert result["equities"] == pytest.approx(72.5, abs=0.1)
+    def test_late_cycle_returns_midpoints(self):
+        assert get_ideal_allocation("Late Cycle") == {"equities": 57.5, "bonds": 27.5, "commodities": 10.0, "cash": 10.0}
 
-    def test_contraction_returns_midpoints(self):
-        result = get_ideal_allocation("Contraction")
-        # Contraction bonds range [40, 55] → midpoint 47.5
-        assert result["bonds"] == pytest.approx(47.5, abs=0.1)
+    def test_stagflation_returns_midpoints(self):
+        assert get_ideal_allocation("Stagflation") == {"equities": 37.5, "bonds": 17.5, "commodities": 20.0, "cash": 20.0}
 
-    def test_all_five_regimes_have_four_asset_classes(self):
-        for label in ("Risk-On", "Late Cycle", "Stagflation", "Contraction", "Recovery"):
-            result = get_ideal_allocation(label)
-            assert set(result.keys()) == {"equities", "bonds", "commodities", "cash"}, \
-                f"Missing asset classes for {label}"
-
-    def test_unknown_regime_returns_fallback(self):
-        result = get_ideal_allocation("Unknown Regime XYZ")
-        # Must not raise; returns a non-empty dict with the four keys
-        assert set(result.keys()) == {"equities", "bonds", "commodities", "cash"}
-        assert result["equities"] > 0
+    @pytest.mark.parametrize("label", ["Neutral", "Credit Stress", "Not enough data", "Unknown Regime XYZ"])
+    def test_a_label_without_targets_has_no_ideal_allocation(self, label):
+        assert get_ideal_allocation(label) is None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -154,7 +142,7 @@ class TestGetRegimeHistory:
         assert get_regime_history(days=90) == []
 
     def test_returns_expected_fields(self):
-        _seed_regime_label("Risk-On", "2025-06-01")
+        _seed_regime_label("Neutral", "2025-06-01")
         history = get_regime_history(days=90)
         assert len(history) >= 1
         assert "date" in history[0]
@@ -195,18 +183,18 @@ class TestGetMacroAllocationData:
         assert result["status"] == "no_data"
 
     def test_with_seeded_regime_returns_ok_status(self):
-        _seed_regime_label("Recovery", "2025-06-10")
+        _seed_regime_label("Neutral", "2025-06-10")
         result = get_macro_allocation_data()
         assert result["status"] == "ok"
 
     def test_ideal_allocation_present_in_response(self):
-        _seed_regime_label("Risk-On", "2025-06-10")
+        _seed_regime_label("Late Cycle", "2025-06-10")
         result = get_macro_allocation_data()
         assert "ideal_allocation" in result
         assert set(result["ideal_allocation"].keys()) == {"equities", "bonds", "commodities", "cash"}
 
     def test_regime_history_present_in_response(self):
-        _seed_regime_label("Contraction", "2025-06-10")
+        _seed_regime_label("Stagflation", "2025-06-10")
         result = get_macro_allocation_data()
         assert "regime_history" in result
         assert isinstance(result["regime_history"], list)
@@ -222,6 +210,30 @@ class TestGetMacroAllocationData:
             result = get_macro_allocation_data()
         assert result["current_allocation"] is None
         assert result["alignment_score"] is None
+
+
+    @pytest.mark.parametrize("label", ["Neutral", "Credit Stress", "Not enough data"])
+    def test_a_label_without_targets_has_no_score_or_deltas_for_a_held_portfolio(self, label):
+        from unittest.mock import patch
+        _seed_regime_label(label, "2099-06-10")
+        holdings = ({"equities": 60.0, "bonds": 20.0, "commodities": 0.0, "cash": 20.0}, None)
+        with patch("macro.macro_allocator_engine._get_portfolio_asset_class_weights", return_value=holdings):
+            result = get_macro_allocation_data()
+        assert result["current_allocation"] == holdings[0]
+        assert result["ideal_allocation"] is None
+        assert result["alignment_score"] is None and result["rebalance_deltas"] is None
+
+    def test_key_signals_leave_out_values_too_old_for_the_regime_date(self):
+        _seed_regime_label("Neutral", "2099-06-10")
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("DELETE FROM macro_indicators")
+            conn.execute("INSERT INTO macro_indicators (date, us_yield_curve, us_cpi_inflation) VALUES ('2099-05-20', 0.4, 2.7)")
+            conn.commit()
+        finally:
+            conn.close()
+        signals = get_macro_allocation_data()["key_signals"]
+        assert signals["us_yield_curve"] is None and signals["us_cpi_inflation"] == 2.7
 
 
 class TestGetPortfolioAssetClassWeightsBuiltinFallback:
@@ -260,7 +272,7 @@ class TestGetPortfolioAssetClassWeightsBuiltinFallback:
         add_transaction(aid, "Buy", "2026-01-05", ticker=ticker, currency="GBP",
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
-        _seed_regime_label("Risk-On", "2025-06-10")
+        _seed_regime_label("Late Cycle", "2025-06-10")
         with patch("macro.macro_allocator_engine.GHOSTFOLIO_URL", ""), \
              patch("macro.macro_allocator_engine.GHOSTFOLIO_TOKEN", ""):
             result = get_macro_allocation_data()
@@ -303,13 +315,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(process.argv[1], 'utf8');
-const start = source.indexOf('function _renderMacroSection(');
-const end = source.indexOf('\n}\n', start) + 2;
+const start = source.indexOf('var REGIME_COLORS');
+const end = source.indexOf('\n}\n', source.indexOf('function _renderMacroSection(')) + 2;
 const context = {localStorage: {getItem: () => null}, window: {}};
 vm.createContext(context);
 vm.runInContext(source.slice(start, end), context);
 const render = (us, uk) => context._renderMacroSection({
-    status: 'ok', regime_label: 'Risk-On', us_threat_level: us, uk_threat_level: uk,
+    status: 'ok', regime_label: 'Neutral', us_threat_level: us, uk_threat_level: uk,
     key_signals: {}, ideal_allocation: {}, regime_ranges: {}, regime_history: [],
 }, {}).html;
 const ukPart = html => html.split('UK yield threat:')[1].split('</span>')[0];

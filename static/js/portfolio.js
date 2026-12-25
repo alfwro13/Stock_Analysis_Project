@@ -312,16 +312,17 @@ function _setCashStatus(val) {
     }
 }
 
+var REGIME_COLORS = { 'Neutral': '#aaaaaa', 'Late Cycle': '#ffcc00', 'Stagflation': '#ff9900', 'Credit Stress': '#ff4444', 'Not enough data': '#777777' };
+
 // ── Macro regime section ──────────────────────────────────────────────────────
 function _renderMacroSection(macroData, xrayData) {
-    var REGIME_ORDER  = ['Risk-On', 'Recovery', 'Late Cycle', 'Stagflation', 'Contraction'];
-    var REGIME_COLORS = { 'Risk-On': '#00ffcc', 'Recovery': '#4499ff', 'Late Cycle': '#ffcc00', 'Stagflation': '#ff9900', 'Contraction': '#ff4444' };
+    var REGIME_ORDER  = ['Neutral', 'Late Cycle', 'Stagflation', 'Credit Stress'];
     var REGIME_DESC   = {
-        'Risk-On':     'Positive yield curve, contained inflation, tight spreads. Equities favoured.',
-        'Recovery':    'Cycle transitioning from contraction. Rebuilding equity exposure as spreads tighten.',
-        'Late Cycle':  'Flattening curve with rising inflation. Reduce equity overweights; add bonds and real assets.',
+        'Neutral':     'None of the warning rules applies. This is not a signal to buy, so no target mix is shown.',
+        'Not enough data': 'An input that could change the result has no recent stored value, so no regime and no target mix can be given.',
+        'Late Cycle':  'Flat or inverted yield curve with inflation above 3%. Reduce equity overweights; add bonds and real assets.',
         'Stagflation': 'High inflation meets financial stress or negative real yields. Hard assets and cash over bonds.',
-        'Contraction': 'Inverted curve and recession-mode macro. Defensive tilt: long bonds, reduce equity risk.'
+        'Credit Stress': 'Lenders demand much more to hold risky company debt. Losses can continue, but past episodes also included strong recoveries. This is not a signal to sell, so no target mix is shown.'
     };
     var ASSET_ORDER  = ['equities', 'bonds', 'commodities'];
     var ASSET_LABELS = { equities: 'Equities', bonds: 'Bonds', commodities: 'Commodities' };
@@ -335,10 +336,10 @@ function _renderMacroSection(macroData, xrayData) {
 
     var cur   = (xrayData && xrayData.base_currency) || 'GBP';
     var sym   = ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
-    var label = macroData.regime_label || 'Risk-On';
+    var label = macroData.regime_label || 'Not enough data';
     var color = REGIME_COLORS[label] || '#aaaaaa';
     var sigs  = macroData.key_signals || {};
-    var ideal = macroData.ideal_allocation || {};
+    var ideal = macroData.ideal_allocation;
     var curr  = macroData.current_allocation;
     var deltas  = macroData.rebalance_deltas;
     var ranges  = macroData.regime_ranges || {};
@@ -380,10 +381,10 @@ function _renderMacroSection(macroData, xrayData) {
           color: sigs.us_cpi_inflation > 4 ? '#ff9900' : sigs.us_cpi_inflation > 3 ? '#ffcc00' : '#00ffcc',
           abbr: 'US Consumer Price Index YoY change from FRED. Above 4% = high inflationary pressure.' },
         { label: 'US HY Credit Spread', v: sigs.us_high_yield_spread,
-          disp: sigs.us_high_yield_spread != null ? fN(sigs.us_high_yield_spread, 0) + ' bps' : '—',
-          note: sigs.us_high_yield_spread == null ? '—' : sigs.us_high_yield_spread > 600 ? 'Blown out' : sigs.us_high_yield_spread > 400 ? 'Widening' : 'Tight',
-          color: sigs.us_high_yield_spread > 600 ? '#ff4444' : sigs.us_high_yield_spread > 400 ? '#ffcc00' : '#00ffcc',
-          abbr: 'US High-Yield OAS spread. Above 600 bps = financial distress.' },
+          disp: sigs.us_high_yield_spread != null ? fN(sigs.us_high_yield_spread) + '%' : '—',
+          note: sigs.us_high_yield_spread == null ? '—' : sigs.us_high_yield_spread > 6 ? 'Blown out' : sigs.us_high_yield_spread > 4 ? 'Widening' : 'Tight',
+          color: sigs.us_high_yield_spread > 6 ? '#ff4444' : sigs.us_high_yield_spread > 4 ? '#ffcc00' : '#00ffcc',
+          abbr: 'Extra yield of risky US company bonds over Treasuries. Credit Stress starts above 6% and ends below 5%.' },
         { label: 'Real Yield (10y TIPS)', v: sigs.us_real_yield_10y,
           disp: sigs.us_real_yield_10y != null ? (sigs.us_real_yield_10y > 0 ? '+' : '') + fN(sigs.us_real_yield_10y) + '%' : null,
           note: sigs.us_real_yield_10y == null ? null : sigs.us_real_yield_10y < 0 ? 'Negative — stagflation' : 'Positive',
@@ -405,21 +406,21 @@ function _renderMacroSection(macroData, xrayData) {
     var scoreHtml = score != null
         ? '<div class="ma-score-value" style="color:' + gaugeColor + '">' + score + '<span class="ma-score-unit">/100</span></div>'
           + '<div class="ma-score-label">Portfolio alignment to regime ideal</div>'
-        : '<div class="ma-score-na">' + (macroData.portfolio_note || 'Portfolio data unavailable.') + '</div>';
+        : '<div class="ma-score-na">' + (macroData.portfolio_note || (ideal ? 'Portfolio data unavailable.' : 'No score: the ' + label + ' label has no target mix.')) + '</div>';
 
     html += '<div class="ma-two-col">'
         + '<div class="ma-panel"><h3 class="ma-panel-title">Driving Signals</h3>' + sigHtml + '</div>'
         + '<div class="ma-panel ma-score-panel"><h3 class="ma-panel-title">Alignment Score</h3>' + scoreHtml + '</div>'
         + '</div>';
 
-    html += '<div class="ma-panel"><h3 class="ma-panel-title">Asset Class Allocation: Current vs Regime Ideal</h3>'
+    html += '<div class="ma-panel"><h3 class="ma-panel-title">Asset Class Allocation' + (ideal ? ': Current vs Regime Ideal' : '') + '</h3>'
         + '<div id="xray-ma-alloc-chart" class="ma-chart-area"></div>';
 
     var investedValue = 0;
     if (xrayData && xrayData.holdings) { xrayData.holdings.forEach(function (h) { investedValue += (h.value || 0); }); }
     var totalValue   = (xrayData && xrayData.portfolio_total_value) || 0;
     var cashHeld     = Math.max(0, totalValue - investedValue);
-    var idealCashPct = ideal.cash || 0;
+    var idealCashPct = ideal ? ideal.cash : 0;
     var idealCashAmt = totalValue * idealCashPct / 100;
     var cashDelta    = cashHeld - idealCashAmt;
     var fmtAmt       = function (v) { return sym + Math.round(v).toLocaleString(); };
@@ -427,19 +428,20 @@ function _renderMacroSection(macroData, xrayData) {
 
     html += '<div class="ma-cash-card"><div class="ma-cash-row"><span><strong>Cash Reserve</strong></span></div>';
     if (totalValue > 0) {
-        html += '<div class="ma-cash-row"><span>You hold:</span><span>' + fmtAmt(cashHeld) + ' (' + (cashHeld / totalValue * 100).toFixed(1) + '%)</span></div>'
-            + '<div class="ma-cash-row"><span>Regime target:</span><span>' + fmtAmt(idealCashAmt) + ' (' + idealCashPct.toFixed(1) + '%)</span></div>'
+        html += '<div class="ma-cash-row"><span>You hold:</span><span>' + fmtAmt(cashHeld) + ' (' + (cashHeld / totalValue * 100).toFixed(1) + '%)</span></div>';
+        if (ideal) html += '<div class="ma-cash-row"><span>Regime target:</span><span>' + fmtAmt(idealCashAmt) + ' (' + idealCashPct.toFixed(1) + '%)</span></div>'
             + '<div class="ma-cash-row"><span>You are:</span><span id="ma-cash-delta-text" class="' + (cashDelta < 0 ? 'ma-cash-delta-short' : 'ma-cash-delta-ok') + '">'
             + fmtAmt(Math.abs(cashDelta)) + (cashDelta < 0 ? ' SHORT' : ' SURPLUS') + '</span></div>';
     } else {
         html += '<div class="ma-cash-row"><span style="color:#888">Portfolio value unavailable — connect Ghostfolio to see cash guidance.</span></div>';
     }
-    html += '<div style="margin-top:10px;display:flex;gap:8px;">'
+    if (ideal) html += '<div style="margin-top:10px;display:flex;gap:8px;">'
         + '<button class="ma-cash-btn' + (cashOkVal === 'yes' ? ' active'    : '') + '" onclick="_setCashStatus(\'yes\')" id="ma-cash-btn-yes">&#10003; I\'m on target</button>'
         + '<button class="ma-cash-btn' + (cashOkVal === 'no'  ? ' active-no' : '') + '" onclick="_setCashStatus(\'no\')"  id="ma-cash-btn-no">&#10007; I\'m short on cash</button>'
-        + '</div></div>';
+        + '</div>';
+    html += '</div>';
 
-    if (curr) {
+    if (curr && ideal) {
         var tRows = ASSET_ORDER.map(function (k) {
             var delta  = deltas ? deltas[k] : null;
             var lo     = ranges[k] ? ranges[k][0] : null;
@@ -851,13 +853,12 @@ function _plotCorrHeatmap(elId, corrData) {
 }
 
 function _plotMacroAlloc(elId, ideal, current) {
-    if (!ideal || !document.getElementById(elId)) return;
+    if ((!ideal && !current) || !document.getElementById(elId)) return;
     var ASSET_ORDER  = ['equities', 'bonds', 'commodities', 'cash'];
     var ASSET_LABELS = ['Equities', 'Bonds', 'Commodities', 'Cash'];
-    var idealVals    = ASSET_ORDER.map(function (k) { return ideal[k] || 0; });
-    var traces = [{
+    var traces = !ideal ? [] : [{
         name: 'Ideal (regime target)',
-        x: ASSET_LABELS, y: idealVals,
+        x: ASSET_LABELS, y: ASSET_ORDER.map(function (k) { return ideal[k] || 0; }),
         type: 'bar',
         marker: { color: '#00ffcc', opacity: 0.85 }
     }];
@@ -881,7 +882,6 @@ function _plotMacroAlloc(elId, ideal, current) {
 
 function _plotMacroHistory(elId, history) {
     if (!history || history.length < 2 || !document.getElementById(elId)) return;
-    var REGIME_COLORS = { 'Risk-On': '#00ffcc', 'Recovery': '#4499ff', 'Late Cycle': '#ffcc00', 'Stagflation': '#ff9900', 'Contraction': '#ff4444' };
     var dates  = history.map(function (r) { return r.date; }).reverse();
     var labels = history.map(function (r) { return r.regime_label; }).reverse();
     Plotly.newPlot(elId, [{
@@ -892,7 +892,7 @@ function _plotMacroHistory(elId, history) {
         margin: { t: 10, b: 40, l: 110, r: 20 },
         xaxis: { color: '#aaa' },
         yaxis: { color: '#aaa', categoryorder: 'array',
-                 categoryarray: ['Contraction', 'Stagflation', 'Late Cycle', 'Recovery', 'Risk-On'] },
+                 categoryarray: ['Not enough data', 'Credit Stress', 'Stagflation', 'Late Cycle', 'Neutral'] },
         showlegend: false
     }), _PC);
 }

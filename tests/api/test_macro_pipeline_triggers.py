@@ -1,40 +1,42 @@
-"""The Macro AI pipeline routes' background bodies: Initialize and Run Now both retrain the stacked models from the stored calendar."""
-from unittest.mock import MagicMock, patch
+"""The macro data routes' background bodies: Initialize and Run Now refresh the calendar, indicators and regimes."""
+from unittest.mock import patch
+
+import pytest
 
 from api import routes_triggers
 
 
-def _run(body, init_calls):
-    engine = MagicMock()
-    for name in ("train_regime_clustering", "train_consensus_miss_probability", "train_volatility_magnitude", "run_macro_inference"):
-        getattr(engine, name).side_effect = lambda *_, n=name: init_calls.append(n)
-    patches = [
-        patch.object(routes_triggers, "MacroAIEngine", return_value=engine),
-        patch.object(routes_triggers, "update_macro_calendar", side_effect=lambda: init_calls.append("calendar")),
-        patch.object(routes_triggers, "update_macro_indicators", side_effect=lambda: init_calls.append("indicators")),
-        patch.object(routes_triggers, "update_config_atomic"),
-        patch.object(routes_triggers, "log_notification"),
-        patch("macro.regime_engine.calculate_systemic_macro_threat"),
-        patch("macro.regime_engine.calculate_market_regime"),
-    ]
-    for p in patches:
-        p.start()
-    try:
+def _run(body, calls, fail=False):
+    def step(name):
+        def record():
+            calls.append(name)
+            if fail and name == "indicators":
+                raise ValueError("boom")
+        return record
+
+    with patch.object(routes_triggers, "update_macro_calendar", side_effect=step("calendar")), \
+         patch.object(routes_triggers, "update_macro_indicators", side_effect=step("indicators")), \
+         patch.object(routes_triggers, "update_config_atomic") as config, \
+         patch.object(routes_triggers, "log_notification") as notify, \
+         patch("macro.regime_engine.calculate_systemic_macro_threat", side_effect=step("threat")), \
+         patch("macro.regime_engine.calculate_market_regime", side_effect=step("regime")):
         body()
-    finally:
-        for p in patches:
-            p.stop()
-    return engine
+    return config, notify
 
 
-def test_run_now_retrains_all_three_models_before_scoring():
+@pytest.mark.parametrize("body", [routes_triggers.bg_run_macro_pipeline, routes_triggers.bg_init_macro_pipeline])
+def test_the_pipeline_refreshes_calendar_indicators_and_regimes_in_order(body):
     calls = []
-    engine = _run(routes_triggers.bg_run_macro_pipeline, calls)
-    assert calls == ["calendar", "indicators", "train_regime_clustering", "train_consensus_miss_probability", "train_volatility_magnitude", "run_macro_inference"]
-    engine.close.assert_called_once()
+    config, notify = _run(body, calls)
+    assert calls == ["calendar", "indicators", "threat", "regime"]
+    assert notify.call_args.args[0] == "Success"
+    assert config.called is (body is routes_triggers.bg_init_macro_pipeline)
 
 
-def test_initialize_trains_all_three_models_from_the_feed_without_a_seed_step():
+@pytest.mark.parametrize("body", [routes_triggers.bg_run_macro_pipeline, routes_triggers.bg_init_macro_pipeline])
+def test_a_failed_step_is_notified_and_leaves_the_engine_uninitialised(body):
     calls = []
-    _run(routes_triggers.bg_init_macro_pipeline, calls)
-    assert calls == ["calendar", "indicators", "train_regime_clustering", "train_consensus_miss_probability", "train_volatility_magnitude", "run_macro_inference"]
+    config, notify = _run(body, calls, fail=True)
+    assert calls == ["calendar", "indicators"]
+    assert notify.call_args.args[0] == "Error"
+    config.assert_not_called()

@@ -272,51 +272,43 @@ class TestRunMacroDataUpdate:
 
 
 class TestRunMacroCalendarUpdate:
-    def test_scores_the_new_calendar_with_todays_local_date_and_closes_the_engine(self):
-        engine = MagicMock()
-        with patch("scheduling.scheduler_jobs.update_macro_calendar") as mock_update, \
-             patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduling.scheduler_jobs.time_engine.now_local") as mock_now, \
-             patch("scheduling.scheduler_jobs.log_sched_notification"):
-            mock_now.return_value.strftime.return_value = "2026-11-28"
+    def test_runs_every_calendar_step_and_records_the_run(self):
+        calls = []
+        engine = "macro.macro_calendar_engine."
+        with patch(engine + "fetch_and_process_calendar", side_effect=lambda: calls.append("fetch") or []), \
+             patch(engine + "upsert_calendar_events", side_effect=lambda _: calls.append("upsert")), \
+             patch(engine + "mark_passed_events", side_effect=lambda: calls.append("passed")), \
+             patch(engine + "fill_released_actuals", side_effect=lambda: calls.append("actuals")), \
+             patch(engine + "backfill_release_history", side_effect=lambda: calls.append("backfill")), \
+             patch(engine + "reconcile_past_events", side_effect=lambda: calls.append("reconcile")), \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_macro_calendar_update()
 
-        mock_update.assert_called_once()
-        engine.run_macro_inference.assert_called_once_with("2026-11-28")
-        engine.close.assert_called_once()
+        assert calls == ["fetch", "upsert", "passed", "actuals", "backfill", "reconcile"]
+        assert notify.call_args.args[0] == "Success"
+        record.assert_called_once_with("macro_calendar_job")
 
-    def test_failed_inference_still_closes_the_engine_and_is_notified(self):
-        engine = MagicMock()
-        engine.run_macro_inference.side_effect = ValueError("boom")
-        with patch("scheduling.scheduler_jobs.update_macro_calendar"), \
-             patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduling.scheduler_jobs.log_sched_notification") as mock_notify:
-            scheduler_jobs.run_macro_calendar_update()
-
-        engine.close.assert_called_once()
-        assert any(call.args[0] == "Error" and "boom" in call.args[1] for call in mock_notify.call_args_list)
-
-    def test_calendar_failure_skips_inference(self):
+    def test_a_failure_is_notified_and_the_run_is_still_recorded(self):
         with patch("scheduling.scheduler_jobs.update_macro_calendar", side_effect=ValueError("feed down")), \
-             patch("macro.macro_ai_engine.MacroAIEngine") as mock_cls, \
-             patch("scheduling.scheduler_jobs.log_sched_notification"):
+             patch("scheduling.scheduler_jobs.record_job_run") as record, \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_macro_calendar_update()
 
-        mock_cls.assert_not_called()
+        assert notify.call_args.args[0] == "Error" and "feed down" in notify.call_args.args[1]
+        record.assert_called_once_with("macro_calendar_job")
 
 
 class TestRunMacroActualsFill:
     def test_fills_actuals_only_records_the_run_and_notifies_the_count(self):
         with patch("scheduling.scheduler_jobs.fill_released_actuals", return_value=2) as fill, \
              patch("scheduling.scheduler_jobs.update_macro_calendar") as calendar, \
-             patch("macro.macro_ai_engine.MacroAIEngine") as ai_cls, \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_macro_actuals_fill()
 
         fill.assert_called_once_with()
         calendar.assert_not_called()
-        ai_cls.assert_not_called()
         record.assert_called_once_with("macro_actuals_job")
         notify.assert_called_once_with("Success", "Macro Actuals Fill stored 2 actual(s).")
 
@@ -337,19 +329,6 @@ class TestRunMacroActualsFill:
 
         assert notify.call_args.args[0] == "Error"
         record.assert_called_once_with("macro_actuals_job")
-
-
-class TestRunMacroModelTrainingJob:
-    def test_trains_all_three_models_and_closes_the_engine(self):
-        engine = MagicMock()
-        with patch("macro.macro_ai_engine.MacroAIEngine", return_value=engine), \
-             patch("scheduling.scheduler_jobs.log_sched_notification"):
-            scheduler_jobs.run_macro_model_training_job()
-
-        engine.train_regime_clustering.assert_called_once()
-        engine.train_consensus_miss_probability.assert_called_once()
-        engine.train_volatility_magnitude.assert_called_once()
-        engine.close.assert_called_once()
 
 
 class TestRunEarningsVolRetryJob:

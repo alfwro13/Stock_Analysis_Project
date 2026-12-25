@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Any
 
 from config import load_config, GHOSTFOLIO_URL, GHOSTFOLIO_TOKEN
 from db.database import get_connection
+from macro.regime_engine import regime_inputs
 from risk.xray_engine import GhostfolioXRayClient, _builtin_account_holdings
 from helpers.fundamentals_helpers import get_instrument_type
 
@@ -33,11 +34,10 @@ def get_current_regime_state() -> Optional[Dict[str, Any]]:
             return None
 
         cursor.execute(
-            "SELECT us_yield_curve, us_cpi_inflation, us_high_yield_spread, "
-            "us_fed_funds_rate, us_real_yield_10y, uk_base_rate "
-            "FROM macro_indicators ORDER BY date DESC LIMIT 1"
+            "SELECT us_fed_funds_rate, uk_base_rate FROM macro_indicators ORDER BY date DESC LIMIT 1"
         )
         ind_row = cursor.fetchone()
+        inputs = regime_inputs(cursor, regime_row["date"])
 
         return {
             "date": regime_row["date"],
@@ -47,11 +47,11 @@ def get_current_regime_state() -> Optional[Dict[str, Any]]:
             "us_threat_level": regime_row["us_threat_level"],
             "uk_threat_level": regime_row["uk_threat_level"],
             "key_signals": {
-                "us_yield_curve": ind_row["us_yield_curve"] if ind_row else None,
-                "us_cpi_inflation": ind_row["us_cpi_inflation"] if ind_row else None,
-                "us_high_yield_spread": ind_row["us_high_yield_spread"] if ind_row else None,
+                "us_yield_curve": inputs["us_yield_curve"],
+                "us_cpi_inflation": inputs["us_cpi_inflation"],
+                "us_high_yield_spread": inputs["us_high_yield_spread"],
                 "us_fed_funds_rate": ind_row["us_fed_funds_rate"] if ind_row else None,
-                "us_real_yield_10y": ind_row["us_real_yield_10y"] if ind_row else None,
+                "us_real_yield_10y": inputs["us_real_yield_10y"],
                 "uk_base_rate": ind_row["uk_base_rate"] if ind_row else None,
             },
         }
@@ -63,13 +63,13 @@ def get_current_regime_state() -> Optional[Dict[str, Any]]:
             conn.close()
 
 
-def get_ideal_allocation(regime_label: str) -> Dict[str, float]:
-    """Returns midpoint target weights (%) for each asset class given the regime label."""
+def get_ideal_allocation(regime_label: str) -> Optional[Dict[str, float]]:
+    """Midpoint target weights (%) per asset class, or None for a label without targets ("Neutral", "Credit Stress", "Not enough data")."""
     config = load_config()
     targets = config.get("REGIME_TARGETS", {})
     regime_config = targets.get(regime_label)
     if not regime_config:
-        return {"equities": 65.0, "bonds": 15.0, "commodities": 5.0, "cash": 15.0}
+        return None
     return {
         asset_class: round((lo + hi) / 2, 1)
         for asset_class, (lo, hi) in regime_config.items()
@@ -178,8 +178,8 @@ def get_macro_allocation_data() -> Dict[str, Any]:
 
     if current:
         result["current_allocation"] = current
-        result["alignment_score"] = score_portfolio_alignment(current, ideal)
-        result["rebalance_deltas"] = get_rebalance_deltas(current, ideal)
+        result["alignment_score"] = score_portfolio_alignment(current, ideal) if ideal else None
+        result["rebalance_deltas"] = get_rebalance_deltas(current, ideal) if ideal else None
     else:
         result["current_allocation"] = None
         result["alignment_score"] = None

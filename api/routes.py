@@ -82,7 +82,6 @@ from ops.price_repair_engine import PriceRepairError, check_daily_bar, repair_da
 from curl_cffi import requests as cffi_requests
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
-from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
 from quant.quant_signals import get_candlestick_patterns
 from tools.monte_carlo_engine import DRIFT_CLASSES as _MC_DRIFT_CLASSES, run_simulation as _run_mc_simulation

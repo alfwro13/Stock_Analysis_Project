@@ -256,8 +256,6 @@ async function fetchSystemMetrics() {
                 covEl.style.color = (thr > 0 && cov < thr) ? '#ff4d4d' : '#4caf50';
                 covSub.innerText = thr > 0 ? `min ${thr} (25% of ${trainSz})` : 'Threshold unknown';
             }
-            document.getElementById('diag-mac-hmm').innerText = fmt(data.ml.macro_hmm_outputs);
-            document.getElementById('diag-mac-rf').innerText = fmt(data.ml.macro_rf_outputs);
             document.getElementById('diag-mac-ind').innerText = fmt(data.state.macro_ind);
             const staleCount = data.ml.anomaly_stale_count || 0;
             const staleLabel = staleCount > 0 ? ` <span style="color:#ff4d4d">(${staleCount} stale)</span>` : '';

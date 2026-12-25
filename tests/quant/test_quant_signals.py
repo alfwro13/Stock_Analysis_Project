@@ -525,22 +525,18 @@ class TestPartialSkipWarning:
             quant_signals._PARTIAL_SKIP_WARNED.discard("ZZPSKIP.L")
 
 
-class TestPreemptiveVolatilityDefense:
-    """Only a High-impact event with a stacked volatility forecast above 2.0 tightens the stop-loss defensively."""
+class TestAtrStopMultiplier:
+    """The stop sits 2 ATR below the price, 2.5 while volatility expands and 1.8 while it dies down; macro calendar rows do not move it."""
 
-    def _notes(self, impact):
-        when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        conn = _db.get_connection()
-        try:
-            conn.execute(
-                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning) VALUES (?, ?, 'USD', ?, 'ZZ Defense', 3.0)",
-                (f"zz-defense-{impact}", when, impact),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+    def _stop_and_atr(self, recent_half_range):
+        import inspect
+        import ta
+
         index = pd.date_range(end=datetime.now(), periods=260, freq="B")
-        frame = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1_000_000.0}, index=index)
+        half = pd.Series(1.0, index=index)
+        half.iloc[-10:] = recent_half_range
+        frame = pd.DataFrame({"Open": 100.0, "High": 100.0 + half, "Low": 100.0 - half, "Close": 100.0, "Volume": 1_000_000.0}, index=index)
+        atr = ta.volatility.AverageTrueRange(high=frame["High"], low=frame["Low"], close=frame["Close"], window=14).average_true_range()
         engine = QuantEngine()
         try:
             with patch.object(engine, "load_parquet", return_value=frame), patch.object(engine, "load_fundamentals", return_value={}), \
@@ -548,13 +544,27 @@ class TestPreemptiveVolatilityDefense:
                 engine.analyze_ticker("ZZDEF")
         finally:
             engine.close()
-        return save.call_args.args[-2]
+        bound = inspect.signature(QuantEngine.save_to_db).bind(None, *save.call_args.args, **save.call_args.kwargs)
+        return bound.arguments["stop_loss"], atr.iloc[-1], atr.iloc[-1] / atr.rolling(20).mean().iloc[-1]
 
-    def test_a_high_impact_warning_activates_the_defense(self):
-        assert "Preemptive Defense Active" in self._notes("High")
+    @pytest.mark.parametrize("recent_half_range, multiplier", [(1.0, 2.0), (4.0, 2.5), (0.1, 1.8)])
+    def test_the_multiplier_follows_volatility_stability(self, recent_half_range, multiplier):
+        stop, atr, stability = self._stop_and_atr(recent_half_range)
+        assert (stability > 1.2, stability < 0.8) == (multiplier == 2.5, multiplier == 1.8)
+        assert stop == pytest.approx(100.0 - multiplier * atr)
 
-    def test_a_medium_impact_row_does_not(self):
-        assert "Preemptive Defense Active" not in self._notes("Medium")
+    def test_a_high_impact_calendar_row_does_not_widen_the_stop(self):
+        conn = _db.get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning) "
+                "VALUES ('zz-defense', datetime('now'), 'USD', 'High', 'ZZ Defense', 3.0)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        stop, atr, _ = self._stop_and_atr(1.0)
+        assert stop == pytest.approx(100.0 - 2.0 * atr)
 
 
 class TestMissingProfileFieldsAreNull:

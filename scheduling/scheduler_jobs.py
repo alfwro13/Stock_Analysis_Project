@@ -896,29 +896,6 @@ def run_ml_inference():
         _mark_job_done(job_label("ml_inference_job"))
         record_job_run('ml_inference_job')
 
-def run_macro_model_training_job():
-    """Retrain the macro models weekly and after a scikit-learn or XGBoost version change."""
-    _mark_job_started(job_label("macro_model_training_job"))
-    engine = None
-    try:
-        log_sched_notification("Scheduler", "Started Macroeconomic Automation Schedulers (Model Training)...")
-        from macro.macro_ai_engine import MacroAIEngine
-
-        engine = MacroAIEngine()
-        engine.train_regime_clustering()
-        engine.train_consensus_miss_probability()
-        engine.train_volatility_magnitude()
-        log_sched_notification("Success", "Macroeconomic Automation Schedulers (Model Training) completed.")
-    except Exception as e:
-        logger.error("Macroeconomic Automation Schedulers (Model Training) failed: %s", e)
-        log_sched_notification("Error", f"Macroeconomic Automation Schedulers (Model Training) failed: {e}")
-    finally:
-        if engine is not None:
-            engine.close()
-        _mark_job_done(job_label("macro_model_training_job"))
-        record_job_run("macro_model_training_job")
-
-
 def run_macro_calendar_update():
     _mark_job_started(job_label("macro_calendar_job"))
     try:
@@ -926,13 +903,6 @@ def run_macro_calendar_update():
         logger.info("Macro calendar update initiated.")
         update_macro_calendar()
         logger.info("Macro calendar update complete.")
-        from macro.macro_ai_engine import MacroAIEngine
-
-        ai_engine = MacroAIEngine()
-        try:
-            ai_engine.run_macro_inference(time_engine.now_local().strftime('%Y-%m-%d'))
-        finally:
-            ai_engine.close()
         log_sched_notification("Success", f"{job_label('macro_calendar_job')} completed successfully.")
     except Exception as e:
         logger.error("Macro Calendar Update Failed: %s", e)

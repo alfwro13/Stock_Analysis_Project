@@ -11,7 +11,7 @@ from fastapi.templating import Jinja2Templates
 
 from config import load_config, HISTORICAL_DIR, INTRADAY_DIR
 import time_engine
-from db.helpers import get_latest_composite_scores, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value
+from db.helpers import get_latest_composite_scores, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value, macro_release_history_text
 from db.database import get_connection, get_auction_summary, get_ticker_registry_row, get_ticker_registry_row_by_future
 from macro.macro_data_engine import get_uk_cpi_yoy_series, get_nominal_gdp_yoy_series, yield_gdp_link
 from macro.regime_engine import get_latest_regime
@@ -90,6 +90,7 @@ def enrich_macro_events(events_list: List[Dict[str, Any]]) -> List[Dict[str, Any
         evt_name = evt.get('event_name', '')
         evt['context'] = None
         evt['insight'] = ""
+        evt['history_text'] = macro_release_history_text(evt.get('history') or {})
         evt['display_date'] = time_engine.fmt_stored_utc(evt.get('event_date'), fallback='')
 
         polarity = "neutral"

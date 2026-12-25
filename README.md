@@ -34,7 +34,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Portfolio X-ray](assets/portfolio_xray.md)** — beta, volatility, drawdown, concentration, and sector, country and currency exposure.
 * **[Portfolio Heat Index (Risk Orchestrator)](assets/risk_orchestrator.md)** — one 0–100 risk score per account, with a Pre-Trade Check.
 * **[Market Regime](assets/market_regime.md)** and **[Market Trap & Recovery Monitor](assets/bull_bear_trap_monitor.md)** — Bull/Chop/High Volatility classification, market stress, and post-crash phases.
-* **Macro Regime & Yield Curve Allocator** and **[interest-rate risk](assets/systematic_risk.md)** — five economic regimes scored against your portfolio, yield threat levels, and **Yield vs Nominal GDP**.
+* **Macro Regime & Yield Curve Allocator** and **[interest-rate risk](assets/systematic_risk.md)** — warning-based economic regime labels, target mixes scored against your portfolio, yield threat levels, and **Yield vs Nominal GDP**.
 * **Historical Stress Tester** — your portfolio through 2000, 2008, COVID-19 and 2022.
 * **Forensic Screener**, **Reverse DCF** and **Bubble Radar** — accounting quality, the growth the price implies, and valuation euphoria.
 * **[Sector-Relative Momentum](assets/sector_relative_momentum.md)**, **[Pairs Spread Monitor](assets/pairs_spread_monitor.md)** and **[FX Drag Analyzer](assets/fx_drag.md)** — strength against peers, price gaps between shares that move together, and the currency share of your returns.

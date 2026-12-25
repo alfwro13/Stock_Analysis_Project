@@ -17,7 +17,7 @@ import time_engine
 from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
-from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, max_todays_high_impact_volatility_warning, ml_fresh_since, save_intraday_volume_coverage
+from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, ml_fresh_since, save_intraday_volume_coverage
 from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
@@ -91,8 +91,6 @@ _STALE_SECONDS        = 5400   # 90 min: market closed / asset halted circuit br
 _INTRADAY_BAR_SECONDS = 300     # 5m bar width — Yahoo returns the still-filling current bucket as the last row
 _CORP_ACTION_GAP_PCT  = 10.0   # price gap % that triggers a corporate action lookup
 _MACRO_YIELD_SURGE_PCT = 1.5   # intraday yield spike % that fires a systemic macro alert
-_AI_DEFENSE_THRESHOLD = 2.0    # predicted SPY gap % that activates AI Volatility Defense
-_AI_DEFENSE_CAP       = 1.5    # flash-crash threshold cap (%) applied when defense is active
 # Last settled close each ticker's coverage fetch was tried for, so a ticker Yahoo or the parquet cannot cover is retried next session rather than every scan.
 _coverage_attempted: Dict[str, datetime] = {}
 # N alerts × 1 s blocks the APScheduler thread and holds the DB connection; consider a digest for large portfolios.
@@ -912,18 +910,6 @@ class IntradayOrchestrator:
             pct = self._bulk_change_pct(df_bulk, download_list, t)
             if pct is not None:
                 peer_changes.setdefault(group, {})[t] = pct
-
-        try:
-            max_warning = max_todays_high_impact_volatility_warning(conn)
-            if max_warning is not None and max_warning > _AI_DEFENSE_THRESHOLD:
-                logger.info("AI Volatility Defense active: tightening flash crash threshold to %.1f%%.", _AI_DEFENSE_CAP)
-                # Cap is applied post-beta so beta scaling can't widen it back out and defeat the override.
-                self.crash_engine.ai_threshold_cap = _AI_DEFENSE_CAP
-            else:
-                self.crash_engine.ai_threshold_cap = None
-        except Exception:
-            logger.error("Failed to query AI Macro Defense status.", exc_info=True)
-            self.crash_engine.ai_threshold_cap = None
 
         # Inject pre-fetched SPY change + resolved ETF benchmark changes so crash_engine never
         # makes its own per-crash HTTP call

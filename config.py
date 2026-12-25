@@ -76,7 +76,7 @@ SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNA
 DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAINING", "ALERT_REFEREE_TRAINING_CONFLUENCE"}
 
 # Fields dropped from a still-valid scheduling key (a chained job has no schedule of its own).
-DEPRECATED_SCHEDULE_FIELDS: dict = {"SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}}
+DEPRECATED_SCHEDULE_FIELDS: dict = {"SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}, "MACRO_ENGINE": {"TRAINING_TIME"}}
 
 _LOG_ONLY_SOURCES = (
     "ghostfolio_sync_job", "freetrade_sync_job", "index_scraper_job", "fundamentals_profiler_job", "universe_routine_job", "universe_deep_sync_job",
@@ -88,7 +88,7 @@ _LOG_ONLY_SOURCES = (
     "forensic_quarterly_fetch_job", "forensic_scores_job", "macro_auction_job_am", "macro_auction_job_pm", "etf_predictor",
     "account_value_snapshot_job", "accounts_csv_import", "backup_job", "backup_status", "account_value_snapshot_status", "system_update_status",
     "ha_refresh_now_status", "treasury_bill_maturity_sweep_job", "treasury_bill_maturity_status", "account_performance_refresh_job",
-    "risk_orchestrator_job", "risk_orchestrator_digest_job", "macro_model_training_job", "mcp_pairing_window_check_job", "memory_telemetry_job",
+    "risk_orchestrator_job", "risk_orchestrator_digest_job", "mcp_pairing_window_check_job", "memory_telemetry_job",
 )
 
 DEFAULT_CONFIG = {
@@ -326,7 +326,6 @@ DEFAULT_CONFIG = {
             "CALENDAR_SUNDAY_TIME": "23:00",
             "DATA_DAY": "sun",
             "DATA_TIME": "19:00",
-            "TRAINING_TIME": "20:30",
             "ACTUALS_ENABLED": True,
             "ACTUALS_AM_TIME": "09:15",
             "ACTUALS_PM_TIME": "11:00"
@@ -804,11 +803,8 @@ DEFAULT_CONFIG = {
         }
     },
     "REGIME_TARGETS": {
-        "Risk-On":     {"equities": [65.0, 80.0], "bonds": [5.0, 20.0],  "commodities": [0.0, 10.0], "cash": [0.0, 10.0]},
         "Late Cycle":  {"equities": [50.0, 65.0], "bonds": [20.0, 35.0], "commodities": [5.0, 15.0], "cash": [5.0, 15.0]},
-        "Stagflation": {"equities": [30.0, 45.0], "bonds": [10.0, 25.0], "commodities": [15.0, 25.0], "cash": [15.0, 25.0]},
-        "Contraction": {"equities": [20.0, 35.0], "bonds": [40.0, 55.0], "commodities": [0.0, 10.0],  "cash": [20.0, 30.0]},
-        "Recovery":    {"equities": [55.0, 70.0], "bonds": [15.0, 30.0], "commodities": [5.0, 15.0],  "cash": [5.0, 15.0]}
+        "Stagflation": {"equities": [30.0, 45.0], "bonds": [10.0, 25.0], "commodities": [15.0, 25.0], "cash": [15.0, 25.0]}
     },
     "FILE_LOGGING": {
         "ENABLED": True,
@@ -1064,6 +1060,8 @@ def _read_config(signature) -> dict:
                     for sub_key, sub_val in val.items():
                         # Silently drop keys removed in later releases (backward compat).
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_KEYS:
+                            continue
+                        if key == "REGIME_TARGETS" and sub_key not in merged_config[key]:
                             continue
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_FIELDS and isinstance(sub_val, dict):
                             sub_val = {k: v for k, v in sub_val.items() if k not in DEPRECATED_SCHEDULE_FIELDS[sub_key]}
