@@ -15,7 +15,7 @@ from db.database import get_connection
 from db.helpers import get_dividend_yields, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value, ml_fresh_since
 from helpers.portfolio_service import get_rate_to_base, risk_currency
 from time_engine import now_local, parse_stored_utc
-from macro.regime_engine import get_latest_regime
+from macro.regime_engine import latest_volatility_levels
 from utils import contained_ticker_path, is_iso_date, upcoming_iso_date
 
 logger = logging.getLogger(__name__)
@@ -288,13 +288,15 @@ class AIPromptEngine:
 
         # --- Market Volatility (market_regimes via helper) ---
         try:
-            regime = get_latest_regime()
-            if regime:
+            levels = latest_volatility_levels()
+            if any(levels.values()):
                 markets = []
                 for market, key in (("US", "us"), ("UK", "uk")):
-                    rate = self._fmt_float(regime.get(f"{key}_turbulence"))
+                    level = levels[key]
+                    rate = self._fmt_float(level["yearly_rate"]) if level else "N/A"
                     unit = "" if rate == "N/A" else "%"
-                    markets.append(f"{market}: {regime.get(f'{key}_regime_label') or 'Unknown'} (yearly rate {rate}{unit})")
+                    as_of = f", {level['as_of']}" if level else ""
+                    markets.append(f"{market}: {level['label'] if level else 'Unknown'} (yearly rate {rate}{unit}{as_of})")
                 lines.append("Market Volatility — " + " | ".join(markets))
         except Exception as e:
             logger.warning("[AI ENGINE] Could not load Market Volatility: %s", e)

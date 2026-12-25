@@ -522,7 +522,13 @@ def test_market_sentiment_page_loads(client):
     _assert_page_ok(client, "/market-sentiment", label="Market Sentiment")
 
 
-_GDP_ROWS = (("2026-06-01", 4.0, 3.9), ("2026-07-15", 5.1, 4.0))
+def _days_ago(days):
+    from datetime import timedelta
+    import time_engine
+    return (time_engine.now_local().date() - timedelta(days=days)).isoformat()
+
+
+_GDP_ROWS = ((_days_ago(59), 4.0, 3.9), (_days_ago(15), 5.1, 4.0))
 _US_BELOW_LINE = 'class="positive-val">10Y 4.30% vs nominal GDP growth 5.10% &rarr; yield is 0.8 pp below growth which is accommodative: a tailwind for growth and equity valuations.'
 _UK_ABOVE_LINE = 'class="warning-text">10Y 4.60% vs nominal GDP growth 4.00% &rarr; yield is 0.6 pp above growth which is restrictive: a headwind for growth and equity valuations.'
 
@@ -530,7 +536,7 @@ _UK_ABOVE_LINE = 'class="warning-text">10Y 4.60% vs nominal GDP growth 4.00% &ra
 def _fake_yield_parquet(parquet_name, start_date):
     import numpy as np
     import pandas as pd
-    index = [d.date() for d in pd.date_range("2026-06-01", periods=60, freq="D")]
+    index = [d.date() for d in pd.date_range(_GDP_ROWS[0][0], periods=60, freq="D")]
     return pd.DataFrame({f"{parquet_name.split('_')[0]}_Close": np.linspace(4.0, 5.5, 60)}, index=index)
 
 
@@ -676,6 +682,72 @@ def test_portfolio_without_gdp_data_omits_the_line(client, seeded_macro_regime):
     assert resp.status_code == 200
     assert "3-Day Velocity" in resp.text
     assert "vs nominal GDP growth" not in resp.text
+
+
+def _replace_macro_tables(rows, published):
+    """Empties both macro tables, then stores (date, {column: value}) rows and (column, date) publication dates."""
+    from db import database as _db
+    conn = _db.get_connection()
+    try:
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("DELETE FROM macro_publication_dates")
+        for date, values in rows:
+            conn.execute(f"INSERT INTO macro_indicators (date, {', '.join(values)}) VALUES ({', '.join('?' * (len(values) + 1))})",
+                         [date, *values.values()])
+        conn.executemany("INSERT INTO macro_publication_dates (indicator, published_on) VALUES (?, ?)", published)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("macro_indicators", "macro_publication_dates")
+@pytest.mark.parametrize("path", ["/portfolio", "/market-sentiment"])
+def test_a_gdp_figure_past_its_age_limit_leaves_the_line_out(client, seeded_macro_regime, path):
+    _replace_macro_tables(
+        [(_days_ago(0), {"us_nominal_gdp_yoy": 5.1, "uk_nominal_gdp_yoy": 4.0})],
+        [("us_nominal_gdp_yoy", _days_ago(201)), ("uk_nominal_gdp_yoy", _days_ago(201))],
+    )
+    resp = client.get(path)
+    assert resp.status_code == 200
+    assert "3-Day Velocity" in resp.text
+    assert "vs nominal GDP growth" not in resp.text
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("macro_indicators", "macro_publication_dates")
+def test_market_sentiment_passes_a_middle_outage_to_the_chart_as_a_gap(client):
+    _replace_macro_tables(
+        [(_days_ago(n), {"us_yield_curve": 0.5}) for n in range(60, -1, -1)],
+        [("us_yield_curve", _days_ago(n)) for n in (60, 10)],
+    )
+    captured = []
+    with patch("plotly.graph_objects.Figure.to_html", autospec=True,
+               side_effect=lambda fig, **kw: captured.append(fig) or "<div></div>"):
+        assert client.get("/market-sentiment").status_code == 200
+    line = next(t for fig in captured for t in fig.data if t.name == "10Y-2Y Spread")
+    known = [value == value for value in line.y]
+    assert known == [True] * 15 + [False] * 35 + [True] * 11
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("market_regimes")
+def test_market_sentiment_keeps_the_labelled_volatility_after_a_newer_hmm_row(client):
+    from db import database as _db
+    conn = _db.get_connection()
+    try:
+        conn.execute("DELETE FROM market_regimes")
+        conn.execute("INSERT INTO market_regimes (date, us_regime_label, us_turbulence, uk_regime_label, uk_turbulence) "
+                     "VALUES ('2031-03-01', 'Normal', 14.0, 'Raised', 24.0)")
+        conn.execute("INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label) VALUES ('2031-03-02', 1, 'Chop')")
+        conn.commit()
+    finally:
+        conn.close()
+    resp = client.get("/market-sentiment")
+    assert resp.status_code == 200
+    assert "14.00% a year</abbr>, as of 2031-03-01)" in resp.text
+    assert "24.00% a year</abbr>, as of 2031-03-01)" in resp.text
+    assert "larger than usual in at least one market" in resp.text
 
 
 @pytest.mark.pages
@@ -3225,7 +3297,7 @@ def _stub_connection(rows=None, row=None):
         ("get", "/api/system/market-status", "ops.system_check_engine.run_system_checks", []),
         ("get", "/api/universe/profiler-status", "api.routes_triggers.get_profiler_queue_breakdown", {"pending_count": 3}),
         ("get", "/index/%5EGSPC", "pages.page_routes_macro.intraday_chart_revision", ""),
-        ("get", "/market-sentiment", "pages.page_routes_macro.get_latest_regime", {}),
+        ("get", "/market-sentiment", "pages.page_routes_macro.latest_volatility_levels", {"us": None, "uk": None}),
         ("get", "/api/system/metrics", "api.routes_system.get_all_job_last_runs", {}),
         ("get", "/api/notifications/latest", "api.routes_system.get_connection", _stub_connection()),
         ("post", "/api/system/git-pull", "api.routes_system.subprocess.run", MagicMock(returncode=0, stdout="sha\n", stderr="")),

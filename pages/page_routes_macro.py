@@ -13,8 +13,9 @@ from config import load_config, HISTORICAL_DIR, INTRADAY_DIR
 import time_engine
 from db.helpers import get_latest_composite_scores, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value, macro_release_history_text
 from db.database import get_connection, get_auction_summary, get_ticker_registry_row, get_ticker_registry_row_by_future
-from macro.macro_data_engine import get_uk_cpi_yoy_series, get_nominal_gdp_yoy_series, yield_gdp_link
-from macro.regime_engine import get_latest_regime
+from helpers.macro_indicator_helpers import macro_history, macro_values_on
+from macro.macro_data_engine import GDP_YOY_COLUMNS, get_nominal_gdp_yoy_series, yield_gdp_link
+from macro.regime_engine import latest_volatility_levels
 from news.sentiment_engine import (
     fetch_parquet_data,
     get_sentiment_html,
@@ -184,19 +185,19 @@ def _yield_vs_gdp_html(region: str) -> str:
     parquet_name, close_col = _YIELD_PARQUETS[region]
     df_yield = fetch_parquet_data(parquet_name, df_gdp.index.min().strftime('%Y-%m-%d')).rename(columns={close_col: 'value'})
     df_yield.index = pd.to_datetime(df_yield.index)
-    return create_yield_vs_gdp_chart(df_yield, df_gdp, region)
+    conn = None
+    try:
+        conn = get_connection()
+        gdp_known = macro_values_on(conn, GDP_YOY_COLUMNS[region], df_yield.index).notna()
+    finally:
+        if conn:
+            conn.close()
+    return create_yield_vs_gdp_chart(df_yield, df_gdp, region, gdp_known)
 
 
 @page_router_macro.get("/market-sentiment", response_class=HTMLResponse)
 def market_sentiment_page(request: Request):
-    regime_data = get_latest_regime()
-    if not regime_data:
-        regime_data = {
-            "us_regime_label": "Unknown",
-            "us_turbulence": None,
-            "uk_regime_label": "Unknown",
-            "uk_turbulence": None,
-        }
+    volatility = latest_volatility_levels()
 
     conn = None
     try:
@@ -251,23 +252,10 @@ def market_sentiment_page(request: Request):
         auction_rows = get_auction_summary()
 
         try:
-            df_indicators = pd.read_sql_query("SELECT * FROM macro_indicators", conn)
-
-            if not df_indicators.empty and 'date' in df_indicators.columns:
-                df_indicators['date'] = pd.to_datetime(df_indicators['date'])
-                df_indicators.set_index('date', inplace=True)
-
-                # Extract wide columns and rename to 'value' to satisfy the Plotly wrappers
-                df_m2 = df_indicators[['us_m2']].rename(columns={'us_m2': 'value'}).dropna().sort_index() if 'us_m2' in df_indicators.columns else pd.DataFrame()
-                df_us_hy = df_indicators[['us_high_yield_spread']].rename(columns={'us_high_yield_spread': 'value'}).dropna().sort_index() if 'us_high_yield_spread' in df_indicators.columns else pd.DataFrame()
-                df_m4 = df_indicators[['uk_m4']].rename(columns={'uk_m4': 'value'}).dropna().sort_index() if 'uk_m4' in df_indicators.columns else pd.DataFrame()
-                df_uk_ig = df_indicators[['uk_corporate_spread']].rename(columns={'uk_corporate_spread': 'value'}).dropna().sort_index() if 'uk_corporate_spread' in df_indicators.columns else pd.DataFrame()
-                df_yield_curve = df_indicators[['us_yield_curve']].rename(columns={'us_yield_curve': 'value'}).dropna().sort_index() if 'us_yield_curve' in df_indicators.columns else pd.DataFrame()
-                df_us_cpi = df_indicators[['us_cpi_inflation']].rename(columns={'us_cpi_inflation': 'value'}).dropna().sort_index() if 'us_cpi_inflation' in df_indicators.columns else pd.DataFrame()
-                df_uk_cpi = get_uk_cpi_yoy_series().rename('value').to_frame()
-            else:
-                df_m2 = df_us_hy = df_m4 = df_uk_ig = df_yield_curve = pd.DataFrame()
-                df_us_cpi = df_uk_cpi = pd.DataFrame()
+            df_m2, df_us_hy, df_m4, df_uk_ig, df_yield_curve, df_us_cpi, df_uk_cpi = (
+                macro_history(conn, column).to_frame('value') for column in (
+                    'us_m2', 'us_high_yield_spread', 'uk_m4', 'uk_corporate_spread', 'us_yield_curve', 'us_cpi_inflation', 'uk_cpi_inflation')
+            )
         except Exception as e:
             logger.error("Error processing macro indicators matrix: %s", e)
             df_m2 = df_us_hy = df_m4 = df_uk_ig = df_yield_curve = pd.DataFrame()
@@ -336,7 +324,7 @@ def market_sentiment_page(request: Request):
             "yield_curve_html":    yield_curve_html,
             "us_inflation_html":   us_inflation_html,
             "uk_inflation_html":   uk_inflation_html,
-            "regime_data":         regime_data,
+            "volatility":          volatility,
             "macro_regime":        macro_regime,
             "urgent_events":       urgent_events,
             "us_events":           us_events,

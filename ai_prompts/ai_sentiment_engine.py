@@ -133,8 +133,8 @@ class AISentimentPromptEngine:
         with self._db() as cur:
             try:
                 cur.execute(
-                    "SELECT us_regime_label, us_turbulence, vix_close "
-                    "FROM market_regimes ORDER BY date DESC LIMIT 1"
+                    "SELECT date, us_regime_label, us_turbulence, vix_close "
+                    "FROM market_regimes WHERE us_regime_label IS NOT NULL ORDER BY date DESC LIMIT 1"
                 )
                 row = cur.fetchone()
                 if row:
@@ -191,8 +191,8 @@ class AISentimentPromptEngine:
         with self._db() as cur:
             try:
                 cur.execute(
-                    "SELECT uk_regime_label, uk_turbulence, ftse_volatility "
-                    "FROM market_regimes ORDER BY date DESC LIMIT 1"
+                    "SELECT date, uk_regime_label, uk_turbulence, ftse_volatility "
+                    "FROM market_regimes WHERE uk_regime_label IS NOT NULL ORDER BY date DESC LIMIT 1"
                 )
                 row = cur.fetchone()
                 if row:
@@ -246,6 +246,7 @@ class AISentimentPromptEngine:
 
         return f"""=== US MARKET DATA ===
 Market Volatility (Normal, Raised or Extreme): {regime.get('us_regime_label') or 'N/A'}
+Market Volatility, as of: {regime.get('date') or 'N/A'}
 Market Volatility, yearly rate: {self._fmt(regime.get('us_turbulence'), 2, '%')}
 VIX (Fear Gauge): {self._fmt(regime.get('vix_close'), 2)}
 
@@ -274,6 +275,7 @@ Upcoming US Macro Events (next 7 days, soonest first):
 
         return f"""=== UK MARKET DATA ===
 Market Volatility (Normal, Raised or Extreme): {regime.get('uk_regime_label') or 'N/A'}
+Market Volatility, as of: {regime.get('date') or 'N/A'}
 Market Volatility, yearly rate: {self._fmt(regime.get('uk_turbulence'), 2, '%')}
 FTSE Volatility: {self._fmt(regime.get('ftse_volatility'), 2, '%')}
 

@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Tuple
 
 from data_sources.providers import watch
 from db.database import get_connection, init_db
+from helpers.macro_indicator_helpers import latest_macro_values
 import time_engine
 from log_config import redact_secrets
 
@@ -53,6 +54,7 @@ _PUBLICATION_DATE_COLUMNS = {
     'T10Y2Y': 'us_yield_curve', 'BAMLH0A0HYM2': 'us_high_yield_spread', 'DFII10': 'us_real_yield_10y', 'BAMLHE00EHYIOAS': 'uk_corporate_spread',
     'CPIAUCSL': 'us_cpi_inflation', 'D7G7': 'uk_cpi_inflation', 'WM2NS': 'us_m2', 'LPMAUYN': 'uk_m4',
     'FEDFUNDS': 'us_fed_funds_rate', 'IUDBEDR': 'uk_base_rate',
+    'US_GDP_YOY': 'us_nominal_gdp_yoy', 'UK_GDP_YOY': 'uk_nominal_gdp_yoy',
 }
 US_GDP_RELEASE_LAG_DAYS = 30
 # FRED publishes weekly claims (dated by the week-ending Saturday) the following Thursday.
@@ -64,7 +66,7 @@ GDP_HISTORY_DAYS = 600
 # Index levels are not stored, so the past YoY values and the labels built on them are corrected by the first fetch, not by migrate_db().
 CPI_SAME_MONTH_MIGRATION = "us_cpi_same_month_yoy"
 
-_GDP_YOY_COLUMNS = {"US": "us_nominal_gdp_yoy", "UK": "uk_nominal_gdp_yoy"}
+GDP_YOY_COLUMNS = {"US": "us_nominal_gdp_yoy", "UK": "uk_nominal_gdp_yoy"}
 _YIELD_CLOSE_KEYS = {"US": "tnx_close", "UK": "uk_gilt_close"}
 
 
@@ -84,26 +86,32 @@ def _read_macro_indicator_series(column: str) -> pd.Series:
 
 
 def get_uk_cpi_yoy_series() -> pd.Series:
-    """Single source of truth for UK CPI YoY% — reused by the Market Sentiment chart and the Pension account's CPI+target overlay."""
+    """Single source of truth for UK CPI YoY% — read by the Pension account's CPI+target overlay."""
     return _read_macro_indicator_series('uk_cpi_inflation')
 
 
 def get_nominal_gdp_yoy_series(region: str) -> pd.Series:
-    """Single source of truth for nominal GDP YoY% ('US' or 'UK') — feeds the Yield vs Nominal GDP chart and warning-box line."""
-    return _read_macro_indicator_series(_GDP_YOY_COLUMNS[region])
+    """Single source of truth for nominal GDP YoY% ('US' or 'UK') — feeds the Yield vs Nominal GDP chart."""
+    return _read_macro_indicator_series(GDP_YOY_COLUMNS[region])
 
 
 def yield_gdp_link(macro_regime: Optional[dict]) -> Dict[str, Optional[dict]]:
     """Per-region 10Y yield vs latest nominal GDP YoY; a region without both values maps to None."""
     link: Dict[str, Optional[dict]] = {region: None for region in _YIELD_CLOSE_KEYS}
+    conn = None
+    try:
+        conn = get_connection()
+        latest_gdp = latest_macro_values(conn.cursor(), GDP_YOY_COLUMNS.values(), time_engine.now_local().date().isoformat())
+    finally:
+        if conn:
+            conn.close()
     for region, close_key in _YIELD_CLOSE_KEYS.items():
         yield_pct = (macro_regime or {}).get(close_key)
         if yield_pct is None or pd.isna(yield_pct):
             continue
-        gdp = get_nominal_gdp_yoy_series(region)
-        if gdp.empty:
+        gdp_yoy = latest_gdp[GDP_YOY_COLUMNS[region]]
+        if gdp_yoy is None:
             continue
-        gdp_yoy = float(gdp.iloc[-1])
         gap_pp = float(yield_pct) - gdp_yoy
         link[region] = {
             "yield_pct": float(yield_pct),
@@ -116,7 +124,12 @@ def yield_gdp_link(macro_regime: Optional[dict]) -> Dict[str, Optional[dict]]:
 
 def nominal_gdp_yoy_by_release(levels: pd.Series, window_start: datetime) -> pd.Series:
     """YoY % of a release-dated quarterly level series, seeded at window_start with the prior release so the line has no leading gap."""
-    yoy = (levels.sort_index().pct_change(periods=4) * 100).dropna()
+    levels = levels.sort_index()
+    levels = levels[~levels.index.duplicated(keep='last')]
+    # Compared by quarter, not by row, so a missing quarter leaves a gap. The longer lag gives the right quarter for both regions.
+    quarters = (levels.index - pd.DateOffset(days=UK_GDP_RELEASE_LAG_DAYS)).to_period('Q')
+    by_quarter = pd.Series(levels.to_numpy(dtype=float), index=quarters).reindex(pd.period_range(quarters.min(), quarters.max(), freq='Q'))
+    yoy = pd.Series((by_quarter.pct_change(periods=4, fill_method=None) * 100).reindex(quarters).to_numpy(), index=levels.index).dropna()
     start = pd.Timestamp(window_start.date())
     prior = yoy[yoy.index < start].tail(1)
     window = yoy[yoy.index >= start]
@@ -395,11 +408,12 @@ def update_macro_indicators() -> None:
         logger.warning("Duplicate publication dates in %s; keeping the last row of each before the merge.", duplicated)
         dfs = [d[~d.index.duplicated(keep='last')] for d in dfs]
 
-    # Taken before the fill below, which repeats each value on every later row.
+    # Taken before the fill below, which repeats each value on every later row. The GDP line's seed at the window start is no release.
+    seed_day = pd.Timestamp(start_dt.date())
     publication_dates = [
         (_PUBLICATION_DATE_COLUMNS[series_id], day.strftime("%Y-%m-%d"))
         for df in dfs for series_id in df.columns if series_id in _PUBLICATION_DATE_COLUMNS
-        for day in df[series_id].dropna().index if day <= end_dt
+        for day in df[series_id].dropna().index if day <= end_dt and not (series_id in ('US_GDP_YOY', 'UK_GDP_YOY') and day == seed_day)
     ]
 
     merged_df = pd.concat(dfs, axis=1, sort=False)

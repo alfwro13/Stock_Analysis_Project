@@ -22,7 +22,7 @@ The cut-offs are this app's own (`REGIME_RAISED_VOL` and `REGIME_EXTREME_VOL` in
 
 ## What the label is used for
 
-The volatility label is context. It is shown on the Market Sentiment page, included in the AI prompts and reported by the MCP Server. No score or signal changes with it. The Crash Veto of the Regime-Weighted Conviction Score reads the Price HMM and the Market Stress Score instead.
+The volatility label is context. It is shown on the Market Sentiment page, included in the AI prompts and reported by the MCP Server, each with the date of the reading. No score or signal changes with it. The Crash Veto of the Regime-Weighted Conviction Score reads the Price HMM and the Market Stress Score instead.
 
 ### Table: `macro_regimes`
 

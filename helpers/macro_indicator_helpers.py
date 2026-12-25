@@ -9,6 +9,8 @@ MACRO_MAX_AGE_DAYS = {
     "us_yield_curve": 14, "us_high_yield_spread": 14, "us_real_yield_10y": 14, "uk_corporate_spread": 14,
     "us_cpi_inflation": 75, "uk_cpi_inflation": 75, "us_m2": 75, "uk_m4": 75,
     "us_fed_funds_rate": 45, "uk_base_rate": 45,
+    # Quarterly: one missing quarter leaves 184 days plus the weekly fetch.
+    "us_nominal_gdp_yoy": 200, "uk_nominal_gdp_yoy": 200,
 }
 
 
@@ -42,3 +44,10 @@ def macro_values_on(conn, column: str, dates: pd.DatetimeIndex) -> pd.Series:
     published_dates = pd.Series(published, index=published, dtype="datetime64[ns]").reindex(dates, method="ffill")
     newest = published_dates.fillna(row_dates)
     return stored.reindex(dates, method="ffill").where((dates - newest) <= max_age)
+
+
+def macro_history(conn, column: str) -> pd.Series:
+    """One column on every stored date from its first figure on, NaN where the series had stopped publishing, so a chart line ends there."""
+    rows = conn.execute("SELECT date FROM macro_indicators ORDER BY date").fetchall()
+    values = macro_values_on(conn, column, pd.DatetimeIndex([r[0] for r in rows]))
+    return values[values.notna().cumsum() > 0]

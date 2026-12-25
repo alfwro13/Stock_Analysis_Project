@@ -636,16 +636,17 @@ def current_hmm_regime() -> Dict[str, Any]:
 
 
 def latest_volatility_levels() -> Dict[str, Optional[Dict[str, Any]]]:
-    """Newest Market Volatility level (Normal/Raised/Extreme) per market with its own date: an on-demand Price HMM run can add a newer market_regimes row without labels."""
+    """Newest Market Volatility level (Normal/Raised/Extreme) per market with its yearly rate in percent and its own date: an on-demand Price HMM run can add a newer market_regimes row without labels."""
     conn = None
     try:
         conn = get_connection()
         result: Dict[str, Optional[Dict[str, Any]]] = {}
-        for market, column in (("us", "us_regime_label"), ("uk", "uk_regime_label")):
+        for market in ("us", "uk"):
             row = conn.execute(
-                f"SELECT date, {column} AS label FROM market_regimes WHERE {column} IS NOT NULL ORDER BY date DESC LIMIT 1"
+                f"SELECT date AS as_of, {market}_regime_label AS label, {market}_turbulence AS yearly_rate "
+                f"FROM market_regimes WHERE {market}_regime_label IS NOT NULL ORDER BY date DESC LIMIT 1"
             ).fetchone()
-            result[market] = {"label": row["label"], "as_of": row["date"]} if row else None
+            result[market] = dict(row) if row else None
         return result
     finally:
         if conn:

@@ -252,3 +252,22 @@ def test_prompt_shows_unknown_inversion_as_na(inverted, shown):
     conn.close()
     prompt = AIRegimePromptEngine().generate_prompt("Plain English Briefing")
     assert f"Yield Curve Inverted: {shown}\n" in prompt
+
+
+@pytest.mark.restore_tables("market_regimes", "macro_regimes", "price_hmm_states")
+def test_hmm_fields_and_volatility_fields_come_from_their_own_rows_and_dates():
+    conn = _db_module.get_connection()
+    conn.execute("DELETE FROM market_regimes")
+    conn.execute("INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label, price_hmm_prob, us_regime_label, vix_close, spy_volatility) "
+                 "VALUES ('2031-03-01', 0, 'Bull', 0.8, 'Normal', 15.5, 12.25)")
+    conn.execute("INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label, price_hmm_prob) VALUES ('2031-03-02', 1, 'Chop', 0.7)")
+    conn.execute("INSERT INTO market_regimes (date, market_stress_score) VALUES ('2031-03-03', 0.2)")
+    conn.commit()
+    conn.close()
+    engine = AIRegimePromptEngine()
+    data = engine._gather_data()
+    assert data["regime"] == {"date": "2031-03-02", "price_hmm_state": 1, "price_hmm_label": "Chop", "price_hmm_prob": 0.7}
+    assert data["volatility"] == {"date": "2031-03-01", "vix_close": 15.5, "spy_volatility": 12.25}
+    prompt = engine.generate_prompt("Plain English Briefing")
+    assert "VIX (Fear Gauge): 15.50\nSPY Annualised Volatility: 12.25%\nDate of VIX and SPY Volatility: 2031-03-01\n" in prompt
+    assert "Chop" in prompt and "2031-03-02" in prompt

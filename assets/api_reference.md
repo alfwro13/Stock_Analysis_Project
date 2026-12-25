@@ -1378,7 +1378,7 @@ Designed to be pasted directly into an LLM (e.g. Claude or ChatGPT) for AI-assis
 
 ### `GET /api/ai-prompt/market-regime`
 
-Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM state, confidence, days in state, VIX, SPY volatility, empirical 3×3 transition matrix and days since the last transition (both from the `price_hmm_states` daily history), and macro threat context.
+Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM state, confidence, days in state, VIX and SPY volatility with their date, empirical 3×3 transition matrix and days since the last transition (both from the `price_hmm_states` daily history), and macro threat context.
 
 **Query parameters**
 
@@ -1402,7 +1402,7 @@ Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM 
 
 ### `GET /api/ai-prompt/market-sentiment/us`
 
-Compiles an AI-consumable prompt using live US market sentiment data: Market Volatility level and yearly rate, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
+Compiles an AI-consumable prompt using live US market sentiment data: Market Volatility level and yearly rate with their date, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
 
 **Query parameters**
 
@@ -1420,7 +1420,7 @@ Compiles an AI-consumable prompt using live US market sentiment data: Market Vol
 
 ### `GET /api/ai-prompt/market-sentiment/uk`
 
-Compiles an AI-consumable prompt using live UK market sentiment data: Market Volatility level and yearly rate, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
+Compiles an AI-consumable prompt using live UK market sentiment data: Market Volatility level and yearly rate with their date, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
 
 **Query parameters**
 
