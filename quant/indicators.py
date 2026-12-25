@@ -328,7 +328,6 @@ def compute_quant_indicator_frame(df: pd.DataFrame, spy_df: Optional[pd.DataFram
     close = df["Close"]
     macd, macd_signal, macd_hist = compute_macd(close)
     smas = compute_smas(close, [50, 200])
-    mom_1m = close.pct_change(21)
     log_returns = np.log(close / close.shift(1))
     close_safe = close.replace(0, np.nan)
     low_52w = close_safe.rolling(252, min_periods=WEEK52_MIN_BARS).min()
@@ -345,8 +344,8 @@ def compute_quant_indicator_frame(df: pd.DataFrame, spy_df: Optional[pd.DataFram
         "sma_50": smas[50], "sma_200": smas[200],
         "volume_surge": compute_volume_surge(df["Volume"], compute_volume_sma(df["Volume"])),
         "bullish_cross": compute_bullish_cross(macd, macd_signal),
-        "mom_1m": mom_1m, "mom_3m": close.pct_change(63), "mom_6m": close.pct_change(126),
-        "mom_12m_skip1m": close.pct_change(252) - mom_1m,
+        "mom_1m": close.pct_change(21), "mom_3m": close.pct_change(63), "mom_6m": close.pct_change(126),
+        "mom_12m_skip1m": close.shift(21) / close.shift(252) - 1,
         "atr_pct": compute_atr(df["High"], df["Low"], close) / close_safe,
         "hist_vol_20": log_returns.rolling(window=20).std() * np.sqrt(252),
         "rel_strength_5d": rel_strength_5d, "rel_strength_20d": rel_strength_20d,

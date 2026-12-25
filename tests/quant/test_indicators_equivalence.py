@@ -266,6 +266,16 @@ class TestQuantIndicatorFrame:
         assert out["mom_12m_skip1m"].isna().all()
         assert out["rsi_14"].notna().iloc[-1]
 
+    def test_12_1_momentum_leaves_the_last_month_out(self):
+        from quant.indicators import compute_quant_indicator_frame
+
+        close = np.full(253, 150.0)
+        close[0], close[-22], close[-1] = 100.0, 200.0, 100.0
+        flat = pd.DataFrame({"Close": close, "High": close, "Low": close, "Volume": 1.0}, index=pd.date_range("2022-01-03", periods=253, freq="B"))
+        out = compute_quant_indicator_frame(flat)
+        assert out["mom_12m_skip1m"].iloc[-1] == pytest.approx(1.0)
+        assert out["mom_1m"].iloc[-1] == pytest.approx(-0.5)
+
     def test_relative_strength_needs_spy_and_tolerates_one_day_lag(self):
         from quant.indicators import compute_quant_indicator_frame
 

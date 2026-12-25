@@ -1627,3 +1627,98 @@ def test_migrate_db_renames_yahoo_bought_and_sold_and_merges_a_trade_already_sto
         assert rows == [("A", "Buy"), ("B", "Sale"), ("C", "Increase"), ("D", "Bought")]
     finally:
         conn.close()
+
+
+_MOMENTUM_MIGRATION = "momentum_12_1_and_band_horizon"
+
+
+def _seed_old_momentum(conn):
+    conn.execute("DELETE FROM data_migrations WHERE name = ?", (_MOMENTUM_MIGRATION,))
+    # Closes 100, 200, 100 at T-252, T-21 and T: the old formula stored 0.0 - (-0.5) = 0.5, 12-1 momentum is +100%.
+    conn.executemany(
+        "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, mom_1m, mom_12m_skip1m, price_q10, price_q90, quantile_scored_at) "
+        "VALUES (?, '2026-01-05', 100.0, ?, ?, 90.0, 110.0, '2026-01-06 01:40:00')",
+        [("ZZMOM1", -0.5, 0.5), ("ZZMOM2", -1.2, 0.3), ("ZZMOM3", 0.01, -20.0), ("ZZMOM4", 0.1, None)],
+    )
+    conn.commit()
+
+
+def _momentum(conn):
+    return {r["ticker"]: r["mom_12m_skip1m"] for r in conn.execute("SELECT ticker, mom_12m_skip1m FROM quant_signals WHERE ticker LIKE 'ZZMOM%'")}
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "data_migrations")
+def test_momentum_history_is_corrected_once_and_impossible_values_are_cleared():
+    conn = _conn()
+    try:
+        _seed_old_momentum(conn)
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        corrected = _momentum(conn)
+        assert corrected == {"ZZMOM1": pytest.approx(1.0), "ZZMOM2": None, "ZZMOM3": None, "ZZMOM4": None}
+        assert conn.execute(
+            "SELECT COUNT(*) FROM quant_signals WHERE ticker LIKE 'ZZMOM%' AND (price_q10 IS NOT NULL OR price_q90 IS NOT NULL OR quantile_scored_at IS NOT NULL)"
+        ).fetchone()[0] == 0
+        db_schema.migrate_db(conn, cursor)
+        assert _momentum(conn) == corrected
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "data_migrations")
+def test_failed_momentum_correction_changes_nothing_and_stops_the_start(monkeypatch):
+    class FailingCursor:
+        def __init__(self, cursor):
+            self._cursor = cursor
+
+        def execute(self, sql, *args):
+            if _MOMENTUM_MIGRATION in sql and sql.startswith("INSERT"):
+                raise sqlite3.OperationalError("disk I/O error")
+            return self._cursor.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._cursor, name)
+
+    conn = _conn()
+    try:
+        _seed_old_momentum(conn)
+        before = _momentum(conn)
+        with pytest.raises(db_schema.StartupMigrationError):
+            db_schema._correct_momentum_history(conn, FailingCursor(conn.cursor()))
+        assert _momentum(conn) == before
+        assert conn.execute("SELECT 1 FROM data_migrations WHERE name = ?", (_MOMENTUM_MIGRATION,)).fetchone() is None
+    finally:
+        conn.close()
+
+    def failing(*_args):
+        raise db_schema.StartupMigrationError("failed")
+
+    monkeypatch.setattr(db_schema, "_correct_momentum_history", failing)
+    with pytest.raises(db_schema.StartupMigrationError):
+        db_schema.init_db()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("data_migrations")
+@pytest.mark.parametrize("corrected", [True, False])
+def test_an_earlier_schema_failure_stops_the_start_only_while_the_momentum_history_is_uncorrected(monkeypatch, corrected):
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = ?", (_MOMENTUM_MIGRATION,))
+        if corrected:
+            conn.execute("INSERT INTO data_migrations (name) VALUES (?)", (_MOMENTUM_MIGRATION,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    def failing(*_args):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(db_schema, "migrate_db", failing)
+    if corrected:
+        db_schema.init_db()
+    else:
+        with pytest.raises(db_schema.StartupMigrationError):
+            db_schema.init_db()

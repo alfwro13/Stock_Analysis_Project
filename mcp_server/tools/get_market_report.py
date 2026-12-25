@@ -222,7 +222,8 @@ def get_market_report(
             shown = _with_listing(total["rows"]) if report == "predicted_movers" else total["rows"]
             total["rows"] = [{**identity(row), **rounded_discovery_row({field: row.get(field) for field in _FIELDS[report]})} for row in shown]
 
-    missing = [] if epoch is not None else [f"The {report} report has no dated data, so its age is not known"]
+    features = ("ml_price_band",) if report == "predicted_movers" else ()
+    missing = [] if epoch is not None or any(freshness.pending(key) for key in features) else [f"The {report} report has no dated data, so its age is not known"]
     if gap:
         missing.append(gap)
     part_age: dict[str, Any] = {"stale_after": NIGHTLY_STALE_AFTER_SECONDS}
@@ -245,4 +246,4 @@ def get_market_report(
         data["window_sessions"] = window or DEFAULT_WINDOW
     if report in ("predicted_movers", "sector_performance"):
         data["sort"] = sort or "gainers"
-    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=behind, behind_reason=behind_reason)
+    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=behind, behind_reason=behind_reason, features=features)

@@ -44,7 +44,9 @@ target  = 0  otherwise
 
 **Exit:** `close[T+10]` — 10 trading days after signal generation.
 
-**Label tag:** the model artifact records its training label and calibration (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions. The Q10/Q90 quantile models carry a feature-basis tag (`constants.ML_FEATURES`) and are rejected and retrained the same way when it differs.
+**Price bands:** the Q10/Q90 models predict `close[T+10] / close[T] - 1`. Scoring multiplies the predicted return by the signal date's close, so the bands are trained from that same close, not from the classifier's T+1 entry.
+
+**Label tag:** the model artifact records its training label and calibration (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions. The Q10/Q90 quantile models carry a feature and target basis tag (`constants.ML_FEATURES`) and are rejected and retrained the same way when it differs.
 
 **Small exchanges:** an exchange with fewer than `constants.ML_EXCHANGE_MIN_TICKERS` (100) tickers on a date has no median or rank of its own; its tickers are labelled, z-scored and ranked against that date's whole cross-section.
 
@@ -116,7 +118,7 @@ Based on Jegadeesh & Titman (1993) *"Returns to Buying Winners and Selling Loser
 | `mom_1m` | `pct_change(21)` | Short-term trend signal |
 | `mom_3m` | `pct_change(63)` | Intermediate momentum |
 | `mom_6m` | `pct_change(126)` | Medium-term momentum |
-| `mom_12m_skip1m` | `pct_change(252) - pct_change(21)` | Skip-1-month momentum. The most recent month is subtracted to remove the short-term mean-reversal effect documented by Jegadeesh & Titman. Raw 12-month momentum is contaminated by the last month's return which tends to reverse at short horizons |
+| `mom_12m_skip1m` | `close[T-21] / close[T-252] - 1` | 12-1 momentum: the return from 12 months ago to 1 month ago. The most recent month is left out to remove the short-term mean-reversal effect documented by Jegadeesh & Titman. Raw 12-month momentum is contaminated by the last month's return which tends to reverse at short horizons |
 
 **Computation strategy:** All momentum features are computed during `run_historical_backfill()` from the full 504-day yfinance download *before* the `dropna()` call. This ensures the 252-day lookback has sufficient history. Values are stored in the `quant_signals` table and read directly at training and inference — no historical lookback is required at inference time. The weekly backfill, the Daily Quant Screener (latest row only) and Repair Data (from a repaired bar forward) all derive these `quant_signals` indicator columns from the single shared builder `quant.indicators.compute_quant_indicator_frame()`, so the formulas cannot drift between writers.
 
@@ -181,7 +183,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `train_quantile_models()` shares four of them with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators at the same points as before, so the memory profile described under "Training memory" is preserved.
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_classifier_target` measures its return with `_add_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]); the quantile models use `_add_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), and `_embargoed_row_indices` (date regions that drop the last `PREDICTION_HORIZON_DAYS` dates of every region but the last; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
 
 ### 5.1 Base Estimators
 
@@ -346,7 +348,7 @@ count=109, mean=30.13, std=8.34, min=7.19, max=53.58
 ### Iteration 1 — Price Momentum Factors
 
 **Change:** Added 4 momentum features: `mom_1m`, `mom_3m`, `mom_6m`, `mom_12m_skip1m`  
-**Scientific basis:** Jegadeesh & Titman (1993) demonstrated that stocks with strong 3–12 month prior returns continue to outperform over the following 3–12 months. The skip-1-month construction (`pct_change(252) - pct_change(21)`) removes the short-term reversal effect also documented in the same paper.  
+**Scientific basis:** Jegadeesh & Titman (1993) demonstrated that stocks with strong 3–12 month prior returns continue to outperform over the following 3–12 months. The skip-1-month construction (`close[T-21] / close[T-252] - 1`) removes the short-term reversal effect also documented in the same paper.  
 **Implementation note:** Computed from full 504-day yfinance download before `dropna()` to ensure 252-day lookback has sufficient history. Stored in `quant_signals` as columns.
 
 **Result:**

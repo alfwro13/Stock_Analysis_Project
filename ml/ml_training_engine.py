@@ -147,6 +147,13 @@ def _add_forward_return(df: pd.DataFrame) -> pd.Series:
     return (df['future_close'] - df['next_close']) / df['next_close']
 
 
+def _add_band_return(df: pd.DataFrame) -> pd.Series:
+    """Measured from close[T], because score_quantile_predictions multiplies the predicted return by that close. Drops rows without a resolved exit."""
+    df['future_close'] = df.groupby('ticker')['close_price'].shift(-PREDICTION_HORIZON_DAYS)
+    df.dropna(subset=['future_close'], inplace=True)
+    return df['future_close'] / df['close_price'] - 1
+
+
 def _add_classifier_target(df: pd.DataFrame) -> pd.DataFrame:
     """Positive when the 10-day return beats that date's median on the ticker's own exchange: a fixed return threshold labels volatility, and a pooled median labels one market beating another."""
     forward_return = _add_forward_return(df)
@@ -438,7 +445,7 @@ def train_quantile_models() -> bool:
         memory_helpers.log_sample("Quantile training after the feature build")
         df.dropna(subset=FEATURE_COLS, inplace=True)
 
-        df['return_target'] = _add_forward_return(df).clip(-1.0, 1.0)
+        df['return_target'] = _add_band_return(df).clip(-1.0, 1.0)
 
         if len(df) < 1000:
             logger.warning('Insufficient training samples (%s) for quantile training.', len(df))

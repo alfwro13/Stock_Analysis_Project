@@ -367,6 +367,18 @@ def test_quantile_training_uses_the_embargoed_80_20_split(training_history, tmp_
     assert captured["n_dates"] > PREDICTION_HORIZON_DAYS
 
 
+def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_later():
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+
+    closes = [100.0, 110.0] + [120.0] * (PREDICTION_HORIZON_DAYS - 2) + [132.0, 140.0]
+    frame = pd.DataFrame({"ticker": "A", "close_price": closes})
+    band, label = frame.copy(), frame.copy()
+
+    assert engine._add_band_return(band).tolist() == pytest.approx([0.32, 140 / 110 - 1])
+    assert engine._add_forward_return(label).tolist() == pytest.approx([0.2, 140 / 120 - 1])
+
+
 def test_walk_forward_folds_keep_the_label_embargo_between_train_and_test():
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
