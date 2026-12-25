@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.deps import FiniteModel, job_busy_response, limiter, _error_500
-from constants import ETF_CONSTITUENTS_MAX
+from constants import ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION
 
 from config import HISTORICAL_DIR, load_config
 from db.database import get_connection
@@ -201,18 +201,18 @@ def run_risk_orchestrator(request: Request, background_tasks: BackgroundTasks):
 @limiter.limit("30/minute")
 def get_risk_orchestrator_status(request: Request):
     """Returns every scope's latest Portfolio Heat Index plus all per-ticker risk contributions."""
-    from risk.risk_orchestrator_engine import get_ticker_risk_contributions
+    from risk.risk_orchestrator_engine import get_ticker_risk_contributions, method_change_note
 
     conn = None
     try:
         conn = get_connection()
         scopes = [dict(r) for r in conn.execute(
-            "SELECT * FROM portfolio_heat_index ORDER BY (scope != 'all'), scope_label"
+            "SELECT * FROM portfolio_heat_index WHERE method_version = ? ORDER BY (scope != 'all'), scope_label", (HEAT_INDEX_METHOD_VERSION,)
         ).fetchall()]
         for s in scopes:
             s["breakdown"] = json.loads(s["breakdown_json"]) if s.get("breakdown_json") else []
             del s["breakdown_json"]
-        return JSONResponse(content={"status": "success", "scopes": scopes, "tickers": get_ticker_risk_contributions()})
+        return JSONResponse(content={"status": "success", "scopes": scopes, "method_note": method_change_note(), "tickers": get_ticker_risk_contributions() if scopes else []})
     except Exception as e:
         logger.error("Failed to load Risk Orchestrator status: %s", e)
         return _error_500(e)
@@ -249,7 +249,7 @@ def get_risk_orchestrator_pretrade_check(
         verdict=result["verdict"] or "unavailable",  # the column is NOT NULL
         breached_constraint=result["breached_constraint"],
         phi_score=result["phi_score"], var_pct_of_equity=result["var_pct_of_equity"],
-        max_correlation=result["max_correlation"],
+        weighted_correlation=result["weighted_correlation"],
         suggested_reduced_value=result["suggested_reduced_value"],
     )
     return JSONResponse(content={"status": "success", "check": result})

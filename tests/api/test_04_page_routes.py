@@ -100,6 +100,37 @@ def test_settings_page_renders_auto_collapse_checkbox_checked_by_default(client)
     assert tag and "checked" in tag.group(0)
 
 
+_HEAT_LIMIT_INPUTS = {
+    "RO_T_VAR_INDEX_RED": ("VAR_PCT_INDEX_RED", 3.0), "RO_T_WCORR_YELLOW": ("WEIGHTED_CORR_YELLOW", 0.5),
+    "RO_T_WCORR_RED": ("WEIGHTED_CORR_RED", 0.75), "RO_T_PDD_YELLOW": ("PORTFOLIO_DRAWDOWN_PCT_YELLOW", 10.0),
+    "RO_T_PDD_RED": ("PORTFOLIO_DRAWDOWN_PCT_RED", 20.0),
+}
+
+
+@pytest.mark.pages
+def test_settings_page_renders_the_heat_index_limits_a_stored_config_lacks(client):
+    import copy
+    from config import load_config
+    stored = copy.deepcopy(load_config())
+    for key, _ in _HEAT_LIMIT_INPUTS.values():
+        stored["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"].pop(key, None)
+    with patch("pages.page_routes.load_config", return_value=stored):
+        html = client.get("/settings").text
+    for input_id, (_, default) in _HEAT_LIMIT_INPUTS.items():
+        tag = re.search(rf'<input[^>]*id="{input_id}"[^>]*>', html)
+        assert tag and f'value="{default}"' in tag.group(0), input_id
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("currency, symbol", [("GBP", "£"), ("USD", "$"), ("CHF", "CHF ")])
+def test_performance_analytics_page_shows_the_base_currency(client, currency, symbol):
+    from config import load_config
+    with patch("pages.page_routes.load_config", return_value={**load_config(), "BASE_CURRENCY": currency}):
+        html = client.get("/performance-analytics").text
+    assert f'data-base-currency="{currency}"' in html
+    assert f"tracks how {symbol}100 invested" in html
+
+
 @pytest.mark.pages
 def test_settings_page_never_renders_stored_secrets(client):
     import os
@@ -1995,6 +2026,7 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
     backing tables, using the fixed X-ray benchmark (xray_engine.BENCHMARK_SYMBOL)."""
     from db import database as _db
     from db.account_store import get_watchlist_account, add_watchlist_item
+    from helpers.portfolio_service import risk_currency
     from risk.xray_engine import BENCHMARK_SYMBOL
 
     conn = _db.get_connection()
@@ -2004,9 +2036,9 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
             VALUES ('ZZXRAYVOL', 100.0, 'USD', 'EQUITY', 55, '2026-07-25')
         """)
         conn.execute(
-            "INSERT OR REPLACE INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol) "
-            "VALUES ('ZZXRAYVOL', ?, '2026-07-19', 1.234, 0.256)",
-            (BENCHMARK_SYMBOL,),
+            "INSERT OR REPLACE INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol, base_currency) "
+            "VALUES ('ZZXRAYVOL', ?, '2026-07-19', 1.234, 0.256, ?)",
+            (BENCHMARK_SYMBOL, risk_currency()),
         )
         conn.execute(
             "INSERT OR REPLACE INTO xray_dividend_cache (ticker, data_source, last_updated, dividend_yield_pct, dividend_in_base_currency) "

@@ -661,7 +661,7 @@ def performance_analytics_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="performance_analytics.html",
-        context={"unread_count": get_unread_count()},
+        context={"unread_count": get_unread_count(), "base_currency": load_config().get("BASE_CURRENCY", "GBP")},
     )
 
 

@@ -1,20 +1,24 @@
-"""get_heat_index tool: score, contributors and their cap, not computed yet, missing inputs, nightly stale limit."""
+"""get_heat_index tool: score, contributors and their cap, not computed yet, an older method, missing inputs, nightly stale limit."""
 from unittest.mock import patch
 
 import pytest
 
+from constants import HEAT_INDEX_METHOD_VERSION
 from db.database import get_connection
 from db.helpers import parse_utc_epoch
 from mcp_server.tools import get_heat_index as get_heat_index_tool
 
 from .helpers import call, rpc, table_counts, tool_data, tool_units
 
+pytestmark = pytest.mark.restore_tables("portfolio_heat_index_history", "data_migrations")
+
 
 _HEAT_ROW = {
     "scope": "all", "scope_label": "All Accounts", "phi_score": 62.5, "tier": "YELLOW",
-    "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.81, "correlation_tier": "RED",
+    "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.93, "weighted_correlation": 0.81, "correlation_tier": "RED",
+    "raw_tier": "YELLOW", "fund_contents_unknown": None,
     "drawdown_pct": 6.1, "drawdown_tier": "YELLOW",
-    "breakdown_json": '["VaR (95%, 1d): 2.4% of equity (YELLOW)", "Max pairwise correlation: 0.81 (RED)"]',
+    "breakdown_json": '["VaR (95%, 1-day, recent volatility): 2.4% of equity (YELLOW)", "Risk-Weighted Correlation: 0.81 (RED)"]',
 }
 
 
@@ -62,11 +66,55 @@ class TestGetHeatIndex:
         heat = data["data"]["heat_index"]
         assert (heat["phi_score"], heat["tier"]) == (62.5, "YELLOW")
         assert heat["var"] == {"pct_of_equity": 2.4, "tier": "YELLOW"}
-        assert heat["max_correlation"] == {"value": 0.81, "tier": "RED"}
+        assert heat["weighted_correlation"] == {"value": 0.81, "tier": "RED"}
+        assert "max_correlation" not in heat and "raw_tier" not in heat and "method_note" not in data["data"]
         assert heat["max_drawdown"] == {"pct": 6.1, "tier": "YELLOW"}
-        assert heat["breakdown"] == ["VaR (95%, 1d): 2.4% of equity (YELLOW)", "Max pairwise correlation: 0.81 (RED)"]
+        assert heat["breakdown"] == ["VaR (95%, 1-day, recent volatility): 2.4% of equity (YELLOW)", "Risk-Weighted Correlation: 0.81 (RED)"]
         assert heat["computed_at"].endswith("Z") and data["as_of"] is not None
         assert data["missing"] == [] and data["stale"] is False
+
+    def test_raw_tier_is_given_only_when_this_scan_differs_from_the_shown_colour(self, mcp_client, heat_tables):
+        from risk.risk_orchestrator_engine import persist_heat_index
+        persist_heat_index({**_HEAT_ROW, "tier": "RED", "raw_tier": "GREEN"})
+        heat = self._heat(mcp_client)["data"]["heat_index"]
+        assert (heat["tier"], heat["raw_tier"]) == ("RED", "GREEN")
+
+    def test_method_note_appears_when_scores_of_an_older_method_exist(self, mcp_client, heat_tables):
+        from risk.risk_orchestrator_engine import persist_heat_index
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM portfolio_heat_index_history")
+            conn.commit()
+        finally:
+            conn.close()
+        persist_heat_index(dict(_HEAT_ROW))
+        assert "method_note" not in self._heat(mcp_client)["data"]
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO portfolio_heat_index_history (scope, snapshot_date, phi_score, tier, recorded_at) "
+                "VALUES ('all', '2020-01-02', 80.0, 'RED', '2020-01-02 19:00:00')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        assert "new method" in self._heat(mcp_client)["data"]["method_note"]
+
+    def test_a_row_of_an_older_method_is_not_computed_and_pending_not_missing(self, mcp_client, heat_tables):
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        persist_heat_index(dict(_HEAT_ROW))
+        persist_ticker_contributions([_contribution("ZZH1", 80.0, "RED")])
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE portfolio_heat_index SET method_version = ?", (HEAT_INDEX_METHOD_VERSION - 1,))
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:heat_index_method', '2999-01-01 00:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        data = self._heat(mcp_client)
+        assert data["data"]["heat_index"] is None and data["missing"] == []
+        assert [entry["feature"] for entry in data["pending_features"]] == ["Heat Index by recent volatility"]
+        assert data["data"]["top_risk_contributors"] == []
 
     def test_top_contributors_are_the_hottest_five_in_order(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
@@ -77,7 +125,8 @@ class TestGetHeatIndex:
         assert len(contributors) == get_heat_index_tool.HEAT_TOP_CONTRIBUTORS
         assert set(contributors[0]) == {"ticker", "risk_score", "risk_tier", "marginal_var_contribution_pct", "max_pairwise_correlation", "stop_distance_pct"}
 
-    def test_not_computed_yet_is_null_and_marked_missing(self, mcp_client, heat_tables):
+    def test_not_computed_yet_is_null_and_marked_missing(self, mcp_client, heat_tables, monkeypatch):
+        monkeypatch.setattr(get_heat_index_tool, "pending", lambda key: None)  # as after the first job run, when an empty table is a real gap
         data = self._heat(mcp_client)
         assert data["data"] == {"heat_index": None, "next_scan_at": None, "top_risk_contributors": []}
         assert data["as_of"] is None and data["incomplete"] is True

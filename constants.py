@@ -217,6 +217,8 @@ MCP_THROTTLE_MAX_ENTRIES    = 10_000           # addresses/keys the in-memory /m
 MCP_REFUSAL_LOG_SECONDS     = 60               # a 429 is written to the audit log at most this often per address or key
 MCP_NOTIFY_COOLDOWN_SECONDS = 3600             # a lockout or off-range notification repeats for one address at most this often
 MCP_AUDIT_RETENTION_DAYS    = 90               # mcp_audit_log rows older than this are pruned by the maintenance job
+HEAT_INDEX_METHOD_VERSION = 2                 # raise it when a formula or default limit of the Portfolio Heat Index changes: scores of two versions are never compared
+HEAT_INDEX_METHOD_NOTE_DAYS = 30              # how long the "method changed" note is shown
 CHANGE_HISTORY_RETENTION_DAYS = 400            # get_changes reads 30 days; a year and more keeps room for charts (portfolio_heat_index_history, buy_recommendation_history, watchlist_target_changes)
 NEXTCLOUD_TALK_MAX_RETRIES  = 3                # re-sends of a Talk message that failed, after the first attempt
 NEXTCLOUD_TALK_RETRYABLE_STATUSES = (408, 429)  # the only 4xx answers worth a re-send; any other 4xx is a rejection no retry can change
@@ -427,7 +429,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.323" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.324" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

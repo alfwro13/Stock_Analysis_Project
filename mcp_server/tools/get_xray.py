@@ -7,6 +7,7 @@ from helpers.portfolio_service import persisted_fx_reads
 from risk.xray_engine import MIN_ANNUALISED_RETURNS, MIN_RETURN_DAYS, XRayScopeUnavailable, assemble_xray_report
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, envelope, split_units
+from ..freshness import pending
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -19,11 +20,11 @@ _XRAY_UNITS = {
     "weights": "fraction of the holdings' market value, cash excluded, not of cost (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as holdings and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
     "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure, currency_exposure and currency_look_through list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
-    "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak), over the trailing year",
+    "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak), current mix over the last 252 days",
     "risk.sharpe_ratio": "yearly, on risk.return_days daily returns of today's mix; past, not a forecast. sharpe_range is its 95% range [low, high]: when it includes 0, say the record is too short to tell skill from luck",
-    "risk.var_95_1d": "BASE_CURRENCY: parametric 1-day 95% Value at Risk",
-    "risk.portfolio_beta": "versus risk.benchmark over the trailing year",
-    "correlation": "-1 to 1, from the cached pairwise matrix",
+    "risk.var_95_1d": "BASE_CURRENCY: 1-day 95% Value at Risk from recent volatility, as in get_heat_index",
+    "risk.portfolio_beta": "versus risk.benchmark, 5-day returns over up to 2 years",
+    "correlation": "-1 to 1, pairs of holdings, 5-day returns over up to 2 years; correlation.weighted is 0 to 1 as in get_heat_index (weighted_correlation)",
     "geographic_exposure": "by continent (look-through); see country_exposure",
     "country_exposure": "by country (look-through): a stock counts fully toward its Yahoo country; an ETF or fund is split by its top-10 holdings' countries rescaled to 100% (from the stored profile, else the exchange suffix); 'Unknown' has no known country; code is ISO 3166-1 alpha-2 ('' when not mapped)",
     "currency_exposure": "weight by the currency each position is recorded in (a GBP-listed S&P 500 ETF counts as GBP)",
@@ -86,7 +87,11 @@ def _income_gaps(income: dict, holdings: list) -> list:
     return gaps
 
 
-def _xray_summary(report: dict) -> tuple[dict, list]:
+# Read from the nightly caches that are keyed by base currency, so empty until the job has written them
+_CACHE_FIGURES = ("portfolio_beta", "annualized_vol", "avg_pairwise_correlation", "max_pairwise_correlation")
+
+
+def _xray_summary(report: dict, caches_pending: bool = False) -> tuple[dict, list]:
     risk = report["risk_metrics"]
     holdings = report["holdings"]
     checked, findings = _xray_findings(report["recommendations"])
@@ -101,12 +106,12 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
         if days and days < days_needed.get(key, 0)
         else f"risk.{key}: not available (see data_warnings)"
         for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio")
-        if risk[key] is None
+        if risk[key] is None and not (caches_pending and key in _CACHE_FIGURES)
     ]
     missing += [
         f"correlation.{label}: not available (see data_warnings)"
-        for label, key in (("average", "avg_pairwise_correlation"), ("maximum", "max_pairwise_correlation"))
-        if risk[key] is None
+        for label, key in (("weighted", "weighted_correlation"), ("average", "avg_pairwise_correlation"), ("maximum", "max_pairwise_correlation"))
+        if risk[key] is None and not (caches_pending and key in _CACHE_FIGURES)
     ]
     unknown_country = next((c["weight"] for c in report["country_allocation"] if c["name"] == "Unknown"), 0.0)
     if unknown_country > 0:
@@ -130,6 +135,7 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
         "risk": {key: risk[key] for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio", "sharpe_range", "return_days", "benchmark")},
         "risk_cache_date": risk["cache_date"],
         "correlation": {
+            "weighted": risk["weighted_correlation"],
             "average": risk["avg_pairwise_correlation"],
             "maximum": risk["max_pairwise_correlation"],
             "most_correlated_holdings": [
@@ -163,8 +169,8 @@ def get_xray(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
             report = assemble_xray_report(scope)
     except XRayScopeUnavailable as e:
         raise ToolError(str(e)) from e
-    data, missing = _xray_summary(report)
+    data, missing = _xray_summary(report, caches_pending=bool(pending("base_currency_risk")))
     return envelope(
         data, as_of=date_epoch(report["risk_metrics"]["cache_date"]), units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("base_currency_risk",),
     )

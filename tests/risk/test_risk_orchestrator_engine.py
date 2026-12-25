@@ -6,9 +6,11 @@ Covers:
   • scheduling.scheduler_jobs.run_risk_orchestrator_job() — runner-level wiring
 """
 
+import contextlib
 import json
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 from scheduling import scheduler_jobs
@@ -23,6 +25,7 @@ from risk.risk_orchestrator_engine import (
     get_critical_scopes,
     get_ticker_risk_contributions,
     _tickers_with_rising_stop,
+    _suggest_reduced_value,
     build_daily_digest,
     persist_heat_index,
     persist_ticker_contributions,
@@ -44,10 +47,31 @@ def _ro_config():
                 "VAR_PCT_YELLOW": 2.0, "VAR_PCT_RED": 4.0,
                 "MAX_CORR_YELLOW": 0.5, "MAX_CORR_RED": 0.75,
                 "DRAWDOWN_PCT_YELLOW": 5.0, "DRAWDOWN_PCT_RED": 10.0,
+                "WEIGHTED_CORR_YELLOW": 0.5, "WEIGHTED_CORR_RED": 0.75,
+                "PORTFOLIO_DRAWDOWN_PCT_YELLOW": 5.0, "PORTFOLIO_DRAWDOWN_PCT_RED": 10.0,
             },
             "WEIGHTS": {"VAR": 0.4, "CORRELATION": 0.3, "DRAWDOWN": 0.3},
         }},
     }
+
+
+def _heat_row(**overrides):
+    """A compute_portfolio_heat() result as persist_heat_index() takes it."""
+    row = {
+        "scope": "all", "scope_label": "All Accounts", "phi_score": 42.5, "tier": "YELLOW", "raw_tier": "YELLOW",
+        "var_pct_of_equity": 1.0, "var_tier": "GREEN", "weighted_correlation": 0.6, "max_correlation": 0.7,
+        "correlation_tier": "YELLOW", "drawdown_pct": 3.0, "drawdown_tier": "GREEN", "fund_contents_unknown": None,
+        "breakdown_json": "[]",
+    }
+    return {**row, **overrides}
+
+
+def _alert_row(**overrides):
+    row = {
+        "scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "raw_tier": "RED", "var_pct_of_equity": 3.5,
+        "weighted_correlation": 0.9, "correlation_tier": "RED", "fund_contents_unknown": None,
+    }
+    return {**row, **overrides}
 
 
 class TestSubScore:
@@ -93,13 +117,7 @@ class TestTierFor:
 @pytest.mark.db
 class TestPersistHeatIndex:
     def test_insert_then_upsert_round_trip(self):
-        result = {
-            "scope": "all", "scope_label": "All Accounts", "phi_score": 42.5, "tier": "YELLOW",
-            "var_pct_of_equity": 2.1, "var_tier": "YELLOW", "max_correlation": 0.6,
-            "correlation_tier": "YELLOW", "drawdown_pct": 3.0, "drawdown_tier": "GREEN",
-            "breakdown_json": "[]",
-        }
-        persist_heat_index(result)
+        persist_heat_index(_heat_row())
         conn = get_connection()
         try:
             row = conn.execute("SELECT * FROM portfolio_heat_index WHERE scope = 'all'").fetchone()
@@ -108,10 +126,9 @@ class TestPersistHeatIndex:
         assert row is not None
         assert row["phi_score"] == 42.5
         assert row["tier"] == "YELLOW"
+        assert (row["weighted_correlation"], row["raw_tier"], row["method_version"]) == (0.6, "YELLOW", 2)
 
-        result["phi_score"] = 80.0
-        result["tier"] = "RED"
-        persist_heat_index(result)
+        persist_heat_index(_heat_row(phi_score=80.0, tier="RED", raw_tier="RED"))
         conn = get_connection()
         try:
             rows = conn.execute("SELECT * FROM portfolio_heat_index WHERE scope = 'all'").fetchall()
@@ -191,11 +208,7 @@ class TestGetTickerRiskContributions:
                             "max_pairwise_correlation", "stop_distance_pct", "last_updated"}
 
     def test_status_route_serves_every_ticker_hottest_first_and_the_parsed_scopes(self, client):
-        persist_heat_index({
-            "scope": "all", "scope_label": "All Accounts", "phi_score": 42.5, "tier": "YELLOW", "var_pct_of_equity": 1.0,
-            "var_tier": "GREEN", "max_correlation": 0.6, "correlation_tier": "YELLOW", "drawdown_pct": 3.0,
-            "drawdown_tier": "GREEN", "breakdown_json": '["a", "b"]',
-        })
+        persist_heat_index(_heat_row(breakdown_json='["a", "b"]'))
         persist_ticker_contributions([_contribution("LOW", 5.0), _contribution("HIGH", 95.0), _contribution("MID", 50.0)])
         body = client.get("/api/risk-orchestrator/status").json()
         assert body["status"] == "success"
@@ -220,19 +233,14 @@ class TestRunScan:
 @pytest.mark.db
 class TestGetCriticalScopes:
     def test_returns_every_persisted_scope_row(self):
-        persist_heat_index({
-            "scope": "all", "scope_label": "All Accounts", "phi_score": 80.0, "tier": "RED",
-            "var_pct_of_equity": 3.0, "var_tier": "YELLOW", "max_correlation": 0.9,
-            "correlation_tier": "RED", "drawdown_pct": 2.0, "drawdown_tier": "GREEN",
-            "breakdown_json": "[]",
-        })
+        persist_heat_index(_heat_row(phi_score=80.0, tier="RED", raw_tier="RED", weighted_correlation=0.9, correlation_tier="RED"))
         rows = get_critical_scopes()
         matching = [r for r in rows if r["scope"] == "all"]
         assert len(matching) == 1
-        assert matching[0]["tier"] == "RED"
+        assert matching[0]["raw_tier"] == "RED"
         assert matching[0]["correlation_tier"] == "RED"
         assert matching[0]["phi_score"] == 80.0
-        assert matching[0]["max_correlation"] == 0.9
+        assert matching[0]["weighted_correlation"] == 0.9
 
 
 class TestFireRiskOrchestratorCriticalAlerts:
@@ -243,8 +251,7 @@ class TestFireRiskOrchestratorCriticalAlerts:
         with patch("scheduling.scheduler_jobs.load_config", return_value=self._config(enabled=False)), \
              patch("scheduling.scheduler_jobs.IntradayOrchestrator") as mock_orch_cls:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
-                [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
-                  "max_correlation": 0.9, "correlation_tier": "RED"}]
+                [_alert_row()]
             )
         mock_orch_cls.assert_not_called()
 
@@ -256,8 +263,7 @@ class TestFireRiskOrchestratorCriticalAlerts:
              patch("scheduling.scheduler_jobs.get_connection"), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
-                [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
-                  "max_correlation": 0.9, "correlation_tier": "RED"}]
+                [_alert_row()]
             )
         fired_sources = {c.args[0] for c in mock_notify.call_args_list}
         assert fired_sources == {"risk_orchestrator_phi_critical", "risk_orchestrator_correlation_spike"}
@@ -270,8 +276,7 @@ class TestFireRiskOrchestratorCriticalAlerts:
              patch("scheduling.scheduler_jobs.get_connection"), \
              patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
-                [{"scope": "all", "scope_label": "All Accounts", "phi_score": 20.0, "tier": "GREEN",
-                  "max_correlation": 0.3, "correlation_tier": "GREEN"}]
+                [_alert_row(phi_score=20.0, raw_tier="GREEN", weighted_correlation=0.3, correlation_tier="GREEN")]
             )
         mock_notify.assert_not_called()
 
@@ -283,8 +288,7 @@ class TestFireRiskOrchestratorCriticalAlerts:
              patch("scheduling.scheduler_jobs.get_connection"), \
              patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts(
-                [{"scope": "all", "scope_label": "All Accounts", "phi_score": 90.0, "tier": "RED",
-                  "max_correlation": 0.9, "correlation_tier": "RED"}]
+                [_alert_row()]
             )
         mock_notify.assert_not_called()
         mock_orch.record_alert_fired.assert_not_called()
@@ -397,8 +401,8 @@ class TestBuildDailyDigest:
             conn.execute(
                 """
                 INSERT INTO portfolio_heat_index
-                    (scope, scope_label, phi_score, tier, var_pct_of_equity, last_updated)
-                VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, '2026-07-21 19:15:00')
+                    (scope, scope_label, phi_score, tier, var_pct_of_equity, method_version, last_updated)
+                VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, 2, '2026-07-21 19:15:00')
                 """
             )
             conn.executemany(
@@ -423,8 +427,8 @@ class TestBuildDailyDigest:
             conn.execute("DELETE FROM portfolio_heat_index")
             conn.execute("DELETE FROM atr_stop_history")
             conn.execute(
-                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, last_updated) "
-                "VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, '2026-07-21 19:15:00')"
+                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, method_version, last_updated) "
+                "VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, 2, '2026-07-21 19:15:00')"
             )
             rows = []
             for i, t in enumerate(tickers + ["UNIVERSE_ONLY"]):
@@ -453,8 +457,8 @@ class TestBuildDailyDigest:
             conn.execute("DELETE FROM portfolio_heat_index")
             conn.execute("DELETE FROM atr_stop_history")
             conn.execute(
-                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, last_updated) "
-                "VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, '2026-07-21 19:15:00')"
+                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, method_version, last_updated) "
+                "VALUES ('all', 'All Accounts', 42.0, 'YELLOW', 2.1, 2, '2026-07-21 19:15:00')"
             )
             conn.commit()
         finally:
@@ -469,8 +473,8 @@ class TestBuildDailyDigest:
         try:
             conn.execute("DELETE FROM portfolio_heat_index")
             conn.execute(
-                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, last_updated) "
-                "VALUES ('all', 'All Accounts', NULL, NULL, 2.1, '2026-07-21 19:15:00')"
+                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, method_version, last_updated) "
+                "VALUES ('all', 'All Accounts', NULL, NULL, 2.1, 2, '2026-07-21 19:15:00')"
             )
             conn.commit()
         finally:
@@ -517,7 +521,7 @@ class TestRunRiskOrchestratorDigestJobRunner:
         assert len(error_calls) == 1
 
 
-_RISK_METRICS = {"var_95_1d": 100.0, "max_pairwise_correlation": 0.3, "max_drawdown": -0.02}
+_RISK_METRICS = {"var_95_1d": 100.0, "weighted_correlation": 0.3, "max_pairwise_correlation": 0.4, "max_drawdown": -0.02}
 
 
 class TestComputePortfolioHeat:
@@ -534,7 +538,7 @@ class TestComputePortfolioHeat:
 
     @pytest.mark.parametrize("overrides, missing, absent_tier", [
         ({"var_95_1d": None}, "VaR", "var_tier"),
-        ({"max_pairwise_correlation": None}, "correlation", "correlation_tier"),
+        ({"weighted_correlation": None}, "correlation", "correlation_tier"),
         ({"max_drawdown": None}, "drawdown", "drawdown_tier"),
     ])
     def test_missing_input_withholds_score_and_tier_instead_of_reading_green(self, overrides, missing, absent_tier):
@@ -546,11 +550,11 @@ class TestComputePortfolioHeat:
         assert any("not available" in line for line in breakdown)
 
     def test_every_input_missing_names_all_three(self):
-        result = self._heat(var_95_1d=None, max_pairwise_correlation=None, max_drawdown=None)
+        result = self._heat(var_95_1d=None, weighted_correlation=None, max_drawdown=None)
         assert json.loads(result["breakdown_json"])[0] == "Score unavailable: VaR, correlation, drawdown could not be computed"
 
     def test_a_red_input_with_another_missing_still_has_no_tier(self):
-        result = self._heat(max_pairwise_correlation=0.95, max_drawdown=None)
+        result = self._heat(weighted_correlation=0.95, max_drawdown=None)
         assert result["correlation_tier"] == TIER_RED
         assert result["tier"] is None
 
@@ -606,18 +610,17 @@ class TestUnavailableScoresRoundTrip:
         persist_ticker_contributions([])
 
     def test_scan_stores_the_unavailable_scope_and_counts_it(self):
-        report = {"risk_metrics": {**_RISK_METRICS, "max_pairwise_correlation": None}, "portfolio_total_value": 10000.0,
+        report = {"risk_metrics": {**_RISK_METRICS, "weighted_correlation": None}, "portfolio_total_value": 10000.0,
                   "holdings": []}
         with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=report), \
              patch("accounts.accounts_engine.list_scope_accounts_with_values", return_value=([], 0.0)):
             result = run_scan()
         assert result["scopes_computed"] == 1 and result["scopes_unavailable"] == 1
         row = next(r for r in get_critical_scopes() if r["scope"] == "all")
-        assert row["phi_score"] is None and row["tier"] is None and row["correlation_tier"] is None
+        assert row["phi_score"] is None and row["raw_tier"] is None and row["correlation_tier"] is None
 
     def test_an_unavailable_scope_raises_no_critical_alert(self):
-        scope = {"scope": "all", "scope_label": "All Accounts", "phi_score": None, "tier": None,
-                 "max_correlation": None, "correlation_tier": None}
+        scope = _alert_row(phi_score=None, raw_tier=None, weighted_correlation=None, correlation_tier=None)
         with patch("scheduling.scheduler_jobs.load_config", return_value={"NOTIFICATIONS": {"RISK_ORCHESTRATOR_ALERTS": {"ENABLED": True}}}), \
              patch("scheduling.scheduler_jobs.notify") as mock_notify:
             scheduler_jobs._fire_risk_orchestrator_critical_alerts([scope])
@@ -649,6 +652,12 @@ class TestUnavailableScoresRoundTrip:
             conn.execute("INSERT INTO ticker_risk_contribution VALUES ('ZRM1', 8.0, 'GREEN', 1.0, 0.2, NULL, '2026-10-16 19:15:00')")
             conn.commit()
             migrate_db(conn, conn.cursor())
+            conn.execute(
+                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, var_pct_of_equity, weighted_correlation, drawdown_pct, "
+                "method_version, last_updated) VALUES ('acct:2', 'Current', 30.0, 'GREEN', 1.0, 0.2, 2.0, 2, '2026-10-16 19:15:00')"
+            )
+            conn.commit()
+            migrate_db(conn, conn.cursor())
             notnull = {t: {c["name"]: c["notnull"] for c in conn.execute(f"PRAGMA table_info({t})")}
                        for t in ("portfolio_heat_index", "ticker_risk_contribution")}
             heat = {r["scope"]: r for r in conn.execute("SELECT * FROM portfolio_heat_index")}
@@ -660,15 +669,15 @@ class TestUnavailableScoresRoundTrip:
         assert not notnull["ticker_risk_contribution"]["risk_score"] and not notnull["ticker_risk_contribution"]["risk_tier"]
         assert heat["all"]["phi_score"] is None and heat["all"]["tier"] is None
         assert heat["all"]["correlation_tier"] is None and heat["all"]["var_tier"] == "GREEN"
-        assert (heat["acct:1"]["phi_score"], heat["acct:1"]["tier"]) == (30.0, "GREEN")
+        assert (heat["acct:1"]["phi_score"], heat["acct:1"]["tier"]) == (None, None)
+        assert (heat["acct:2"]["phi_score"], heat["acct:2"]["tier"]) == (30.0, "GREEN")
         assert ticker["risk_score"] is None and ticker["risk_tier"] is None
 
     def test_portfolio_page_shows_an_unavailable_heat_index_not_a_green_score(self, client):
-        persist_heat_index({
-            "scope": "all", "scope_label": "All Accounts", "phi_score": None, "tier": None, "var_pct_of_equity": 1.0,
-            "var_tier": TIER_GREEN, "max_correlation": None, "correlation_tier": None, "drawdown_pct": 2.0,
-            "drawdown_tier": TIER_GREEN, "breakdown_json": json.dumps(["Score unavailable: correlation could not be computed"]),
-        })
+        persist_heat_index(_heat_row(
+            phi_score=None, tier=None, raw_tier=None, weighted_correlation=None, correlation_tier=None,
+            breakdown_json=json.dumps(["Score unavailable: correlation could not be computed"]),
+        ))
         try:
             html = client.get("/portfolio").text
         finally:
@@ -682,6 +691,42 @@ class TestUnavailableScoresRoundTrip:
         assert "risk-summary-unavailable" in html and "None/100" not in html
 
 
+_HELD_VALUE = 10000.0
+
+
+class _FakeInputs:
+    """RiskInputs answering from the size of the candidate alone: `at_value(value)` gives (VaR %, risk-weighted correlation)."""
+
+    def __init__(self, at_value):
+        self.daily = self.multi_day = pd.DataFrame(columns=["HELD", "AAPL"])
+        self.at_value = at_value
+        self.values = []
+
+    def _figures(self, weights):
+        share = weights["AAPL"]
+        return self.at_value(round(share / (1 - share) * _HELD_VALUE, 6))
+
+    def volatility(self, weights):
+        self.values.append(round(weights["AAPL"] / (1 - weights["AAPL"]) * _HELD_VALUE, 6))
+        var_pct = self._figures(weights)[0]
+        return None if var_pct is None else var_pct / 164.49
+
+    def weighted_correlation(self, weights):
+        return self._figures(weights)[1]
+
+    def warnings(self, weights):
+        return []
+
+
+@contextlib.contextmanager
+def _fake_scope(at_value, warnings=()):
+    inputs = _FakeInputs(at_value)
+    with patch("risk.risk_orchestrator_engine.resolve_scope_holdings", return_value=([{"symbol": "HELD", "weight": 1.0}], _HELD_VALUE)), \
+         patch("risk.risk_orchestrator_engine.scope_risk_inputs", return_value=(inputs, list(warnings))) as load:
+        inputs.load = load
+        yield inputs
+
+
 class TestEvaluatePretradeCheck:
     """Pillar A pre-trade gatekeeper: verdict/breach/suggestion logic, isolated from the
     (separately-tested) VaR/correlation simulation in xray_engine."""
@@ -689,13 +734,7 @@ class TestEvaluatePretradeCheck:
     def test_approve_when_all_metrics_green(self):
         with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.01}}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
-                   return_value={
-                       "var_95_1d": 100.0, "var_pct_of_equity": 0.5, "portfolio_vol": 0.1,
-                       "avg_pairwise_correlation": 0.1, "max_pairwise_correlation": 0.1,
-                       "portfolio_total_value": 20000.0, "hypothetical_weight": 0.05,
-                       "data_warnings": [],
-                   }):
+             _fake_scope(lambda value: (0.5, 0.1)):
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
 
         assert result["verdict"] == "approve"
@@ -712,19 +751,12 @@ class TestEvaluatePretradeCheck:
     ])
     def test_missing_input_gives_no_verdict_instead_of_approve(self, drawdown, var_pct, corr, missing):
         risk_metrics = {"max_drawdown": drawdown} if drawdown is not None else {}
-        sim = {
-            "var_95_1d": None, "var_pct_of_equity": var_pct, "portfolio_vol": None,
-            "avg_pairwise_correlation": corr, "max_pairwise_correlation": corr,
-            "portfolio_total_value": 20000.0, "hypothetical_weight": 0.05,
-            "data_warnings": ["No usable return history for AAPL (need at least 10 daily observations)."],
-        }
-        healthy_before = {**sim, "var_pct_of_equity": 0.5, "max_pairwise_correlation": 0.1}
 
-        def _by_size(scope, ticker, value, read_only=False):
-            return healthy_before if value == 0.0 else sim
+        def _by_size(value):
+            return (0.5, 0.1) if value == 0.0 else (var_pct, corr)
 
         with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value={"risk_metrics": risk_metrics}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size) as simulate:
+             _fake_scope(_by_size, warnings=["No stored return history for AAPL."]) as inputs:
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
 
         assert result["unavailable_inputs"] == missing
@@ -734,23 +766,15 @@ class TestEvaluatePretradeCheck:
         assert (result["correlation_tier"] is None) == (corr is None)
         assert (result["drawdown_tier"] is None) == (drawdown is None)
         assert result["data_warnings"]
-        assert simulate.call_count == 2
+        assert len(inputs.values) == 2
 
     def test_reject_with_var_breach_and_convergent_suggestion(self):
-        def _sim(scope, ticker, value, read_only=False):
-            var_pct = value / 200.0
-            corr = min(0.9, value / 10000.0)
-            return {
-                "var_95_1d": var_pct * 100, "var_pct_of_equity": var_pct, "portfolio_vol": 0.2,
-                "avg_pairwise_correlation": corr, "max_pairwise_correlation": corr,
-                "portfolio_total_value": 20000.0 + value,
-                "hypothetical_weight": value / (20000.0 + value),
-                "data_warnings": [],
-            }
+        def _by_size(value):
+            return value / 200.0, min(0.9, value / 10000.0)
 
         with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
+             _fake_scope(_by_size):
             result = evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config())
 
         assert result["verdict"] == "reject"
@@ -761,26 +785,19 @@ class TestEvaluatePretradeCheck:
 
         thresholds = _ro_config()["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"]
         weights = _ro_config()["SCHEDULING"]["RISK_ORCHESTRATOR"]["WEIGHTS"]
-        sim = _sim("all", "AAPL", result["suggested_reduced_value"])
-        var_sub = _sub_score(sim["var_pct_of_equity"], thresholds["VAR_PCT_YELLOW"], thresholds["VAR_PCT_RED"])
-        corr_sub = _sub_score(sim["max_pairwise_correlation"], thresholds["MAX_CORR_YELLOW"], thresholds["MAX_CORR_RED"])
-        dd_sub = _sub_score(20.0, thresholds["DRAWDOWN_PCT_YELLOW"], thresholds["DRAWDOWN_PCT_RED"])
+        var_pct, corr = _by_size(result["suggested_reduced_value"])
+        var_sub = _sub_score(var_pct, thresholds["VAR_PCT_YELLOW"], thresholds["VAR_PCT_RED"])
+        corr_sub = _sub_score(corr, thresholds["WEIGHTED_CORR_YELLOW"], thresholds["WEIGHTED_CORR_RED"])
+        dd_sub = _sub_score(20.0, thresholds["PORTFOLIO_DRAWDOWN_PCT_YELLOW"], thresholds["PORTFOLIO_DRAWDOWN_PCT_RED"])
         phi = weights["VAR"] * var_sub + weights["CORRELATION"] * corr_sub + weights["DRAWDOWN"] * dd_sub
         assert _tier_for(phi, thresholds["PHI_YELLOW"], thresholds["PHI_RED"]) != TIER_RED
+        assert var_pct < 3.0
 
     def test_no_suggestion_when_risk_is_not_size_dependent(self):
-        # simulate() ignores `value` entirely — reducing the size can never help, so the
-        # binary search must correctly report "no smaller size fixes this" rather than
-        # fabricating a number.
+        # The figures ignore the size, so reducing it can never help and no number may be offered.
         with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding",
-                   return_value={
-                       "var_95_1d": 900.0, "var_pct_of_equity": 4.5, "portfolio_vol": 0.3,
-                       "avg_pairwise_correlation": 0.8, "max_pairwise_correlation": 0.8,
-                       "portfolio_total_value": 25000.0, "hypothetical_weight": 0.2,
-                       "data_warnings": [],
-                   }):
+             _fake_scope(lambda value: (4.5, 0.8)):
             result = evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config())
 
         assert result["verdict"] == "reject"
@@ -789,43 +806,24 @@ class TestEvaluatePretradeCheck:
     def test_suggestion_uses_the_rounded_score_the_verdict_uses(self):
         # 1.5999% VaR scores 39.9975 unrounded (GREEN) but 40.0 rounded (YELLOW): the verdict would
         # still warn at that size, so it must not be offered as a size that resolves the warning.
-        def _sim(scope, ticker, value, read_only=False):
-            var_pct = 1.7 if value > 500.0 else 1.5999
-            return {
-                "var_95_1d": var_pct, "var_pct_of_equity": var_pct, "portfolio_vol": 0.1,
-                "avg_pairwise_correlation": 0.0, "max_pairwise_correlation": 0.0,
-                "portfolio_total_value": 20000.0 + value, "hypothetical_weight": 0.05, "data_warnings": [],
-            }
-
         config = _ro_config()
         config["SCHEDULING"]["RISK_ORCHESTRATOR"]["WEIGHTS"] = {"VAR": 1.0, "CORRELATION": 0.0, "DRAWDOWN": 0.0}
         with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": 0.0}}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
+             _fake_scope(lambda value: (1.7 if value > 500.0 else 1.5999, 0.0)):
             result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=config)
 
         assert result["verdict"] == "warn"
         assert result["suggested_reduced_value"] is None
 
-    def test_read_only_reaches_every_simulation(self):
-        seen = []
-
-        def _sim(scope, ticker, value, read_only=False):
-            seen.append(read_only)
-            return {
-                "var_95_1d": 900.0, "var_pct_of_equity": 4.5, "portfolio_vol": 0.3,
-                "avg_pairwise_correlation": 0.8, "max_pairwise_correlation": 0.8,
-                "portfolio_total_value": 25000.0, "hypothetical_weight": 0.2, "data_warnings": [],
-            }
-
+    @pytest.mark.parametrize("read_only", [True, False])
+    def test_read_only_reaches_the_return_loader(self, read_only):
         with patch("risk.risk_orchestrator_engine.assemble_xray_report",
                    return_value={"risk_metrics": {"max_drawdown": -0.20}}), \
-             patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_sim):
-            evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config(), read_only=True)
-            assert len(seen) > 1 and all(seen)
-            seen.clear()
-            evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config())
-            assert len(seen) > 1 and not any(seen)
+             _fake_scope(lambda value: (4.5, 0.8)) as inputs:
+            evaluate_pretrade_check("all", "AAPL", 5000.0, config=_ro_config(), read_only=read_only)
+
+        inputs.load.assert_called_once_with([{"symbol": "HELD", "weight": 1.0}], "AAPL", read_only)
 
     def test_propagates_runtime_error_for_empty_scope(self):
         with patch("risk.risk_orchestrator_engine.assemble_xray_report", side_effect=RuntimeError("no holdings")):
@@ -838,30 +836,16 @@ def _baseline_report(drawdown=-0.2, var_pct=None, corr=None, total=10000.0):
     if var_pct is not None:
         metrics["var_95_1d"] = var_pct / 100 * total
     if corr is not None:
-        metrics["max_pairwise_correlation"] = corr
+        metrics["weighted_correlation"] = corr
     return {"risk_metrics": metrics, "portfolio_total_value": total}
 
 
-def _sim(var_pct, corr):
-    return {
-        "var_95_1d": None if var_pct is None else var_pct * 100, "var_pct_of_equity": var_pct, "portfolio_vol": 0.2,
-        "avg_pairwise_correlation": corr, "max_pairwise_correlation": corr,
-        "portfolio_total_value": 11000.0, "hypothetical_weight": 0.09, "data_warnings": [],
-    }
-
-
 def _pretrade(before, after, drawdown=-0.2, baseline=None):
-    """before/after are (VaR %, max correlation); the zero-size simulation answers for before."""
-    calls = []
-
-    def _by_size(scope, ticker, value, read_only=False):
-        calls.append(value)
-        return _sim(*before) if value == 0.0 else _sim(*after)
-
+    """before/after are (VaR %, risk-weighted correlation); size zero answers for before."""
     with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=baseline or _baseline_report(drawdown)), \
-         patch("risk.risk_orchestrator_engine.simulate_scope_with_hypothetical_holding", side_effect=_by_size):
+         _fake_scope(lambda value: before if value == 0.0 else after) as inputs:
         result = evaluate_pretrade_check("all", "AAPL", 1000.0, config=_ro_config())
-    result["_sim_values"] = calls
+    result["_sim_values"] = inputs.values
     return result
 
 
@@ -882,6 +866,15 @@ class TestPretradeCheckAlreadyRed:
         assert result["red_constraints"] == ["Correlation", "Drawdown"]
         assert result["breached_constraint"] == "Correlation"
 
+    def test_red_through_var_with_a_lower_score_but_a_higher_var_rejects(self):
+        result = _pretrade((3.2, 0.9), (3.4, 0.1))
+        assert result["tier_before"] == TIER_RED and result["tier"] == TIER_RED
+        assert result["phi_score"] < result["phi_score_before"]
+        assert result["verdict"] == "reject"
+
+    def test_red_through_var_with_a_lower_score_and_var_warns(self):
+        assert _pretrade((3.4, 0.9), (3.2, 0.1))["verdict"] == "warn"
+
     def test_every_red_input_is_listed(self):
         result = _pretrade((10.0, 0.9), (3.0, 0.8))
         assert result["verdict"] == "warn"
@@ -898,7 +891,7 @@ class TestPretradeCheckAlreadyRed:
         assert result["verdict"] == "reject"
 
     def test_yellow_before_and_red_after_rejects(self):
-        result = _pretrade((3.0, 0.6), (5.0, 0.8), drawdown=-0.07)
+        result = _pretrade((2.9, 0.6), (5.0, 0.8), drawdown=-0.07)
         assert result["tier_before"] == TIER_YELLOW and result["phi_score_before"] < 75
         assert result["tier"] == TIER_RED and result["verdict"] == "reject"
         assert "VaR" in result["red_constraints"]
@@ -925,9 +918,18 @@ class TestPretradeCheckAlreadyRed:
         assert result["verdict"] is None
 
 
+class TestSuggestReducedValue:
+    def test_a_size_without_a_colour_is_not_suggested(self):
+        assert _suggest_reduced_value(lambda value: {"tier": None}, 1000.0, 0) is None
+
+    def test_sizes_without_a_colour_are_treated_as_too_large(self):
+        tiers = lambda value: {"tier": TIER_GREEN if value <= 250 else None}
+        assert _suggest_reduced_value(tiers, 1000.0, 0) == 250.0
+
+
 class TestHeatInputs:
     def test_derives_var_pct_correlation_and_absolute_drawdown_pct(self):
-        report = {"risk_metrics": {"var_95_1d": 250.0, "max_pairwise_correlation": 0.4, "max_drawdown": -0.0734}, "portfolio_total_value": 10000.0}
+        report = {"risk_metrics": {"var_95_1d": 250.0, "weighted_correlation": 0.4, "max_pairwise_correlation": 0.9, "max_drawdown": -0.0734}, "portfolio_total_value": 10000.0}
         assert _heat_inputs(report) == (2.5, 0.4, 7.34)
 
     def test_missing_values_are_none(self):
@@ -935,9 +937,9 @@ class TestHeatInputs:
         assert _heat_inputs({}) == (None, None, None)
 
     def test_compute_portfolio_heat_output_for_a_fixture_report(self):
-        report = {"risk_metrics": {"var_95_1d": 300.0, "max_pairwise_correlation": 0.6, "max_drawdown": -0.07}, "portfolio_total_value": 10000.0, "holdings": []}
+        report = {"risk_metrics": {"var_95_1d": 290.0, "weighted_correlation": 0.6, "max_pairwise_correlation": 0.8, "max_drawdown": -0.07}, "portfolio_total_value": 10000.0, "holdings": []}
         with patch("risk.risk_orchestrator_engine.assemble_xray_report", return_value=report):
             result = compute_portfolio_heat("all", "All Accounts", _ro_config())
-        assert (result["var_pct_of_equity"], result["max_correlation"], result["drawdown_pct"]) == (3.0, 0.6, 7.0)
-        assert (result["var_tier"], result["correlation_tier"], result["drawdown_tier"]) == (TIER_RED, TIER_YELLOW, TIER_YELLOW)
-        assert result["phi_score"] == 72.0 and result["tier"] == TIER_YELLOW
+        assert (result["var_pct_of_equity"], result["weighted_correlation"], result["max_correlation"], result["drawdown_pct"]) == (2.9, 0.6, 0.8, 7.0)
+        assert (result["var_tier"], result["correlation_tier"], result["drawdown_tier"]) == (TIER_YELLOW, TIER_YELLOW, TIER_YELLOW)
+        assert result["phi_score"] == 71.0 and result["raw_tier"] == TIER_YELLOW

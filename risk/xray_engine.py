@@ -16,9 +16,16 @@ from db.database import get_connection
 from db.helpers import get_dividend_yields
 from db.account_store import get_account
 from helpers.fundamentals_helpers import get_instrument_type as _get_instrument_type
-from accounts.accounts_engine import derive_account_holdings, market_values_for_xray, get_combined_holdings
+from accounts.accounts_engine import derive_account_holdings, market_values_for_xray, get_combined_holdings, native_currencies
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
-from utils import cached_fundamentals_extra, ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_ticker, sanitize_floats
+from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
+from helpers.portfolio_service import risk_currency
+from helpers.short_rate_helpers import short_rates_on
+from risk.current_risk import (
+    MIN_MULTI_DAY_RETURNS, MULTI_DAY_LOOKBACK, MULTI_DAY_WINDOW, Z_95, RiskInputs, fill_closed_days, load_sector_volatilities,
+    multi_day_returns, refresh_sector_volatilities,
+)
+from utils import cached_fundamentals_extra, ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_currency_bucket, sanitize_floats
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +47,7 @@ class XRayScopeUnavailable(RuntimeError):
 
 
 BENCHMARK_SYMBOL = "SWDA.L"   # iShares MSCI World — always fetched independently
+BENCHMARK_CURRENCY = "GBP"     # quote currency while the benchmark has no stock_signals row
 LOOKBACK_DAYS = 252            # 1-year trailing window
 TRADING_DAYS = 252
 MIN_ANNUALISED_RETURNS = 252   # a shorter record is never scaled up to a yearly figure
@@ -196,23 +204,26 @@ def _country_allocation(holdings: List[Dict]) -> List[Dict]:
 # Serialised into the API response so the frontend never hard-codes tooltip definitions.
 XRAY_TOOLTIPS: Dict[str, str] = {
     "beta": (
-        "Portfolio Beta: measures how sensitive your portfolio is to market moves. "
+        "Portfolio Beta: measures how sensitive your portfolio is to market moves, from 5-day returns in the base currency over up to 2 years. "
         "A beta of 1.4 means if the market drops 10% you'd expect to lose ~14%. "
         "Below 1 = less volatile than market; above 1 = more volatile."
     ),
     "vol": (
         "Annualised Volatility: the typical magnitude of your portfolio's annual price swings, "
-        "derived from daily returns over the past year. "
+        "derived from each holding's daily returns in the base currency over its last 252 trading days. "
         "Higher = larger day-to-day price changes."
     ),
     "max_drawdown": (
-        "Max Drawdown: the worst peak-to-trough decline over the past year. "
-        "Shows the most you would have lost had you bought at the peak and held through the trough."
+        "Max Drawdown: the worst peak-to-trough fall of the current mix over the last 252 trading days, in the base currency. "
+        "It shows what today's holdings would have lost, not what your account did."
     ),
     "var": (
-        "Value at Risk (95%, 1-day, parametric): on a typical bad day "
-        "(the worst 5% of trading days, assuming returns are normally distributed), "
-        "your portfolio could reasonably lose this amount or more."
+        "Value at Risk (95%, 1-day, recent volatility): the loss to expect on about one trading day in twenty, or worse. "
+        "It is 1.645 × the volatility of the current mix, with the last few weeks counting most, so it follows today's risk and does not predict a crash."
+    ),
+    "weighted_correlation": (
+        "Risk-Weighted Correlation: how far your holdings move as one, weighted by size and volatility and looking inside funds. "
+        "1 = no diversification (one share), near 0 = well spread. It is the correlation input of the Portfolio Heat Index."
     ),
     "hhi": (
         "HHI (Herfindahl-Hirschman Index): concentration score from 0 to 1. "
@@ -225,7 +236,7 @@ XRAY_TOOLTIPS: Dict[str, str] = {
     ),
     "avg_correlation": (
         "Average Pairwise Correlation (Diversification Score): the mean correlation between all "
-        "pairs of holdings from trailing daily returns. "
+        "pairs of holdings, from 5-day returns in the base currency over up to 2 years. "
         "Closer to 1 = holdings move in lockstep (limited diversification benefit). "
         "Closer to 0 = holdings move more independently (stronger diversification)."
     ),
@@ -254,14 +265,13 @@ XRAY_TOOLTIPS: Dict[str, str] = {
     ),
     "weights_note": "All percentages = % of invested capital (cash excluded).",
     "benchmark": (
-        f"Beta and correlation are computed against {BENCHMARK_SYMBOL} (iShares MSCI World ETF), "
+        f"Beta and tracking error are computed against {BENCHMARK_SYMBOL} (iShares MSCI World ETF), "
         f"a globally-diversified equity benchmark. "
         f"It is always fetched independently from Yahoo Finance — never assumed to be in your portfolio."
     ),
     "historical_var": (
-        "Historical VaR (95%, 1-day): the worst 5th-percentile daily loss observed in the "
-        "trailing year, computed directly from the weighted portfolio return series — no "
-        "normality assumption. More robust than parametric VaR for fat-tailed distributions."
+        "Historical VaR (95%, last 252 days): the 5th-percentile daily loss of the current mix over the last 252 trading days, "
+        "read directly from its returns with every day counted equally. It reacts slowly when markets turn, which is why the headline VaR uses recent volatility."
     ),
     "cvar": (
         "CVaR / Expected Shortfall (95%, 1-day): the average loss on days that exceed the "
@@ -274,7 +284,7 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "Low = portfolio moves similarly to the benchmark; High = significant active bets."
     ),
     "sharpe_ratio": (
-        "Sharpe Ratio: the average daily return above the risk-free rate ÷ the standard deviation of those same "
+        "Sharpe Ratio: the average daily return above each day's central bank rate ÷ the standard deviation of those same "
         "daily returns, scaled to a year, over all stored history. The range beside it is where the true value "
         "plausibly lies (95%). If the range includes 0, there is too little history to tell the result from luck."
     ),
@@ -450,6 +460,17 @@ def fetch_close_returns_from_parquet(symbols: List[str], cache_only: bool = Fals
     return prices.pct_change(fill_method=None).dropna(how="all")
 
 
+def base_currency_converter(tickers: List[str], load_fx_close=None) -> BaseCurrencyConverter:
+    """Converts a return or price series by the currency of its price line, never by what a fund holds: a GBP line of a US fund already contains the USD/GBP move. Reads stored rates only unless `load_fx_close` is given."""
+    native = native_currencies(list(tickers))
+    if BENCHMARK_SYMBOL in tickers:
+        native.setdefault(BENCHMARK_SYMBOL, BENCHMARK_CURRENCY)
+    return BaseCurrencyConverter(
+        {t: normalize_currency_bucket(native.get(t)) for t in tickers},
+        load_fx_close or (lambda pair: load_daily_close(pair, read_only=True)),
+    )
+
+
 class XRayRiskComputer:
     # Benchmark SWDA.L is always fetched independently — never assumed to be a portfolio holding.
 
@@ -459,9 +480,9 @@ class XRayRiskComputer:
     def _compute_beta(
         self, asset_rets: pd.Series, bench_rets: pd.Series
     ) -> Optional[float]:
-        """Beta = Cov(r_asset, r_benchmark) / Var(r_benchmark). Requires ≥30 observations."""
+        """Beta = Cov(r_asset, r_benchmark) / Var(r_benchmark). Requires MIN_MULTI_DAY_RETURNS shared observations."""
         aligned = pd.concat([asset_rets, bench_rets], axis=1).dropna()
-        if len(aligned) < 30:
+        if len(aligned) < MIN_MULTI_DAY_RETURNS:
             return None
         cov = aligned.cov()
         var_bench = float(cov.iloc[1, 1])
@@ -491,36 +512,39 @@ class XRayRiskComputer:
             logger.error("X-ray risk compute: yfinance returned empty data.")
             return False
 
-        # Each ticker's own last year: a history that ended long ago keeps its figures instead of dropping out of a shared calendar window.
-        trailing_year = pd.DataFrame({s: returns_df[s].dropna().tail(LOOKBACK_DAYS) for s in returns_df.columns})
-        bench_rets: Optional[pd.Series] = (
-            trailing_year[BENCHMARK_SYMBOL]
-            if BENCHMARK_SYMBOL in returns_df.columns
-            else None
-        )
-        if bench_rets is None:
-            logger.warning("Benchmark %s not available from yfinance — beta will be None for all tickers.", BENCHMARK_SYMBOL)
+        converter = base_currency_converter(all_symbols, cached_fx_close)
+        in_base = {s: converter.returns(s, returns_df[s].dropna()) for s in returns_df.columns}
+        converted = pd.DataFrame({s: series for s, series in in_base.items() if series is not None})
+        for issue in converter.issues.values():
+            logger.warning("X-ray risk compute: %s", issue)
 
+        # Each ticker's own last year: a history that ended long ago keeps its figures instead of dropping out of a shared calendar window.
+        trailing_year = pd.DataFrame({s: converted[s].dropna().tail(LOOKBACK_DAYS) for s in converted.columns})
+        multi_day = multi_day_returns(converted)
+        bench_rets: Optional[pd.Series] = multi_day.get(BENCHMARK_SYMBOL)
+        if bench_rets is None:
+            logger.warning("Benchmark %s has no return series, so beta will be None for all tickers.", BENCHMARK_SYMBOL)
+
+        currency = risk_currency()
         today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         conn = None
         try:
             conn = get_connection()
 
             for sym in portfolio_symbols:
-                if sym not in returns_df.columns:
-                    logger.warning("No returns data for %s — skipping.", sym)
+                if sym not in converted.columns:
+                    logger.warning("No returns data in %s for %s — skipping.", currency, sym)
                     continue
-                asset_rets = trailing_year[sym]
-                beta = self._compute_beta(asset_rets, bench_rets) if bench_rets is not None else None
-                vol = self._compute_vol(asset_rets)
+                beta = self._compute_beta(multi_day[sym], bench_rets) if bench_rets is not None else None
+                vol = self._compute_vol(trailing_year[sym])
                 conn.execute(
                     """INSERT OR REPLACE INTO xray_risk_cache
-                       (ticker, benchmark, last_updated, beta, annualized_vol)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (sym, BENCHMARK_SYMBOL, today, beta, vol),
+                       (ticker, benchmark, last_updated, beta, annualized_vol, base_currency)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (sym, BENCHMARK_SYMBOL, today, beta, vol, currency),
                 )
 
-            # Per-ticker series (incl. benchmark) so assemble_xray_report can derive a weighted
+            # Per-ticker series (incl. benchmark), in each ticker's own currency because every reader converts them, so assemble_xray_report can derive a weighted
             # portfolio return series for any account scope, not just a precomputed global one.
             for sym in all_symbols:
                 if sym not in returns_df.columns:
@@ -546,22 +570,17 @@ class XRayRiskComputer:
                 [BENCHMARK_SYMBOL] + kept,
             )
 
-            available = [s for s in portfolio_symbols if s in returns_df.columns]
+            available = [s for s in portfolio_symbols if s in converted.columns]
             if len(available) >= 2:
-                corr_raw = trailing_year[available].corr(min_periods=MIN_CORRELATION_OVERLAP_DAYS).to_numpy(copy=True)
-                np.fill_diagonal(corr_raw, 1.0)
                 # Stored unprojected with null for pairs lacking overlap, so readers can tell an
                 # unmeasured pair from a measured 0; risk maths projects to PSD on read (_psd_fix_corr).
-                matrix = [[None if np.isnan(v) else float(v) for v in row] for row in corr_raw]
+                shown = _stored_correlations(multi_day[available], MIN_MULTI_DAY_RETURNS)
+                daily = _stored_correlations(trailing_year[available], MIN_CORRELATION_OVERLAP_DAYS)
                 conn.execute(
                     """INSERT OR REPLACE INTO xray_correlation_matrix
-                       (benchmark, last_updated, tickers_json, matrix_json)
-                       VALUES (?, ?, ?, ?)""",
-                    (
-                        BENCHMARK_SYMBOL, today,
-                        json.dumps(available),
-                        json.dumps(matrix),
-                    ),
+                       (benchmark, last_updated, tickers_json, matrix_json, daily_matrix_json, base_currency)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (BENCHMARK_SYMBOL, today, json.dumps(available), json.dumps(shown), json.dumps(daily), currency),
                 )
 
             conn.commit()
@@ -576,6 +595,12 @@ class XRayRiskComputer:
         finally:
             if conn:
                 conn.close()
+
+
+def _stored_correlations(returns: pd.DataFrame, min_shared: int) -> List[List[Optional[float]]]:
+    matrix = returns.corr(min_periods=min_shared).to_numpy(copy=True)
+    np.fill_diagonal(matrix, 1.0)
+    return [[None if np.isnan(v) else float(v) for v in row] for row in matrix]
 
 
 def cache_xray_dividends(holdings: List[Dict], client: GhostfolioXRayClient) -> None:
@@ -619,6 +644,11 @@ def run_xray_precompute() -> bool:
         return False
 
     risk_ok = XRayRiskComputer().compute_and_cache(holdings)
+    try:
+        sectors = refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, cached_fx_close))
+        logger.info("X-ray pre-compute: volatility of large US shares stored for %s sectors.", sectors)
+    except Exception as e:
+        logger.warning("X-ray sector volatility step failed (non-fatal): %s", e)
 
     # Dividend cache requires live Ghostfolio (no equivalent for built-in holdings); non-fatal
     try:
@@ -638,24 +668,9 @@ def run_xray_precompute() -> bool:
 
 
 
-def get_scope_returns_matrix(
-    tickers: List[str], include_benchmark: bool = True, series_transform=None, lookback: Optional[int] = LOOKBACK_DAYS
-) -> Tuple[Optional[pd.DataFrame], List[str]]:
-    """Per-ticker daily-return DataFrame (dates x tickers) read from xray_returns_cache and
-    date-aligned on the days every ticker has a return, before any weighting/blending — the shared read path behind
-    get_scope_return_series() (portfolio-level blend) and backtesting/portfolio_optimizer_engine.py (needs
-    the raw per-ticker matrix). None if no ticker resolves or fewer than MIN_RETURN_DAYS
-    overlapping cached days. A row the latest precompute did not refresh (a sold ticker) counts as not cached. `lookback` keeps each ticker's last N returns; None reads all stored history, and then a
-    short shared window is returned as it is, with a warning naming the ticker with the shortest history. `series_transform(ticker, returns)` may rewrite each ticker's own series before
-    alignment (None drops the ticker); the benchmark series is never transformed."""
-    data_warnings: List[str] = []
-    tickers = list({t for t in tickers if t})
-    if not tickers:
-        return None, data_warnings
-    returns_tickers = list(set(tickers + ([BENCHMARK_SYMBOL] if include_benchmark else [])))
-
+def _cached_returns(returns_tickers: List[str]) -> Dict[str, pd.Series]:
+    """Each ticker's stored daily returns in its own currency; a row the latest precompute did not refresh (a sold ticker) counts as not cached."""
     conn = None
-    returns_cache: Dict[str, Tuple[List[str], List[float]]] = {}
     try:
         conn = get_connection()
         rt_placeholders = ",".join("?" * len(returns_tickers))
@@ -665,8 +680,8 @@ def get_scope_returns_matrix(
             "AND (ticker = benchmark OR last_updated = (SELECT MAX(last_updated) FROM xray_returns_cache WHERE benchmark = ?))",
             [BENCHMARK_SYMBOL] + returns_tickers + [BENCHMARK_SYMBOL],
         ).fetchall()
-        returns_cache = {
-            row["ticker"]: (json.loads(row["dates_json"]), json.loads(row["returns_json"]))
+        return {
+            row["ticker"]: pd.Series(json.loads(row["returns_json"]), index=pd.to_datetime(json.loads(row["dates_json"])))
             for row in returns_rows
         }
     except Exception as e:
@@ -676,26 +691,36 @@ def get_scope_returns_matrix(
         if conn:
             conn.close()
 
+
+def get_scope_returns_matrix(
+    tickers: List[str], include_benchmark: bool = True, series_transform=None, lookback: Optional[int] = LOOKBACK_DAYS
+) -> Tuple[Optional[pd.DataFrame], List[str]]:
+    """Per-ticker daily-return DataFrame (dates x tickers) read from xray_returns_cache and
+    date-aligned on the days every ticker has a return, before any weighting/blending — the shared read path behind
+    get_scope_return_series() (portfolio-level blend) and backtesting/portfolio_optimizer_engine.py (needs
+    the raw per-ticker matrix). None if no ticker resolves or fewer than MIN_RETURN_DAYS
+    overlapping cached days. A row the latest precompute did not refresh (a sold ticker) counts as not cached. `lookback` keeps each ticker's last N returns; None reads all stored history, and then a
+    short shared window is returned as it is, with a warning naming the ticker with the shortest history. `series_transform(ticker, returns)` may rewrite each ticker's own series, the benchmark's included, before
+    alignment (None drops the ticker)."""
+    data_warnings: List[str] = []
+    tickers = list({t for t in tickers if t})
+    if not tickers:
+        return None, data_warnings
+    returns_tickers = list(set(tickers + ([BENCHMARK_SYMBOL] if include_benchmark else [])))
+    returns_cache = _cached_returns(returns_tickers)
     if include_benchmark and BENCHMARK_SYMBOL not in returns_cache:
         return None, data_warnings
 
     series_map: Dict[str, pd.Series] = {}
-    for sym in tickers:
+    for sym in returns_tickers:
         if sym in returns_cache:
-            dates, rets = returns_cache[sym]
-            series = pd.Series(rets, index=pd.to_datetime(dates))
-            if lookback is not None:
-                series = series.tail(lookback)
+            series = returns_cache[sym]
             if series_transform is not None:
                 series = series_transform(sym, series)
             if series is not None:
-                series_map[sym] = series
-    if include_benchmark and BENCHMARK_SYMBOL in returns_cache:
-        bench_dates, bench_rets_raw = returns_cache[BENCHMARK_SYMBOL]
-        bench_series = pd.Series(bench_rets_raw, index=pd.to_datetime(bench_dates))
-        series_map[BENCHMARK_SYMBOL] = bench_series if lookback is None else bench_series.tail(lookback)
+                series_map[sym] = series if lookback is None else series.tail(lookback)
 
-    if not any(t in series_map for t in tickers):
+    if not any(t in series_map for t in tickers) or (include_benchmark and BENCHMARK_SYMBOL not in series_map):
         return None, data_warnings
 
     combined_df = pd.DataFrame(series_map).dropna(how="any")
@@ -722,13 +747,19 @@ def get_scope_return_series(
     """Weighted daily-return series (portfolio, benchmark) for an already-resolved scope,
     derived from xray_returns_cache. Single source of truth for assemble_xray_report() and
     risk/performance_analytics_engine.py — None/None if fewer than MIN_RETURN_DAYS overlapping cached days, except
-    with lookback=None (all stored history), where the caller judges the length. A Treasury Bill is a zero return at
-    its own weight; a holding without cached returns is left out and the others are scaled up."""
+    with lookback=None (all stored history), where the caller judges the length. Both series are in the base
+    currency. A Treasury Bill earns the short rate at its own weight; a holding without cached returns, or without an
+    FX rate to convert them (named in the warnings), is left out and the others are scaled up."""
     portfolio_symbols = [h["symbol"] for h in holdings if h.get("weight", 0) > 0]
     if not portfolio_symbols:
         return None, None, []
 
-    combined_df, data_warnings = get_scope_returns_matrix(portfolio_symbols, include_benchmark=True, lookback=lookback)
+    converter = base_currency_converter([s for s in portfolio_symbols if parse_tbill_buy_txn_id(s) is None] + [BENCHMARK_SYMBOL])
+    combined_df, data_warnings = get_scope_returns_matrix(
+        [s for s in portfolio_symbols if parse_tbill_buy_txn_id(s) is None],
+        include_benchmark=True, series_transform=converter.returns, lookback=lookback,
+    )
+    data_warnings = data_warnings + list(converter.issues.values())
     if combined_df is None:
         return None, None, data_warnings
 
@@ -741,182 +772,51 @@ def get_scope_return_series(
     tbill_weight = sum(h["weight"] for h in holdings if parse_tbill_buy_txn_id(h["symbol"]) is not None)
     weights = weights / (weights.sum() + tbill_weight)
     port_rets_series = (combined_df[weights.index] * weights).sum(axis=1)
+    if tbill_weight > 0:
+        port_rets_series += (1 - weights.sum()) * short_rates_on(combined_df.index)[0] / TRADING_DAYS
     bench_rets_series = combined_df[BENCHMARK_SYMBOL]
     return port_rets_series, bench_rets_series, data_warnings
 
 
-def _ticker_return_series(ticker: str, read_only: bool = False) -> Optional[pd.Series]:
-    """A ticker's own daily return series, preferring the cached xray_returns_cache row
-    (already populated for every current holding) and falling back to a parquet read for a
-    ticker not currently held — the case the pre-trade gatekeeper (Pillar A) exists for."""
-    combined, _ = get_scope_returns_matrix([ticker], include_benchmark=False)
-    if combined is not None and ticker in combined.columns:
-        return combined[ticker]
-    df = fetch_close_returns_from_parquet([ticker], read_only=read_only)
-    if ticker in df.columns:
-        series = df[ticker].dropna()
-        return series if not series.empty else None
-    return None
-
-
-def simulate_scope_with_hypothetical_holding(
-    scope: str, ticker: str, additional_value: float, read_only: bool = False
-) -> Dict:
-    """Recomputes the VaR/correlation half of assemble_xray_report()'s risk_metrics as if
-    `additional_value` (BASE_CURRENCY) of `ticker` were added to `scope` — the pre-trade
-    gatekeeper's what-if check. Max drawdown is deliberately NOT re-simulated (it needs a full
-    historical portfolio-return blend, not just a covariance recompute — out of scope per the
-    Pillar A plan). Raises RuntimeError if the scope itself has no holdings (mirrors
-    resolve_scope_holdings()); returns var_95_1d/max_pairwise_correlation as None (with a
-    data_warnings entry) if `ticker`'s own return series can't be resolved or the scope's
-    correlation cache is empty, and avg/max_pairwise_correlation as None when no pair with
-    `ticker` has MIN_CORRELATION_OVERLAP_DAYS of overlap — the caller decides how to treat an
-    inconclusive simulation. Unmeasured pairs are left out of the correlation figures and count
-    as 0.0 in VaR, with a data_warnings entry.
-    read_only: a ticker with no parquet on disk is not fetched (it gets the no-usable-history warning).
-    """
-    ticker = normalize_ticker(ticker)
-    holdings, total_value = resolve_scope_holdings(scope)
-    new_total = total_value + additional_value
-    data_warnings: List[str] = []
-
-    conn = None
-    risk_cache: Dict[str, Dict] = {}
-    corr_tickers: List[str] = []
-    _raw_matrix: Optional[List] = None
-    try:
-        conn = get_connection()
-        existing_symbols = [h["symbol"] for h in holdings]
-        placeholders = ",".join("?" * len(existing_symbols)) if existing_symbols else ""
-        if existing_symbols:
-            rows = conn.execute(
-                f"SELECT ticker, annualized_vol FROM xray_risk_cache "
-                f"WHERE benchmark = ? AND ticker IN ({placeholders})",
-                [BENCHMARK_SYMBOL] + existing_symbols,
-            ).fetchall()
-            risk_cache = {row["ticker"]: {"vol": row["annualized_vol"]} for row in rows}
-        corr_row = conn.execute(
-            "SELECT tickers_json, matrix_json FROM xray_correlation_matrix WHERE benchmark = ?",
-            (BENCHMARK_SYMBOL,),
-        ).fetchone()
-        if corr_row:
-            corr_tickers = json.loads(corr_row["tickers_json"])
-            _raw_matrix = json.loads(corr_row["matrix_json"])
-    except Exception as e:
-        logger.error("Pre-trade simulation DB read failed: %s", e)
-        raise
-    finally:
-        if conn:
-            conn.close()
-
-    if not corr_tickers or _raw_matrix is None:
-        data_warnings.append(
-            "No cached correlation matrix available for this scope — run the X-ray risk "
-            "cache job before using the pre-trade check."
-        )
-        return {
-            "var_95_1d": None, "var_pct_of_equity": None, "portfolio_vol": None,
-            "avg_pairwise_correlation": None, "max_pairwise_correlation": None,
-            "portfolio_total_value": round(new_total, 2), "hypothetical_weight": None,
-            "data_warnings": data_warnings,
-        }
-
-    hypo_series = _ticker_return_series(ticker, read_only=read_only)
-    if hypo_series is None or len(hypo_series) < 10:
-        data_warnings.append(f"No usable return history for {ticker} (need at least 10 daily observations; a ticker that is not held, watched or in the market universe has no stored price history until it is added to the Watchlist).")
-        return {
-            "var_95_1d": None, "var_pct_of_equity": None, "portfolio_vol": None,
-            "avg_pairwise_correlation": None, "max_pairwise_correlation": None,
-            "portfolio_total_value": round(new_total, 2), "hypothetical_weight": None,
-            "data_warnings": data_warnings,
-        }
-    hypo_vol = XRayRiskComputer()._compute_vol(hypo_series)
-
-    active_tickers = [t for t in corr_tickers if t in {h["symbol"] for h in holdings}]
-    if ticker not in active_tickers:
-        active_tickers.append(ticker)
-    corr_matrix_fixed = _psd_fix_corr(_raw_matrix)
-    corr_by_pair: Dict[Tuple[str, str], float] = {}
-    measured_by_pair: Dict[Tuple[str, str], Optional[float]] = {}
-    for i, ti in enumerate(corr_tickers):
-        for j, tj in enumerate(corr_tickers):
-            corr_by_pair[(ti, tj)] = corr_matrix_fixed[i][j]
-            measured_by_pair[(ti, tj)] = _measured_corr(_raw_matrix[i][j])
-
-    if ticker not in corr_tickers:
-        # Per-pair reads: a candidate not held has no xray_returns_cache row, and joint
-        # alignment would let one short-history holding blank every pair.
-        for t in [t for t in active_tickers if t != ticker]:
-            held_series, _ = get_scope_returns_matrix([t], include_benchmark=False)
-            rho = _overlap_correlation(held_series[t], hypo_series) if held_series is not None else None
-            measured_by_pair[(ticker, t)] = measured_by_pair[(t, ticker)] = rho
-            corr_by_pair[(ticker, t)] = corr_by_pair[(t, ticker)] = rho if rho is not None else 0.0
-        corr_by_pair[(ticker, ticker)] = 1.0
-
-    weight_map: Dict[str, float] = {h["symbol"]: h["value"] / new_total for h in holdings if new_total > 0}
-    weight_map[ticker] = weight_map.get(ticker, 0.0) + (additional_value / new_total if new_total > 0 else 0.0)
-
-    w_list, dv_list, syms = [], [], []
-    for t in active_tickers:
-        w = weight_map.get(t, 0.0)
-        ann_vol = hypo_vol if t == ticker else (risk_cache.get(t) or {}).get("vol")
-        if w <= 0 or not ann_vol:
-            continue
-        syms.append(t)
-        w_list.append(w)
-        dv_list.append(ann_vol / np.sqrt(252))
-
-    var_95_1d: Optional[float] = None
-    portfolio_vol: Optional[float] = None
-    avg_pairwise_corr: Optional[float] = None
-    max_pairwise_corr: Optional[float] = None
-
-    if len(syms) >= 2:
-        w_arr = np.array(w_list)
-        dv_arr = np.array(dv_list)
-        corr_arr = np.array([[corr_by_pair.get((a, b), 0.0 if a != b else 1.0) for b in syms] for a in syms])
-        sigma_daily = np.outer(dv_arr, dv_arr) * corr_arr
-        port_var_daily = float(w_arr @ sigma_daily @ w_arr)
-        if port_var_daily > 0:
-            port_daily_vol = np.sqrt(port_var_daily)
-            portfolio_vol = round(float(port_daily_vol * np.sqrt(252)), 4)
-            var_95_1d = round(float(port_daily_vol * 1.6449 * new_total), 2)
-
-        pairs = [(a, b) for i, a in enumerate(syms) for b in syms[i + 1:]]
-        measured = [measured_by_pair.get(p) for p in pairs]
-        unmeasured = [p for p, rho in zip(pairs, measured) if rho is None]
-        if unmeasured:
-            data_warnings.append(_unmeasured_pairs_warning(unmeasured))
-        candidate_measured = ticker not in syms or any(
-            rho is not None for p, rho in zip(pairs, measured) if ticker in p
-        )
-        off_diag = [rho for rho in measured if rho is not None]
-        if off_diag and candidate_measured:
-            avg_pairwise_corr = round(float(np.mean(off_diag)), 3)
-            max_pairwise_corr = round(float(np.max(off_diag)), 3)
-        elif not candidate_measured:
-            data_warnings.append(
-                f"No correlation of {ticker} with any current holding could be measured, so the "
-                "correlation check is unavailable."
-            )
-    else:
-        data_warnings.append("Not enough correlated, priced holdings to simulate portfolio VaR.")
-
-    var_pct_of_equity = round(var_95_1d / new_total * 100, 3) if var_95_1d and new_total else None
-
-    return {
-        "var_95_1d": var_95_1d,
-        "var_pct_of_equity": var_pct_of_equity,
-        "portfolio_vol": portfolio_vol,
-        "avg_pairwise_correlation": avg_pairwise_corr,
-        "max_pairwise_correlation": max_pairwise_corr,
-        "portfolio_total_value": round(new_total, 2),
-        "hypothetical_weight": round(weight_map.get(ticker, 0.0), 4),
-        "data_warnings": data_warnings,
+def scope_risk_inputs(holdings: List[Dict], candidate: Optional[str] = None, read_only: bool = True) -> Tuple[RiskInputs, List[str]]:
+    """(the base-currency returns behind the recent-volatility VaR and the risk-weighted correlation of a scope, warnings). `candidate` is a ticker that may not be held: it joins the same matrix, so figures with and without it cover the same days; one that is not cached is read from its price file (fetched unless read_only)."""
+    held = [h["symbol"] for h in holdings if h.get("weight", 0) > 0 and parse_tbill_buy_txn_id(h["symbol"]) is None]
+    tickers = held + ([candidate] if candidate and candidate not in held else [])
+    native = _cached_returns(tickers) if tickers else {}
+    if candidate and candidate not in native:
+        fetched = fetch_close_returns_from_parquet([candidate], read_only=read_only, tail=None)
+        if candidate in fetched.columns:
+            native[candidate] = fetched[candidate].dropna()
+    converter = base_currency_converter(tickers)
+    in_base = {t: converter.returns(t, series) for t, series in native.items() if not series.empty}
+    matrix = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
+    # A fund without a profile reads as a share by its asset class; its stored quote type still says what it is
+    composed = _fund_composition_map(held) if held else {}
+    funds = {
+        h["symbol"]: h.get("sectors") or [] for h in holdings
+        if h["symbol"] in composed or _get_instrument_type(h["asset_class"], h["asset_sub_class"]) in ("ETF", "Mutual Fund")
     }
+    if candidate and candidate not in held:
+        # A candidate whose type is not stored may be a fund, so it is named as unknown rather than taken for a share
+        profile = _asset_profile_map([candidate]).get(candidate) or {}
+        if (profile.get("quote_type") or "").upper() != "EQUITY":
+            composition = _fund_composition_map([candidate]).get(candidate) or {}
+            funds[candidate] = _fund_sector_breakdown(composition.get("sector_weightings")) or []
+    warnings = list(converter.issues.values())
+    uncached = sorted(t for t in tickers if t not in in_base)
+    if uncached:
+        warnings.append(f"No stored return history for {', '.join(uncached)}: left out of the risk figures.")
+    if not matrix.empty:
+        matrix = fill_closed_days(matrix, MAX_CARRIED_CLOSE_DAYS)
+    return RiskInputs(matrix, funds, load_sector_volatilities()), warnings
+
+
+def risky_weights(holdings: List[Dict]) -> Dict[str, float]:
+    return {h["symbol"]: h["weight"] for h in holdings if parse_tbill_buy_txn_id(h["symbol"]) is None}
 
 
 MIN_CORRELATION_OVERLAP_DAYS = 30
+_PORTFOLIO_COLUMN = "(portfolio)"
 
 
 def _measured_corr(value) -> Optional[float]:
@@ -928,21 +828,13 @@ def _unmeasured_pairs_warning(pairs: List[Tuple[str, str]]) -> str:
     if len(pairs) > 5:
         listed += f" and {len(pairs) - 5} more"
     return (
-        f"Correlation not measured for {listed} (fewer than {MIN_CORRELATION_OVERLAP_DAYS} shared "
-        "trading days): left out of the correlation figures and treated as 0 in VaR."
+        f"Correlation not measured for {listed} (fewer than {MIN_MULTI_DAY_RETURNS} shared "
+        f"{MULTI_DAY_WINDOW}-day returns): left out of the correlation figures."
     )
 
 
-def _overlap_correlation(a: pd.Series, b: pd.Series) -> Optional[float]:
-    aligned = pd.concat([a, b], axis=1, join="inner").dropna()
-    if len(aligned) < MIN_CORRELATION_OVERLAP_DAYS:
-        return None
-    rho = aligned.iloc[:, 0].corr(aligned.iloc[:, 1])
-    return None if pd.isna(rho) else round(float(rho), 3)
-
-
-def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
-    """_overlap_correlation() of every left column with every right column in one numpy pass (same rule: the dates both have, at least MIN_CORRELATION_OVERLAP_DAYS of them, 3 dp; NaN where it gives None); per-pair pandas alignment costs ~3 ms a pair."""
+def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame, min_shared: int) -> pd.DataFrame:
+    """Correlation of every left column with every right column over the dates both have, in one numpy pass (3 dp; NaN under `min_shared` shared dates); per-pair pandas alignment costs ~3 ms a pair."""
     index = left.index.union(right.index)
     a = left.reindex(index).to_numpy(dtype=float)
     b = right.reindex(index).to_numpy(dtype=float)
@@ -958,30 +850,41 @@ def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame) -> pd.Da
         var_a = (a * a).T @ fb - sum_a * sum_a / n
         var_b = fa.T @ (b * b) - sum_b * sum_b / n
         rho = cov / np.sqrt(var_a * var_b)
-    rho[(n < MIN_CORRELATION_OVERLAP_DAYS) | ~(var_a > 1e-20) | ~(var_b > 1e-20) | ~np.isfinite(rho)] = np.nan
+    rho[(n < min_shared) | ~(var_a > 1e-20) | ~(var_b > 1e-20) | ~np.isfinite(rho)] = np.nan
     return pd.DataFrame(np.clip(rho, -1.0, 1.0), index=left.columns, columns=right.columns)
 
 
 def candidate_correlations(scope: str, candidates: List[str]) -> Dict[str, Dict]:
-    """Each candidate's correlation with the scope's weighted portfolio return series and with its most correlated holding, from the cached series the Heat Index reads; None (never 0.0) where fewer than MIN_CORRELATION_OVERLAP_DAYS days overlap or no history exists. Reads stored price files only, never fetches. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
+    """Per candidate, from overlapping MULTI_DAY_WINDOW-day returns in the base currency: its correlation with the scope's weighted portfolio and with its most correlated holding, and `risk_vs_portfolio`, its sensitivity to the portfolio (under 1, a small purchase paid with new money lowers the portfolio's volatility). None (never 0.0) under MIN_MULTI_DAY_RETURNS shared returns, with no history or with no exchange rate. Reads stored price files only, never fetches. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
     holdings, total_value = resolve_scope_holdings(scope)
-    portfolio, _, _ = get_scope_return_series(holdings, total_value)
-    held, _ = get_scope_returns_matrix([h["symbol"] for h in holdings if h.get("weight", 0) > 0], include_benchmark=False)
-    returns = fetch_close_returns_from_parquet(candidates, read_only=True)
+    daily_needed = MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW - 1
+    portfolio, _, _ = get_scope_return_series(holdings, total_value, lookback=daily_needed)
+    held_native = _cached_returns(list(risky_weights(holdings)))
+    returns = fetch_close_returns_from_parquet(candidates, read_only=True, tail=daily_needed + 1)
     present = [t for t in candidates if t in returns.columns]
-    to_portfolio = overlap_correlation_matrix(returns[present], portfolio.to_frame("portfolio")) if present and portfolio is not None else None
-    to_held = overlap_correlation_matrix(returns[present], held) if present and held is not None and not held.empty else None
+    converter = base_currency_converter([*held_native, *present])
+    in_base = {t: converter.returns(t, series) for t, series in {**held_native, **{t: returns[t].dropna() for t in present}}.items()}
+    if portfolio is not None:
+        in_base[_PORTFOLIO_COLUMN] = portfolio
+    daily = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
+    multi_day = multi_day_returns(fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS)) if not daily.empty else daily
+    left = multi_day[[t for t in present if t in multi_day.columns]]
+    right = multi_day[[t for t in multi_day.columns if t == _PORTFOLIO_COLUMN or t in held_native]]
+    rho = overlap_correlation_matrix(left, right, MIN_MULTI_DAY_RETURNS) if not left.empty and not right.empty else None
     result: Dict[str, Dict] = {}
     for ticker in candidates:
-        row: Dict = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None,
+        row: Dict = {"corr_to_portfolio": None, "max_holding_corr": None, "max_holding_corr_with": None, "risk_vs_portfolio": None,
                      "history_days": int(returns[ticker].notna().sum()) if ticker in returns.columns else 0}
-        if ticker in returns.columns:
-            if to_portfolio is not None and not np.isnan(to_portfolio.at[ticker, "portfolio"]):
-                row["corr_to_portfolio"] = round(float(to_portfolio.at[ticker, "portfolio"]), 3)
-            if to_held is not None:
-                pairs = [(round(float(rho), 3), symbol) for symbol, rho in to_held.loc[ticker].items() if not np.isnan(rho)]
-                if pairs:
-                    row["max_holding_corr"], row["max_holding_corr_with"] = max(pairs)
+        if rho is not None and ticker in rho.index:
+            measured = rho.loc[ticker].dropna()
+            if _PORTFOLIO_COLUMN in measured.index:
+                to_portfolio = float(measured.pop(_PORTFOLIO_COLUMN))
+                shared = multi_day[[ticker, _PORTFOLIO_COLUMN]].dropna()
+                row["corr_to_portfolio"] = round(to_portfolio, 3)
+                row["risk_vs_portfolio"] = round(to_portfolio * float(shared[ticker].std() / shared[_PORTFOLIO_COLUMN].std()), 2)
+            pairs = [(round(float(value), 3), symbol) for symbol, value in measured.items() if symbol != ticker]
+            if pairs:
+                row["max_holding_corr"], row["max_holding_corr_with"] = max(pairs)
         result[ticker] = row
     return result
 
@@ -991,12 +894,13 @@ def annualized_return(returns: pd.Series) -> float:
     return float((1 + returns).prod() ** (252 / len(returns)) - 1)
 
 
-def excess_returns(returns: pd.Series, rf: float) -> pd.Series:
-    """Daily returns above the daily share of the yearly risk-free rate: the one series behind Sharpe, Sortino and Omega."""
-    return returns - rf / TRADING_DAYS
+def excess_returns(returns: pd.Series, rf: float | pd.Series) -> pd.Series:
+    """Daily returns above the daily share of the yearly risk-free rate (one rate, or one per date): the one series behind Sharpe, Sortino and Omega."""
+    daily = rf / TRADING_DAYS
+    return returns - (daily.reindex(returns.index) if isinstance(daily, pd.Series) else daily)
 
 
-def sharpe_with_range(returns: pd.Series, rf: float) -> Tuple[Optional[float], Optional[List[float]]]:
+def sharpe_with_range(returns: pd.Series, rf: float | pd.Series) -> Tuple[Optional[float], Optional[List[float]]]:
     """Annualised Sharpe ratio (arithmetic mean over standard deviation of the excess returns) and its 95% range from Lo's (2002) standard error."""
     excess = excess_returns(returns, rf)
     deviation = float(excess.std())
@@ -1518,6 +1422,7 @@ def assemble_xray_report(account_id: str) -> Dict:
     corr_tickers: List[str] = []
     corr_matrix: List[List[float]] = []
     _raw_matrix: Optional[List] = None
+    daily_corr: List[List[float]] = []
     cache_date: Optional[str] = None
     div_cache: Dict[str, Dict] = {}
     use_ghostfolio_cache = bool(load_config().get("GHOSTFOLIO_ENABLED")) and any(
@@ -1532,8 +1437,8 @@ def assemble_xray_report(account_id: str) -> Dict:
         placeholders = ",".join("?" * len(portfolio_symbols))
         rows = conn.execute(
             f"SELECT ticker, beta, annualized_vol, last_updated "
-            f"FROM xray_risk_cache WHERE benchmark = ? AND ticker IN ({placeholders})",
-            [BENCHMARK_SYMBOL] + portfolio_symbols,
+            f"FROM xray_risk_cache WHERE benchmark = ? AND base_currency = ? AND ticker IN ({placeholders})",
+            [BENCHMARK_SYMBOL, risk_currency()] + portfolio_symbols,
         ).fetchall()
         dates = []
         for row in rows:
@@ -1547,13 +1452,14 @@ def assemble_xray_report(account_id: str) -> Dict:
             cache_date = max(dates)
 
         corr_row = conn.execute(
-            "SELECT tickers_json, matrix_json, last_updated "
-            "FROM xray_correlation_matrix WHERE benchmark = ?",
-            (BENCHMARK_SYMBOL,),
+            "SELECT tickers_json, matrix_json, daily_matrix_json "
+            "FROM xray_correlation_matrix WHERE benchmark = ? AND base_currency = ?",
+            (BENCHMARK_SYMBOL, risk_currency()),
         ).fetchone()
         if corr_row:
             corr_tickers = json.loads(corr_row["tickers_json"])
             _raw_matrix = json.loads(corr_row["matrix_json"])
+            daily_corr = json.loads(corr_row["daily_matrix_json"])
 
         if use_ghostfolio_cache:
             div_rows = conn.execute(
@@ -1579,6 +1485,7 @@ def assemble_xray_report(account_id: str) -> Dict:
     # the "X-ray DB read failed" handler.
     if _raw_matrix is not None:
         corr_matrix = _psd_fix_corr(_raw_matrix)
+        daily_corr = _psd_fix_corr(daily_corr)
 
     stock_yields = get_dividend_yields([h["symbol"] for h in holdings_sorted])
     for h in holdings_sorted:
@@ -1613,6 +1520,15 @@ def assemble_xray_report(account_id: str) -> Dict:
     avg_pairwise_corr: Optional[float] = None
     max_pairwise_corr: Optional[float] = None
 
+    risk_inputs, input_warnings = scope_risk_inputs(holdings_sorted)
+    risky = risky_weights(holdings_sorted)
+    recent_vol = risk_inputs.volatility(risky)
+    weighted_corr = risk_inputs.weighted_correlation(risky)
+    if recent_vol is not None:
+        var_95_1d = round(recent_vol * Z_95 * total_value, 2)
+    input_warnings += risk_inputs.warnings(risky)
+    data_warnings += [w for w in input_warnings if w not in data_warnings]
+
     beta_pairs = [(h["weight"], h["beta"]) for h in holdings_sorted if h.get("beta") is not None]
     beta_measured = any(h["symbol"] in risk_cache and h["beta"] is not None for h in holdings_sorted)
     if beta_measured or len(beta_pairs) == len(holdings_sorted):
@@ -1633,7 +1549,7 @@ def assemble_xray_report(account_id: str) -> Dict:
 
         w_arr = np.array(w_list)
         dv_arr = np.array(dv_list)
-        corr_arr = np.array(corr_matrix)
+        corr_arr = np.array(daily_corr)
 
         if np.any(dv_arr > 0) and np.sum(w_arr) > 0:
             sigma_daily = np.outer(dv_arr, dv_arr) * corr_arr
@@ -1641,16 +1557,14 @@ def assemble_xray_report(account_id: str) -> Dict:
             if port_var_daily > 0:
                 port_daily_vol = np.sqrt(port_var_daily)
                 portfolio_vol = round(float(port_daily_vol * np.sqrt(252)), 4)
-                # VaR = daily_vol * z_0.95 * portfolio_value (parametric, absolute loss)
-                var_95_1d = round(float(port_daily_vol * 1.6449 * total_value), 2)
             else:
                 logger.warning(
                     "Portfolio variance <= 0 (non-PSD correlation matrix). "
-                    "vol and parametric VaR will be None. "
+                    "vol will be None. "
                     "Cause: pairwise returns had unequal overlapping periods."
                 )
                 data_warnings.append(
-                    "Could not compute portfolio volatility or VaR: the cached correlation "
+                    "Could not compute portfolio volatility: the cached correlation "
                     "matrix is non-positive-semidefinite (returns data has unequal overlapping "
                     "periods across holdings). Re-run the risk cache job to refresh."
                 )
@@ -1705,7 +1619,7 @@ def assemble_xray_report(account_id: str) -> Dict:
 
     # Euler decomposition (MRC_i = Σ·w_i/σ_p·w_i·√252): sum of all MRC_i = portfolio annualised vol.
     if portfolio_vol is not None and len(corr_tickers) >= 2 and corr_matrix:
-        sigma_daily_full = np.outer(dv_arr, dv_arr) * np.array(corr_matrix)
+        sigma_daily_full = np.outer(dv_arr, dv_arr) * np.array(daily_corr)
         marginal_contrib_daily = sigma_daily_full @ w_arr
         port_daily_vol_val = portfolio_vol / np.sqrt(252)
         for i, sym in enumerate(corr_tickers):
@@ -1758,7 +1672,10 @@ def assemble_xray_report(account_id: str) -> Dict:
         if port_rets_series is not None and len(port_rets_series) >= MIN_ANNUALISED_RETURNS:
             annual_return = round(annualized_return(port_rets_series), 4)
             history_max_drawdown = round(native_max_drawdown(port_rets_series)[0], 4)
-            sharpe_ratio, sharpe_range = sharpe_with_range(port_rets_series, float(config.get("RISK_FREE_RATE", 0.045)))
+            short_rates, rate_note = short_rates_on(port_rets_series.index)
+            sharpe_ratio, sharpe_range = sharpe_with_range(port_rets_series, short_rates)
+            if rate_note:
+                data_warnings.append(rate_note)
             if history_max_drawdown < 0:
                 calmar_ratio = round(annual_return / abs(history_max_drawdown), 3)
 
@@ -1790,8 +1707,8 @@ def assemble_xray_report(account_id: str) -> Dict:
     ]
     if uncovered:
         data_warnings.append(
-            f"{len(uncovered)} holding(s) not in risk cache "
-            f"(possibly added since last run): "
+            f"{len(uncovered)} holding(s) without a beta "
+            f"(added since the last run, or fewer than {MIN_MULTI_DAY_RETURNS} {MULTI_DAY_WINDOW}-day returns): "
             + ", ".join(uncovered[:5])
             + (" …" if len(uncovered) > 5 else "")
         )
@@ -1867,6 +1784,9 @@ def assemble_xray_report(account_id: str) -> Dict:
             "var_95_1d": var_95_1d,
             "historical_var_95_1d": historical_var_95_1d,
             "cvar_95_1d": cvar_95_1d,
+            "weighted_correlation": round(weighted_corr, 3) if weighted_corr is not None else None,
+            "fund_contents_unknown": risk_inputs.contents_unknown,
+            "risk_input_warnings": input_warnings,
             "avg_pairwise_correlation": avg_pairwise_corr,
             "max_pairwise_correlation": max_pairwise_corr,
             "tracking_error": tracking_error,

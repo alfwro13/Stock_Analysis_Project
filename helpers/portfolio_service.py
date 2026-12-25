@@ -72,6 +72,11 @@ def get_rate_from_base(stock_currency: str, *, cache_only: bool = False):
     return _fx_rate(f"{BASE_CURRENCY}{stock_currency}=X", cache_only=cache_only)
 
 
+def risk_currency() -> str:
+    """The currency the X-ray caches (beta, volatility, correlation) are measured in; a cached row in another one counts as missing."""
+    return normalize_currency_bucket(BASE_CURRENCY)
+
+
 def fx_pair(currency, *, from_base=False):
     native = normalize_currency_bucket(currency)
     if not native or native == BASE_CURRENCY:

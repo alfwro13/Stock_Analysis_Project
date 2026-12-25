@@ -985,7 +985,7 @@ def test_pretrade_check_returns_200_and_logs_verdict(client):
     fake_result = {
         "scope": "all", "ticker": "AAPL", "proposed_value": 1000.0, "verdict": "approve",
         "breached_constraint": None, "phi_score": 10.0, "tier": "GREEN",
-        "var_pct_of_equity": 0.5, "var_tier": "GREEN", "max_correlation": 0.1,
+        "var_pct_of_equity": 0.5, "var_tier": "GREEN", "weighted_correlation": 0.1,
         "correlation_tier": "GREEN", "drawdown_pct": 1.0, "drawdown_tier": "GREEN",
         "hypothetical_weight": 0.05, "new_portfolio_total_value": 21000.0,
         "suggested_reduced_value": None, "data_warnings": [],
@@ -1004,7 +1004,7 @@ def test_pretrade_check_returns_200_and_logs_verdict(client):
             "SELECT * FROM pretrade_check_log WHERE ticker='AAPL' ORDER BY id DESC LIMIT 1"
         ).fetchone()
         assert row is not None
-        assert row["verdict"] == "approve"
+        assert (row["verdict"], row["weighted_correlation"], row["max_correlation"]) == ("approve", 0.1, None)
     finally:
         conn.execute("DELETE FROM pretrade_check_log WHERE ticker='AAPL'")
         conn.commit()
@@ -1018,7 +1018,7 @@ def test_pretrade_check_heat_lowering_buy_while_red_logs_warn(client):
         "scope": "all", "ticker": "ZZRW", "proposed_value": 1000.0, "verdict": "warn",
         "breached_constraint": "Correlation", "red_constraints": ["Correlation", "Drawdown"],
         "phi_score": 84.0, "tier": "RED", "phi_score_before": 100.0, "tier_before": "RED",
-        "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.8,
+        "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "weighted_correlation": 0.8,
         "correlation_tier": "RED", "drawdown_pct": 20.0, "drawdown_tier": "RED",
         "hypothetical_weight": 0.05, "new_portfolio_total_value": 21000.0,
         "suggested_reduced_value": None, "data_warnings": [],
@@ -1046,7 +1046,7 @@ def test_pretrade_check_without_verdict_returns_null_and_logs_unavailable(client
     fake_result = {
         "scope": "all", "ticker": "ZZNV", "proposed_value": 1000.0, "verdict": None,
         "breached_constraint": None, "phi_score": None, "tier": None,
-        "var_pct_of_equity": None, "var_tier": None, "max_correlation": None,
+        "var_pct_of_equity": None, "var_tier": None, "weighted_correlation": None,
         "correlation_tier": None, "drawdown_pct": 1.0, "drawdown_tier": "GREEN",
         "hypothetical_weight": None, "new_portfolio_total_value": 21000.0,
         "suggested_reduced_value": None, "unavailable_inputs": ["VaR", "correlation"],
@@ -1072,6 +1072,50 @@ def test_pretrade_check_without_verdict_returns_null_and_logs_unavailable(client
         conn.execute("DELETE FROM pretrade_check_log WHERE ticker='ZZNV'")
         conn.commit()
         conn.close()
+
+
+@pytest.mark.api
+@pytest.mark.restore_tables("portfolio_heat_index", "portfolio_heat_index_history", "ticker_risk_contribution")
+def test_risk_orchestrator_status_gives_only_rows_of_the_current_method(client):
+    from constants import HEAT_INDEX_METHOD_VERSION
+    from db import database
+    conn = database.get_connection()
+    try:
+        conn.execute("DELETE FROM portfolio_heat_index")
+        conn.execute("DELETE FROM portfolio_heat_index_history")
+        conn.executemany(
+            "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, method_version, last_updated) "
+            "VALUES (?, ?, 10.0, 'GREEN', ?, '2026-10-15 19:00:00')",
+            [("all", "All Accounts", HEAT_INDEX_METHOD_VERSION), ("acct:1", "Older", HEAT_INDEX_METHOD_VERSION - 1), ("acct:2", "Oldest", None)],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    data = _json(client.get("/api/risk-orchestrator/status"))
+    assert [s["scope"] for s in data["scopes"]] == ["all"]
+    assert "method_note" in data and data["method_note"] is None
+
+
+@pytest.mark.api
+@pytest.mark.restore_tables("portfolio_heat_index", "ticker_risk_contribution")
+def test_risk_orchestrator_status_lists_tickers_only_beside_a_current_score(client):
+    from constants import HEAT_INDEX_METHOD_VERSION
+    from db import database
+    from risk.risk_orchestrator_engine import persist_ticker_contributions
+
+    persist_ticker_contributions([{"ticker": "ZZH1", "risk_score": 80.0, "risk_tier": "RED", "marginal_var_contribution_pct": 12.5,
+                                   "max_pairwise_correlation": 0.7, "stop_distance_pct": 3.2}])
+    for version, expected in ((HEAT_INDEX_METHOD_VERSION - 1, []), (HEAT_INDEX_METHOD_VERSION, ["ZZH1"])):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM portfolio_heat_index")
+            conn.execute(
+                "INSERT INTO portfolio_heat_index (scope, scope_label, phi_score, tier, method_version, last_updated) "
+                "VALUES ('all', 'All Accounts', 10.0, 'GREEN', ?, '2026-10-15 19:00:00')", (version,))
+            conn.commit()
+        finally:
+            conn.close()
+        assert [t["ticker"] for t in _json(client.get("/api/risk-orchestrator/status"))["tickers"]] == expected
 
 
 @pytest.mark.api

@@ -523,6 +523,25 @@ def test_post_settings_with_notification_routing(client, step_up_headers):
 
 
 @pytest.mark.api
+def test_post_settings_round_trips_the_heat_index_limits(client, step_up_headers):
+    import config as _config
+    defaults = _config.DEFAULT_CONFIG["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"]
+    changed = {"VAR_PCT_INDEX_RED": 3.5, "WEIGHTED_CORR_YELLOW": 0.4, "WEIGHTED_CORR_RED": 0.8,
+               "PORTFOLIO_DRAWDOWN_PCT_YELLOW": 12.0, "PORTFOLIO_DRAWDOWN_PCT_RED": 25.0}
+
+    def save(thresholds):
+        payload = {"SCHEDULING": {"RISK_ORCHESTRATOR": {"THRESHOLDS": thresholds}}}
+        return client.post("/api/settings", json=payload, headers=step_up_headers)
+
+    try:
+        assert _json(save(changed))["status"] == "success"
+        stored = _config.load_config()["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"]
+        assert {key: stored[key] for key in changed} == changed
+    finally:
+        save({key: defaults[key] for key in changed})
+
+
+@pytest.mark.api
 def test_post_settings_with_risk_orchestrator(client, step_up_headers):
     """POST /api/settings with SCHEDULING.RISK_ORCHESTRATOR (weights/thresholds) and
     RISK_ORCHESTRATOR_DIGEST must persist and round-trip via load_config — regression for a

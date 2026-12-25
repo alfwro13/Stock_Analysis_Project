@@ -12,7 +12,7 @@ from .shared import DATA_GAPS_SECTION, GROUND_RULES, POLICY_FLOORS_TEXT, policy_
 
 @server.prompt(
     name="lower_heat_index", title="Lower my Heat Index",
-    description="Finds what drives the Portfolio Heat Index and tickers I do not hold that are weakly correlated with every holding, then checks the Heat Index after buying them. Read-only analysis.",
+    description="Finds what drives the Portfolio Heat Index and tickers I do not hold that would add the least risk to the portfolio, then checks the Heat Index after buying them. Read-only analysis.",
 )
 def lower_heat_index(
     amount: Annotated[Optional[AmountArg], Field(description=f"Value I would invest in {BASE_CURRENCY}; asked for when it is left out")] = None,
@@ -37,12 +37,12 @@ def lower_heat_index(
         f'3. Call get_holdings(account="{scope}", tickers=[<the top risk contributors from step 2>]) for the size of each contributor and what trimming it would free (skip it when step 2 names none).\n'
         f'4. Call get_xray(account="{scope}") for the correlation findings and the sector and concentration weights.\n'
         "5. Call get_market_regime() for the market regime and stress that the Heat Index is read in.\n"
-        f'6. Call find_candidates(goal="lower_heat", account="{scope}") for tickers I neither hold nor watch whose highest correlation with any single holding is lowest. {POLICY_FLOORS_TEXT} '
+        f'6. Call find_candidates(goal="lower_heat", account="{scope}") for tickers I neither hold nor watch that would add the least risk to the portfolio (lowest risk_vs_portfolio). {POLICY_FLOORS_TEXT} '
         f'Call pretrade_check(ticker=<candidate>, side="buy", account="{scope}", amount={check_amount}) for the two or three best, and get_news(ticker=<candidate>) for each.\n\n'
         "Then answer with these sections, in this order:\n"
         "1. What drives the heat: the tier, which component (VaR, correlation or drawdown) is highest and which holdings contribute most, with the figures and as_of.\n"
-        "2. Ways to lower it: trimming a contributor and adding a weakly correlated ticker are two different levers; list each with its evidence and what it costs, and say plainly if the Heat Index is already low.\n"
-        "3. Candidates: the finalists with their highest holding correlation (and with which holding), the Heat Index tier after the purchase from pretrade_check, and whether each fits the policy or \"no policy\". A null correlation or verdict is unavailable, never low.\n"
+        "2. Ways to lower it: trimming a contributor and adding a ticker with low risk_vs_portfolio are two different levers; list each with its evidence and what it costs, and say plainly if the Heat Index is already low.\n"
+        "3. Candidates: the finalists with their risk_vs_portfolio, their correlation with the portfolio, the Heat Index tier after the purchase from pretrade_check, and whether each fits the policy or \"no policy\". A null risk_vs_portfolio or verdict is unavailable, never low.\n"
         "4. Recommendation: the single change you would make first and what would change your mind. \"Leave it\" is a valid answer.\n"
         f"5. {DATA_GAPS_SECTION}"
     )

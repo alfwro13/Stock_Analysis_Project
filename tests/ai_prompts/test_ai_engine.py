@@ -702,8 +702,8 @@ def _seed_xray_data(ticker: str, dividend_yield=0.0233, ghostfolio_cache=True):
     )
     conn.execute(
         """INSERT OR REPLACE INTO xray_risk_cache
-           (ticker, benchmark, last_updated, beta, annualized_vol)
-           VALUES (?, 'SWDA.L', '2026-01-01 10:00:00', 1.25, 0.22)""",
+           (ticker, benchmark, last_updated, beta, annualized_vol, base_currency)
+           VALUES (?, 'SWDA.L', '2026-01-01 10:00:00', 1.25, 0.22, 'GBP')""",
         (ticker,),
     )
     # Minimal correlation matrix with 2 tickers
@@ -712,8 +712,8 @@ def _seed_xray_data(ticker: str, dividend_yield=0.0233, ghostfolio_cache=True):
     matrix = [[1.0, 0.65], [0.65, 1.0]]
     conn.execute(
         """INSERT OR REPLACE INTO xray_correlation_matrix
-           (benchmark, last_updated, tickers_json, matrix_json)
-           VALUES ('SWDA.L', '2026-01-01 10:00:00', ?, ?)""",
+           (benchmark, last_updated, tickers_json, matrix_json, base_currency)
+           VALUES ('SWDA.L', '2026-01-01 10:00:00', ?, ?, 'GBP')""",
         (_json.dumps(tickers), _json.dumps(matrix)),
     )
     if ghostfolio_cache:
@@ -749,6 +749,18 @@ class TestXRayContext:
         result = ENGINE._get_xray_context(XRAY_TICKER)
         assert "Top Portfolio Correlations" in result
         assert "OTHER_TICKER" in result
+
+    @pytest.mark.parametrize("currency", ["USD", None])
+    def test_figures_in_another_currency_are_not_quoted(self, currency):
+        from db import database as db
+        _seed_xray_data(XRAY_TICKER, ghostfolio_cache=False)
+        conn = db.get_connection()
+        conn.execute("UPDATE xray_risk_cache SET base_currency = ? WHERE ticker = ?", (currency, XRAY_TICKER))
+        conn.execute("UPDATE xray_correlation_matrix SET base_currency = ? WHERE benchmark = 'SWDA.L'", (currency,))
+        conn.commit()
+        conn.close()
+        result = ENGINE._get_xray_context(XRAY_TICKER)
+        assert "1.250" not in result and "OTHER_TICKER" not in result
 
     def test_null_correlation_entries_are_skipped(self):
         import json as _json

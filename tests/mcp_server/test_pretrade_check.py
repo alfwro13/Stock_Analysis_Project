@@ -9,19 +9,20 @@ from risk.xray_engine import XRayScopeUnavailable
 
 from .helpers import call, error_text, table_counts, tool_data, tool_units
 
-pytestmark = pytest.mark.restore_tables("reverse_dcf")
+pytestmark = pytest.mark.restore_tables("reverse_dcf", "portfolio_heat_index_history", "data_migrations")
 
 _CHECK = {
     "scope": "all", "ticker": "ZZPT", "proposed_value": 1000.0, "verdict": "warn", "breached_constraint": "Correlation",
-    "phi_score": 52.5, "tier": "YELLOW", "phi_score_before": 48.0, "tier_before": "YELLOW", "red_constraints": [], "var_pct_of_equity": 1.8, "var_tier": "GREEN", "max_correlation": 0.82,
+    "phi_score": 52.5, "tier": "YELLOW", "phi_score_before": 48.0, "tier_before": "YELLOW", "red_constraints": [], "var_pct_of_equity": 1.8, "var_tier": "GREEN", "weighted_correlation": 0.82,
     "correlation_tier": "YELLOW", "drawdown_pct": 6.1, "drawdown_tier": "GREEN", "hypothetical_weight": 0.05,
     "new_portfolio_total_value": 21000.0, "suggested_reduced_value": 400.0, "risk_cache_date": "2026-10-15",
     "unavailable_inputs": [], "data_warnings": [],
 }
 _HEAT_ROW = {
     "scope": "all", "scope_label": "All Accounts", "phi_score": 62.5, "tier": "YELLOW",
-    "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.81, "correlation_tier": "RED",
-    "drawdown_pct": 6.1, "drawdown_tier": "YELLOW", "breakdown_json": '["VaR (95%, 1d): 2.4% of equity (YELLOW)"]',
+    "var_pct_of_equity": 2.4, "var_tier": "YELLOW", "max_correlation": 0.93, "weighted_correlation": 0.81, "correlation_tier": "RED",
+    "raw_tier": "YELLOW", "fund_contents_unknown": None,
+    "drawdown_pct": 6.1, "drawdown_tier": "YELLOW", "breakdown_json": '["VaR (95%, 1-day, recent volatility): 2.4% of equity (YELLOW)"]',
 }
 
 
@@ -64,7 +65,7 @@ class TestBuy:
         assert (body["verdict"], body["tier"], body["phi_score"], body["breached_constraint"]) == ("warn", "YELLOW", 52.5, "Correlation")
         assert (body["phi_score_before"], body["tier_before"], body["red_constraints"]) == (48.0, "YELLOW", [])
         assert body["var"] == {"pct_of_equity": 1.8, "tier": "GREEN"}
-        assert body["max_correlation"] == {"value": 0.82, "tier": "YELLOW"}
+        assert body["weighted_correlation"] == {"value": 0.82, "tier": "YELLOW"}
         assert body["max_drawdown"] == {"pct": 6.1, "tier": "GREEN"}
         assert (body["hypothetical_weight"], body["new_portfolio_total_value"], body["suggested_reduced_value"]) == (0.05, 21000.0, 400.0)
         assert data["as_of"] == "2026-10-15T00:00:00Z" and data["missing"] == []
@@ -93,7 +94,7 @@ class TestBuy:
     def test_missing_inputs_give_no_verdict_instead_of_an_approval(self, mcp_client):
         inconclusive = {
             **_CHECK, "verdict": None, "tier": None, "phi_score": None, "breached_constraint": None,
-            "var_pct_of_equity": None, "max_correlation": None, "var_tier": None, "correlation_tier": None,
+            "var_pct_of_equity": None, "weighted_correlation": None, "var_tier": None, "correlation_tier": None,
             "suggested_reduced_value": None, "hypothetical_weight": None, "unavailable_inputs": ["VaR", "correlation"],
             "data_warnings": ["No usable return history for ZZPT (need at least 10 daily observations)."],
         }
@@ -102,7 +103,7 @@ class TestBuy:
         body = data["data"]
         assert (body["verdict"], body["tier"], body["phi_score"], body["breached_constraint"], body["suggested_reduced_value"]) == (None,) * 5
         assert body["var"] == {"pct_of_equity": None, "tier": None}
-        assert body["max_correlation"] == {"value": None, "tier": None}
+        assert body["weighted_correlation"] == {"value": None, "tier": None}
         assert body["max_drawdown"] == {"pct": 6.1, "tier": "GREEN"}
         assert data["incomplete"] is True
         assert any("No usable return history" in line for line in data["missing"])
@@ -261,7 +262,8 @@ class TestSell:
         body = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell", "amount": 500}))["data"]
         assert body["verdict"] is None and "proposed_value" not in body
 
-    def test_no_heat_index_yet_is_null_and_marked_missing(self, mcp_client, holdings_book):
+    def test_no_heat_index_yet_is_null_and_marked_missing(self, mcp_client, holdings_book, monkeypatch):
+        monkeypatch.setattr(pretrade_tool, "pending", lambda key: None)  # as after the first job run, when an empty table is a real gap
         conn = get_connection()
         try:
             saved = [dict(r) for r in conn.execute("SELECT * FROM portfolio_heat_index")]
@@ -281,6 +283,34 @@ class TestSell:
                 conn.close()
         assert data["data"]["heat_index"] is None and data["as_of"] is None
         assert any("has not been computed" in line for line in data["missing"])
+
+
+class TestPendingWhileNew:
+    @pytest.fixture(autouse=True)
+    def _live_since_now(self):
+        conn = get_connection()
+        try:
+            for feature in ("base_currency_risk", "heat_index_method"):
+                conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES (?, '2999-01-01 00:00:00')", (f"feature_live:{feature}",))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_a_buy_lists_the_base_currency_figures(self, mcp_client):
+        with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)):
+            data = tool_data(_check(mcp_client))
+        assert [entry["feature"] for entry in data["pending_features"]] == ["Risk figures in the base currency"]
+
+    def test_a_sell_before_the_first_scan_of_the_method_is_pending_not_missing(self, mcp_client, heat_row, holdings_book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE portfolio_heat_index SET method_version = NULL")
+            conn.commit()
+        finally:
+            conn.close()
+        data = tool_data(call(mcp_client, "pretrade_check", {"ticker": "ZZMCPA", "side": "sell"}))
+        assert data["data"]["heat_index"] is None and data["missing"] == []
+        assert [entry["feature"] for entry in data["pending_features"]] == ["Heat Index by recent volatility"]
 
 
 class TestReadOnly:

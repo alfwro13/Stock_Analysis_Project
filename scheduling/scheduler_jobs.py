@@ -11,7 +11,7 @@ from accounts.account_reminders_engine import create_due_reminder, reminder_job_
 from accounts.accounts_engine import held_tickers_lightweight, refresh_all_trading_performance_caches, resnapshot_account, snapshot_all_accounts, tickers_needing_refresh
 from ops.backup_engine import run_backup
 from config import load_config
-from constants import MACRO_HIGH_IMPACT
+from constants import HEAT_INDEX_METHOD_VERSION, MACRO_HIGH_IMPACT
 from data_engine import DataEngine
 from data_sources.providers import check_overdue
 from db.database import get_account, get_connection, get_latest_price, get_ml_inference_tickers, get_universe_tickers, write_or_defer
@@ -1238,7 +1238,7 @@ def run_trap_accuracy_fill_job():
 
 
 def _fire_risk_orchestrator_critical_alerts(scopes: list) -> None:
-    """Pillar C2: instant escalation when a scope's PHI or max correlation reaches RED — a
+    """Pillar C2: instant escalation when a scope's PHI or risk-weighted correlation reaches RED — a
     computed severity condition, so per AGENTS.md rule 19 this uses the shared worsened/
     recovered/cooldown alert gate (not the static-threshold daily gate), keyed per scope so an
     "all" breach and an individual account breach never collide."""
@@ -1247,30 +1247,33 @@ def _fire_risk_orchestrator_critical_alerts(scopes: list) -> None:
     if not scopes:
         return
     orch = IntradayOrchestrator()
+    # A value fired under another method is never the one to beat; a letter because the gate's fingerprint drops digits
+    method = f"method{chr(ord('A') + HEAT_INDEX_METHOD_VERSION)}"
     conn_alert = None
     try:
         conn_alert = get_connection()
         for row in scopes:
-            if row["tier"] == "RED" and row["phi_score"] is not None:
-                reason = f"PHI_RED_{row['scope']}"
+            if row["raw_tier"] == "RED" and row["phi_score"] is not None:
+                reason = f"PHI_RED_{method}_{row['scope']}"
                 if not orch._evaluate_alert_gate("PhiCritical", row["scope"], row["phi_score"], reason, conn_alert):
                     msg = (
                         f"🌡️ **Portfolio Heat Index Critical: {row['scope_label']}** 🌡️\n\n"
-                        f"PHI score {row['phi_score']} has reached RED.\n\n"
+                        f"The index is RED: score {row['phi_score']}/100, VaR {row['var_pct_of_equity']}% of equity (either can turn it red).\n\n"
                         f"🔗 [View Portfolio Heat Index](/portfolio-heat-index)"
                     )
                     notify("risk_orchestrator_phi_critical", "PhiCritical", msg, conn=conn_alert)
                     orch.record_alert_fired("PhiCritical", row["scope"], row["phi_score"], reason, conn_alert)
-            if row["correlation_tier"] == "RED" and row["max_correlation"] is not None:
-                reason = f"CORRELATION_SPIKE_{row['scope']}"
-                if not orch._evaluate_alert_gate("CorrelationSpike", row["scope"], row["max_correlation"], reason, conn_alert):
+            # A fund with unknown contents counts as one holding and can push the figure up on its own
+            if row["correlation_tier"] == "RED" and row["weighted_correlation"] is not None and not row["fund_contents_unknown"]:
+                reason = f"CORRELATION_SPIKE_{method}_{row['scope']}"
+                if not orch._evaluate_alert_gate("CorrelationSpike", row["scope"], row["weighted_correlation"], reason, conn_alert):
                     msg = (
                         f"🔗 **Correlation Spike: {row['scope_label']}** 🔗\n\n"
-                        f"Max pairwise correlation {row['max_correlation']} has reached RED.\n\n"
+                        f"Risk-Weighted Correlation {row['weighted_correlation']} has reached RED: the holdings move largely as one.\n\n"
                         f"🔗 [View Portfolio Heat Index](/portfolio-heat-index)"
                     )
                     notify("risk_orchestrator_correlation_spike", "CorrelationSpike", msg, conn=conn_alert)
-                    orch.record_alert_fired("CorrelationSpike", row["scope"], row["max_correlation"], reason, conn_alert)
+                    orch.record_alert_fired("CorrelationSpike", row["scope"], row["weighted_correlation"], reason, conn_alert)
     except Exception as e:
         logger.error("Risk Orchestrator critical alert evaluation failed: %s", e)
     finally:

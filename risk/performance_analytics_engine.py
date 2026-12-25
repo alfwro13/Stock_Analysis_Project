@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from config import load_config
+from helpers.short_rate_helpers import short_rates_on
 from risk.xray_engine import (
     MIN_ANNUALISED_RETURNS,
     MIN_RETURN_DAYS,
@@ -32,7 +32,7 @@ def _downside_deviation(excess: pd.Series) -> float:
     return float(np.sqrt((excess.clip(upper=0.0) ** 2).mean() * TRADING_DAYS))
 
 
-def _sortino_ratio(returns: pd.Series, rf: float) -> Optional[float]:
+def _sortino_ratio(returns: pd.Series, rf: float | pd.Series) -> Optional[float]:
     excess = excess_returns(returns, rf)
     dd = _downside_deviation(excess)
     if dd == 0:
@@ -40,7 +40,7 @@ def _sortino_ratio(returns: pd.Series, rf: float) -> Optional[float]:
     return round(float(excess.mean()) * TRADING_DAYS / dd, 3)
 
 
-def _omega_ratio(returns: pd.Series, rf: float) -> Optional[float]:
+def _omega_ratio(returns: pd.Series, rf: float | pd.Series) -> Optional[float]:
     excess = excess_returns(returns, rf)
     gains = float(excess[excess > 0].sum())
     losses = float(excess[excess < 0].sum())
@@ -184,7 +184,7 @@ def _histogram_chart_data(returns: pd.Series) -> Dict:
 
 
 def compute_return_metrics(
-    returns: pd.Series, rf: float, min_annualised: int = MIN_ANNUALISED_RETURNS
+    returns: pd.Series, rf: float | pd.Series, min_annualised: int = MIN_ANNUALISED_RETURNS
 ) -> Tuple[Optional[float], Dict, pd.Series]:
     """Compound annual return, the Tearsheet metric groups and the dated drawdown series for any supplied daily return series; the annual return, Sortino and Calmar are None below `min_annualised` returns."""
     annualise = len(returns) >= min_annualised
@@ -231,7 +231,9 @@ def assemble_performance_report(account_id: str) -> Dict:
             "data_warnings": data_warnings,
         }
 
-    rf_rate = float(load_config().get("RISK_FREE_RATE", 0.045))
+    rf_rate, rate_note = short_rates_on(port_rets.index)
+    if rate_note:
+        data_warnings.append(rate_note)
     ann_return, metrics, drawdown_series = compute_return_metrics(port_rets, rf_rate)
 
     charts = {

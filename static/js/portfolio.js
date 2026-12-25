@@ -494,7 +494,7 @@ function _renderXray(data, macroData) {
 
     if (data.data_warnings && data.data_warnings.length) {
         html += '<div class="xray-warnings">';
-        data.data_warnings.forEach(function (w) { html += '<div class="xray-warning-item">&#9888; ' + w + '</div>'; });
+        data.data_warnings.forEach(function (w) { html += '<div class="xray-warning-item">&#9888; ' + escapeHtml(w) + '</div>'; });
         html += '</div>';
     }
 
@@ -516,9 +516,10 @@ function _renderXray(data, macroData) {
     html += _card('Portfolio Beta',   bv !== null && bv !== undefined ? _num(bv, 2) : 'N/A', tips.beta,            bc);
     html += _card('Ann. Volatility',  _pct(rm.annualized_vol, 1),                             tips.vol,             '');
     html += _card('Max Drawdown',     ddv !== null && ddv !== undefined ? _pct(ddv, 1) : 'N/A', tips.max_drawdown, ddc);
-    html += _card('VaR 95% (1-day)',  varAbs,                                                 tips.var,             '');
+    html += _card('VaR (95%, 1-day, recent volatility)', varAbs,                                                 tips.var,             '');
     html += _card('HHI Score',        hv !== undefined ? _num(hv, 3) : 'N/A',                 tips.hhi,             hc);
     html += _card('Top-5 Weight',     t5v !== undefined ? _pct(t5v, 1) : 'N/A',               tips.top5,            t5c);
+    html += _card('Risk-Weighted Correlation', _num(rm.weighted_correlation, 2), tips.weighted_correlation, '');
     html += _card('Avg Correlation',  acv !== null && acv !== undefined ? _num(acv, 3) : 'N/A', tips.avg_correlation, acc);
     html += '</div>';
 
@@ -537,7 +538,7 @@ function _renderXray(data, macroData) {
         html += _card('Annual Return' + span, _pct(rm.annualized_return, 1),                  tips.annualized_return, '');
         html += _card('Sharpe Ratio' + span, sharpe,                                          tips.sharpe_ratio,   '');
         html += _card('Return / Worst Fall' + span, rm.calmar_ratio !== null && rm.calmar_ratio !== undefined ? _num(rm.calmar_ratio, 2) : 'N/A', tips.calmar_ratio, '');
-        html += _card('Hist. VaR 95%',   hvarAbs,                                               tips.historical_var, '');
+        html += _card('Historical VaR (95%, last 252 days)', hvarAbs,                                               tips.historical_var, '');
         html += _card('CVaR 95%',        cvarAbs,                                               tips.cvar,           '');
         html += _card('Tracking Error',  _pct(rm.tracking_error, 1),                            tips.tracking_error, '');
         html += _card('Return Skewness', skv !== null && skv !== undefined ? _num(skv, 2) : 'N/A', tips.skewness,   skc);
@@ -652,7 +653,7 @@ function _renderXray(data, macroData) {
                 var badge = statusBadge[item.status] || '';
                 html += '<div class="xray-rec-item xray-rec-item-' + item.status + '">'
                       + badge
-                      + '<span class="xray-rec-msg">' + item.message + '</span>'
+                      + '<span class="xray-rec-msg">' + escapeHtml(item.message) + '</span>'
                       + '</div>';
             });
             html += '</div></details>';
