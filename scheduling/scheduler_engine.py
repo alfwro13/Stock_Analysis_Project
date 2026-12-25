@@ -15,7 +15,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR
 from config import load_config
-from scheduling.window_trigger import WindowTrigger
+from scheduling.window_trigger import WindowTrigger, hourly_window_trigger
 import time_engine
 from notifications.notification_engine import notify, set_job_source, clear_job_source, current_job_source, SCHEDULER_STATUS_SOURCE
 import memory_helpers
@@ -26,6 +26,9 @@ from db.helpers import refresh_job_average_duration
 from news.news_feed_engine import run_news_feed_job
 
 logger = logging.getLogger(__name__)
+
+# The scan runs about 12 minutes and writes to SQLite throughout: started on the hour it collides with the other jobs ("database is locked").
+SENTIMENT_SCAN_DELAY_MINUTES = 12
 
 scheduler = BackgroundScheduler(job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 60})
 
@@ -619,22 +622,13 @@ def reload_scheduler():
     sent_scan_cfg = scheduling.get("SENTIMENT_ENGINE", {})
     if sent_scan_cfg.get("ENABLED"):
         freq = sent_scan_cfg.get("FREQUENCY", "mon-fri")
-        start_time = sent_scan_cfg.get("START_TIME", "09:30")
-        end_time = sent_scan_cfg.get("END_TIME", "16:00")
-        interval_hours = int(sent_scan_cfg.get("INTERVAL_HOURS", 4))
         try:
-            start_h, _ = map(int, start_time.split(':'))
-            end_h, _ = map(int, end_time.split(':'))
-            scheduler.add_job(
-                run_sentiment_scan,
-                # minute=12, not 0: this job runs ~12 min and writes to SQLite every couple of
-                # seconds throughout — starting off the hour keeps it from launching in the same
-                # instant as every other on-the-hour job (trap monitor, AI contagion, etc.),
-                # which was producing "database is locked" pileups (found 2026-07-21).
-                CronTrigger(day_of_week=freq, hour=f"{start_h}-{end_h}/{interval_hours}", minute=12, timezone=user_tz),
-                id='sentiment_scan_job'
+            trigger = hourly_window_trigger(
+                freq, sent_scan_cfg.get("START_TIME") or "08:00", sent_scan_cfg.get("END_TIME") or "18:00",
+                int(sent_scan_cfg.get("INTERVAL_HOURS") or 5), SENTIMENT_SCAN_DELAY_MINUTES, user_tz,
             )
-            logger.info("Sentiment Scan scheduled for %s between %s-%s every %d hours.", freq, start_time, end_time, interval_hours)
+            scheduler.add_job(run_sentiment_scan, trigger, id='sentiment_scan_job')
+            logger.info("Sentiment Scan scheduled for %s, %s.", freq, trigger.times)
         except Exception as e:
             logger.error("Failed to schedule Sentiment Scan: %s", e)
 
@@ -643,7 +637,7 @@ def reload_scheduler():
     try:
         trigger = WindowTrigger(
             intraday_cfg.get("FREQUENCY", "mon-fri"), intraday_cfg.get("START_TIME") or "08:16", intraday_cfg.get("END_TIME") or "21:00",
-            # Offset 2, not 0 — see the sentiment_scan_job offset comment above for why
+            # Offset 2, not 0 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above for why
             # on-the-hour jobs are staggered rather than all firing at :00/:10/:20/:30.
             int(intraday_cfg.get("INTERVAL_MINUTES", 10)), 2, user_tz,
         )
@@ -847,7 +841,7 @@ def reload_scheduler():
             cb_end_h, _ = map(int, cb_end.split(':'))
             scheduler.add_job(
                 run_central_bank_nlp_check,
-                # Starts at minute 8 — see sentiment_scan_job's offset comment above.
+                # Starts at minute 8 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
                 CronTrigger(day_of_week=cb_freq, hour=f"{cb_start_h}-{cb_end_h}", minute=f"8-59/{cb_interval}", timezone=user_tz),
                 id='cb_nlp_alert_job'
             )
@@ -925,7 +919,7 @@ def reload_scheduler():
         try:
             trigger = WindowTrigger(
                 ai_c_sched.get("FREQUENCY", "mon-fri"), ai_c_sched.get("START_TIME") or "09:00", ai_c_sched.get("END_TIME") or "21:00",
-                # Offset 6 — see sentiment_scan_job's offset comment above.
+                # Offset 6 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
                 int(ai_c_sched.get("INTERVAL_MINUTES", 15)), 6, user_tz,
             )
             scheduler.add_job(run_ai_contagion_job, trigger, id='ai_contagion_job', replace_existing=True, misfire_grace_time=300)
@@ -938,7 +932,7 @@ def reload_scheduler():
         try:
             trigger = WindowTrigger(
                 trap_sched.get("FREQUENCY", "mon-fri"), trap_sched.get("START_TIME") or "08:00", trap_sched.get("END_TIME") or "21:00",
-                # Offset 4 — see sentiment_scan_job's offset comment above.
+                # Offset 4 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
                 int(trap_sched.get("INTERVAL_MINUTES", 30)), 4, user_tz,
             )
             scheduler.add_job(run_trap_monitor_job, trigger, id='trap_monitor_job', replace_existing=True, misfire_grace_time=300)
@@ -960,20 +954,13 @@ def reload_scheduler():
 
     news_cfg = scheduling.get("NEWS_FEED", {})
     if news_cfg.get("ENABLED", False):
-        news_freq = news_cfg.get("FREQUENCY", "mon-fri")
-        news_interval_h = int(news_cfg.get("INTERVAL_HOURS", 4))
-        news_start = news_cfg.get("START_TIME", "08:00")
-        news_end = news_cfg.get("END_TIME", "20:00")
+        news_freq = news_cfg.get("FREQUENCY", "*")
         try:
-            start_h, _ = map(int, news_start.split(":"))
-            end_h, _ = map(int, news_end.split(":"))
-            scheduler.add_job(
-                run_news_feed_job,
-                CronTrigger(day_of_week=news_freq, hour=f"{start_h}-{end_h}/{news_interval_h}", timezone=user_tz),
-                id="news_feed_job",
-                replace_existing=True,
+            trigger = hourly_window_trigger(
+                news_freq, news_cfg.get("START_TIME") or "06:00", news_cfg.get("END_TIME") or "21:30", int(news_cfg.get("INTERVAL_HOURS") or 1), 0, user_tz,
             )
-            logger.info("News Feed scheduled for %s between %s-%s every %dh.", news_freq, news_start, news_end, news_interval_h)
+            scheduler.add_job(run_news_feed_job, trigger, id="news_feed_job", replace_existing=True)
+            logger.info("News Feed scheduled for %s, %s.", news_freq, trigger.times)
         except Exception as e:
             logger.error("Failed to schedule News Feed job: %s", e)
 
@@ -1235,7 +1222,7 @@ def reload_scheduler():
     try:
         scheduler.add_job(
             run_intraday_dip_scan,
-            # Starts at minute 1, not 0 — see sentiment_scan_job's offset comment above.
+            # Starts at minute 1, not 0 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
             CronTrigger(day_of_week='mon-fri', hour='7-21', minute='1-59/2', timezone=timezone.utc),
             id='intraday_dip_scan_job',
             replace_existing=True,

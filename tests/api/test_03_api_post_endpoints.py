@@ -3491,3 +3491,38 @@ def test_the_live_price_stream_setting_is_saved_and_checked(client, step_up_head
 def test_post_settings_rejects_a_window_that_would_never_run(client, step_up_headers, key, window):
     resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
     assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "NEWS_FEED"])
+@pytest.mark.parametrize("window, field", [
+    ({"START_TIME": "18:00", "END_TIME": "08:00"}, "END_TIME"), ({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "24:00"}, "END_TIME"),
+    ({"INTERVAL_HOURS": 0}, "INTERVAL_HOURS"), ({"INTERVAL_HOURS": 25}, "INTERVAL_HOURS"),
+])
+def test_post_settings_rejects_a_bad_hourly_window(client, step_up_headers, key, window, field):
+    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text
+    assert field in str([(error["loc"], error["msg"]) for error in resp.json()["detail"]])
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "NEWS_FEED"])
+def test_post_settings_accepts_an_hourly_window_of_one_moment(client, step_up_headers, key):
+    import config as _config
+    before = _config.load_config()["SCHEDULING"][key]
+    block = {**before, "START_TIME": "09:30", "END_TIME": "09:30", "INTERVAL_HOURS": 24}
+    try:
+        resp = client.post("/api/settings", json={"SCHEDULING": {key: block}}, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["SCHEDULING"][key] == block
+    finally:
+        client.post("/api/settings", json={"SCHEDULING": {key: before}}, headers=step_up_headers)
+
+
+def test_every_default_schedule_block_passes_the_settings_model():
+    import config as _config
+    from api.routes_system import SchedulingConfig
+    blocks = _config.DEFAULT_CONFIG["SCHEDULING"]
+    for key in SchedulingConfig.model_fields:
+        if key in blocks:
+            SchedulingConfig(**{key: blocks[key]})

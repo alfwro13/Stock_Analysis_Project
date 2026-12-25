@@ -2,19 +2,16 @@
     var baseCurrency = window.STRESS_BASE_CURRENCY || 'GBP';
     var selectedScenarioId = 'gfc_2008';
 
-    var currencySymbol = baseCurrency === 'GBP' ? '£'
-        : baseCurrency === 'USD' ? '$'
-        : baseCurrency === 'EUR' ? '€'
-        : baseCurrency;
+    var symbol = currencySymbol(baseCurrency).trim();
 
     function fmt(val) {
         var abs = Math.abs(val);
-        if (abs >= 1000000) return currencySymbol + (val / 1000000).toFixed(2) + 'M';
-        if (abs >= 1000) return currencySymbol + (abs >= 10000
+        if (abs >= 1000000) return symbol + (val / 1000000).toFixed(2) + 'M';
+        if (abs >= 1000) return symbol + (abs >= 10000
             ? Math.round(val).toLocaleString()
             : val.toLocaleString(undefined, { maximumFractionDigits: 0 })
         );
-        return currencySymbol + val.toFixed(2);
+        return symbol + val.toFixed(2);
     }
 
     window.selectScenario = function (id) {

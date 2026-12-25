@@ -76,7 +76,7 @@ function _updateSummaryRow(data) {
     var pnlEl  = document.getElementById('summary-pnl-val');
     if (!costEl) return;
     var cur    = data.base_currency || 'GBP';
-    var sym    = ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
+    var sym    = currencySymbol(cur);
     var fmtAmt = function (v) {
         return sym + (v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + cur;
     };
@@ -151,7 +151,7 @@ function toggleExtendedHours(checked) {
 // in sync with the same live-price poll that already refreshes Price/Change) ──
 function _baseCurrencySymbol() {
     var cur = window.BASE_CURRENCY || 'GBP';
-    return ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
+    return currencySymbol(cur);
 }
 
 function _updateRowPnl(rowEl, rawPrice) {
@@ -335,7 +335,7 @@ function _renderMacroSection(macroData, xrayData) {
     }
 
     var cur   = (xrayData && xrayData.base_currency) || 'GBP';
-    var sym   = ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
+    var sym   = currencySymbol(cur);
     var label = macroData.regime_label || 'Not enough data';
     var color = REGIME_COLORS[label] || '#aaaaaa';
     var sigs  = macroData.key_signals || {};
@@ -487,7 +487,7 @@ function _renderXray(data, macroData) {
         ? '<small class="text-muted d-block">yield known for ' + _pct(inc.dividend_covered_weight, 0) + ' of value</small>' : '';
     var tips = data.tooltips || {};
     var cur  = data.base_currency || 'GBP';
-    var sym  = ({ GBP: '£', USD: '$', EUR: '€' })[cur] || (cur + ' ');
+    var sym  = currencySymbol(cur);
 
     var macroResult = _renderMacroSection(macroData, data);
     var html = macroResult.html;

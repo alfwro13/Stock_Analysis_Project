@@ -1094,13 +1094,6 @@ def _read_config(signature) -> dict:
                 else:
                     merged_config[key] = val
 
-            # One-time migration: "09:30"/"16:00" were ET times stored as UTC; widen to cover LSE+NYSE.
-            _blk = merged_config.get("SCHEDULING", {}).get("SENTIMENT_ENGINE", {})
-            if _blk.get("START_TIME") == "09:30":
-                _blk["START_TIME"] = "08:00"
-            if _blk.get("END_TIME") == "16:00":
-                _blk["END_TIME"] = "21:00"
-
             # One-time migration: HEAD_SHOULDERS folded into the unified PATTERN_DETECTION tool
             # (see AGENTS.md's Pattern Detection registry rule). Preserves the operator's existing
             # schedule/toggle values rather than silently resetting them to defaults.

@@ -334,6 +334,7 @@ const start = source.indexOf('var REGIME_COLORS');
 const end = source.indexOf('\n}\n', source.indexOf('function _renderMacroSection(')) + 2;
 const context = {localStorage: {getItem: () => null}, window: {}};
 vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
 vm.runInContext(source.slice(start, end), context);
 const render = (us, uk) => context._renderMacroSection({
     status: 'ok', regime_label: 'Neutral', us_threat_level: us, uk_threat_level: uk,
@@ -361,6 +362,6 @@ const empty = context._renderMacroSection({
 }, {}).html.split('US CPI Inflation')[1].split('Alignment Score')[0];
 assert.ok(empty.includes('color:#aaa') && !empty.includes('#00ffcc'), empty);
 """
-    js = Path(__file__).resolve().parents[2] / "static/js/portfolio.js"
-    result = subprocess.run([node, "-e", script, str(js)], text=True, capture_output=True)
+    js = Path(__file__).resolve().parents[2] / "static/js"
+    result = subprocess.run([node, "-e", script, str(js / "portfolio.js"), str(js / "utils.js")], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr

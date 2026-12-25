@@ -971,13 +971,45 @@ class TestWindowSchedules:
         assert self._times(scheduling, "intraday_orchestrator_job") == "every 10 min, 08:22–21:42"
 
     @pytest.mark.parametrize("key, job_id, minutes, expected", [
-        ("INTRADAY_SCAN", "intraday_orchestrator_job", 60, "every 60 min, 09:02–20:02"),
-        ("AI_CONTAGION", "ai_contagion_job", 60, "every 60 min, 09:06–20:06"),
-        ("TRAP_MONITORS", "trap_monitor_job", 120, "every 120 min, 09:04–19:04"),
+        ("INTRADAY_SCAN", "intraday_orchestrator_job", 60, "every hour, 09:02–20:02"),
+        ("AI_CONTAGION", "ai_contagion_job", 60, "every hour, 09:06–20:06"),
+        ("TRAP_MONITORS", "trap_monitor_job", 120, "every 2 hours, 09:04–19:04"),
     ])
     def test_the_longest_interval_settings_allow_is_scheduled(self, key, job_id, minutes, expected):
         block = {"ENABLED": True, "START_TIME": "09:00", "END_TIME": "21:00", "INTERVAL_MINUTES": minutes}
         assert self._times({key: block}, job_id) == expected
+
+    def _planned(self, scheduling, job_id):
+        with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": scheduling}):
+            reload_scheduler()
+            trigger = _sched_module.scheduler.get_job(job_id).trigger
+        reload_scheduler()
+        fire, times = trigger.get_next_fire_time(None, datetime(2026, 7, 6, tzinfo=trigger.timezone)), []
+        while fire.day == 6:
+            times.append(f"{fire:%H:%M}")
+            fire = trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
+        return times
+
+    @pytest.mark.parametrize("key, job_id, expected", [
+        ("SENTIMENT_ENGINE", "sentiment_scan_job", ["08:57", "12:57", "16:57"]),
+        ("NEWS_FEED", "news_feed_job", ["08:45", "12:45", "16:45"]),
+    ])
+    def test_hourly_jobs_use_the_configured_minutes(self, key, job_id, expected):
+        block = {"ENABLED": True, "START_TIME": "08:45", "END_TIME": "17:30", "INTERVAL_HOURS": 4}
+        assert self._planned({key: block}, job_id) == expected
+
+    @pytest.mark.parametrize("key, job_id, expected", [
+        ("SENTIMENT_ENGINE", "sentiment_scan_job", ["08:12", "13:12", "18:12"]),
+        ("NEWS_FEED", "news_feed_job", [f"{hour:02d}:00" for hour in range(6, 22)]),
+    ])
+    def test_the_default_config_schedules_the_hourly_jobs(self, key, job_id, expected):
+        assert self._planned({key: _config_module.DEFAULT_CONFIG["SCHEDULING"][key]}, job_id) == expected
+
+    @pytest.mark.parametrize("key, job_id", [("SENTIMENT_ENGINE", "sentiment_scan_job"), ("NEWS_FEED", "news_feed_job")])
+    @pytest.mark.parametrize("unset", [{}, {"START_TIME": "", "END_TIME": None, "INTERVAL_HOURS": None}])
+    def test_unset_hourly_fields_fall_back_to_the_default_config(self, key, job_id, unset):
+        default = _config_module.DEFAULT_CONFIG["SCHEDULING"][key]
+        assert self._planned({key: {"ENABLED": True, **unset}}, job_id) == self._planned({key: default}, job_id)
 
 
 class TestXrayRiskCacheSchedule:
@@ -1977,6 +2009,12 @@ class TestLastDueRunEpoch:
         assert _sched_module.last_due_run_epoch("due_job", now=saturday) == self._epoch(2026, 11, 27, 20)
         wednesday = datetime(2026, 11, 25, 13, tzinfo=timezone.utc)
         assert _sched_module.last_due_run_epoch("due_job", now=wednesday) == self._epoch(2026, 11, 25, 12)
+
+    def test_an_hourly_window_trigger_gives_its_latest_run_with_its_minutes(self, monkeypatch):
+        from scheduling.window_trigger import hourly_window_trigger
+        self._schedule(monkeypatch, hourly_window_trigger("mon-fri", "08:00", "18:00", 5, 12, "Europe/London"))
+        now = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
+        assert _sched_module.last_due_run_epoch("due_job", now=now) == self._epoch(2026, 11, 27, 18, 12)
 
     def test_the_trigger_timezone_decides_the_utc_time(self, monkeypatch):
         from apscheduler.triggers.cron import CronTrigger

@@ -222,7 +222,7 @@ function el(id) {
         const handlers = {};
         els[id] = {
             id, innerHTML: '', textContent: '', value: 'all', disabled: false, style: {}, dataset: {}, handlers,
-            classList: {add() {}, remove() {}, toggle() {}},
+            classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
             addEventListener(type, fn) { handlers[type] = fn; },
             scrollIntoView() {},
         };
@@ -727,7 +727,7 @@ const posts = [];
 let layout = null;
 const tiles = [];
 const context = {
-    window: {MC_DEFAULTS: {currency: 'EUR'}}, console, setTimeout,
+    window: {MC_DEFAULTS: {currency: 'EUR'}, addEventListener() {}}, console, setTimeout,
     Plotly: {newPlot(target, traces, plotLayout) { layout = plotLayout; }},
     document: {
         getElementById: el, querySelectorAll: () => tiles, addEventListener() {}, createElement: node,

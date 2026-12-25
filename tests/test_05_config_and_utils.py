@@ -216,8 +216,8 @@ def test_load_config_drops_retired_schedule_fields_but_keeps_the_switch(tmp_path
 
 
 @pytest.mark.config
-def test_load_config_migrates_et_as_utc_defaults(tmp_path):
-    """load_config() must replace the legacy ET-as-UTC time defaults with correct UTC windows."""
+def test_load_config_keeps_a_saved_sentiment_window_and_seeds_the_intraday_scan(tmp_path):
+    """09:30 and 16:00 are the operator's own Sentiment window; only the Intraday Scan seeding reads them as old defaults."""
     import config as _config
     original_path = _config.SECRETS_PATH
     legacy_config_path = tmp_path / "legacy.json"
@@ -231,14 +231,8 @@ def test_load_config_migrates_et_as_utc_defaults(tmp_path):
     try:
         _config.SECRETS_PATH = legacy_config_path
         result = _config.load_config()
-        for key in ("SENTIMENT_ENGINE", "INTRADAY_SCAN"):
-            block = result["SCHEDULING"][key]
-            assert block["START_TIME"] == "08:00", (
-                f"SCHEDULING.{key}.START_TIME must be migrated from '09:30' to '08:00'"
-            )
-            assert block["END_TIME"] == "21:00", (
-                f"SCHEDULING.{key}.END_TIME must be migrated from '16:00' to '21:00'"
-            )
+        windows = {key: (result["SCHEDULING"][key]["START_TIME"], result["SCHEDULING"][key]["END_TIME"]) for key in ("SENTIMENT_ENGINE", "INTRADAY_SCAN")}
+        assert windows == {"SENTIMENT_ENGINE": ("09:30", "16:00"), "INTRADAY_SCAN": ("08:00", "21:00")}
     finally:
         _config.SECRETS_PATH = original_path
 

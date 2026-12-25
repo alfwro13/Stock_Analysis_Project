@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scheduling.window_trigger import WindowTrigger
+from scheduling.window_trigger import WindowTrigger, hourly_window_trigger
 
 LONDON = ZoneInfo("Europe/London")
 
@@ -51,3 +51,32 @@ def test_a_window_that_can_never_run_is_refused(start, end, interval):
 def test_repr_tells_two_windows_apart():
     """The Workflow Monitor caches a trigger's run times under its repr."""
     assert repr(WindowTrigger("*", "08:00", "10:00", 25, 0, LONDON)) != repr(WindowTrigger("*", "08:00", "10:00", 35, 0, LONDON))
+
+
+@pytest.mark.parametrize("start, end, hours, delay, expected", [
+    ("08:00", "18:00", 5, 12, ["08:12", "13:12", "18:12"]),
+    ("06:00", "21:30", 1, 0, [f"{hour:02d}:00" for hour in range(6, 22)]),
+    ("08:30", "18:30", 5, 12, ["08:42", "13:42", "18:42"]),
+    ("08:50", "23:55", 1, 12, [f"{hour:02d}:02" for hour in range(9, 24)]),
+    ("23:50", "23:50", 1, 0, ["23:50"]),
+    ("23:50", "23:50", 1, 12, ["23:59"]),
+    ("09:00", "10:00", 5, 12, ["09:12"]),
+    ("00:00", "23:59", 24, 0, ["00:00"]),
+])
+def test_hourly_runs_keep_the_minutes_of_the_window(start, end, hours, delay, expected):
+    trigger = hourly_window_trigger("mon-fri", start, end, hours, delay, LONDON)
+    assert [f"{fire:%H:%M}" for fire in _fires(trigger, (2026, 7, 6))] == expected
+
+
+@pytest.mark.parametrize("days, saturday_runs", [("*", 3), ("mon-fri", 0)])
+def test_hourly_runs_follow_the_frequency(days, saturday_runs):
+    trigger = hourly_window_trigger(days, "08:00", "18:00", 5, 12, LONDON)
+    assert len(_fires(trigger, (2026, 7, 4))) == saturday_runs
+
+
+@pytest.mark.parametrize("before, after", [((2026, 3, 28), (2026, 3, 29)), ((2026, 10, 24), (2026, 10, 25))])
+def test_hourly_runs_keep_their_local_time_across_a_clock_change(before, after):
+    trigger = hourly_window_trigger("*", "08:00", "18:00", 5, 12, LONDON)
+    first, second = _fires(trigger, before), _fires(trigger, after)
+    assert [f"{fire:%H:%M}" for fire in first] == [f"{fire:%H:%M}" for fire in second] == ["08:12", "13:12", "18:12"]
+    assert first[0].utcoffset() != second[0].utcoffset()
