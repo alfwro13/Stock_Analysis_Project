@@ -582,7 +582,7 @@ class TestHeatIndex:
 class TestRegime:
     def _seed(self):
         sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Normal', 'Normal')", (day(8),))
-        sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Volatile', 'Normal')", (day(0),))
+        sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Raised', 'Normal')", (day(0),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 0, 'Bull', 0.9)", (day(8),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 1, 'Chop', 0.7)", (day(0),))
         sql("INSERT INTO market_stress_states (date, score) VALUES (?, 0.30)", (day(8),))
@@ -594,8 +594,8 @@ class TestRegime:
         self._seed()
         regime = part(mcp_client, "regime")
         assert regime["market_regime"] == {"from": "Bull", "to": "Chop", "changed": True, "from_date": day(8), "to_date": day(0)}
-        assert regime["turbulence_class"]["us"]["changed"] is True and regime["turbulence_class"]["us"]["to"] == "Volatile"
-        assert regime["turbulence_class"]["uk"]["changed"] is False
+        assert regime["market_volatility"]["us"]["changed"] is True and regime["market_volatility"]["us"]["to"] == "Raised"
+        assert regime["market_volatility"]["uk"]["changed"] is False
         assert regime["market_stress"] == {"from": 0.3, "to": 0.55, "change": 0.25, "from_date": day(8), "to_date": day(0)}
         assert regime["fear_greed"]["change"] == -40.0 and (regime["fear_greed"]["from_label"], regime["fear_greed"]["to_label"]) == ("Greed", "Extreme Fear")
 

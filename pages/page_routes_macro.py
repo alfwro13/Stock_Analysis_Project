@@ -193,9 +193,9 @@ def market_sentiment_page(request: Request):
     if not regime_data:
         regime_data = {
             "us_regime_label": "Unknown",
-            "us_turbulence": 0.0,
+            "us_turbulence": None,
             "uk_regime_label": "Unknown",
-            "uk_turbulence": 0.0,
+            "uk_turbulence": None,
         }
 
     conn = None

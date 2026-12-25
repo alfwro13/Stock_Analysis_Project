@@ -98,6 +98,12 @@ class TestAiEngineRadar:
     def test_no_events_leaves_the_heading_out(self, calendar):
         assert "7-Day Radar" not in AIPromptEngine()._get_macro_context()
 
+    def test_an_unlabelled_regime_row_reads_as_unknown_without_a_unit(self, calendar):
+        row = {"us_regime_label": None, "us_turbulence": None, "uk_regime_label": "Raised", "uk_turbulence": 24.0}
+        with patch("ai_prompts.ai_engine.get_latest_regime", return_value=row):
+            context = AIPromptEngine()._get_macro_context()
+        assert "US: Unknown (yearly rate N/A) | UK: Raised (yearly rate 24.00%)" in context
+
 
 class TestMarketSentimentPage:
     def _context(self, client) -> dict:
@@ -111,6 +117,14 @@ class TestMarketSentimentPage:
         with patch.object(page_routes_macro.templates, "TemplateResponse", side_effect=spy):
             assert client.get("/market-sentiment").status_code == 200
         return captured
+
+    @pytest.mark.parametrize("regime", [None, {"us_regime_label": None, "us_turbulence": None, "uk_regime_label": None, "uk_turbulence": None}])
+    def test_missing_market_volatility_is_not_shown_as_a_number(self, client, calendar, regime):
+        with patch.object(page_routes_macro, "get_latest_regime", return_value=regime):
+            response = client.get("/market-sentiment")
+        assert response.status_code == 200
+        assert response.text.count("no reading</abbr>") == 2
+        assert "0.00% a year" not in response.text and ">None</abbr>" not in response.text
 
     def test_one_week_read_is_split_into_urgent_us_and_uk_lists(self, client, calendar):
         _seed([

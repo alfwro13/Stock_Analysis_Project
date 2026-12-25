@@ -55,7 +55,7 @@ def _fixed_sources(regime_tables):
         yield
 
 
-def _hmm(date, label="Bull", prob=0.87, state=0, us="Normal", uk="Volatile"):
+def _hmm(date, label="Bull", prob=0.87, state=0, us="Normal", uk="Raised"):
     conn = get_connection()
     try:
         conn.execute(
@@ -151,8 +151,8 @@ class TestGetMarketRegime:
         assert [n for n, part in data.items() if n not in ("market_pulse", "seasonal_windows") and ("freshness" in part or "stale" in part)] == []
         assert {k: v for k, v in data["market_regime"].items() if k != "next_update"} == {
             "as_of": _day(), "label": "Bull", "probability": 0.87,
-            "turbulence_class": {"us": "Normal", "uk": "Volatile"},
-            "turbulence_as_of": {"us": _day(), "uk": _day()}, "last_change": None,
+            "market_volatility": {"us": "Normal", "uk": "Raised"},
+            "market_volatility_as_of": {"us": _day(), "uk": _day()}, "last_change": None,
         }
         assert data["market_stress"]["score"] == 0.42 and data["market_stress"]["features"]["vix_level"] == 17.5
         assert data["market_stress"]["as_of"] == _day()
@@ -242,31 +242,31 @@ class TestGetMarketRegime:
         _hmm(_day(), us=None, uk="Normal")
         body = self._regime(mcp_client)
         part = body["data"]["market_regime"]
-        assert part["turbulence_class"] == {"us": None, "uk": "Normal"}
-        assert part["turbulence_as_of"] == {"us": None, "uk": _day()}
-        assert "US turbulence class has not been computed yet" in body["missing"]
-        assert not any(m.startswith("UK turbulence") for m in body["missing"])
+        assert part["market_volatility"] == {"us": None, "uk": "Normal"}
+        assert part["market_volatility_as_of"] == {"us": None, "uk": _day()}
+        assert "US Market Volatility has not been computed yet" in body["missing"]
+        assert not any(m.startswith("UK Market Volatility") for m in body["missing"])
 
     def test_labels_come_from_the_previous_day_when_the_newest_hmm_row_has_none(self, mcp_client):
-        _hmm(_day(1), us="Volatile", uk="Crash", label="Chop", state=1)
+        _hmm(_day(1), us="Raised", uk="Extreme", label="Chop", state=1)
         _hmm(_day(0), us=None, uk=None)
         body = self._regime(mcp_client)
         part = body["data"]["market_regime"]
         assert part["as_of"] == _day(0) and part["label"] == "Bull"
-        assert part["turbulence_class"] == {"us": "Volatile", "uk": "Crash"}
-        assert part["turbulence_as_of"] == {"us": _day(1), "uk": _day(1)}
-        assert not any("turbulence" in m for m in body["missing"])
+        assert part["market_volatility"] == {"us": "Raised", "uk": "Extreme"}
+        assert part["market_volatility_as_of"] == {"us": _day(1), "uk": _day(1)}
+        assert not any("Market Volatility" in m for m in body["missing"])
 
     def test_no_label_on_any_row_lists_both_markets(self, mcp_client):
         _hmm(_day(0), us=None, uk=None)
         body = self._regime(mcp_client)
-        assert body["data"]["market_regime"]["turbulence_class"] == {"us": None, "uk": None}
-        assert "US turbulence class has not been computed yet" in body["missing"]
-        assert "UK turbulence class has not been computed yet" in body["missing"]
+        assert body["data"]["market_regime"]["market_volatility"] == {"us": None, "uk": None}
+        assert "US Market Volatility has not been computed yet" in body["missing"]
+        assert "UK Market Volatility has not been computed yet" in body["missing"]
 
-    def test_units_describe_the_turbulence_date(self, mcp_client):
+    def test_units_describe_the_market_volatility_date(self, mcp_client):
         _hmm(_day())
-        assert "market_regime.turbulence_as_of" in tool_units(mcp_client, "get_market_regime")
+        assert "market_regime.market_volatility_as_of" in tool_units(mcp_client, "get_market_regime")
 
     def test_weak_auction_makes_treasury_unhealthy_and_does_not_age_by_itself(self, mcp_client):
         _auction("ZZMRC2", _day(25), 1)

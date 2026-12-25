@@ -1401,7 +1401,7 @@ Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM 
 
 ### `GET /api/ai-prompt/market-sentiment/us`
 
-Compiles an AI-consumable prompt using live US market sentiment data: regime label, turbulence index, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
+Compiles an AI-consumable prompt using live US market sentiment data: Market Volatility level and yearly rate, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
 
 **Query parameters**
 
@@ -1419,7 +1419,7 @@ Compiles an AI-consumable prompt using live US market sentiment data: regime lab
 
 ### `GET /api/ai-prompt/market-sentiment/uk`
 
-Compiles an AI-consumable prompt using live UK market sentiment data: regime label, turbulence, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
+Compiles an AI-consumable prompt using live UK market sentiment data: Market Volatility level and yearly rate, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
 
 **Query parameters**
 
@@ -3587,7 +3587,7 @@ Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranke
 ### `GET /api/market-regime/current`
 
 Returns the latest HMM regime state and the most recent regime transition, found in the full daily `price_hmm_states` history (`last_change` is null only when the label never changed in it). Lightweight; used by the Trap Monitor panel. `current.us_regime_label`/`uk_regime_label` are a *different* taxonomy from
-`current.label` — the EWMA-turbulence classifier's per-country `Normal`/`Volatile`/`Crash` label
+`current.label` — the per-country Market Volatility level, `Normal`/`Raised`/`Extreme`
 (`macro.regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state — both
 happen to live on the same `market_regimes` row/date.
 
@@ -3597,7 +3597,7 @@ happen to live on the same `market_regimes` row/date.
   "status": "success",
   "current": {
     "state": 0, "label": "Bull", "probability": 0.87, "as_of": "2026-06-11",
-    "us_regime_label": "Normal", "uk_regime_label": "Volatile"
+    "us_regime_label": "Normal", "uk_regime_label": "Raised"
   },
   "last_change": { "date": "2026-05-14", "from_label": "Chop", "to_label": "Bull" }
 }

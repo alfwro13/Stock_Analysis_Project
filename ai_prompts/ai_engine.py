@@ -280,24 +280,24 @@ class AIPromptEngine:
 
     def _get_macro_context(self) -> str:
         """
-        Aggregates the systemic macro backdrop: volatility regime, dual-region
+        Aggregates the systemic macro backdrop: Market Volatility, dual-region
         yield threat levels, DXY, and a 7-day Tier-1 event radar. This was a fully
         populated set of tables the prompt never touched.
         """
         lines: List[str] = []
 
-        # --- Volatility regime (market_regimes via helper) ---
+        # --- Market Volatility (market_regimes via helper) ---
         try:
             regime = get_latest_regime()
             if regime:
-                lines.append(
-                    f"Volatility Regime — US: {regime.get('us_regime_label', 'Unknown')} "
-                    f"(Turbulence {self._fmt_float(regime.get('us_turbulence'))}) | "
-                    f"UK: {regime.get('uk_regime_label', 'Unknown')} "
-                    f"(Turbulence {self._fmt_float(regime.get('uk_turbulence'))})"
-                )
+                markets = []
+                for market, key in (("US", "us"), ("UK", "uk")):
+                    rate = self._fmt_float(regime.get(f"{key}_turbulence"))
+                    unit = "" if rate == "N/A" else "%"
+                    markets.append(f"{market}: {regime.get(f'{key}_regime_label') or 'Unknown'} (yearly rate {rate}{unit})")
+                lines.append("Market Volatility — " + " | ".join(markets))
         except Exception as e:
-            logger.warning("[AI ENGINE] Could not load volatility regime: %s", e)
+            logger.warning("[AI ENGINE] Could not load Market Volatility: %s", e)
 
         # --- Systemic yield threat + DXY (macro_regimes) ---
         try:

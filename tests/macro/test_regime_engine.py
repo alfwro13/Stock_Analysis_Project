@@ -24,7 +24,7 @@ from macro.regime_engine import (
     run_market_stress_if,
     _IF_FEATURE_COLS,
 )
-from constants import REGIME_CRASH_VOL, REGIME_VOLATILE_VOL
+from constants import REGIME_EXTREME_VOL, REGIME_RAISED_VOL
 from data_sources import gate as gate_module
 from data_sources import lsedata, provenance
 from data_sources.gate import ProviderGate
@@ -106,8 +106,8 @@ class TestCalculateMarketRegime:
             calculate_market_regime()
         row = get_latest_regime()
         assert row is not None
-        assert row["us_regime_label"] == "Crash"
-        assert row["spy_volatility"] >= REGIME_CRASH_VOL
+        assert row["us_regime_label"] == "Extreme"
+        assert row["spy_volatility"] >= REGIME_EXTREME_VOL
 
     def test_low_vol_produces_normal_regime(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.004)
@@ -119,7 +119,7 @@ class TestCalculateMarketRegime:
         row = get_latest_regime()
         assert row is not None
         assert row["us_regime_label"] == "Normal"
-        assert row["spy_volatility"] < REGIME_VOLATILE_VOL
+        assert row["spy_volatility"] < REGIME_RAISED_VOL
 
     def test_row_has_all_expected_keys(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
@@ -837,20 +837,20 @@ class TestRunPriceRegimeHmm:
         assert count > 0
 
 
-class TestHighVolatilityLabelMigration:
-    def test_stored_crash_hmm_labels_are_renamed_and_turbulence_label_is_untouched(self):
+class TestRegimeLabelMigrations:
+    def test_stored_crash_hmm_labels_are_renamed(self):
         conn = database.get_connection()
         try:
             conn.execute("INSERT INTO price_hmm_states (date, state, label, probability) VALUES ('2032-01-02', 2, 'Crash', 0.9)")
             conn.execute(
-                "INSERT INTO market_regimes (date, us_regime_label, price_hmm_state, price_hmm_label, price_hmm_prob) "
-                "VALUES ('2032-01-02', 'Crash', 2, 'Crash', 0.9)"
+                "INSERT INTO market_regimes (date, us_regime_label, uk_regime_label, price_hmm_state, price_hmm_label, price_hmm_prob) "
+                "VALUES ('2032-01-02', 'Crash', 'Volatile', 2, 'Crash', 0.9), ('2032-01-05', 'Normal', NULL, 2, 'Crash', 0.9)"
             )
             conn.commit()
             db_schema.migrate_db(conn, conn.cursor())
             assert conn.execute("SELECT label FROM price_hmm_states WHERE date = '2032-01-02'").fetchone()[0] == "High Volatility"
-            row = conn.execute("SELECT price_hmm_label, us_regime_label FROM market_regimes WHERE date = '2032-01-02'").fetchone()
-            assert (row["price_hmm_label"], row["us_regime_label"]) == ("High Volatility", "Crash")
+            rows = conn.execute("SELECT price_hmm_label, us_regime_label, uk_regime_label FROM market_regimes WHERE date >= '2032-01-02' ORDER BY date").fetchall()
+            assert [tuple(r) for r in rows] == [("High Volatility", "Extreme", "Raised"), ("High Volatility", "Normal", None)]
         finally:
             conn.close()
 
@@ -1019,13 +1019,13 @@ class TestHmmHistoryMigration:
             conn.execute("INSERT INTO price_hmm_states (date, state, label, probability) VALUES ('2031-01-02', 1, 'Chop', 1.0)")
             conn.execute(
                 "INSERT INTO market_regimes (date, vix_close, us_regime_label, price_hmm_state, price_hmm_label, price_hmm_prob, market_stress_score) "
-                "VALUES ('2031-01-02', 21.5, 'Volatile', 0, 'Bull', 1.0, 0.4)"
+                "VALUES ('2031-01-02', 21.5, 'Raised', 0, 'Bull', 1.0, 0.4)"
             )
             conn.commit()
             db_schema.migrate_db(conn, conn.cursor())
             row = conn.execute("SELECT * FROM market_regimes WHERE date = '2031-01-02'").fetchone()
             assert (row["price_hmm_state"], row["price_hmm_label"], row["price_hmm_prob"]) == (None, None, None)
-            assert (row["vix_close"], row["us_regime_label"], row["market_stress_score"]) == (21.5, "Volatile", 0.4)
+            assert (row["vix_close"], row["us_regime_label"], row["market_stress_score"]) == (21.5, "Raised", 0.4)
             assert conn.execute("SELECT COUNT(*) FROM price_hmm_states").fetchone()[0] == 0
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'price_hmm_history_clean_input'").fetchone()[0] == 1
 
@@ -1222,12 +1222,12 @@ class TestCurrentHmmRegime:
 
     def test_skips_a_newer_row_that_has_no_hmm_state(self, isolated_regime_tables):
         from macro.regime_engine import current_hmm_regime
-        _insert_regime_row("2026-05-01", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7, us_regime_label="Normal", uk_regime_label="Volatile")
+        _insert_regime_row("2026-05-01", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7, us_regime_label="Normal", uk_regime_label="Raised")
         _insert_regime_row("2026-05-02", market_stress_score=0.3)
         result = current_hmm_regime()
         assert result["current"] == {
             "state": 1, "label": "Chop", "probability": 0.7, "as_of": "2026-05-01",
-            "us_regime_label": "Normal", "uk_regime_label": "Volatile",
+            "us_regime_label": "Normal", "uk_regime_label": "Raised",
         }
         assert result["last_change"] is None
 
@@ -1367,28 +1367,28 @@ class TestMarketStressHistoryMigration:
             conn.close()
 
 
-class TestLatestTurbulenceClasses:
+class TestLatestVolatilityLevels:
     def test_empty_table_gives_none_for_both_markets(self, isolated_regime_tables):
-        from macro.regime_engine import latest_turbulence_classes
-        assert latest_turbulence_classes() == {"us": None, "uk": None}
+        from macro.regime_engine import latest_volatility_levels
+        assert latest_volatility_levels() == {"us": None, "uk": None}
 
     def test_skips_a_newer_row_without_labels_and_dates_each_label(self, isolated_regime_tables):
-        from macro.regime_engine import latest_turbulence_classes
-        _insert_regime_row("2026-05-01", us_regime_label="Normal", uk_regime_label="Volatile")
+        from macro.regime_engine import latest_volatility_levels
+        _insert_regime_row("2026-05-01", us_regime_label="Normal", uk_regime_label="Raised")
         _insert_regime_row("2026-05-02", price_hmm_state=1, price_hmm_label="Chop", price_hmm_prob=0.7)
-        assert latest_turbulence_classes() == {
-            "us": {"label": "Normal", "as_of": "2026-05-01"}, "uk": {"label": "Volatile", "as_of": "2026-05-01"},
+        assert latest_volatility_levels() == {
+            "us": {"label": "Normal", "as_of": "2026-05-01"}, "uk": {"label": "Raised", "as_of": "2026-05-01"},
         }
 
     def test_one_market_null_falls_back_independently_of_the_other(self, isolated_regime_tables):
-        from macro.regime_engine import latest_turbulence_classes
-        _insert_regime_row("2026-05-01", us_regime_label="Crash", uk_regime_label="Normal")
-        _insert_regime_row("2026-05-02", us_regime_label="Volatile", uk_regime_label=None)
-        assert latest_turbulence_classes() == {
-            "us": {"label": "Volatile", "as_of": "2026-05-02"}, "uk": {"label": "Normal", "as_of": "2026-05-01"},
+        from macro.regime_engine import latest_volatility_levels
+        _insert_regime_row("2026-05-01", us_regime_label="Extreme", uk_regime_label="Normal")
+        _insert_regime_row("2026-05-02", us_regime_label="Raised", uk_regime_label=None)
+        assert latest_volatility_levels() == {
+            "us": {"label": "Raised", "as_of": "2026-05-02"}, "uk": {"label": "Normal", "as_of": "2026-05-01"},
         }
 
     def test_a_market_never_labelled_is_none(self, isolated_regime_tables):
-        from macro.regime_engine import latest_turbulence_classes
+        from macro.regime_engine import latest_volatility_levels
         _insert_regime_row("2026-05-02", us_regime_label="Normal")
-        assert latest_turbulence_classes() == {"us": {"label": "Normal", "as_of": "2026-05-02"}, "uk": None}
+        assert latest_volatility_levels() == {"us": {"label": "Normal", "as_of": "2026-05-02"}, "uk": None}

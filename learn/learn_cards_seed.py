@@ -1872,16 +1872,17 @@ CARDS = [
     {
         "term_key": "turbulence-index-volatility-regimes",
         "section_id": "machine-learning",
-        "term_title": "Turbulence Index & Volatility Regimes",
-        "question": "Why does the Turbulence Index use EWMA rather than a simple moving average?",
+        "term_title": "Market Volatility",
+        "question": "Why does Market Volatility use EWMA rather than a simple moving average?",
         "answer": "EWMA gives more weight to recent data, making it far more responsive to sudden volatility spikes",
         "distractors": [
             "EWMA is required by financial regulators for all volatility calculations",
             "EWMA removes the need to track FTSE data alongside SPY",
             "EWMA always produces a lower reading than a simple average",
         ],
-        "explanation": """<p>The <strong>Turbulence Index</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
+        "explanation": """<p><strong>Market Volatility</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
 <p>It is an <strong>EWMA</strong> (Exponentially Weighted Moving Average) of squared daily returns, so recent days count most. Each older day counts 6% less than the next (a decay factor of 0.94, the JP Morgan RiskMetrics standard). A day from a week ago has about three quarters of today's weight, and a day from a month ago a bit over a quarter. One very large daily move can change the label.</p>
+<p>Market Volatility is not the same as the <strong>Market Regime</strong> (Bull, Chop, High Volatility). That one is a statistical model that sorts S&amp;P 500 days into three groups. Market Volatility only compares the size of recent moves with fixed cut-offs, and it covers the UK too, so the two can disagree.</p>
 <p>Each reading gets one of three labels. The cut-offs are this app's own:</p>""",
     },
     {
