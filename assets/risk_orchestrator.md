@@ -9,12 +9,13 @@ Page routes: `GET /portfolio-heat-index` (Reports hub), plus compact widgets on 
 (the `"all"` scope) and `/accounts/{id}` (that account's own scope). The report page ends
 with a plain-language "How to Read This Page" section explaining, in non-finance terms, the
 three reasons a ticker's Risk Contribution tier can turn Yellow/Red (large share of portfolio
-VaR, high correlation with another holding, proximity to its ATR stop) — added so the tooltips
-on individual columns aren't the only explanation available.
-Engine: `risk/risk_orchestrator_engine.py`
+risk, high correlation with another holding, proximity to its ATR stop), so the tooltips on
+individual columns are not the only explanation available.
+Engine: `risk/risk_orchestrator_engine.py`; the VaR and correlation measures are in
+`risk/current_risk.py`
 Scheduler jobs: `risk_orchestrator_job` (daily Mon-Fri, config `SCHEDULING.RISK_ORCHESTRATOR`),
 `risk_orchestrator_digest_job` (daily Mon-Fri, config `SCHEDULING.RISK_ORCHESTRATOR_DIGEST`, §7)
-DB tables: `portfolio_heat_index`, `ticker_risk_contribution`, `pretrade_check_log` (§6),
+DB tables: `portfolio_heat_index`, `portfolio_heat_index_history`, `ticker_risk_contribution`, `pretrade_check_log` (§6),
 `atr_stop_history` (§7)
 
 The orchestrator has four parts: scoring and dashboard (§1-5), the pre-trade gatekeeper (§6),
@@ -33,55 +34,116 @@ account picker shared with the Portfolio Tearsheet and Monte Carlo Wealth Simula
 ## 2. Formula
 
 For each scope, `compute_portfolio_heat()` calls `risk.xray_engine.assemble_xray_report(scope)` and
-reads three existing values from its `risk_metrics`:
+reads three values from its `risk_metrics`. All are measured in `BASE_CURRENCY` (a price line in
+another currency includes its exchange-rate move; `assets/portfolio_xray.md`, section 3).
 
-- **VaR** — `var_95_1d` (parametric 1-day 95% VaR), expressed as a percentage of that scope's
-  `portfolio_total_value`.
-- **Max pairwise correlation** — `max_pairwise_correlation`, added to `assemble_xray_report()`
-  alongside the pre-existing `avg_pairwise_correlation` (same off-diagonal correlation values
-  already computed for the average, just also taking the max — not a second calculation pass).
-- **Max drawdown** — `max_drawdown` (already computed via `risk.xray_engine.native_max_drawdown()`
-  on the scope's blended return series over the trailing year), taken as an absolute percentage.
+| Input | What it is | Yellow / Red limit (`THRESHOLDS` keys) |
+|---|---|---|
+| **VaR (95%, 1-day, recent volatility)** | `var_95_1d` as a percentage of the scope's `portfolio_total_value` | 2% / 4% (`VAR_PCT_YELLOW`, `VAR_PCT_RED`) |
+| **Risk-Weighted Correlation** | `weighted_correlation`, 0 to 1 | 0.5 / 0.75 (`WEIGHTED_CORR_YELLOW`, `WEIGHTED_CORR_RED`) |
+| **Max drawdown** | `max_drawdown` of today's mix over the last 252 trading days, as an absolute percentage | 10% / 20% (`PORTFOLIO_DRAWDOWN_PCT_YELLOW`, `PORTFOLIO_DRAWDOWN_PCT_RED`) |
 
-Each input is normalized to a 0-100 sub-score via linear interpolation against its own
-configurable Yellow/Red threshold (0-50 below Yellow, 50-100 between Yellow and Red, clamped
-at 100 beyond Red — `risk.risk_orchestrator_engine._sub_score()`). The PHI is the configured-weight
-sum of the three sub-scores (default 40% VaR / 30% correlation / 30% drawdown), clamped 0-100,
-then bucketed into GREEN/YELLOW/RED against configurable PHI thresholds (default 40/75).
+A saved `THRESHOLDS` block is merged over the defaults, so a key it does not hold takes its default.
 
-**Missing inputs.** `_sub_score(None)` is 0, so an input that could not be computed (a single-holding
-scope has no pairwise correlation; a short price history leaves no drawdown or VaR) must not be
-scored: `compute_portfolio_heat()` then stores `phi_score` and `tier` as `NULL`, the tier of each
-missing input as `NULL`, and starts `breakdown_json` with "Score unavailable: ... could not be
-computed". The scan still stores the row, so the page can say which input is missing. A `NULL` tier
-never raises a PHI Critical or Correlation Spike alert and never shows the "Risk Paused" badge; the
-widgets, the report page and the Daily Rollup show "unavailable". The Risk Orchestrator Scan
-notification counts such scopes separately. `_phi_and_tier()` is the one weighted-sum-and-tier
-function, shared with the pre-trade check and its reduced-size search (§6), so a suggested size is tiered on the same 2-dp rounded score as the verdict.
+**Sub-score and score.** Each input becomes a 0-100 sub-score by linear interpolation against its
+limits (0-50 up to Yellow, 50-100 from Yellow to Red, 100 beyond: `_sub_score()`). The PHI is the
+weighted sum of the three (default 40% VaR / 30% correlation / 30% drawdown), clamped to 0-100 and
+coloured GREEN / YELLOW / RED against the PHI limits (`PHI_YELLOW` 40, `PHI_RED` 75).
+
+**Colour of one input.** An input's colour (`var_tier`, `correlation_tier`, `drawdown_tier`) is its
+sub-score against the PHI limits, not its value against its own limits. With the default limits an
+input turns Yellow and Red at these values:
+
+| Input | Yellow from | Red from |
+|---|---|---|
+| VaR | 1.6% | 3% |
+| Risk-Weighted Correlation | 0.40 | 0.625 |
+| Max drawdown | 8% | 15% |
+
+**VaR.** `1.6449 × recent daily volatility` of today's mix. Recent volatility is an exponentially
+weighted average of squared daily returns (each older day counts 0.97 of the next), seeded with the
+first 120 of the last 370 returns (`risk.current_risk.ewma_volatility()`). The measure follows the
+risk the portfolio carries at present and reacts within weeks when markets turn. It is not a crash
+forecast: it can read low shortly before a crash, and it says where bad days begin, not how bad they
+get.
+
+**Risk-Weighted Correlation.** Portfolio variance divided by the square of the weighted sum of the
+standalone volatilities, all from overlapping 5-day returns (up to 504 of them; at least 250 shared).
+1 means everything moves as one; near 0 means the holdings are well spread. 5-day returns are used
+because exchanges that close hours apart make same-day returns look less related than they are.
+
+- **Why not the highest single pair:** it ignores the weights (two tiny positions can set it), and it
+  says nothing about what is inside a fund.
+- **Look-through.** A fund (ETF or mutual fund) counts as the shares inside it: its standalone
+  volatility is the larger of its own and the sector-weighted median 5-day volatility of large US
+  shares (market value of 10 billion USD or more, at least 10 per sector, in the base currency;
+  table `sector_volatility`, refreshed by the Portfolio X-ray Risk Cache job). Without this, one world
+  tracker would read as no diversification at all. Example with round numbers: a tracker that moves
+  15% a year, holding shares that typically move 30%, reads (15 / 30)² = 0.25, while one single share
+  reads 1.
+- **Fallback.** When less than 80% of a fund's sector weights are known, it counts as one holding with
+  its own volatility and is named ("Fund contents unknown"), so the figure can read too high.
+
+**Holdings left out.** A holding with fewer than 120 recent daily returns is left out of VaR, one with
+fewer than 254 out of the correlation (so is one with no return in the last 10 days of the window, no
+stored history or no exchange rate). Each is named in the breakdown and the others are scaled up. When
+under half of the invested weight is measured, the input is unavailable. A UK Treasury Bill carries no
+risk in either figure.
+
+**VaR alone turns the card Red.** A VaR of `VAR_PCT_INDEX_RED` (3% of equity) or more makes the
+index RED whatever the score: at a 40% weight, no rise in VaR alone could otherwise reach the PHI Red
+limit. The score itself is not altered.
+
+**Step-down delay.** `raw_tier` is this scan's own colour; `tier` is the colour shown. A hotter colour
+shows at once. A cooler one shows only after 3 scan days in a row below the colour held, and it is then
+the hottest of those three. A second scan on the same day replaces that day's reading; a day with no
+score does not count. The report page, widgets, "Risk Paused" badge and Daily Rollup use `tier`; the
+PHI Critical alert uses `raw_tier`.
+
+**Method version.** Every row carries `method_version` (`constants.HEAT_INDEX_METHOD_VERSION`). Every
+reader of the latest rows and of the history ignores rows of another version, because their scores are
+not comparable. For `HEAT_INDEX_METHOD_NOTE_DAYS` (30) days after the first scan of the current
+version, when rows of another version exist, `method_change_note()` returns a note that the report
+page, the status route and `get_heat_index` show.
+
+**Missing inputs.** `_sub_score(None)` is 0, so an input that could not be computed (too little shared
+price history, or under half of the weight measured) must not be scored: `compute_portfolio_heat()`
+then stores `phi_score`, `tier` and `raw_tier` as `NULL`, the tier of each missing input as `NULL`,
+and starts `breakdown_json` with "Score unavailable: ... could not be computed". The scan still stores
+the row, so the page can say which input is missing. A `NULL` tier never raises a PHI Critical or
+Correlation Spike alert and never shows the "Risk Paused" badge; the widgets, the report page and the
+Daily Rollup show "unavailable". The Risk Orchestrator Scan notification counts such scopes
+separately. `_phi_and_tier()` is the one weighted-sum-and-tier function, shared with the pre-trade
+check and its reduced-size search (§6), so a suggested size is tiered on the same 2-dp rounded score
+as the verdict.
 
 ## 3. Ticker Risk Contribution
 
 For every ticker held in the `"all"` scope, `compute_ticker_risk_contributions()` derives the
-same three-input, same-formula tier using ticker-level inputs instead of portfolio-level ones:
+same three-input, same-formula tier using ticker-level inputs instead of portfolio-level ones. It has its
+own limits:
 
 - **Marginal VaR contribution** — this ticker's `marginal_risk_contribution` (the Euler/
   marginal risk decomposition `assemble_xray_report()` already computes per holding) as a
-  percentage of the sum of all holdings' marginal contributions.
-- **Max pairwise correlation** — this ticker's own highest correlation with any other current
-  holding (also added to `assemble_xray_report()`'s per-holding payload alongside the scope-
-  wide max above). Only measured pairs count; a holding with no measured pair has a `NULL` max
-  pairwise correlation, so its Risk Contribution score is unavailable.
+  percentage of the sum of all holdings' marginal contributions. It decomposes the X-ray's
+  portfolio volatility (daily returns of the last 252 days), not the recent-volatility VaR, and is
+  scored against `VAR_PCT_YELLOW` / `VAR_PCT_RED`.
+- **Max pairwise correlation** — this ticker's own highest correlation (5-day returns) with any
+  other current holding, scored against `MAX_CORR_YELLOW` / `MAX_CORR_RED` (0.5 / 0.75). Only measured
+  pairs count; a holding with no measured pair has a `NULL` max pairwise correlation, so its Risk
+  Contribution score is unavailable.
 - **Stop distance** — `(current_price - stock_signals.atr_stop_loss) / current_price`, a
   cheap calculation; a smaller (or negative) distance is riskier, so it's inverted before
-  normalizing against the drawdown thresholds.
+  normalizing against `DRAWDOWN_PCT_YELLOW` / `DRAWDOWN_PCT_RED` (5 / 10).
 
 A ticker whose marginal VaR share, correlation or stop distance is missing (no ATR stop, or too
 little history for a correlation) gets `risk_score` and `risk_tier` `NULL`, shown as N/A on the
 Portfolio "Heat Index" column, the Stock Detail row and the report table, for the same reason as
 the scope PHI above.
 
-Both tables (`portfolio_heat_index`, `ticker_risk_contribution`) are latest-snapshot only —
-no history — matching the style of `xray_correlation_matrix`/`market_pulse_cache`.
+Both tables (`portfolio_heat_index`, `ticker_risk_contribution`) are latest-snapshot only, matching
+the style of `xray_correlation_matrix`/`market_pulse_cache`; the scope scores are also kept one row per
+day in `portfolio_heat_index_history` (the step-down delay of §2 reads it).
 `risk.risk_orchestrator_engine.get_ticker_risk_contributions(limit=None)` is the one reader of the
 per-ticker table (highest `risk_score` first, then ticker); `GET /api/risk-orchestrator/status`
 and the MCP Server's `get_heat_index` tool both read through it.
@@ -97,8 +159,9 @@ change only, not a gate on Position Sizing.
 ## 5. Settings
 
 Settings → Position Sizing Defaults / X-Ray Allocation Targets column → "Risk Orchestrator"
-card: enable/schedule time, the three weights (must sum to 100%), and the four threshold
-pairs (PHI, VaR%, Max Correlation, Drawdown%). All default to the values above.
+card: enable/schedule time, the three weights (must sum to 100%), the Heat Index limits (PHI, VaR %,
+VaR % Index Red, Risk-Weighted Correlation, Drawdown %) and, apart from them, the per-ticker Risk Contribution
+limits (Max Corr, Stop %). All default to the values above.
 
 ## 6. Pre-Trade Gatekeeper (Pillar A)
 
@@ -109,34 +172,33 @@ VaR and correlation risk?" — using the exact same thresholds/weights as the pa
 above, not a parallel scoring system. `GET /api/risk-orchestrator/pretrade-check` (see
 `assets/api_reference.md` §30) wraps `risk.risk_orchestrator_engine.evaluate_pretrade_check()`.
 
-**What's simulated vs. reused.** `risk.xray_engine.simulate_scope_with_hypothetical_holding(scope,
-ticker, additional_value)` recomputes only the VaR and max-pairwise-correlation halves of
-`risk_metrics` — it adds a synthetic holding to the scope's weight vector, sources that ticker's
-own return series (preferring the cached `xray_returns_cache` row for an already-held ticker,
-falling back to a live parquet read via `fetch_close_returns_from_parquet()` for one that isn't),
-computes its correlation against every other currently-held ticker (from the cached correlation
-matrix where available, or a fresh pairwise correlation against the cached series otherwise), and
-re-derives the same `Sigma_ij = vol_i * vol_j * rho_ij` / parametric-VaR math `assemble_xray_report()`
-already uses. **Max drawdown is deliberately not re-simulated** — it needs a full historical
-portfolio-return blend, not just a covariance recompute — so `evaluate_pretrade_check()` reuses the
-scope's current (unmodified) `max_drawdown` for that sub-score.
+**What's simulated vs. reused.** `risk.risk_orchestrator_engine._PreTradeScope` builds one return
+matrix of the scope's holdings with the candidate joined to it (`risk.xray_engine.scope_risk_inputs()`:
+the `xray_returns_cache` rows converted to the base currency; a candidate with no row is read from its
+price file). VaR and Risk-Weighted Correlation before the addition, after it and for every size the
+search tries are measured on the same days with the same holdings; only the weights differ. A candidate
+whose stored type is not a share is treated as a fund and looked through. **Max drawdown is not
+re-simulated** (it needs a full historical portfolio-return blend), so the scope's current
+`max_drawdown` is used for that sub-score. The colours are those of the figures themselves, without the
+step-down delay of §2, and the VaR Index Red limit applies. A candidate with too little history gets no
+verdict.
 
 **Verdict.** The three sub-scores (recomputed VaR/correlation + reused drawdown) feed the same
 `_sub_score()`/`_tier_for()` normalization as PHI, producing an `approve` / `warn` / `reject`
-verdict from the resulting GREEN/YELLOW/RED tier, plus `breached_constraint` naming the worst RED
-sub-metric (falling back to the worst YELLOW one if nothing is RED) and `red_constraints` listing every RED input. **Already Red.** `phi_score_before`/`tier_before` give the scope's Heat Index before the addition, recomputed the same way as the score after the addition (`simulate_scope_with_hypothetical_holding()` at zero size, so both cover the same holdings; it can differ slightly from the stored Heat Index), with the same drawdown and thresholds, `null` when an input is missing. When the tier before is RED and the addition lowers the score (any decrease at 2 decimals) while it stays RED, the verdict is `warn` rather than `reject`, so a trade that reduces risk is not rejected for leaving the account Red; a RED result that does not lower the score, or that starts below RED, is `reject`. On `warn`/`reject`, a binary
+verdict from the resulting GREEN/YELLOW/RED tier, plus `breached_constraint` naming the first RED
+sub-metric in the order VaR, Correlation, Drawdown (the first YELLOW one if nothing is RED) and `red_constraints` listing every RED input. **Already Red.** `phi_score_before`/`tier_before` give the scope's Heat Index before the addition, recomputed the same way as the score after the addition (the same matrix at zero size, so both cover the same holdings and days; it can differ from the stored Heat Index), with the same drawdown and thresholds, `null` when an input is missing. When the tier before is RED and the addition lowers the score (any decrease at 2 decimals) while it stays RED, the verdict is `warn` rather than `reject`, so a trade that reduces risk is not rejected for leaving the account Red; when VaR is at or above the Index Red limit after the addition, VaR must also not rise. A RED result that does not meet this, or that starts below RED, is `reject`. On `warn`/`reject`, a binary
 search (`risk.risk_orchestrator_engine._suggest_reduced_value()`, ≤6 iterations) finds the largest
 smaller `value` that resolves to a better tier, returned as `suggested_reduced_value` — `null` when
 no smaller size helps (e.g. the breach is driven by `Drawdown`, which doesn't move with this
 position's size). **No verdict from missing inputs.** `_sub_score(None)` is 0, so a VaR, correlation or drawdown input that could not be computed would read as zero risk and give `approve`. In that case `evaluate_pretrade_check()` returns `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` as `null`, the tier of each missing input as `null`, and `unavailable_inputs` naming the missing ones (`data_warnings` still says why). The route passes this on and logs the row with verdict `unavailable`; the Stock Detail panel shows "No verdict" with the missing inputs as its reason; the MCP tool reads the same fields. Like the PHI Red badge, the verdict is **advisory only**: this app has no trade
 execution to actually block a purchase.
 
-**Second caller.** The MCP Server's `pretrade_check` tool calls `evaluate_pretrade_check(..., read_only=True)` directly and never logs: the log write lives in the route, not the engine. `read_only` reaches `simulate_scope_with_hypothetical_holding()` and stops the price-history loader from fetching or queueing a refresh for a ticker with no parquet on disk (it then gets the no-usable-history warning); the route keeps the default `read_only=False`. The result also carries `risk_cache_date`, the date of the X-ray risk cache the baseline report read.
+**Second caller.** The MCP Server's `pretrade_check` tool calls `evaluate_pretrade_check(..., read_only=True)` directly and never logs: the log write lives in the route, not the engine. `read_only` stops the price-history loader from fetching or queueing a refresh for a ticker with no parquet on disk (it is then named as having no stored return history); the route keeps the default `read_only=False`. The result also carries `risk_cache_date`, the date of the X-ray risk cache the baseline report read.
 
-**Correlation of a candidate.** `risk.xray_engine.candidate_correlations(scope, tickers)` gives each ticker's correlation with the scope's weighted portfolio return series and with its most correlated holding, from the same cached series, trailing year and local-currency returns as the Heat Index, for the MCP Server's `find_candidates`. All candidates are correlated in one vectorised pass (`overlap_correlation_matrix()`). A pair needs at least 30 shared days; fewer, or no price history, gives `null`, never a neutral `0.0`. It reads stored price files only and does not simulate VaR or the verdict.
+**Correlation of a candidate.** `risk.xray_engine.candidate_correlations(scope, tickers)` serves the MCP Server's `find_candidates`. From overlapping 5-day returns in the base currency it gives each ticker's correlation with the scope's weighted portfolio (`corr_to_portfolio`), with its most correlated holding (`max_holding_corr`) and its sensitivity to the portfolio (`risk_vs_portfolio`: under 1, a small purchase paid with new money lowers the portfolio's volatility). All candidates are correlated in one vectorised pass (`overlap_correlation_matrix()`). A pair needs at least 250 shared 5-day returns; fewer, no price history or no exchange rate gives `null`, never a neutral `0.0`. It reads stored price files only and does not simulate VaR or the verdict.
 
 **Audit trail.** Every check call from the route is logged to `pretrade_check_log` (ticker, scope, proposed
-value, verdict, breached constraint, PHI score, VaR%, max correlation, suggested reduced value,
+value, verdict, breached constraint, PHI score, VaR%, Risk-Weighted Correlation, suggested reduced value,
 timestamp; verdict `unavailable` when no verdict could be computed) — append-only, since the same ticker can be checked many times a day as the user
 adjusts size on the panel, unlike the snapshot-only `portfolio_heat_index`/`ticker_risk_contribution`
 tables above.
@@ -180,9 +242,11 @@ worsened/recovered/cooldown model (AGENTS.md rule 19) — **not** the daily gate
 the presence ledger HoldingLimit uses, since PHI/correlation/stop-distance are all computed severity
 scores that can worsen or recover, not fixed user-set thresholds:
 
-1. **PHI Critical** (`risk_orchestrator_phi_critical`) — a scope's PHI tier reaches RED.
-2. **Correlation Spike** (`risk_orchestrator_correlation_spike`) — a scope's max pairwise
-   correlation tier reaches RED.
+1. **PHI Critical** (`risk_orchestrator_phi_critical`) — a scope's `raw_tier` is RED (by score, or by
+   VaR at the Index Red limit), without waiting for the step-down delay.
+2. **Correlation Spike** (`risk_orchestrator_correlation_spike`) — a scope's Risk-Weighted Correlation
+   tier reaches RED. It stays silent while a held fund's contents are unknown, because that alone can
+   push the figure up.
 3. **Stop Breach** (`risk_orchestrator_stop_breach`) — a held ticker's live price falls to or
    through its `stock_signals.atr_stop_loss`.
 
@@ -197,8 +261,9 @@ as `_check_holding_limits()`, for held tickers only (not Watchlist-only target r
 `AtrStopBreach` mirrors Crash (falling further below the stop is worsening; rising back above it
 is recovery — `current_price` here is a real price). `PhiCritical`/`CorrelationSpike` mirror
 Moonshot (rising further is worsening; falling back is recovery — `current_price` here carries the
-PHI score / max-correlation value, not a price, the same substitution TrapMonitor already uses
-for `ema_distance`).
+PHI score / Risk-Weighted Correlation, not a price, the same substitution TrapMonitor uses for
+`ema_distance`). The gate key includes the method version, so a value fired under another method is not
+compared with.
 
 **Settings.** One shared cooldown block, `NOTIFICATIONS.RISK_ORCHESTRATOR_ALERTS` (enable,
 cooldown minutes, retrigger %, rearm %), covers all three conditions — split into per-condition

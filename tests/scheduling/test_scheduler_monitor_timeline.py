@@ -331,7 +331,7 @@ class TestDataFlowLayout:
         assert all(XRAY not in (o["before"], o["after"]) for o in tl["ordering"])
 
     def test_timeline_puts_hub_first_feeder_after_its_consumers_and_unlinked_job_last(self, monkeypatch):
-        feeder, lone = "macro_data_job", "mcp_pairing_window_check_job"
+        feeder, lone = "forensic_quarterly_fetch_job", "mcp_pairing_window_check_job"
         _set_jobs(monkeypatch, _daily(feeder, 6), _daily(lone, 5), _daily(QUANT, 22), _daily(XRAY, 23), _daily(ORCH, 23, 10))
         tl = _timeline()
         seq = {j["id"]: j["sequence"] for j in tl["jobs"]}

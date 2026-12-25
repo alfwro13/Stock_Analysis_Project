@@ -282,6 +282,11 @@ class RiskOrchestratorThresholdsConfig(FiniteModel):
     PHI_RED: Optional[float] = None
     VAR_PCT_YELLOW: Optional[float] = None
     VAR_PCT_RED: Optional[float] = None
+    VAR_PCT_INDEX_RED: Optional[float] = None
+    WEIGHTED_CORR_YELLOW: Optional[float] = None
+    WEIGHTED_CORR_RED: Optional[float] = None
+    PORTFOLIO_DRAWDOWN_PCT_YELLOW: Optional[float] = None
+    PORTFOLIO_DRAWDOWN_PCT_RED: Optional[float] = None
     MAX_CORR_YELLOW: Optional[float] = None
     MAX_CORR_RED: Optional[float] = None
     DRAWDOWN_PCT_YELLOW: Optional[float] = None

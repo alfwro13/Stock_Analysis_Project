@@ -17,6 +17,7 @@ from utils import clean_display_text, normalize_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
 from ..envelope import FRACTION_PLACES, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope, rounded, split_units
+from ..freshness import pending
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
 from ..server import READ_ONLY, can_ask_form, server
 from .get_heat_index import heat_summary
@@ -52,12 +53,12 @@ def _ask_buy_inputs(side: str, amount: Optional[float], account: Optional[str], 
 
 _UNITS = {
     "amount/proposed_value": "BASE_CURRENCY (base_currency): value of the position to add",
-    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), same thresholds and weights as the Heat Index; when already Red, an addition that lowers the score is warn and one that does not is reject; advisory only (no trades are executed); null when an input could not be computed",
+    "verdict": "approve, warn or reject from the Portfolio Heat Index tier after the addition (Green, Yellow, Red), same limits and weights as the Heat Index, without its step-down delay; when already Red, an addition that lowers the score (and, where VaR alone forces Red, does not raise VaR) is warn, any other is reject; advisory only (no trades are executed); null when an input could not be computed",
     "phi_score": "0-100 Portfolio Heat Index after the addition (higher is hotter)",
     "phi_score_before / tier_before": "the account's Heat Index and tier before the addition, recomputed the same way over the same holdings (can differ slightly from get_heat_index); null when an input is missing",
     "red_constraints": "every input (VaR, Correlation, Drawdown) Red after the addition; breached_constraint names the first",
-    "var.pct_of_equity": "percent: 1-day 95% VaR as a share of equity after the addition",
-    "max_correlation.value": "-1 to 1: highest pairwise correlation between two holdings after the addition",
+    "var.pct_of_equity": "percent: 1-day 95% VaR from recent volatility as a share of equity after the addition",
+    "weighted_correlation.value": "0 to 1 as in get_heat_index, after the addition",
     "max_drawdown.pct": "percent, absolute value of the account's current worst peak-to-trough fall; not re-simulated for the addition",
     "hypothetical_weight": "fraction of the new portfolio total (0.05 = 5%)",
     "new_portfolio_total_value": "BASE_CURRENCY: account value plus the addition",
@@ -101,14 +102,14 @@ def _sell_context(ticker: str, scope: str) -> dict[str, Any]:
     row = get_portfolio_heat_row(scope)
     heat = None
     missing: list[str] = []
-    if row is None:
+    if row is None and not pending("heat_index_method"):
         missing.append("Portfolio Heat Index has not been computed for this account (the Risk Orchestrator Scan has not run, or has no scan for it)")
-    else:
+    elif row is not None:
         heat, missing = heat_summary(row)
     as_of = None if row is None else parse_utc_epoch(row["last_updated"]) or None
     return envelope(
         {"side": "sell", "ticker": ticker, "account": scope, "verdict": None, "note": _SELL_NOTE, "heat_index": heat},
-        as_of=as_of, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        as_of=as_of, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("heat_index_method",),
     )
 
 
@@ -135,7 +136,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "breached_constraint": check["breached_constraint"],
             "red_constraints": check["red_constraints"],
             "var": {"pct_of_equity": check["var_pct_of_equity"], "tier": check["var_tier"]},
-            "max_correlation": {"value": check["max_correlation"], "tier": check["correlation_tier"]},
+            "weighted_correlation": {"value": check["weighted_correlation"], "tier": check["correlation_tier"]},
             "max_drawdown": {"pct": check["drawdown_pct"], "tier": check["drawdown_tier"]},
             "hypothetical_weight": check["hypothetical_weight"],
             "new_portfolio_total_value": check["new_portfolio_total_value"],
@@ -144,7 +145,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "reverse_dcf": reverse_dcf, "reverse_dcf_note": reverse_dcf_note,
         },
         as_of=date_epoch(check["risk_cache_date"]), units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("base_currency_risk",),
     )
 
 

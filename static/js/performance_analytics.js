@@ -58,11 +58,16 @@ var METRIC_GROUPS = [
     },
 ];
 
-function _fmt_gbp(value) {
+function _baseSymbol() {
+    var cur = document.getElementById("pt-content").dataset.baseCurrency;
+    return ({ GBP: "£", USD: "$", EUR: "€" })[cur] || (cur + " ");
+}
+
+function _fmt_base(value) {
     if (value === null || value === undefined) return "—";
-    if (value >= 1e6) return "£" + (value / 1e6).toFixed(2) + "M";
-    if (value >= 1e3) return "£" + (value / 1e3).toFixed(1) + "K";
-    return "£" + Math.round(value).toLocaleString();
+    if (value >= 1e6) return _baseSymbol() + (value / 1e6).toFixed(2) + "M";
+    if (value >= 1e3) return _baseSymbol() + (value / 1e3).toFixed(1) + "K";
+    return _baseSymbol() + Math.round(value).toLocaleString();
 }
 
 function _num(v, dec) {
@@ -277,7 +282,7 @@ function _renderHistogramChart(hist) {
         ],
         annotations: [
             { x: meanPct, y: 1, yref: "paper", yanchor: "bottom", text: "Mean", showarrow: false, font: { color: "#00ffcc", size: 10 } },
-            { x: varPct, y: 1, yref: "paper", yanchor: "bottom", text: "VaR 95%", showarrow: false, font: { color: "#ef553b", size: 10 } },
+            { x: varPct, y: 1, yref: "paper", yanchor: "bottom", text: "Historical VaR 95%", showarrow: false, font: { color: "#ef553b", size: 10 } },
         ],
     };
     Plotly.react(el, traces, layout, { responsive: true, displaylogo: false });
@@ -353,7 +358,7 @@ function loadAccounts() {
                 btn.className = "mc-account-tile";
                 btn.innerHTML =
                     '<div class="mc-account-tile-name">' + escapeHtml(tile.name) + "</div>"
-                    + '<div class="mc-account-tile-value">' + _fmt_gbp(tile.value) + "</div>";
+                    + '<div class="mc-account-tile-value">' + _fmt_base(tile.value) + "</div>";
                 btn.addEventListener("click", function () { _setActiveTile(btn, tile.id); });
                 if (tile.isTotal) {
                     btn.classList.add("mc-account-tile--active");

@@ -31,21 +31,22 @@ The report is split into four visual rows.
 
 ### Row 1 — Headline Risk Cards
 
-Seven scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
+Eight scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
 
 | Card | What it measures | Colour thresholds |
 |---|---|---|
-| **Portfolio Beta** | How much the portfolio moves relative to the market. 1.4 = portfolio tends to drop ~14% when the market drops 10%. | Amber > 1.1 · Red > 1.5 |
-| **Ann. Volatility** | Annualised standard deviation of daily returns — typical magnitude of annual price swings. | — |
-| **Max Drawdown** | Worst peak-to-trough decline of today's mix of holdings over the past year. Also the drawdown input of the Portfolio Heat Index. | Amber < −15% · Red < −25% |
-| **VaR 95% (1-day)** | Parametric Value at Risk: on a bad day (worst 5% of days), you could lose approximately this amount. | — |
+| **Portfolio Beta** | How much the portfolio moves relative to the market. 1.4 = portfolio tends to drop ~14% when the market drops 10%. Measured from 5-day returns in the base currency over up to 2 years. | Amber > 1.1 · Red > 1.5 |
+| **Ann. Volatility** | Annualised standard deviation of daily returns over the last 252 trading days — typical magnitude of annual price swings. | — |
+| **Max Drawdown** | Worst peak-to-trough decline of today's mix of holdings over the last 252 trading days, in the base currency. Also the drawdown input of the Portfolio Heat Index. | Amber < −15% · Red < −25% |
+| **VaR (95%, 1-day, recent volatility)** | The loss to expect on about one trading day in twenty, or worse, judged from recent volatility. It follows today's risk and is not a crash forecast. Also the VaR input of the Portfolio Heat Index. | — |
 | **HHI Score** | Herfindahl-Hirschman Index — portfolio concentration score from 0 to 1. Below 0.15 = well diversified; above 0.25 = concentrated. | Amber > 0.15 · Red > 0.25 |
 | **Top-5 Weight** | Percentage of the portfolio held in the five largest positions. | Amber > 35% · Red > 50% |
-| **Avg Correlation** | Average measured pairwise correlation of daily returns between the holdings. | Amber > 0.5 · Red > 0.7 |
+| **Risk-Weighted Correlation** | How far the holdings move as one, weighted by size and volatility and looking inside funds: 1 = no diversification, near 0 = well spread. Also the correlation input of the Portfolio Heat Index (`assets/risk_orchestrator.md`, section 2). | — |
+| **Avg Correlation** | Average measured pairwise correlation of 5-day returns between the holdings. | Amber > 0.5 · Red > 0.7 |
 
 ### Return and Risk Cards
 
-A further set of cards appears when at least 30 days of returns are shared by the holdings: Historical VaR, CVaR, Annual Return, Sharpe Ratio, Return / Worst Fall, skewness and excess kurtosis among them. Annual Return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share (about two years), show the day count, and read `N/A` below 252 days, with a warning naming the ticker with the shortest history. The Sharpe Ratio card shows its 95% range beside the figure: a range that includes 0 means the record is too short to tell the result from luck. No X-Ray Allocation Target is set on the Sharpe Ratio, for the same reason.
+A further set of cards appears when at least 30 days of returns are shared by the holdings: Historical VaR (95%, last 252 days), CVaR, Annual Return, Sharpe Ratio, Return / Worst Fall, skewness and excess kurtosis among them. Annual Return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share (about two years), show the day count, and read `N/A` below 252 days, with a warning naming the ticker with the shortest history. The Sharpe Ratio card shows its 95% range beside the figure: a range that includes 0 means the record is too short to tell the result from luck. No X-Ray Allocation Target is set on the Sharpe Ratio, for the same reason.
 
 ### Row 2 — Allocation Overview (Donut Charts)
 
@@ -103,17 +104,22 @@ Every time the X-ray loads or the account dropdown changes, a fresh API call is 
 
 ### Tier C — yfinance + SQLite Cache (pre-computed nightly)
 
-The expensive calculations — beta, annualised volatility, and the pairwise correlation used for portfolio vol and the diversification score — are pre-computed by an APScheduler background job and stored in SQLite. **Page load never triggers a yfinance call.**
+The expensive calculations — beta, annualised volatility and the correlation matrices — are pre-computed by an APScheduler background job and stored in SQLite. **Page load never triggers a yfinance call.**
 
 | SQLite Table | Contents |
 |---|---|
-| `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility |
-| `xray_correlation_matrix` | Full N×N raw pairwise correlation matrix as a JSON blob; pairs with fewer than 30 shared trading days are `null` |
-| `xray_returns_cache` | Per-ticker daily returns over all stored history (about two years) |
+| `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility, in the base currency |
+| `xray_correlation_matrix` | Two N×N pairwise correlation matrices as JSON blobs, in the base currency: `matrix_json` from overlapping 5-day returns (up to 504; `null` under 250 shared) and `daily_matrix_json` from the daily returns of the last 252 days (`null` under 30 shared) |
+| `xray_returns_cache` | Per-ticker daily returns over all stored history (about two years), in each ticker's own currency |
+| `sector_volatility` | Median 5-day volatility of large US shares per sector, in the base currency, behind the look-through of the Risk-Weighted Correlation |
 | `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`; the optional Portfolio/Watchlist Dividend Yield (Ghostfolio) column reads it only when `GHOSTFOLIO_ENABLED` is on) |
 
-**Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. The portfolio is GBP-denominated and globally diversified, making a global equity benchmark more appropriate than a US-only index.  
-**Lookback windows:** beta, volatility, correlation, every VaR and CVaR figure, tracking error, skewness, excess kurtosis and Max Drawdown use the trailing 252 trading days (1 year); the figures built from the portfolio return series take each holding's last 252 returns and keep the days all of them share. Compound annual return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share.
+**Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. A global equity benchmark suits a globally diversified portfolio better than a US-only index.  
+**Lookback windows:** beta and the displayed pairwise correlations use overlapping 5-day returns (up to 504, at least 250); portfolio volatility, marginal risk contribution, historical VaR, CVaR, tracking error, skewness, excess kurtosis and Max Drawdown use the last 252 trading days; VaR uses recent volatility over the last 370 daily returns. The figures built from the portfolio return series take each holding's last 252 returns and keep the days all of them share. Compound annual return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share.
+
+### Base currency
+
+Every risk figure is measured in `BASE_CURRENCY`. A return in another currency is compounded with the dated FX move of the **currency of its price line**, never of what a fund holds: a GBP line of a US fund already contains the USD/GBP move. A ticker whose currency is unknown (it is read from `stock_signals.currency`) or has no stored FX history is left out and named in `data_warnings`. Cached rows of `xray_risk_cache` and `xray_correlation_matrix` carry `base_currency`; a row in another currency, or without one, counts as missing until the job writes it again.
 
 ---
 
@@ -121,18 +127,22 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 
 | Metric | Formula |
 |---|---|
-| **Beta (per asset)** | `Cov(r_asset, r_benchmark) / Var(r_benchmark)` |
+| **Beta (per asset)** | `Cov(r_asset, r_benchmark) / Var(r_benchmark)` on overlapping 5-day returns (at least 250 shared) |
 | **Portfolio Beta** | `Σ wᵢ · βᵢ / Σ wᵢ` over the de-cashed holdings with a known beta; a UK Treasury Bill has beta 0 |
 | **Ann. Volatility (per asset)** | `std(daily returns) × √252` |
 | **Portfolio Volatility** | `√(wᵀ · Σ · w)` where `Σᵢⱼ = σᵢ · σⱼ · ρᵢⱼ` (daily), then annualised × √252 |
-| **VaR 95% 1-day (parametric)** | `portfolio_daily_vol × 1.6449 × portfolio_value` |
-| **Portfolio return series** | `Σ wᵢ · rᵢ` with today's weights. A UK Treasury Bill is a zero return at its own weight; a holding with no cached returns is left out and the others are scaled up |
+| **VaR (95%, 1-day, recent volatility)** | `σ_recent × 1.6449 × portfolio_value`, where `σ_recent²` is an exponentially weighted average (factor 0.97) of the squared daily returns of today's mix over the last 370 days, seeded with the first 120. Holdings with under 120 returns are left out, named, and the rest scaled up; under half of the weight measured gives no figure |
+| **Risk-Weighted Correlation** | `wᵀ · C₅ · w / (Σ wᵢ · sᵢ)²`, with `C₅` the covariance of 5-day returns and `sᵢ` each holding's standalone volatility (a fund: that of the shares inside it) |
+| **Historical VaR (95%, last 252 days)** | the 5th percentile of the portfolio return series over the last 252 days, every day counted equally |
+| **Portfolio return series** | `Σ wᵢ · rᵢ` with today's weights, in the base currency. A UK Treasury Bill earns the short rate at its own weight; a holding with no cached returns or no FX rate is left out and the others are scaled up |
 | **Max Drawdown** | `min over t of (valueₜ / running_max(value) − 1)` over the trailing year of the portfolio return series, with the value before the first return counting as a peak |
 | **Compound Annual Return** | `Π(1 + r)^(252 / days) − 1` over all shared days |
-| **Sharpe Ratio** | `mean(x) / std(x) × √252`, where `x = r − RISK_FREE_RATE / 252` (arithmetic mean) |
+| **Sharpe Ratio** | `mean(x) / std(x) × √252`, where `x = r − rf_day / 252` (arithmetic mean) and `rf_day` is that day's short rate (see below) |
 | **Sharpe 95% range** | `S ± 1.96 × √(252 / days × (1 + S² / 504))` (Lo, 2002) |
 | **Return / Worst Fall** | `Compound Annual Return / abs(Max Drawdown)`, both over all shared days. The Calmar ratio is the same sum over 36 months |
 | **HHI** | `Σ wᵢ²` |
+
+**Short rate.** `helpers.short_rate_helpers.short_rates_on()` gives each date the stored Bank Rate (GBP) or Fed funds rate (USD) from `macro_indicators`, the last one up to 45 days old. A date without one, and every date in another base currency, takes the configured `RISK_FREE_RATE`, and a data warning says for how many days it is assumed.
 
 ---
 
@@ -145,13 +155,14 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 The job:
 1. Reads all held tickers (`accounts.accounts_engine.get_combined_holdings()`), leaving out those excluded from Yahoo fetches.
 2. Reads all stored daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
-3. Writes each ticker's returns to `xray_returns_cache`, and computes beta and annualised volatility over the trailing year into `xray_risk_cache`. In the same transaction it deletes the `xray_returns_cache` rows of tickers it did not write in this run (e.g. sold tickers); readers also count a row whose `last_updated` is not the newest in the table as not cached. The benchmark is exempt from both.
-4. Computes the raw pairwise correlation matrix (`null` for pairs with fewer than 30 shared trading days) and writes it to `xray_correlation_matrix`. Average and max pairwise correlation, scope-wide and per holding, use measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. VaR and portfolio volatility need a full matrix, so unmeasured pairs count as 0 there, with that warning.
-5. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
+3. Writes each ticker's returns, in its own currency, to `xray_returns_cache`, and computes beta and annualised volatility from the converted returns into `xray_risk_cache`. In the same transaction it deletes the `xray_returns_cache` rows of tickers it did not write in this run (e.g. sold tickers); readers also count a row whose `last_updated` is not the newest in the table as not cached. The benchmark is exempt from both.
+4. Computes the two raw pairwise correlation matrices and writes them to `xray_correlation_matrix`. The 5-day matrix gives the average and highest pairwise correlation, scope-wide and per holding, from measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. The daily matrix gives portfolio volatility, marginal risk contribution and the Monte Carlo correlations, where an unmeasured pair counts as 0.
+5. Stores the sector volatilities of large US shares in `sector_volatility` (`risk.current_risk.refresh_sector_volatilities()`). A failure here is logged and does not fail the job.
+6. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 
 **First-run / immediate population:** Go to **Settings → 🤖 Background Automation Schedulers → 🔮 Portfolio X-ray Risk Cache** and click **▶️ Run Now**. This queues the job immediately. The job may take 30–60 seconds depending on portfolio size and Yahoo Finance response times. Check System Notifications for the completion message.
 
-If the cache has not yet run, the X-ray still loads — the allocation charts and concentration bar are driven entirely by live Ghostfolio data. The headline risk cards will show `N/A` for beta, volatility, VaR, and the diversification score, and a yellow warning banner will explain why.
+If the cache has not yet run, the X-ray still loads — the allocation charts and concentration bar are driven entirely by live Ghostfolio data. The headline risk cards will show `N/A` for beta, volatility, VaR, the Risk-Weighted Correlation and the diversification score, and a yellow warning banner will explain why.
 
 ---
 
@@ -160,7 +171,8 @@ If the cache has not yet run, the X-ray still loads — the allocation charts an
 | File | Role |
 |---|---|
 | `risk/xray_engine.py` | All backend logic: `GhostfolioXRayClient`, `XRayRiskComputer`, `assemble_xray_report()`, centralised `XRAY_TOOLTIPS` glossary |
-| `db/schema.py` | Schema for the four X-ray cache tables (`xray_risk_cache`, `xray_correlation_matrix`, `xray_returns_cache`, `xray_dividend_cache`) (re-exported from `db/database.py`) |
+| `db/schema.py` | Schema for the X-ray cache tables (`xray_risk_cache`, `xray_correlation_matrix`, `xray_returns_cache`, `xray_dividend_cache`) and `sector_volatility` (re-exported from `db/database.py`) |
+| `risk/current_risk.py` | Recent-volatility VaR, Risk-Weighted Correlation and the sector volatilities |
 | `scheduling/scheduler_jobs.py` | `run_xray_risk_cache_job()` wrapper |
 | `scheduling/scheduler_engine.py` | Always-on CronTrigger registration in `reload_scheduler()` |
 | `api/routes.py` | `GET /api/xray?account_id=` (report) · `POST /api/xray/trigger` (manual trigger) |

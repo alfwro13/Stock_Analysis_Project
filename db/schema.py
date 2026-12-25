@@ -328,6 +328,10 @@ _PORTFOLIO_HEAT_INDEX_DDL = """
         drawdown_pct REAL,
         drawdown_tier TEXT,
         breakdown_json TEXT,
+        weighted_correlation REAL,
+        raw_tier TEXT,
+        fund_contents_unknown TEXT,
+        method_version INTEGER,
         last_updated TEXT NOT NULL
     )
 """
@@ -885,6 +889,7 @@ def init_db() -> None:
                 last_updated TEXT NOT NULL,
                 beta REAL,
                 annualized_vol REAL,
+                base_currency TEXT,
                 PRIMARY KEY (ticker, benchmark)
             )
         ''')
@@ -896,7 +901,20 @@ def init_db() -> None:
                 benchmark TEXT PRIMARY KEY,
                 last_updated TEXT NOT NULL,
                 tickers_json TEXT NOT NULL,
-                matrix_json TEXT NOT NULL
+                matrix_json TEXT NOT NULL,
+                daily_matrix_json TEXT,
+                base_currency TEXT
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS sector_volatility (
+                sector TEXT NOT NULL,
+                base_currency TEXT NOT NULL,
+                multi_day_vol REAL NOT NULL,
+                shares INTEGER NOT NULL,
+                last_updated TEXT NOT NULL,
+                PRIMARY KEY (sector, base_currency)
             )
         ''')
 
@@ -924,7 +942,8 @@ def init_db() -> None:
                 var_pct_of_equity REAL,
                 max_correlation REAL,
                 suggested_reduced_value REAL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                weighted_correlation REAL
             )
         ''')
 
@@ -1765,6 +1784,9 @@ def init_db() -> None:
                 drawdown_pct      REAL,
                 drawdown_tier     TEXT,
                 recorded_at       TEXT NOT NULL,
+                weighted_correlation REAL,
+                raw_tier          TEXT,
+                method_version    INTEGER,
                 PRIMARY KEY (scope, snapshot_date)
             )
         ''')
@@ -2621,6 +2643,22 @@ def migrate_db(conn, cursor) -> None:
                 cursor.execute(f"ALTER TABLE profile_empty_strikes ADD COLUMN {strike_col} {strike_type}")
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on profile_empty_strikes.%s: %s", strike_col, e)
+
+    for risk_table, risk_columns in (
+        ("xray_risk_cache", {"base_currency": "TEXT"}), ("xray_correlation_matrix", {"daily_matrix_json": "TEXT", "base_currency": "TEXT"}),
+        ("portfolio_heat_index", {"weighted_correlation": "REAL", "raw_tier": "TEXT", "fund_contents_unknown": "TEXT", "method_version": "INTEGER"}),
+        ("portfolio_heat_index_history", {"weighted_correlation": "REAL", "raw_tier": "TEXT", "method_version": "INTEGER"}),
+        ("pretrade_check_log", {"weighted_correlation": "REAL"}),
+    ):
+        cursor.execute(f"PRAGMA table_info({risk_table})")
+        existing_risk_columns = {info['name'] for info in cursor.fetchall()}
+        for risk_column, column_type in risk_columns.items():
+            if risk_column not in existing_risk_columns:
+                try:
+                    logger.info("[MIGRATION] Adding column: %s to %s...", risk_column, risk_table)
+                    cursor.execute(f"ALTER TABLE {risk_table} ADD COLUMN {risk_column} {column_type}")
+                except Exception as e:
+                    logger.error("[MIGRATION ERROR] Failed on %s.%s: %s", risk_table, risk_column, e)
 
     cursor.execute("PRAGMA table_info(data_source_symbols)")
     if "redirected_at" not in {info['name'] for info in cursor.fetchall()}:
@@ -3950,7 +3988,7 @@ def migrate_db(conn, cursor) -> None:
     # and clear scores an earlier scan computed from a missing input (it counted that input as zero risk).
     for table, ddl, score_col, tier_col, input_cols in (
         ("portfolio_heat_index", _PORTFOLIO_HEAT_INDEX_DDL, "phi_score", "tier",
-         ("var_pct_of_equity", "max_correlation", "drawdown_pct")),
+         ("var_pct_of_equity", "weighted_correlation", "drawdown_pct")),
         ("ticker_risk_contribution", _TICKER_RISK_CONTRIBUTION_DDL, "risk_score", "risk_tier",
          ("marginal_var_contribution_pct", "max_pairwise_correlation", "stop_distance_pct")),
     ):
@@ -3970,7 +4008,7 @@ def migrate_db(conn, cursor) -> None:
                 logger.info("[MIGRATION] Cleared %d %s score(s) computed with an input missing.", cursor.rowcount, table)
             if table == "portfolio_heat_index":
                 for value_col, sub_tier_col in (
-                    ("var_pct_of_equity", "var_tier"), ("max_correlation", "correlation_tier"), ("drawdown_pct", "drawdown_tier"),
+                    ("var_pct_of_equity", "var_tier"), ("weighted_correlation", "correlation_tier"), ("drawdown_pct", "drawdown_tier"),
                 ):
                     cursor.execute(f"UPDATE {table} SET {sub_tier_col} = NULL WHERE {value_col} IS NULL AND {sub_tier_col} IS NOT NULL")
             conn.commit()

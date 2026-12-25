@@ -422,7 +422,9 @@ DEFAULT_CONFIG = {
             "WEIGHTS": {"VAR": 0.4, "CORRELATION": 0.3, "DRAWDOWN": 0.3},
             "THRESHOLDS": {
                 "PHI_YELLOW": 40, "PHI_RED": 75,
-                "VAR_PCT_YELLOW": 2.0, "VAR_PCT_RED": 4.0,
+                "VAR_PCT_YELLOW": 2.0, "VAR_PCT_RED": 4.0, "VAR_PCT_INDEX_RED": 3.0,
+                "WEIGHTED_CORR_YELLOW": 0.5, "WEIGHTED_CORR_RED": 0.75,
+                "PORTFOLIO_DRAWDOWN_PCT_YELLOW": 10.0, "PORTFOLIO_DRAWDOWN_PCT_RED": 20.0,
                 "MAX_CORR_YELLOW": 0.5, "MAX_CORR_RED": 0.75,
                 "DRAWDOWN_PCT_YELLOW": 5.0, "DRAWDOWN_PCT_RED": 10.0
             }

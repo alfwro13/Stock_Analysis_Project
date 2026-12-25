@@ -389,7 +389,7 @@ def stamp_scores_from_history(cursor, ticker: str, from_date: str) -> None:
 def log_pretrade_check(
     ticker: str, scope: str, proposed_value: float, verdict: str,
     breached_constraint: Optional[str], phi_score: Optional[float],
-    var_pct_of_equity: Optional[float], max_correlation: Optional[float],
+    var_pct_of_equity: Optional[float], weighted_correlation: Optional[float],
     suggested_reduced_value: Optional[float],
 ) -> None:
     conn = None
@@ -398,11 +398,11 @@ def log_pretrade_check(
         conn.execute(
             """INSERT INTO pretrade_check_log
                (ticker, scope, proposed_value, verdict, breached_constraint, phi_score,
-                var_pct_of_equity, max_correlation, suggested_reduced_value, created_at)
+                var_pct_of_equity, weighted_correlation, suggested_reduced_value, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 ticker, scope, proposed_value, verdict, breached_constraint, phi_score,
-                var_pct_of_equity, max_correlation, suggested_reduced_value,
+                var_pct_of_equity, weighted_correlation, suggested_reduced_value,
                 datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
             ),
         )

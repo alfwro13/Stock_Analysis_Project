@@ -16,7 +16,8 @@ DUE_RUN_LOOKBACK_DAYS = 35  # reaches the last due run of a monthly trigger (For
 FEATURES = {
     "reverse_dcf": {"label": "Reverse DCF", "since": LIVE_SINCE_PREFIX + "reverse_dcf", "job": "quant_analysis_job"},
     "ml_confidence": {"label": "ML Confidence", "since": "ml_confidence_rank_beta_calibration", "job": "ml_inference_job"},
-    "heat_index_history": {"label": "Heat Index history", "since": LIVE_SINCE_PREFIX + "heat_index_history", "job": "risk_orchestrator_job"},
+    "base_currency_risk": {"label": "Risk figures in the base currency", "since": LIVE_SINCE_PREFIX + "base_currency_risk", "job": "xray_risk_cache_job"},
+    "heat_index_method": {"label": "Heat Index by recent volatility", "since": LIVE_SINCE_PREFIX + "heat_index_method", "job": "risk_orchestrator_job"},
     "buy_recommendation_history": {"label": "Buy Recommendation history", "since": LIVE_SINCE_PREFIX + "buy_recommendation_history", "job": "ml_inference_job"},
     "seasonal_windows": {"label": "Seasonal Windows", "since": LIVE_SINCE_PREFIX + "seasonal_windows", "job": "seasonality_job"},
 }

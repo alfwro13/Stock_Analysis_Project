@@ -15,7 +15,7 @@ def _xray_cache(ticker, beta, cache_date):
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol) VALUES (?, 'SWDA.L', ?, ?, 0.2)",
+            "INSERT OR REPLACE INTO xray_risk_cache (ticker, benchmark, last_updated, beta, annualized_vol, base_currency) VALUES (?, 'SWDA.L', ?, ?, 0.2, 'GBP')",
             (ticker, cache_date, beta),
         )
         conn.commit()
@@ -41,7 +41,7 @@ def _fake_report(**overrides):
         "risk_metrics": {
             "portfolio_beta": 1.1, "annualized_vol": 0.2, "max_drawdown": -0.1, "var_95_1d": 20.0, "sharpe_ratio": 0.5,
             "sharpe_range": [-0.9, 1.9], "return_days": 504,
-            "benchmark": "SWDA.L", "cache_date": "2026-10-15", "avg_pairwise_correlation": 0.3, "max_pairwise_correlation": 0.6,
+            "benchmark": "SWDA.L", "cache_date": "2026-10-15", "weighted_correlation": 0.45, "avg_pairwise_correlation": 0.3, "max_pairwise_correlation": 0.6,
         },
         "recommendations": {
             "sector": [
@@ -97,7 +97,8 @@ class TestGetXray:
         assert finding["status"] == "exceeds" and finding["max"] == 50.0 and finding["unit"] == "%"
         assert finding["current_value"] == pytest.approx(1200 / 1450 * 100, abs=0.01)
 
-    def test_without_a_risk_cache_the_risk_figures_are_null_and_marked_missing(self, mcp_client, holdings_book):
+    def test_without_a_risk_cache_the_risk_figures_are_null_and_marked_missing(self, mcp_client, holdings_book, monkeypatch):
+        monkeypatch.setattr(get_xray_tool, "pending", lambda key: None)  # as after the first job run, when an empty cache is a real gap
         data = self._xray(mcp_client, f"acct:{holdings_book['first']}")
         assert data["data"]["risk"]["portfolio_beta"] is None
         assert data["as_of"] is None and data["incomplete"] is True
@@ -132,6 +133,32 @@ class TestGetXray:
             response = call(mcp_client, "get_xray")
         assert response.json()["result"]["isError"] is True
         assert "secret-path" not in response.text and "/etc/shadow" not in response.text
+
+    def test_weighted_correlation_and_the_new_figures_pending(self, mcp_client):
+        conn = get_connection()
+        try:
+            saved = conn.execute("SELECT applied_at FROM data_migrations WHERE name = 'feature_live:base_currency_risk'").fetchone()
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:base_currency_risk', '2999-01-01 00:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        try:
+            report = _fake_report()
+            report["risk_metrics"].update(portfolio_beta=None, avg_pairwise_correlation=None, weighted_correlation=0.45)
+            with patch("mcp_server.tools.get_xray.assemble_xray_report", return_value=report):
+                data = tool_data(call(mcp_client, "get_xray"))
+        finally:
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM data_migrations WHERE name = 'feature_live:base_currency_risk'")
+                if saved:
+                    conn.execute("INSERT INTO data_migrations (name, applied_at) VALUES ('feature_live:base_currency_risk', ?)", (saved[0],))
+                conn.commit()
+            finally:
+                conn.close()
+        assert data["data"]["correlation"]["weighted"] == 0.45
+        assert not any("portfolio_beta" in line or "correlation.average" in line for line in data["missing"])
+        assert [entry["feature"] for entry in data["pending_features"]] == ["Risk figures in the base currency"]
 
     def test_default_scope_is_all(self, mcp_client):
         with patch("mcp_server.tools.get_xray.assemble_xray_report", return_value=_fake_report()) as xray:
@@ -238,10 +265,11 @@ class TestGetXray:
 
     def test_null_risk_metrics_are_listed_as_missing(self):
         report = _fake_report()
-        report["risk_metrics"].update(portfolio_beta=None, max_pairwise_correlation=None, cache_date=None)
+        report["risk_metrics"].update(portfolio_beta=None, weighted_correlation=None, max_pairwise_correlation=None, cache_date=None)
         body, missing = get_xray_tool._xray_summary(report)
         assert body["risk"]["portfolio_beta"] is None and body["correlation"]["maximum"] is None
-        assert missing == ["risk.portfolio_beta: not available (see data_warnings)", "correlation.maximum: not available (see data_warnings)"]
+        assert body["correlation"]["weighted"] is None
+        assert missing == [f"{field}: not available (see data_warnings)" for field in ("risk.portfolio_beta", "correlation.weighted", "correlation.maximum")]
 
     def test_leaves_the_database_unchanged(self, mcp_client, holdings_book):
         before = table_counts()

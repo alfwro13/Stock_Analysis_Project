@@ -1,6 +1,7 @@
 from config import load_config
 from db.database import get_connection
 from db.helpers import CURRENT_EARNINGS_VOL_SQL, earnings_vol_cutoff, ml_fresh_since, sentiment_fresh_since
+from helpers.portfolio_service import risk_currency
 
 _XRAY_DIVIDEND_SQL = """(SELECT dividend_yield_pct FROM xray_dividend_cache
                     WHERE ticker = s.ticker ORDER BY last_updated DESC LIMIT 1) AS xray_dividend_yield"""
@@ -55,7 +56,7 @@ _SIGNAL_JOINS = f"""
             LEFT JOIN company_name_overrides cno ON s.ticker = cno.ticker
             LEFT JOIN quant_signals q ON s.ticker = q.ticker
             AND q.date = (SELECT MAX(date) FROM quant_signals WHERE ticker = s.ticker)
-            LEFT JOIN xray_risk_cache xrisk ON s.ticker = xrisk.ticker AND xrisk.benchmark = ?
+            LEFT JOIN xray_risk_cache xrisk ON s.ticker = xrisk.ticker AND xrisk.benchmark = ? AND xrisk.base_currency = ?
             LEFT JOIN earnings_volatility ev ON s.ticker = ev.ticker AND {CURRENT_EARNINGS_VOL_SQL}
             LEFT JOIN trap_monitor_results trap ON s.ticker = trap.ticker"""
 
@@ -76,7 +77,7 @@ def _select_signal_rows(cursor, benchmark_symbol: str, tickers: list[str], extra
             {_SIGNAL_JOINS}
             {extra_joins}
             WHERE s.ticker IN ({placeholders})
-        """, (fresh_since, sentiment_fresh_since(), fresh_since, fresh_since, benchmark_symbol, earnings_vol_cutoff(), *batch))
+        """, (fresh_since, sentiment_fresh_since(), fresh_since, fresh_since, benchmark_symbol, risk_currency(), earnings_vol_cutoff(), *batch))
         rows.extend(cursor.fetchall())
     return rows
 

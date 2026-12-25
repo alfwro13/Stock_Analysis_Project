@@ -265,7 +265,7 @@ class TestAssemblePerformanceReport:
                          quantity=10, unit_price=80, exchange_rate=1.0)
 
         with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
-             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
+             patch("helpers.short_rate_helpers.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
 
         assert report["status"] == "success"
@@ -285,7 +285,7 @@ class TestAssemblePerformanceReport:
         _seed_returns_cache({T1: rets[-days:]}, dates[-days:])
 
         with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
-             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
+             patch("helpers.short_rate_helpers.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
 
         assert report["return_days"] == days and report["annualized_return"] is None
@@ -312,7 +312,7 @@ class TestAssemblePerformanceReport:
         _seed_returns_cache({T1: t1_rets, BENCHMARK_SYMBOL: bench_rets}, dates)
 
         with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
-             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
+             patch("helpers.short_rate_helpers.load_config", return_value=_builtin_config()):
             report = assemble_performance_report(f"acct:{aid}")
 
         assert report["status"] == "success"

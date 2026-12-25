@@ -628,6 +628,30 @@ class TestUpdateMacroIndicators:
         assert (today - timedelta(days=12)).strftime("%Y-%m-%d") not in rows
         assert not self._rows("SELECT 1 FROM macro_indicators WHERE date > ?", (today.strftime("%Y-%m-%d"),))
 
+    def test_missing_policy_rates_are_filled_and_stored_ones_are_never_overwritten(self):
+        day = self._today() - timedelta(days=200)
+        no_uk, full, no_us = ((day + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(3))
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("INSERT INTO macro_indicators (date, uk_base_rate, us_fed_funds_rate) VALUES (?, NULL, 9.0)", (no_uk,))
+        conn.execute("INSERT INTO macro_indicators (date, uk_base_rate, us_fed_funds_rate) VALUES (?, 8.0, 9.0)", (full,))
+        conn.execute("INSERT INTO macro_indicators (date, uk_base_rate, us_fed_funds_rate) VALUES (?, 8.0, NULL)", (no_us,))
+        conn.commit()
+        conn.close()
+        fred = {"FEDFUNDS": pd.DataFrame({"FEDFUNDS": [5.0]}, index=[day - timedelta(days=5)])}
+        boe = pd.DataFrame({"IUDBEDR": [4.0] * 3}, index=[day + timedelta(days=i) for i in range(3)])
+
+        with patch.dict(os.environ, {"FRED_API_KEY": "key"}), \
+             patch("macro.macro_data_engine.get_retry_session"), \
+             patch("macro.macro_data_engine.fetch_fred_api", side_effect=lambda s, series_id, *a, **k: fred.get(series_id, pd.DataFrame())), \
+             patch("macro.macro_data_engine.fetch_boe_data", side_effect=lambda s, code, *a, **k: boe if code == "IUDBEDR" else pd.DataFrame()), \
+             patch("macro.macro_data_engine.fetch_ons_taxonomy_data", return_value=pd.DataFrame()):
+            update_macro_indicators()
+
+        rows = {r["date"]: (r["uk_base_rate"], r["us_fed_funds_rate"]) for r in self._rows(
+            "SELECT date, uk_base_rate, us_fed_funds_rate FROM macro_indicators WHERE date IN (?, ?, ?)", (no_uk, full, no_us))}
+        assert rows == {no_uk: (4.0, 9.0), full: (8.0, 9.0), no_us: (8.0, 5.0)}
+
     def test_row_inside_the_restate_window_is_restated_and_an_older_row_keeps_its_value(self):
         today = self._today()
         recent, old = (today - timedelta(days=10)).strftime("%Y-%m-%d"), (today - timedelta(days=60)).strftime("%Y-%m-%d")

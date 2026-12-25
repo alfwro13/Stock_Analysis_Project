@@ -27,10 +27,10 @@ It depends on these functions in `risk/xray_engine.py`, shared with `assemble_xr
 
 | Function | Purpose |
 |----------|---------|
-| `get_scope_return_series(holdings, total_value, lookback=252)` | Weighted daily portfolio + benchmark return series (`pd.Series`, `DatetimeIndex`) for an already-resolved scope, derived from `xray_returns_cache` — single source of truth shared by X-ray and the Tearsheet. `lookback=None` reads all stored history; a UK Treasury Bill is a zero return at its own weight |
+| `get_scope_return_series(holdings, total_value, lookback=252)` | Weighted daily portfolio + benchmark return series (`pd.Series`, `DatetimeIndex`) for an already-resolved scope, derived from `xray_returns_cache` — single source of truth shared by X-ray and the Tearsheet. `lookback=None` reads all stored history. Both series are in the base currency; a UK Treasury Bill earns the short rate at its own weight |
 | `annualized_return(returns)` | CAGR-style annualisation of a daily return series |
 | `native_max_drawdown(returns)` | Peak-to-trough max drawdown *and* the full dated drawdown series, derived from the return series itself and measured from the value before its first return |
-| `excess_returns(returns, rf)` | Daily returns above `rf / 252`, the series behind Sharpe, Sortino and Omega |
+| `excess_returns(returns, rf)` | Daily returns above `rf / 252` (one rate, or one per date), the series behind Sharpe, Sortino and Omega |
 
 ## Metrics
 
@@ -39,7 +39,7 @@ The report uses all the stored history that the scope's holdings share (about tw
 ### Risk-Adjusted Return Ratios
 
 ```
-x        = daily return − RISK_FREE_RATE / 252
+x        = daily return − short rate of that day / 252
 
 Sortino  = mean(x) × 252 / Downside Deviation
            Downside Deviation = √(mean(min(x, 0)²) × 252), over ALL days
@@ -50,11 +50,12 @@ Return / Worst Fall = Compound Annual Return / |Max Drawdown|
 
 Omega    = Σ(daily excess return above rf/252, where positive)
            / |Σ(daily excess return above rf/252, where negative)|
+           (rf = the short rate of that day)
 
 Profit Factor = Σ(positive daily returns) / |Σ(negative daily returns)|
 ```
 
-Risk-free rate is read from `config.json`'s `RISK_FREE_RATE` (default 4.5%) — the same key X-ray's Sharpe ratio uses.
+**Risk-free rate.** Each day takes the stored Bank Rate (GBP) or Fed funds rate (USD) of the base currency (`helpers.short_rate_helpers.short_rates_on()`, `assets/portfolio_xray.md`, section 4), as X-ray's Sharpe ratio does. A day without a stored rate takes `RISK_FREE_RATE` (default 4.5%), and `data_warnings` says for how many days it is assumed.
 
 ### Drawdown Analytics
 
@@ -89,7 +90,7 @@ Max Consecutive Wins/Losses = longest run of same-signed daily returns
 | Underwater / Drawdown | Full dated drawdown series, filled area |
 | Cumulative Growth vs. Benchmark | Portfolio and benchmark return series, each indexed to 100 |
 | Monthly Returns Heatmap | Year × month grid of compounded monthly returns |
-| Daily Return Distribution | Histogram of daily returns with mean and VaR 95% reference lines |
+| Daily Return Distribution | Histogram of daily returns with mean and Historical VaR 95% reference lines |
 
 All four are rendered client-side with Plotly (`static/js/performance_analytics.js`), following the same conventions as every other chart in the app (AGENTS.md rule 18): centered titles, legend below the plot, `yaxis.automargin`, a shared responsive-height helper, and the CSS class-toggle fullscreen pattern.
 
@@ -104,7 +105,7 @@ All four are rendered client-side with Plotly (`static/js/performance_analytics.
 |------|--------|
 | Per-ticker daily returns | `xray_returns_cache` (populated by the nightly X-ray risk cache job) |
 | Holdings/weights | `risk.xray_engine.resolve_scope_holdings(account_id)` — Ghostfolio (optional) + built-in Trading accounts |
-| Risk-free rate | `config.json` → `RISK_FREE_RATE` |
+| Risk-free rate | `macro_indicators` (Bank Rate, Fed funds rate); `config.json` → `RISK_FREE_RATE` for dates without one |
 
 This feature has no database table and no scheduled job of its own — it reads an existing cache and computes everything at request time.
 
@@ -118,7 +119,7 @@ Full schema: see `assets/api_reference.md`.
 
 ## UI surface
 
-`/performance-analytics` (Tools page card: "📊 Portfolio Tearsheet") — on-demand, no scheduler job. It appears in the Workflow Monitor as the `performance_analytics_source` `non_job` entry in `scheduling.scheduler_manifest.JOB_GRAPH` (consumes `xray_caches` and `portfolio`, produces nothing), matching the Monte Carlo Wealth Simulator's `monte_carlo_source` entry.
+`/performance-analytics` (Tools page card: "📊 Portfolio Tearsheet") — on-demand, no scheduler job. It appears in the Workflow Monitor as the `performance_analytics_source` `non_job` entry in `scheduling.scheduler_manifest.JOB_GRAPH` (consumes `xray_caches`, `macro_indicators` and `portfolio`, produces nothing), matching the Monte Carlo Wealth Simulator's `monte_carlo_source` entry.
 
 ## Limitations
 

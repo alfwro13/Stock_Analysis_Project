@@ -169,7 +169,7 @@ def _turnover_per_year(executions: List[Dict], years: float) -> float:
     return sum(e["traded"] / 2.0 / e["pre_equity"] for e in executions[1:]) / years
 
 
-def series_metrics(equity: pd.Series, rf: float) -> Dict:
+def series_metrics(equity: pd.Series, rf: float | pd.Series) -> Dict:
     returns = equity.pct_change().dropna()
     years = max((equity.index[-1] - equity.index[0]).days / 365.25, 1e-9)
     out: Dict = {

@@ -158,7 +158,7 @@ class TestThroughTheTransport:
         assert "SECRET-LIMIT" not in json.dumps(row)
 
     def test_a_missing_entry_is_recorded(self, mcp_client, monkeypatch):
-        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: None)
+        monkeypatch.setattr("mcp_server.tools.get_heat_index.pending", lambda key: None)
         data = payload(call(mcp_client, "get_heat_index").json()["result"])
         assert data["missing"]
         assert {r["text"] for r in rows() if r["kind"] == "missing"} == set(data["missing"])

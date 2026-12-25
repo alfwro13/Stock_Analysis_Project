@@ -13,7 +13,7 @@ Load the investing-principles skill as well; this playbook applies it. Use only 
 2. **Backdrop.** Call `get_market_regime` for the regime, market stress, Fear & Greed, Treasury auction health and the seasonal windows open now. This sets how cautious to be, not whether to answer.
 3. **Cash.** Call `get_accounts` for the cash in each Trading account. If no account has meaningful cash, say so and ask whether the operator wants to add money or to switch out of an existing holding before going on.
 4. **What is held.** Call `get_holdings` and `get_xray` for the weights per account, the sector, currency and country exposure and the clusters of correlated holdings. List the gaps the X-ray shows and the caps that are close to full.
-5. **Risk now.** Call `get_heat_index`. If it is Red, favour buys that lower it (low correlation, defensive sectors) and smaller sizes.
+5. **Risk now.** Call `get_heat_index`. If it is Red, favour buys that lower it (the `lower_heat` candidates, defensive sectors) and smaller sizes.
 6. **Candidates.** When the policy rules out low-priced shares or small companies, pass its limits as `min_price_usd`, `min_price_gbp` (pounds), `min_price_eur` and `min_market_cap_m` (millions of the base currency) to `find_candidates` and `screen_universe`. Gather ideas from several angles, all of them:
    - `find_candidates` once with goal set to the list `diversify`, `lower_heat`, `add_to_watchlist` (default scope finds tickers neither held nor watched), then once with goal `add_to_watchlist` and scope "watchlist" for watched tickers;
    - `get_watchlist` with only_buy_recommended for watched tickers the dashboard rates a buy;

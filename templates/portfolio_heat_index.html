@@ -5,8 +5,8 @@
 {% block content %}
 <h1 class="mb-1">&#127777;&#65039; Portfolio Heat Index</h1>
 <p class="page-subtitle mb-4">
-    Synthesizes portfolio <abbr title="1-day 95% Value at Risk, parametric, as a percentage of scope equity.">VaR</abbr>,
-    max pairwise correlation, and max drawdown into a single 0-100 traffic-light
+    Synthesizes portfolio <abbr title="1-day 95% Value at Risk from recent volatility, as a percentage of scope equity.">VaR</abbr>,
+    <abbr title="How far the holdings move as one, weighted by risk and looking inside funds: 1 means no diversification.">Risk-Weighted Correlation</abbr>, and max drawdown into a single 0-100 traffic-light
     <abbr title="Portfolio Heat Index — a composite risk score combining VaR, correlation, and drawdown into one 0-100 traffic-light reading.">Portfolio Heat Index (PHI)</abbr>
     per account scope, plus a per-ticker Risk Contribution tier.
 </p>
@@ -18,6 +18,7 @@
 </div>
 
 <h3 class="mb-2">Per-Scope Heat Index</h3>
+<div id="phi-method-note" class="alert alert-info d-none" role="status"></div>
 <div id="phi-scopes" class="sentiment-widgets mb-4"></div>
 
 <h3 class="mb-2">Per-Ticker Risk Contribution (All Accounts)</h3>
@@ -28,7 +29,7 @@
                 <th>Ticker</th>
                 <th>Risk Tier</th>
                 <th>Risk Score</th>
-                <th><abbr title="This ticker's share of total portfolio VaR, from the Euler/marginal risk decomposition.">Marginal VaR Contribution</abbr></th>
+                <th><abbr title="This ticker's share of the portfolio's risk (its swings over the past year), from the Euler/marginal risk decomposition.">Marginal VaR Contribution</abbr></th>
                 <th><abbr title="This ticker's highest pairwise correlation with any other current holding.">Max Correlation</abbr></th>
                 <th><abbr title="Distance between current price and the dynamic ATR stop-loss, as a percentage of current price.">Stop Distance</abbr></th>
             </tr>
@@ -105,12 +106,23 @@
         </div>
     </div>
 
+    <h4 class="mb-2">What the cards at the top measure</h4>
+    <ul class="small">
+        <li><strong>VaR (95%, 1-day, recent volatility)</strong> — the loss you would expect to exceed on about one day in twenty, judged mostly from the last few weeks. It says how risky the portfolio is at the moment, not how bad a crash could get.</li>
+        <li><strong>Risk-Weighted Correlation</strong> — how far your holdings move as one, from 0 (well spread) to 1 (one single bet). Big and jumpy positions count for more, and a fund counts as the shares inside it, so one world tracker scores low and one single share scores 1.</li>
+        <li><strong>Max drawdown</strong> — how far today's mix of holdings would have fallen from its peak over the last 252 trading days.</li>
+    </ul>
+    <p class="small text-muted mb-4">
+        A high VaR (3% of equity unless changed in Settings) makes the whole card Red, whatever the score. A hotter colour shows at once; a cooler one shows only
+        after cooler scans on three days in a row, so one calm day does not switch the warning off. A second scan on the same day replaces the first.
+    </p>
+
     <table class="table table-sm small mb-4">
         <thead><tr><th>Tier</th><th>What it means in plain terms</th></tr></thead>
         <tbody>
             <tr class="text-success"><td><strong>Green</strong></td><td>This holding (or your whole portfolio) is behaving normally on all three fronts — no single thing stands out as a risk concentration right now.</td></tr>
             <tr class="text-warning"><td><strong>Yellow</strong></td><td>At least one of the three things above is elevated. Not an emergency, but worth a glance before adding more to this position or a similar one.</td></tr>
-            <tr class="text-muted"><td><strong>Unavailable</strong></td><td>One of the three inputs could not be calculated (for example a single-holding account has no correlation between holdings, or a price history is missing), so no score is shown rather than a reading that would silently treat the missing input as zero risk.</td></tr>
+            <tr class="text-muted"><td><strong>Unavailable</strong></td><td>One of the three inputs could not be calculated (for example a price history is missing or too short), so no score is shown rather than a reading that would silently treat the missing input as zero risk.</td></tr>
             <tr class="text-danger"><td><strong>Red</strong></td><td>One or more of the three things above is stretched. This is the holding (or the portfolio-wide combination of holdings) doing the most to drive your overall risk reading right now.</td></tr>
         </tbody>
     </table>

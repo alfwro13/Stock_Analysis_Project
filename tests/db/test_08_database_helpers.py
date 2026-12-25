@@ -98,7 +98,7 @@ def test_log_pretrade_check_inserts_row():
         db_helpers.log_pretrade_check(
             ticker="TST_PT", scope="all", proposed_value=1000.0, verdict="reject",
             breached_constraint="VaR", phi_score=80.0, var_pct_of_equity=5.0,
-            max_correlation=0.6, suggested_reduced_value=300.0,
+            weighted_correlation=0.6, suggested_reduced_value=300.0,
         )
         row = conn.execute(
             "SELECT * FROM pretrade_check_log WHERE ticker='TST_PT'"
@@ -107,6 +107,7 @@ def test_log_pretrade_check_inserts_row():
         assert row["scope"] == "all"
         assert row["verdict"] == "reject"
         assert row["breached_constraint"] == "VaR"
+        assert (row["weighted_correlation"], row["max_correlation"]) == (0.6, None)
         assert abs(row["proposed_value"] - 1000.0) < 0.001
         assert abs(row["suggested_reduced_value"] - 300.0) < 0.001
     finally:
@@ -124,12 +125,12 @@ def test_log_pretrade_check_appends_rather_than_upserts():
         db_helpers.log_pretrade_check(
             ticker="TST_PT2", scope="all", proposed_value=500.0, verdict="approve",
             breached_constraint=None, phi_score=10.0, var_pct_of_equity=0.5,
-            max_correlation=0.1, suggested_reduced_value=None,
+            weighted_correlation=0.1, suggested_reduced_value=None,
         )
         db_helpers.log_pretrade_check(
             ticker="TST_PT2", scope="all", proposed_value=2000.0, verdict="warn",
             breached_constraint="Correlation", phi_score=55.0, var_pct_of_equity=2.5,
-            max_correlation=0.6, suggested_reduced_value=1200.0,
+            weighted_correlation=0.6, suggested_reduced_value=1200.0,
         )
         rows = conn.execute(
             "SELECT * FROM pretrade_check_log WHERE ticker='TST_PT2' ORDER BY id"

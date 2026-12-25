@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from constants import HEAT_INDEX_METHOD_VERSION
 from db.database import get_connection
 
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -37,19 +38,20 @@ def upsert_heat_index_history(conn, result: dict, snapshot_date: str) -> None:
         """
         INSERT INTO portfolio_heat_index_history
             (scope, snapshot_date, phi_score, tier, var_pct_of_equity, var_tier,
-             max_correlation, correlation_tier, drawdown_pct, drawdown_tier, recorded_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             max_correlation, correlation_tier, drawdown_pct, drawdown_tier, weighted_correlation, raw_tier, method_version, recorded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(scope, snapshot_date) DO UPDATE SET
             phi_score=excluded.phi_score, tier=excluded.tier,
             var_pct_of_equity=excluded.var_pct_of_equity, var_tier=excluded.var_tier,
             max_correlation=excluded.max_correlation, correlation_tier=excluded.correlation_tier,
             drawdown_pct=excluded.drawdown_pct, drawdown_tier=excluded.drawdown_tier,
+            weighted_correlation=excluded.weighted_correlation, raw_tier=excluded.raw_tier, method_version=excluded.method_version,
             recorded_at=excluded.recorded_at
         """,
         (
             result["scope"], snapshot_date, result["phi_score"], result["tier"],
             result["var_pct_of_equity"], result["var_tier"], result["max_correlation"],
-            result["correlation_tier"], result["drawdown_pct"], result["drawdown_tier"], _now(),
+            result["correlation_tier"], result["drawdown_pct"], result["drawdown_tier"], result["weighted_correlation"], result["raw_tier"], HEAT_INDEX_METHOD_VERSION, _now(),
         ),
     )
 
@@ -108,7 +110,7 @@ _WINDOW_TABLES = {
     "score_history": ("ticker", "date", ("score", "signal"), None),
     "buy_recommendation_history": ("ticker", "snapshot_date", ("recommended", "confluence_direction", "rr_ratio"), None),
     "portfolio_heat_index_history": (
-        "scope", "snapshot_date", ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier"), None,
+        "scope", "snapshot_date", ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier"), f"method_version = {HEAT_INDEX_METHOD_VERSION}",
     ),
     "account_value_history": ("account_id", "snapshot_date", ("total_value",), "total_value IS NOT NULL"),
     "market_regimes": (None, "date", ("us_regime_label", "uk_regime_label"), "(us_regime_label IS NOT NULL OR uk_regime_label IS NOT NULL)"),
@@ -184,7 +186,7 @@ def heat_index_scopes() -> list:
     conn = None
     try:
         conn = get_connection()
-        rows = conn.execute("SELECT scope, scope_label FROM portfolio_heat_index ORDER BY scope = 'all' DESC, scope").fetchall()
+        rows = conn.execute("SELECT scope, scope_label FROM portfolio_heat_index WHERE method_version = ? ORDER BY scope = 'all' DESC, scope", (HEAT_INDEX_METHOD_VERSION,)).fetchall()
         return [(r["scope"], r["scope_label"]) for r in rows]
     finally:
         if conn:
