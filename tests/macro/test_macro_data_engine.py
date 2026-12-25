@@ -13,6 +13,7 @@ Covers:
 """
 
 import os
+import sqlite3
 from datetime import date, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -37,7 +38,7 @@ from macro.macro_data_engine import (
     yield_gdp_link,
 )
 
-pytestmark = pytest.mark.restore_tables("macro_indicators")
+pytestmark = pytest.mark.restore_tables("macro_indicators", "macro_regimes", "data_migrations")
 
 
 
@@ -539,6 +540,61 @@ class TestUpdateMacroIndicators:
             cleanup.execute("DELETE FROM macro_indicators WHERE date BETWEEN '2021-06-01' AND '2023-08-01'")
             cleanup.commit()
             cleanup.close()
+
+    @staticmethod
+    def _cpi_with_one_month_missing():
+        months = pd.date_range("2024-10-01", periods=26, freq="MS")
+        cpi = pd.DataFrame({"CPIAUCSL": [300.0 * 1.003 ** i for i in range(26)]}, index=months + pd.DateOffset(days=30))
+        cpi.loc[pd.Timestamp("2025-10-31"), "CPIAUCSL"] = float("nan")
+        return cpi
+
+    def test_a_month_without_a_cpi_figure_never_stretches_the_comparison(self):
+        """FRED has no figure for one month: later months still compare with the same month a year earlier, the month
+        whose base is missing keeps the last known value, and wrong stored values and their labels are corrected once."""
+        cpi = self._cpi_with_one_month_missing()
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("DELETE FROM data_migrations WHERE name = 'us_cpi_same_month_yoy'")
+        conn.execute("INSERT INTO macro_indicators (date, us_cpi_inflation) VALUES ('2026-10-30', 4.02)")
+        # A stored date no series of this fetch returns.
+        conn.execute("INSERT INTO macro_indicators (date, us_cpi_inflation) VALUES ('2026-11-05', 4.02)")
+        conn.commit()
+        conn.close()
+
+        with patch("macro.regime_engine.recompute_macro_regime_labels", return_value=1) as relabel, \
+             patch("macro.macro_data_engine.time_engine") as mock_te:
+            mock_te.now_local.return_value = datetime(2026, 12, 31)
+            self._run_update({"CPIAUCSL": cpi})
+            self._run_update({"CPIAUCSL": cpi})
+
+        relabel.assert_called_once()
+        conn = _db_module.get_connection()
+        stored = {r["date"]: r["us_cpi_inflation"] for r in conn.execute("SELECT date, us_cpi_inflation FROM macro_indicators WHERE us_cpi_inflation IS NOT NULL")}
+        conn.close()
+        assert len(stored) >= 12
+        assert all(v == pytest.approx((1.003 ** 12 - 1) * 100) for v in stored.values())
+        assert {"2026-10-30", "2026-11-05"} <= set(stored) and "2026-11-30" not in stored
+
+    def test_a_failed_relabel_keeps_the_old_values_and_no_marker_so_the_next_fetch_retries(self):
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("DELETE FROM data_migrations WHERE name = 'us_cpi_same_month_yoy'")
+        conn.execute("INSERT INTO macro_indicators (date, us_cpi_inflation) VALUES ('2026-10-30', 4.02)")
+        conn.commit()
+        conn.close()
+        marker = "SELECT 1 FROM data_migrations WHERE name = 'us_cpi_same_month_yoy'"
+        value = "SELECT us_cpi_inflation FROM macro_indicators WHERE date = '2026-10-30'"
+
+        with patch("macro.regime_engine.recompute_macro_regime_labels", side_effect=[sqlite3.OperationalError("locked"), 0]), \
+             patch("macro.macro_data_engine.time_engine") as mock_te:
+            mock_te.now_local.return_value = datetime(2026, 12, 31)
+            self._run_update({"CPIAUCSL": self._cpi_with_one_month_missing()})
+            assert self._rows(marker) == []
+            assert self._rows(value)[0][0] == 4.02
+            self._run_update({"CPIAUCSL": self._cpi_with_one_month_missing()})
+
+        assert len(self._rows(marker)) == 1
+        assert self._rows(value)[0][0] == pytest.approx((1.003 ** 12 - 1) * 100)
 
     def test_insert_or_ignore_does_not_overwrite_existing_rows(self):
         """
