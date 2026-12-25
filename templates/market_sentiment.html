@@ -15,19 +15,19 @@
     <div class="regime-callout-title">🌍 Market Regime Context (Volatility)</div>
     <p class="regime-callout-text">
         <strong>🇺🇸 US Classification:</strong>
-        <abbr title="Regime state. Normal = Safe, Volatile = Choppy/Elevated Risk, Crash = Panic." class="text-help">{{ regime_data.us_regime_label }}</abbr>
-        (Turbulence Index: <abbr title="EWMA Realized Volatility metric. < 20 is Normal, 20-30 is Volatile, > 35 is Crash." class="text-help">{{ "%.2f"|format(regime_data.us_turbulence) }}</abbr>)
+        <abbr title="How large recent daily moves are: Normal, Volatile or Crash. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ regime_data.us_regime_label }}</abbr>
+        (Turbulence Index: <abbr title="Recent realized volatility as a yearly rate, whatever the direction. Below 20 is Normal, 20 to under 35 is Volatile, 35 or more is Crash." class="text-help">{{ "%.2f"|format(regime_data.us_turbulence) }}</abbr>)
         {% if regime_data.ai_hmm_state is not none %} |
         <abbr title="Time-Series AI structural cluster. 0: Expansion/Normal. 1: Transition/Choppy. 2: Contraction/Crisis." class="text-help">🤖 HMM Hidden Macro State: {{ regime_data.ai_hmm_state }}</abbr>
         {% endif %}<br>
         <strong>🇬🇧 UK Classification:</strong>
-        <abbr title="Regime state. Normal = Safe, Volatile = Choppy/Elevated Risk, Crash = Panic." class="text-help">{{ regime_data.uk_regime_label }}</abbr>
-        (Turbulence Index: <abbr title="EWMA Realized Volatility metric. < 20 is Normal, 20-30 is Volatile, > 35 is Crash." class="text-help">{{ "%.2f"|format(regime_data.uk_turbulence) }}</abbr>)
+        <abbr title="How large recent daily moves are: Normal, Volatile or Crash. It does not say whether prices are rising or falling, and Normal does not mean safe." class="text-help">{{ regime_data.uk_regime_label }}</abbr>
+        (Turbulence Index: <abbr title="Recent realized volatility as a yearly rate, whatever the direction. Below 20 is Normal, 20 to under 35 is Volatile, 35 or more is Crash." class="text-help">{{ "%.2f"|format(regime_data.uk_turbulence) }}</abbr>)
     </p>
     <p class="regime-callout-text">
-        Market conditions are currently
-        <strong>{% if regime_data.us_regime_label in ['Crash', 'Volatile'] or regime_data.uk_regime_label in ['Crash', 'Volatile'] %}highly turbulent{% else %}normal and stable{% endif %}</strong>.
-        Standard quantitative thresholds {% if regime_data.us_regime_label in ['Crash', 'Volatile'] or regime_data.uk_regime_label in ['Crash', 'Volatile'] %}are aggressively filtered for Flight to Safety{% else %}apply{% endif %}.
+        Recent daily moves are
+        <strong>{% if regime_data.us_regime_label in ['Crash', 'Volatile'] or regime_data.uk_regime_label in ['Crash', 'Volatile'] %}larger than usual in at least one market{% elif regime_data.us_regime_label == 'Normal' and regime_data.uk_regime_label == 'Normal' %}small to moderate in both markets{% else %}not available for every market{% endif %}</strong>.
+        This label is context only: it does not change any score or signal in the app.
     </p>
 </div>
 

@@ -736,13 +736,13 @@
 
                 {% if stock.price_q10 is not none and stock.price_q90 is not none %}
                 <div class="data-card">
-                    <h3><abbr title="ML Quantile Regression estimates a statistical price range for the next 10 trading days using the same feature set as the binary ML ensemble. The floor (Q10) and ceiling (Q90) define a confidence corridor — not a guarantee.">ML Quantile Bands</abbr></h3>
+                    <h3><abbr title="ML Quantile Regression estimates a statistical price range for the next 10 trading days using the same feature set as the binary ML ensemble. The price is expected to finish below the floor (Q10) about 1 time in 10 and above the ceiling (Q90) about 1 time in 10.">ML Quantile Bands</abbr></h3>
                     <div class="data-row">
-                        <span class="data-label"><abbr title="10th-percentile predicted price over the next 10 trading days. This is the model's pessimistic floor — a candidate limit-order entry price if you expect a short-term dip.">Floor (Q10):</abbr></span>
+                        <span class="data-label"><abbr title="10th-percentile predicted closing price in 10 trading days: about 1 time in 10 the price should finish below it. It can fall through it on the way.">Floor (Q10):</abbr></span>
                         <span class="data-value"><span class="metric-excellent">{{ display_price(stock.price_q10, stock.currency) }}</span></span>
                     </div>
                     <div class="data-row">
-                        <span class="data-label"><abbr title="90th-percentile predicted price over the next 10 trading days. This is the model's optimistic ceiling — a candidate take-profit level if you own the stock.">Ceiling (Q90):</abbr></span>
+                        <span class="data-label"><abbr title="90th-percentile predicted closing price in 10 trading days: about 1 time in 10 the price should finish above it. It is the optimistic case, not the expected one.">Ceiling (Q90):</abbr></span>
                         <span class="data-value">
                             {% if portfolio_math %}
                                 <span class="metric-poor">{{ display_price(stock.price_q90, stock.currency) }}</span>

@@ -418,7 +418,7 @@ CARDS = [
         ],
         "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it.</p>
 <p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance and Max-Sharpe portfolios it derives from the frontier.</p>
-<p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance — the single biggest driver of long-run returns) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
+<p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance; in a broadly diversified portfolio it explains most of how much returns swing from period to period, but much less of why one investor does better than another) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
     },
     {
         "term_key": "portfolio-rebalancing",
@@ -873,17 +873,17 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "ML Quantile Price Bands (Q10 / Q90)",
         "question": "What does the Q90 band represent?",
-        "answer": "In 90% of comparable historical situations, the stock reached or exceeded this price within the next 10 trading days — a data-driven optimistic target",
+        "answer": "The price is expected to finish the 10 trading days below it in about 9 of 10 similar setups",
         "distractors": [
-            "A guaranteed price ceiling the stock cannot exceed",
-            "The stock's price exactly 90 trading days from today",
-            "The 90th percentile of the stock's historical trading volume",
+            "The price is expected to reach or pass it in about 9 of 10 similar setups",
+            "The price is not expected to touch it at any time during the 10 trading days",
+            "The price is expected to finish the 10 trading days within 90% of it",
         ],
-        "explanation": """<p>Standard ML models output a single probability ("a 54% chance of beating the median of its exchange"). The <strong>Quantile Price Bands</strong> go further: instead of predicting the most likely outcome, they predict the <em>distribution</em> of outcomes — specifically, where the stock is likely to be in the worst-case and best-case scenarios over the next 10 trading days.</p>
+        "explanation": """<p>Standard ML models output a single probability ("a 54% chance of beating the median of its exchange"). The <strong>Quantile Price Bands</strong> go further: instead of predicting the most likely outcome, they predict the <em>distribution</em> of outcomes — specifically, a low and a high estimate of where the price will be in 10 trading days.</p>
 <p>Two <strong>XGBoost Quantile Regressors</strong> are trained on the same 18 features as the confidence score model, but with different objectives. The <strong>Q10 model</strong> is trained to predict the 10th percentile of outcomes — the level that only 10% of similar historical setups fell below over 10 days. The <strong>Q90 model</strong> predicts the 90th percentile — the level that only 10% of similar setups exceeded. This gives you a statistically grounded range rather than a single point forecast.</p>
-<p><strong>Q10 Band (Floor):</strong> In 90% of comparable historical situations, the stock did not fall below this price over the following 10 trading days. This is a data-driven worst-case support level — useful for placing limit buy orders or stop-loss levels. It is not a guarantee, but a probabilistic boundary based on the model's training data.</p>
-<p><strong>Q90 Band (Ceiling):</strong> In 90% of comparable historical situations, the stock reached or exceeded this price within the following 10 trading days. This is a data-driven optimistic target — useful for setting take-profit levels. When shown on the portfolio page, this is displayed as the ML exit target alongside the Volume Profile Exit Zone.</p>
-<p>Having both bands simultaneously is much more useful than a single confidence score: you can see not just whether the model thinks the stock will go up, but approximately where it expects the floor and ceiling to be over the next two weeks — information you need to decide on position sizing and order placement.</p>""",
+<p><strong>Q10 Band (Floor):</strong> The lower estimate. In about 1 of 10 similar setups, the price should finish the 10 trading days below it. It is not a support level: the price can fall through it on the way, and can finish below it.</p>
+<p><strong>Q90 Band (Ceiling):</strong> The upper estimate. In about 9 of 10 similar setups, the price should finish the 10 trading days below it, and in about 1 of 10 above it. It is the optimistic case, not the expected one. On the portfolio page it is shown as the ML exit target alongside the Volume Profile Exit Zone.</p>
+<p>Both bands describe the closing price on the last day only. On the way there, the price will cross a band more often than it finishes beyond it. The distance between the bands shows how uncertain the model is: a wide range is a reason for a smaller position. The bands are estimates learned from past data, and big market moves can break them.</p>""",
     },
     {
         "term_key": "what-is-technical-analysis",
@@ -1676,8 +1676,8 @@ CARDS = [
         ],
         "explanation": f"""<p>Every stock in the universe receives a <strong>ML Confidence Score</strong> — a calibrated probability, shown from 0% to 100%, that the stock's return over the next {PREDICTION_HORIZON_DAYS} trading days (from the close the day after the scan to the close {PREDICTION_HORIZON_DAYS} trading days later) beats the median return of the stocks on the same exchange (the .L suffix is LSE, no suffix is NYSE/US), measured over the same dates. Half of all training examples are positive by construction, so the base rate is {int(ML_CONFIDENCE_BASE_RATE)}% and each exchange's average score is about 50%.</p>
 <p>The model is an <strong>Ensemble</strong> that combines two separate models — XGBoost and Random Forest — and averages their probability estimates rather than taking a hard yes/no vote. The average is turned into a rank among the stocks of the same exchange on the same date, and a per-exchange calibration maps that rank to the probability, so scores spread smoothly instead of piling up on a few values. This makes it more robust because the two models have different strengths: XGBoost is better at learning non-linear interactions between features; Random Forest is better at avoiding overfitting to recent noise.</p>
-<p><strong>XGBoost</strong> (eXtreme Gradient Boosting) builds a sequence of small decision trees where each tree learns from the mistakes of the previous ones — a technique called gradient boosting. <strong>Random Forest</strong> builds hundreds of independent decision trees on random subsets of data and features, then averages their predictions. Neither model "knows" finance — they learn statistical patterns from 18 technical and fundamental features (RSI, MACD, volume ratios, SMA distances, etc.) across thousands of past observations.</p>
-<p>A score of 54% does not mean "this stock will definitely beat the market." It means: of all historical situations where the model saw this same combination of signals, the stock's {PREDICTION_HORIZON_DAYS}-day return beat that date's median among stocks on the same exchange slightly more often than the {int(ML_CONFIDENCE_BASE_RATE)}% base rate. A fixed return threshold such as "gains more than 3%" would label volatile stocks rather than outperformers, which is why the label is relative to the median of the stock's own exchange, so the score is not a bet on one market beating the other. Markets are inherently unpredictable, so even small edges over the base rate are meaningful.</p>""",
+<p><strong>XGBoost</strong> (eXtreme Gradient Boosting) builds a sequence of small decision trees where each tree learns from the mistakes of the previous ones — a technique called gradient boosting. <strong>Random Forest</strong> builds hundreds of independent decision trees on random subsets of data and features, then averages their predictions. Neither model "knows" finance — they learn statistical patterns from price, volume, momentum, volatility, relative-strength and sector data across thousands of past observations. Company accounts, such as profits or debt, are not among the inputs.</p>
+<p>A score of 54% does not mean "this stock will definitely beat the market." It means: of all historical situations where the model saw this same combination of signals, the stock's {PREDICTION_HORIZON_DAYS}-day return beat that date's median among stocks on the same exchange slightly more often than the {int(ML_CONFIDENCE_BASE_RATE)}% base rate. A fixed return threshold such as "gains more than 3%" would label volatile stocks rather than outperformers, which is why the label is relative to the median of the stock's own exchange, so the score is not a bet on one market beating the other. A stock can beat the median and still lose money if the whole market falls. A small gap over the base rate may be a slight edge or only luck.</p>""",
     },
     {
         "term_key": "quant-algo-trading-backtesting-overfitting",
@@ -1707,7 +1707,8 @@ CARDS = [
         ],
         "explanation": """<p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
-<p>This app uses <strong>Historical Simulation</strong> to calculate VaR: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This approach captures real market behaviour — including fat tails and crash days — rather than assuming returns follow a neat bell curve.</p>""",
+<p>The VaR shown for a single stock uses <strong>Historical Simulation</strong>: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This keeps real crash days in the figure, but it cannot show anything worse than that history.</p>
+<p>The portfolio VaR behind the Portfolio Heat Index and the Pre-Trade Check is a different version. It assumes returns follow a bell curve, which understates rare crashes. Both versions mark where the bad days begin, not how bad they get.</p>""",
     },
     {
         "term_key": "conditional-var-cvar",
@@ -1769,21 +1770,6 @@ CARDS = [
 <p>The result is one of three verdicts: <strong>Approve</strong> (risk stays in the Green tier), <strong>Warn</strong> (Yellow — worth a second look), or <strong>Reject</strong> (Red — this trade would push the portfolio into stretched territory). If the portfolio is already Red, a trade that lowers the Heat Index but leaves it Red is a Warn instead, because it reduces risk. The panel shows the Heat Index before and after. When the verdict isn't Approve, it also names which inputs are driving it (VaR, Correlation or Drawdown), and — when a smaller size would actually help — suggests a reduced position value to try instead.</p>""",
     },
     {
-        "term_key": "vader-sentiment-score",
-        "section_id": "machine-learning",
-        "term_title": "VADER Sentiment Score",
-        "question": "What is a key limitation of VADER sentiment scoring?",
-        "answer": "It is purely lexical and doesn't deeply understand context — e.g. 'avoided a crash' scores negatively because of the word 'crash'",
-        "distractors": [
-            "It requires a live internet connection to an external API to function",
-            "It cannot process any text longer than a single sentence",
-            "It only works on non-English news articles",
-        ],
-        "explanation": """<p><strong>VADER</strong> (Valence Aware Dictionary and sEntiment Reasoner) is a rule-based Natural Language Processing (NLP) model originally designed for social media text. It reads news headlines and short article summaries and outputs a sentiment score ranging from <strong>−1.0</strong> (extremely negative/fearful) to <strong>+1.0</strong> (extremely positive/euphoric), with 0 being completely neutral.</p>
-<p>Unlike machine learning models that need training data, VADER works from a carefully curated lexicon of financial and general language words, each pre-assigned a sentiment strength. Words like "surge", "beat", "record", and "buyback" push the score positive. Words like "crash", "miss", "investigation", "downgrade", and "layoffs" push it negative. It also handles punctuation (!!!) and capitalization (CRASH) as intensity amplifiers.</p>
-<p>It is fast and works offline (no external API required), which makes it practical for scanning hundreds of news articles daily. Its limitation is that it is purely lexical — it doesn't understand context deeply. "The company avoided a crash" would be scored negatively because of the word "crash", when the actual meaning is positive. This is why the app uses VADER alongside FinBERT (a purpose-trained financial NLP model) rather than relying on VADER alone.</p>""",
-    },
-    {
         "term_key": "turbulence-index-volatility-regimes",
         "section_id": "machine-learning",
         "term_title": "Turbulence Index & Volatility Regimes",
@@ -1794,9 +1780,9 @@ CARDS = [
             "EWMA removes the need to track FTSE data alongside SPY",
             "EWMA always produces a lower reading than a simple average",
         ],
-        "explanation": """<p>The <strong>Turbulence Index</strong> is a measure of how chaotic and unpredictable the current market environment is, based on the realized volatility of SPY (the S&P 500 ETF) and FTSE over the past 20 trading days, weighted using <strong>EWMA</strong> (Exponentially Weighted Moving Average).</p>
-<p><strong>EWMA</strong> gives more importance to recent data than older data, making it much more responsive to sudden volatility spikes than a simple 20-day average. The decay factor λ=0.94 means yesterday's observation carries roughly 94% of today's weight, last week's data carries about 70%, and data from a month ago carries around 40%. This weighting is a direct copy of the JP Morgan RiskMetrics standard from the 1990s, which became an industry benchmark for this reason.</p>
-<p>The index classifies the current environment into three regimes:</p>""",
+        "explanation": """<p>The <strong>Turbulence Index</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
+<p>It is an <strong>EWMA</strong> (Exponentially Weighted Moving Average) of squared daily returns, so recent days count most. Each older day counts 6% less than the next (a decay factor of 0.94, the JP Morgan RiskMetrics standard). A day from a week ago has about three quarters of today's weight, and a day from a month ago a bit over a quarter. One very large daily move can change the label.</p>
+<p>Each reading gets one of three labels. The cut-offs are this app's own:</p>""",
     },
     {
         "term_key": "market-regime-price-hmm",
@@ -1811,7 +1797,8 @@ CARDS = [
         ],
         "explanation": """<p>A <strong>Hidden Markov Model (HMM)</strong> is a type of statistical model that assumes the world passes through a series of unobserved ("hidden") states, and what we observe (the data) is a noisy signal emitted by whichever hidden state the world is currently in.</p>
 <p>Think of it like the weather: you can't directly observe "weather system type" — but you can observe rain, temperature, and wind. An HMM learns the relationship between the observable signals and the hidden states, then infers which state you're most likely in right now.</p>
-<p>For markets, the "hidden states" are the true underlying market regimes: Bull, Chop, or High Volatility. The observable signals are the daily SPY log-returns and 20-day EWMA realized volatility. The HMM is trained on 5 years of SPY data and re-trained every night so it learns from the most recent market behaviour. It then uses the <strong>Viterbi algorithm</strong> to find the single most-likely sequence of regime states across all historical data, and outputs the current state with a confidence probability.</p>""",
+<p>For markets, the hidden states stand for market regimes, named here Bull, Chop and High Volatility. The observable signals are the daily SPY log-returns and an EWMA of realized volatility. The model starts from 5 years of SPY data, keeps each new day after that, and is re-trained every trading night. The <strong>Viterbi algorithm</strong> then finds the most likely sequence of states, and the page shows the current state with its probability.</p>
+<p>The states are ordered by volatility only, from calmest to most volatile. The number three was chosen by us, not found by the model. The labels are estimates, and a calm label does not promise rising prices.</p>""",
     },
     {
         "term_key": "macro-regime-label",
@@ -1856,8 +1843,8 @@ CARDS = [
         ],
         "explanation": """<p>Normal machine learning models learn from labelled data — "these past situations led to a 20% drop, those led to a 5% gain." The <strong>Isolation Forest</strong> is different: it is <em>unsupervised</em>, meaning it needs no labels. Instead of learning what a "bad" situation looks like, it simply learns what <em>normal</em> looks like for each ticker — and then flags anything that deviates significantly from that normal baseline.</p>
 <p>The algorithm works by randomly selecting a feature and a random split value, then recursively splitting the data. Anomalous points (those that look unusual) get isolated in fewer splits than normal points — hence the name. An anomaly score is assigned based on how quickly the point was isolated: the faster it is isolated, the more anomalous it is.</p>
-<p>The model monitors <strong>six simultaneous dimensions</strong> for each ticker: intraday volume vs. its 20-day average, RSI momentum, daily return percentage, distance from the 50-day SMA, 20-day historical volatility, and beta-adjusted market sensitivity. A volume spike alone is not an anomaly — volume spikes happen. But a volume spike occurring simultaneously with an RSI divergence and an SMA break, in a stock that rarely does any of those things, is anomalous.</p>
-<p>Scores range from 0.00 to 1.00:</p>""",
+<p>The model looks at <strong>five changing measures</strong> for each ticker together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day SMA and 20-day historical volatility. (Beta is also passed in, but it is one constant per ticker, so it adds nothing.) A volume spike alone is common. A volume spike together with an extreme RSI and a break of the SMA, in a stock that rarely does any of those things, is unusual.</p>
+<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day in the stored price history (up to about two years). It is a relative scale, not a probability, and older scores can shift when a new extreme day arrives:</p>""",
     },
     {
         "term_key": "market-stress-score",
@@ -1872,7 +1859,7 @@ CARDS = [
         ],
         "explanation": """<p>Where the Isolation Forest Anomaly Score asks "is this individual stock behaving strangely?", the <strong>Market Stress Score</strong> asks "is the market environment itself behaving strangely?" It is a market-wide anomaly detection system, not a per-stock one.</p>
 <p>It uses the same Isolation Forest algorithm but trains on six macro market features: the VIX volatility level, the VIX relative to its 20-day average (capturing spikes), the HYG high-yield credit ETF daily return (a proxy for credit market stress), the US 10-year Treasury yield daily change, the SPY volume z-score, and the SPY daily return. These six features capture different dimensions of market health simultaneously.</p>
-<p>A score near 1.0 means the joint combination of these six signals is in territory that only occurred in roughly 5% of all trading days over the past two years — the tail of the distribution. This often precedes or coincides with major market dislocations.</p>""",
+<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day of about the past two years. It is a relative scale, not a probability. Unusual does not always mean bad: a very calm or very good day can also score high.</p>""",
     },
     {
         "term_key": "monte-carlo-simulation",
@@ -2223,8 +2210,8 @@ CARDS = [
             "It requires a live options feed to function",
             "It replaces Trap Monitor and Crash/Moonshot rather than complementing them",
         ],
-        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and flags when that relationship has temporarily broken down.</p>
-<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart for a session or two — one rallies on company-specific news while the other lags — before typically converging back toward their historical relationship. This is the classic <strong>pairs trading / statistical arbitrage</strong> setup: a mean-reversion signal that is structurally different from any single-ticker technical or fundamental read.</p>""",
+        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and flags when the gap between their prices has become unusually wide.</p>
+<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart — one rallies on company-specific news while the other lags. A <strong>pairs trading / statistical arbitrage</strong> strategy bets that the gap will close again. It is a mean-reversion signal, structurally different from any single-ticker technical or fundamental read, and the gap can also stay or keep widening.</p>""",
     },
     {
         "term_key": "correlation-threshold-same-currency-pairing",
@@ -2237,7 +2224,8 @@ CARDS = [
             "Different currencies cannot be correlated by definition",
             "It is a regulatory requirement in the UK",
         ],
-        "explanation": """<p>Before two tickers are even considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). This filters the scanned ticker universe down to only the pairs that have a genuine, statistically meaningful historical relationship — pairing two unrelated stocks would produce a spread with no real reason to revert. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
+        "explanation": """<p>Before two tickers are considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). A high correlation means the two tend to have their good and bad days together. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
+<p>Correlation says nothing about whether a price gap will close. Two shares can move together daily and still drift apart for years, and the app does not test for that. Treat a wide gap as information about the past, not a sign that either share is cheap.</p>
 <p>Pairs are also restricted to <strong>tickers quoted in the same currency</strong> (GBX pence and GBP pounds are treated as the same currency, since both describe UK-listed stocks). A US stock and a UK stock might be genuinely correlated, but their price ratio would also be pulled around by the GBP/USD exchange rate — mixing a real equity-relationship signal with FX noise. Restricting to same-currency pairs keeps the signal clean.</p>""",
     },
     {
