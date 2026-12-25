@@ -111,7 +111,7 @@ The expensive calculations — beta, annualised volatility and the correlation m
 | `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility, in the base currency |
 | `xray_correlation_matrix` | Two N×N pairwise correlation matrices as JSON blobs, in the base currency: `matrix_json` from overlapping 5-day returns (up to 504; `null` under 250 shared) and `daily_matrix_json` from the daily returns of the last 252 days (`null` under 30 shared) |
 | `xray_returns_cache` | Per-ticker daily returns over all stored history (about two years), in each ticker's own currency |
-| `sector_volatility` | Median 5-day volatility of large US shares per sector, in the base currency, behind the look-through of the Risk-Weighted Correlation |
+| `sector_volatility` | Median 5-day volatility and beta of large US shares per sector, in the base currency: the volatility is behind the look-through of the Risk-Weighted Correlation, the beta is the Stress Tester's sector beta |
 | `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`; the optional Portfolio/Watchlist Dividend Yield (Ghostfolio) column reads it only when `GHOSTFOLIO_ENABLED` is on) |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. A global equity benchmark suits a globally diversified portfolio better than a US-only index.  
@@ -157,7 +157,7 @@ The job:
 2. Reads all stored daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
 3. Writes each ticker's returns, in its own currency, to `xray_returns_cache`, and computes beta and annualised volatility from the converted returns into `xray_risk_cache`. In the same transaction it deletes the `xray_returns_cache` rows of tickers it did not write in this run (e.g. sold tickers); readers also count a row whose `last_updated` is not the newest in the table as not cached. The benchmark is exempt from both.
 4. Computes the two raw pairwise correlation matrices and writes them to `xray_correlation_matrix`. The 5-day matrix gives the average and highest pairwise correlation, scope-wide and per holding, from measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. The daily matrix gives portfolio volatility, marginal risk contribution and the Monte Carlo correlations, where an unmeasured pair counts as 0.
-5. Stores the sector volatilities of large US shares in `sector_volatility` (`risk.current_risk.refresh_sector_volatilities()`). A failure here is logged and does not fail the job.
+5. Stores the sector volatilities and betas (against SWDA.L) of large US shares in `sector_volatility` (`risk.current_risk.refresh_sector_volatilities()`). A failure here is logged and does not fail the job.
 6. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 
 **First-run / immediate population:** Go to **Settings → 🤖 Background Automation Schedulers → 🔮 Portfolio X-ray Risk Cache** and click **▶️ Run Now**. This queues the job immediately. The job may take 30–60 seconds depending on portfolio size and Yahoo Finance response times. Check System Notifications for the completion message.
@@ -172,7 +172,7 @@ If the cache has not yet run, the X-ray still loads — the allocation charts an
 |---|---|
 | `risk/xray_engine.py` | All backend logic: `GhostfolioXRayClient`, `XRayRiskComputer`, `assemble_xray_report()`, centralised `XRAY_TOOLTIPS` glossary |
 | `db/schema.py` | Schema for the X-ray cache tables (`xray_risk_cache`, `xray_correlation_matrix`, `xray_returns_cache`, `xray_dividend_cache`) and `sector_volatility` (re-exported from `db/database.py`) |
-| `risk/current_risk.py` | Recent-volatility VaR, Risk-Weighted Correlation and the sector volatilities |
+| `risk/current_risk.py` | Recent-volatility VaR, Risk-Weighted Correlation and the sector volatilities and betas |
 | `scheduling/scheduler_jobs.py` | `run_xray_risk_cache_job()` wrapper |
 | `scheduling/scheduler_engine.py` | Always-on CronTrigger registration in `reload_scheduler()` |
 | `api/routes.py` | `GET /api/xray?account_id=` (report) · `POST /api/xray/trigger` (manual trigger) |

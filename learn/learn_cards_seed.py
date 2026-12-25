@@ -3172,8 +3172,8 @@ CARDS = [
             "To automatically sell holdings that fail the stress test",
             "To calculate a portfolio's dividend income under each scenario",
         ],
-        "explanation": """<p>The <strong>Historical Stress Tester</strong> answers a question most investors don't ask until it's too late: "If 2008 happened again tomorrow, how much would I lose in pounds?" It takes your current portfolio, applies the historical shock from each of four major market crises, and shows you an estimated monetary loss per holding and by sector.</p>
-<p>The four scenarios are: the <strong>Global Financial Crisis 2008–2009</strong> (S&amp;P 500 fell ~56%), the <strong>Dot-com bust 2000–2002</strong> (NASDAQ fell ~78%, S&amp;P fell ~49%), the <strong>COVID-19 crash March 2020</strong> (S&amp;P fell ~34% in 33 days), and the <strong>2022 inflation shock</strong> (S&amp;P fell ~25% as the Fed raised rates at the fastest pace in 40 years).</p>
+        "explanation": """<p>The <strong>Historical Stress Tester</strong> answers a question most investors don't ask until it's too late: "If 2008 happened again tomorrow, how much would I lose in pounds?" It takes your current portfolio, applies the historical shock from each of four major market crises, and shows you an estimated monetary loss per holding and by sector. You can also enter a market drop of your own.</p>
+<p>The four scenarios are: the <strong>Global Financial Crisis 2007–2009</strong> (S&amp;P 500 fell ~57%), the <strong>Dot-com bust 2000–2002</strong> (NASDAQ fell ~78%, S&amp;P fell ~49%), the <strong>COVID-19 crash March 2020</strong> (S&amp;P fell ~34% in 33 days), and the <strong>2022 inflation shock</strong> (S&amp;P fell ~25% as the Fed raised rates at the fastest pace in 40 years). The crash figures are in US dollars: they leave out what the exchange rate would do to your holdings.</p>
 <p>The purpose is not to predict when a crash will happen — it is to make you viscerally aware of the downside before it happens. Seeing that your portfolio would have lost £47,000 in a 2008-style scenario is different from knowing your "average beta is 1.2." Concrete monetary figures change how investors think about risk.</p>""",
     },
     {
@@ -3181,29 +3181,32 @@ CARDS = [
         "section_id": "stress-tester",
         "term_title": "Beta-Adjusted Scenario Shock",
         "question": "How is a holding's estimated drop calculated in the Stress Tester?",
-        "answer": "Market Crash % × Beta × Sector Multiplier",
+        "answer": "From the sector's real fall in that crash, moved by how far the holding's beta is from the sector's",
         "distractors": [
             "Market Crash % divided by the holding's dividend yield",
             "A fixed 50% drop applied equally to every holding",
             "The holding's own historical maximum drawdown",
         ],
         "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 is half as volatile as the market. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges). The app measures beta against a world index tracker (SWDA.L), in your base currency, from 5-day returns over up to two years: five days at a time, because markets that close at different hours look less linked day by day than they are. A holding with too little history has no measured beta.</p>
-<p>The stress tester applies each stock's beta to the historical scenario shock: if the S&amp;P fell 56% in the GFC and your stock has β=1.2, the estimated drop is 56% × 1.2 = 67.2%. This is then multiplied by the sector multiplier to adjust for how your specific sector performed relative to the broad market during that specific crisis. A UK Treasury Bill repays a fixed amount, so the test gives it a beta of 0. Any other holding with no cached beta is given 1.0, and a warning says how many there are.</p>""",
+<p>The test starts from how far the holding's sector really fell in that crash, then moves it by how far the holding's beta is from the beta of its sector. The <strong>sector beta</strong> is the middle value of the betas of large US shares (market value of 10 billion US dollars or more) in that sector. A higher beta than the sector's pushes the estimate towards a bigger fall, a lower beta towards a smaller one, within the limits described below.</p>
+<p>Example, for a technology share in 2008: technology shares fell 52% and the market fell 57%. Say the sector beta is 1.2 and your share's beta is 1.5. What is left of £1 is 0.48 (left after the sector fall) × 0.43 (left after the market fall) raised to the power 0.3 (1.5 − 1.2), which is about 0.37. The estimated drop is about 63%, or £628 on £1,000.</p>
+<p>The result is kept between two simpler estimates: the sector fall on its own (52% here) and the drop that the share's beta alone gives (72% here). This matters because a sector's beta today can be far from what it was in the crash, and without the limits a calm technology share could look almost safe in 2008. No holding can lose more than all of its value.</p>
+<p>Where there is no sector figure, the drop comes from beta alone: this applies to a custom drop, to a holding with no sector data, and to a sector with no figure for that crash or no measured sector beta. A holding with no measured beta falls as its sector did, or as the market did where there is no sector figure. A UK Treasury Bill repays a fixed amount, so its drop is zero.</p>""",
     },
     {
-        "term_key": "sector-multiplier",
+        "term_key": "sector-drop",
         "section_id": "stress-tester",
-        "term_title": "Sector Multiplier",
-        "question": "What does a Sector Multiplier below 1.0 mean for a scenario?",
-        "answer": "That sector held up better than the broad index during that historical crisis",
+        "term_title": "Sector Drop",
+        "question": "What does the Sector Drop column in the Stress Tester show?",
+        "answer": "How far the holding's sectors really moved in the chosen crash",
         "distractors": [
-            "The sector is guaranteed to rise during any future crash",
-            "The sector has no equity holdings, only bonds",
-            "The multiplier only applies to non-US sectors",
+            "How far the holding's sector is expected to fall in the next crash",
+            "The holding's own price fall during the chosen crash",
+            "The share of your portfolio invested in that sector",
         ],
-        "explanation": """<p>Not all sectors fall equally in a crash. During the Dot-com bust, Technology stocks (the epicentre of the bubble) fell roughly 80% while consumer staples (food, household goods) fell 20% or held steady — people still buy toothpaste in a recession. During the 2022 inflation shock, Energy stocks actually <em>rose</em> significantly (high oil prices were the source of inflation) while growth/tech stocks fell 40–70%.</p>
-<p>The <strong>Sector Multiplier</strong> captures these differences: a multiplier above 1.0 means the sector was hit harder than the broad index; below 1.0 means it held up better; a negative multiplier means it actually gained during the crisis (e.g., Energy in 2022 has a negative multiplier for that scenario, meaning your energy holdings would appear as a partial hedge).</p>
-<p>Examples from the Dot-com crash: Technology ×2.2 (fell far more than the index), Consumer Defensive ×0.4 (held up much better), Energy ×0.5 (modest decline). These multipliers are fixed per scenario and sector, derived from actual sector ETF performance during those periods.</p>""",
+        "explanation": """<p>Not all sectors fall equally in a crash. In the Dot-com crash Technology fell 82%, while Consumer Defensive (food, household goods) fell only 2% and Real Estate rose 11% — people still buy toothpaste in a recession. In the 2022 inflation shock Energy <em>rose</em> 40% (high oil prices were a source of inflation) while Technology fell 34%.</p>
+<p>The <strong>Sector Drop</strong> column shows how far the holding's sectors really moved in the chosen crash. Each figure is the price change of a US sector fund, without dividends, between the highest and lowest close of the S&amp;P 500. A fund that covers several sectors uses all of them, weighted by how much it holds of each, and any part it does not report counts as the market.</p>
+<p>A dash means there is no sector figure: you entered a custom drop, the app has no sector data for the holding, no fund tracked that sector in the crash (Communication Services in 2000), or the sector beta has not been measured yet. The holding then moves with the market, scaled by its beta.</p>""",
     },
     {
         "term_key": "why-not-historical-replay",
@@ -3218,7 +3221,7 @@ CARDS = [
         ],
         "explanation": """<p>A natural question: why not just look up what each stock actually returned during the 2008 crisis, rather than using a formula?</p>
 <p>Two reasons make that impossible for most portfolios: First, the app only holds 2 years of daily price history per ticker — the GFC, Dot-com, COVID, and 2022 shock are all outside that window for different reasons. Second, many holdings in a modern portfolio — newer ETFs, recently-listed stocks, companies that merged or were acquired — simply did not exist or traded very differently during those historical crises. There is no "actual 2008 price" for a stock that IPO'd in 2021.</p>
-<p>The beta-shock parametric model works for <em>any</em> holding regardless of listing date, is transparent about its assumptions, and can be applied consistently across the whole portfolio. Its limitation is that it assumes beta and sector relationships are stable across market regimes — a stock with β=1.5 in calm markets may behave very differently in a genuine crisis when correlations spike and liquidity dries up. Treat the stress test results as directionally informative order-of-magnitude estimates, not precise predictions.</p>""",
+<p>The sector-and-beta model works for <em>any</em> holding regardless of listing date, is transparent about its assumptions, and can be applied consistently across the whole portfolio. Its limitation is that it applies today's betas and sector mix to an old crash, and a share may behave very differently in a genuine crisis when correlations spike and liquidity dries up. Treat the stress test results as directionally informative order-of-magnitude estimates, not precise predictions.</p>""",
     },
     {
         "term_key": "etf-price-predictor-what-it-solves",

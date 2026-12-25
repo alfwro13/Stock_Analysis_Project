@@ -340,10 +340,10 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Written by:** the Portfolio X-ray Risk Cache job. **Read by:** the X-ray report and AI prompt (`matrix_json`; the report also `daily_matrix_json`) and Monte Carlo (`daily_matrix_json`).
 
 #### `sector_volatility`
-* **Purpose:** Median 5-day volatility of large US shares (market value of 10 billion USD or more) per sector, in the base currency: the standalone volatility of the shares inside a fund in the Risk-Weighted Correlation.
-* **Key Columns:** `sector`, `base_currency` (composite PK), `multi_day_vol`, `shares` (measured shares behind the median), `last_updated`.
-* **Written by:** `risk.current_risk.refresh_sector_volatilities()` in the Portfolio X-ray Risk Cache job; a sector with under 10 measured shares keeps its stored row.
-* **Read by:** `risk.current_risk.load_sector_volatilities()` (X-ray report, Portfolio Heat Index, Pre-Trade Check).
+* **Purpose:** Median 5-day volatility and beta of large US shares (market value of 10 billion USD or more) per sector, in the base currency. The volatility is that of the shares inside a fund in the Risk-Weighted Correlation; the beta is the sector beta of the Historical Stress Tester.
+* **Key Columns:** `sector`, `base_currency` (composite PK), `multi_day_vol`, `shares` (measured shares behind the volatility median), `last_updated`, `multi_day_beta` (against the X-ray benchmark; `NULL` until measured).
+* **Written by:** `risk.current_risk.refresh_sector_volatilities()` in the Portfolio X-ray Risk Cache job. A sector with under 10 measured shares keeps its stored row; with under 10 measured betas (e.g. no benchmark history) it keeps its stored `multi_day_beta`.
+* **Read by:** `risk.current_risk.load_sector_volatilities()` (X-ray report, Portfolio Heat Index, Pre-Trade Check) and `risk.current_risk.load_sector_betas()` (Stress Tester).
 
 #### `xray_dividend_cache`
 * **Purpose:** Per-holding dividend yield cache of Ghostfolio holdings, to avoid blocking the page load with live Ghostfolio calls. The X-ray report reads it only when `GHOSTFOLIO_ENABLED` is on and only for Ghostfolio holdings; built-in Accounts holdings take `stock_signals.dividend_yield` through `db.helpers.get_dividend_yields()`. The optional Portfolio/Watchlist column `xray_dividend_yield` reads it only when `GHOSTFOLIO_ENABLED` is on.
@@ -863,7 +863,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 ### Stateless Tools (no DB table)
 
 #### Historical Stress Tester (`risk/stress_engine.py`)
-Results are computed on-demand and returned directly in the API response — **no table is written**. The engine reads per-ticker beta in the base currency from `xray_risk_cache` and holdings from Ghostfolio's live API, applies pre-calibrated scenario shocks, and returns the monetary impact report. Run the X-ray nightly job first to ensure `xray_risk_cache` is populated with up-to-date betas.
+Results are computed on-demand and returned directly in the API response — **no table is written**. The engine takes the scope's holdings from `risk.xray_engine.resolve_scope_holdings()`, per-ticker beta in the base currency from `xray_risk_cache` and sector betas from `sector_volatility`, applies each crash's measured sector price changes (stored in the engine), and returns the monetary impact report. The Portfolio X-ray Risk Cache job fills both tables.
 
 #### Portfolio Optimizer (`backtesting/portfolio_optimizer_engine.py`)
 Results are computed on-demand and returned directly in the API response — **no table is written**, same as the Monte Carlo Wealth Simulator and Portfolio Tearsheet above. Min-Variance weights are closed-form `numpy` matrix algebra in Unconstrained mode and a `scipy.optimize.minimize(method="SLSQP")` solve in Long-Only mode (Weight Cap bounds, Cash Reserve budget; no `cvxpy` dependency), alongside an Equal Weight Mix baseline, over a per-ticker base-currency returns matrix (native returns compounded with dated FX by `backtesting.fx_conversion_helpers`) read from `xray_returns_cache` (tickers refreshed by the latest X-ray precompute) with a direct parquet fallback (`risk.xray_engine.fetch_close_returns_from_parquet`) for every other candidate, e.g. an opted-in Watchlist ticker or a sold one.

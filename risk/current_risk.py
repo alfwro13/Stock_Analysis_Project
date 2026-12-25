@@ -34,6 +34,18 @@ def multi_day_returns(returns: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({t: rolled[t].dropna().tail(MULTI_DAY_LOOKBACK) for t in rolled.columns})
 
 
+def multi_day_beta(asset_rets: pd.Series, bench_rets: pd.Series) -> Optional[float]:
+    """Beta = Cov(r_asset, r_benchmark) / Var(r_benchmark). Requires MIN_MULTI_DAY_RETURNS shared observations."""
+    aligned = pd.concat([asset_rets, bench_rets], axis=1).dropna()
+    if len(aligned) < MIN_MULTI_DAY_RETURNS:
+        return None
+    cov = aligned.cov()
+    var_bench = float(cov.iloc[1, 1])
+    if var_bench == 0:
+        return None
+    return float(cov.iloc[0, 1] / var_bench)
+
+
 def ewma_volatility(returns: np.ndarray) -> Optional[float]:
     """Daily volatility that weighs recent days most (each older day counts EWMA_DECAY of the next); None under EWMA_SEED_DAYS returns."""
     recent = np.asarray(returns, dtype=float)[-EWMA_LOOKBACK:]
@@ -120,8 +132,8 @@ def _look_through_volatility(sectors: List[Dict], sector_vols: Dict[str, float])
     return sum(w * v for w, v in known) / covered if covered >= MIN_KNOWN_SECTOR_WEIGHT else None
 
 
-def refresh_sector_volatilities(converter_for) -> int:
-    """Stores the median MULTI_DAY_WINDOW-day volatility of large US shares per sector in the base currency; a sector with under MIN_SHARES_PER_SECTOR measured shares keeps its stored row. Returns the sectors written."""
+def refresh_sector_volatilities(converter_for, benchmark: str, carry_limit: int) -> int:
+    """Stores the median MULTI_DAY_WINDOW-day volatility and beta of large US shares per sector in the base currency; a sector with under MIN_SHARES_PER_SECTOR measured shares keeps its stored row. Returns the sectors written."""
     conn = None
     try:
         conn = get_connection()
@@ -132,24 +144,38 @@ def refresh_sector_volatilities(converter_for) -> int:
     finally:
         if conn:
             conn.close()
-    converter = converter_for([r["ticker"] for r in rows])
+    converter = converter_for([r["ticker"] for r in rows] + [benchmark])
+    tail = MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW
+    bench_close = load_daily_close(benchmark, read_only=True, tail=tail)
+    bench_close = converter.prices(benchmark, bench_close) if bench_close is not None else None
+    bench_returns = bench_close.pct_change(fill_method=None) if bench_close is not None else None
     by_sector: Dict[str, List[float]] = {}
+    betas: Dict[str, List[float]] = {}
     for row in rows:
-        close = load_daily_close(row["ticker"], read_only=True, tail=MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW)
+        close = load_daily_close(row["ticker"], read_only=True, tail=tail)
         close = converter.prices(row["ticker"], close) if close is not None else None
         if close is None or len(close) < MIN_MULTI_DAY_RETURNS + MULTI_DAY_WINDOW:
             continue
         by_sector.setdefault(row["sector"], []).append(float(np.log(close).diff(MULTI_DAY_WINDOW).std()))
+        if bench_returns is not None:
+            daily = pd.DataFrame({"share": close.pct_change(fill_method=None), "benchmark": bench_returns})
+            pair = multi_day_returns(fill_closed_days(daily, carry_limit))
+            beta = multi_day_beta(pair["share"], pair["benchmark"])
+            if beta is not None:
+                betas.setdefault(row["sector"], []).append(beta)
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     written = [
-        (sector, risk_currency(), float(np.median(vols)), len(vols), today)
+        (sector, risk_currency(), float(np.median(vols)), len(vols), today,
+         float(np.median(betas[sector])) if len(betas.get(sector, [])) >= MIN_SHARES_PER_SECTOR else None)
         for sector, vols in by_sector.items() if len(vols) >= MIN_SHARES_PER_SECTOR
     ]
     conn = None
     try:
         conn = get_connection()
         conn.executemany(
-            "INSERT OR REPLACE INTO sector_volatility (sector, base_currency, multi_day_vol, shares, last_updated) VALUES (?, ?, ?, ?, ?)", written
+            """INSERT INTO sector_volatility (sector, base_currency, multi_day_vol, shares, last_updated, multi_day_beta) VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(sector, base_currency) DO UPDATE SET multi_day_vol = excluded.multi_day_vol, shares = excluded.shares,
+                   last_updated = excluded.last_updated, multi_day_beta = COALESCE(excluded.multi_day_beta, multi_day_beta)""", written
         )
         conn.commit()
     finally:
@@ -167,3 +193,16 @@ def load_sector_volatilities() -> Dict[str, float]:
         if conn:
             conn.close()
     return {r["sector"]: r["multi_day_vol"] for r in rows}
+
+
+def load_sector_betas() -> Dict[str, float]:
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT sector, multi_day_beta FROM sector_volatility WHERE base_currency = ? AND multi_day_beta IS NOT NULL", (risk_currency(),)
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    return {r["sector"]: r["multi_day_beta"] for r in rows}

@@ -302,7 +302,7 @@ const context = {
         portfolio_value: 2000, portfolio_currency: 'GBP', data_warnings: [payload],
         sector_impact: [{sector: payload, estimated_loss: -50, weight: 0.5}],
         holdings: [{symbol: payload, name: payload, sector: payload, weight: 0.5, beta: 1,
-            sector_multiplier: 1.2, estimated_drop_pct: -10, estimated_loss: -50}],
+            sector_weight: 0.6, sector_drop_pct: -12, estimated_drop_pct: -10, estimated_loss: -50}],
     }})}),
 };
 load(context, process.argv.slice(1));

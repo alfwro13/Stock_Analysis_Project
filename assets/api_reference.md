@@ -3869,7 +3869,17 @@ Turns the domain's rule back into a learned (`auto`) one, with the policy its ow
 
 ## 20. Historical Stress Tester
 
-Simulates portfolio impact during historical market crashes using a beta-adjusted scenario shock model. Each holding's estimated drop is computed as `market_drop × beta × sector_multiplier`. Sector multipliers are calibrated per scenario (e.g. Technology ×2.2 in the dot-com crash, Energy ×-0.6 in 2022). No historical price data is required — the model reads beta from `xray_risk_cache`. On-demand only; results are not persisted.
+Simulates portfolio impact during historical market crashes. Each holding falls as its sectors really fell in that crash, moved by how far its beta is from its sectors' beta. On-demand only; results are not persisted. All crash figures are in US dollars and leave out the currency move.
+
+**Model** (`risk/stress_engine.py`). With `w_s` the holding's weight in sector `s`, `R_s` the sector's price change in the crash, `beta_s` the sector beta and `M` the market drop:
+
+* `growth = (Σ w_s × (1 + R_s)) × (1 + M)^(beta − Σ w_s × beta_s)`, kept between the sector-only result `Σ w_s × (1 + R_s)` and the beta-only result `(1 + M)^beta`. The estimated drop is `growth − 1`, so a loss never exceeds 100%. The limits exist because today's sector beta can be far from the sector's beta in the crash.
+* A fund uses all its sector weights; the part it does not report counts as the market.
+* `R_s` is the price change of a US sector fund without dividends between the S&P 500's highest and lowest close. Each scenario's `sector_returns` names the fund.
+* `beta_s` is the median 5-day beta of large US shares (market value of 10 billion USD or more) in the sector (`sector_volatility.multi_day_beta`, written by the Portfolio X-ray Risk Cache job).
+* A sector with no figure for the crash or no measured sector beta, a holding with no sector data, and a custom drop use the beta alone: the drop is `(1 + M)^beta − 1`.
+* A holding with no measured beta takes its sectors' own fall, or the market's where there is no sector figure.
+* A UK Treasury Bill has beta 0 and no drop.
 
 ### `GET /stress-test`
 
@@ -3886,20 +3896,23 @@ Returns the full set of built-in scenarios.
   "status": "success",
   "scenarios": {
     "gfc_2008": {
-      "name": "Global Financial Crisis (2008–09)",
-      "market_drop": -0.57,
-      "duration_days": 517,
+      "name": "Global Financial Crisis (2007–09)",
+      "market_drop": -0.5678,
+      "start_date": "2007-10-09",
+      "end_date": "2009-03-09",
       "recovery_months": 49,
-      "sector_multipliers": { "Financial Services": 1.8, "Technology": 1.1 },
+      "sector_returns": { "Technology": { "return": -0.5219, "fund": "XLK" } },
       "description": "..."
     },
-    "dotcom_2000": { "market_drop": -0.49, ... },
-    "covid_2020":  { "market_drop": -0.34, ... },
-    "inflation_2022": { "market_drop": -0.25, ... },
-    "custom": { "description": "..." }
+    "covid_2020":     { "market_drop": -0.3392, "recovery_months": 5, ... },
+    "inflation_2022": { "market_drop": -0.2543, "recovery_months": 15, ... },
+    "dotcom_2000":    { "market_drop": -0.4915, "recovery_months": 56, ... },
+    "custom": { "name": "Custom Scenario", "sector_returns": {}, "description": "..." }
   }
 }
 ```
+
+`recovery_months` counts from the lowest close to the first close back at the old high. Keys with no value are left out (the custom scenario has no `market_drop`, dates or recovery).
 
 ### `POST /api/stress-test/run`
 
@@ -3919,7 +3932,7 @@ Runs the stress simulation for the requested scenario and portfolio scope.
 |-------|------|---------|-------------|
 | `account_id` | string | `"all"` | `"all"` (every configured source — Ghostfolio if configured + every built-in Trading account, combined), a Ghostfolio account UUID, or `acct:{id}` for one built-in Trading account only |
 | `scenario_id` | string | required | One of `gfc_2008`, `dotcom_2000`, `covid_2020`, `inflation_2022`, `custom` |
-| `custom_drop` | float \| null | `null` | Required when `scenario_id == "custom"`. Decimal e.g. `-0.30` for a 30% crash |
+| `custom_drop` | float \| null | `null` | Required when `scenario_id == "custom"`. Decimal e.g. `-0.30` for a 30% crash; must be above `-1` |
 
 Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scope_holdings()` — the same helper used by `assemble_xray_report()` and the Monte Carlo accounts endpoint — so this works whether Ghostfolio is enabled, disabled, or absent.
 
@@ -3929,7 +3942,7 @@ Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scop
 {
   "status": "success",
   "result": {
-    "scenario": { "name": "...", "market_drop": -0.57, "recovery_months": 49 },
+    "scenario": { "name": "...", "market_drop": -0.5678, "start_date": "2007-10-09", "end_date": "2009-03-09", "recovery_months": 49, "sector_returns": { ... }, "description": "..." },
     "scenario_id": "gfc_2008",
     "account_id": "all",
     "portfolio_value": 52300.00,
@@ -3940,22 +3953,31 @@ Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scop
       {
         "symbol": "NVDA", "name": "NVIDIA Corporation",
         "weight": 0.08, "value": 4184.0, "beta": 1.72,
-        "sector": "Technology", "sector_multiplier": 1.1,
-        "estimated_drop_pct": -107.9, "estimated_loss": -4515.3
+        "sector": "Technology", "sector_weight": 1.0, "sector_drop_pct": -52.19,
+        "estimated_drop_pct": -69.09, "estimated_loss": -2890.8
       }
     ],
     "sector_impact": [
       { "sector": "Technology", "weight": 0.42, "estimated_loss": -12300.0 }
     ],
-    "data_warnings": ["Beta not cached for 2 holding(s) — assumed β=1.0."],
+    "sector_return_source": "Price change of a US sector fund without dividends (Yahoo Finance), between the S&P 500's highest and lowest close of the crash, in US dollars",
+    "data_warnings": [],
     "generated_at": "2026-06-10T14:30:00+00:00"
   }
 }
 ```
 
-A UK Treasury Bill holding has beta 0. Any other holding with no cached beta is given 1.0 and counted in `data_warnings`.
+| Field | Meaning |
+|-------|---------|
+| `holdings[].beta` | `null` when the holding has no measured beta |
+| `holdings[].sector` / `sector_weight` | The holding's largest sector and its weight in it (fraction); `Unknown` is the part with no sector data |
+| `holdings[].sector_drop_pct` | Percent: the weighted price change of the holding's sectors (a part with no sector figure counts as the market). `null` when no sector of the holding has a usable figure; `0` for a Treasury Bill |
+| `sector_impact` | Weight and loss by sector; a fund is split over its sectors |
+| `sector_return_source` | Where the sector figures come from; `null` for a custom drop |
 
-Returns HTTP 400 if `scenario_id` is unknown or `custom_drop` is missing for a custom scenario.
+`data_warnings` names holdings with no measured beta, sectors with no measured sector beta yet, and sectors with a measured beta but no fund in the chosen crash. A holding with a measured beta and no sector data, and a custom drop, raise no warning of their own.
+
+Returns HTTP 400 if `scenario_id` is unknown, or if `custom_drop` is missing or `-1` or lower for a custom scenario.
 
 ---
 

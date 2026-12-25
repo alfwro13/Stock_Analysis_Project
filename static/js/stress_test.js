@@ -49,8 +49,8 @@
         var customDrop = null;
         if (selectedScenarioId === 'custom') {
             var raw = parseFloat(document.getElementById('custom-drop-input').value);
-            if (isNaN(raw) || raw >= 0) {
-                status.textContent = 'Enter a negative drop % for the custom scenario.';
+            if (isNaN(raw) || raw >= 0 || raw <= -100) {
+                status.textContent = 'Enter a drop between 0% and -100% (e.g. -30) for the custom scenario.';
                 status.style.color = '#ff4d4d';
                 return;
             }
@@ -113,18 +113,17 @@
         document.getElementById('result-scenario-name').textContent = sc.name || r.scenario_id;
 
         var recRow = document.getElementById('result-recovery-row');
-        if (sc.recovery_months || sc.duration_days) {
+        if (sc.recovery_months) {
             recRow.classList.remove('d-none');
             document.getElementById('result-recovery').textContent =
-                sc.recovery_months ? sc.recovery_months + ' months (historical avg)' : 'unknown';
-            document.getElementById('result-duration').textContent =
-                sc.duration_days
-                    ? sc.duration_days + ' trading days ('
-                        + Math.round(sc.duration_days / 21) + ' months)'
-                    : 'unknown';
+                sc.recovery_months + ' months from the lowest close';
+            document.getElementById('result-duration').textContent = sc.start_date + ' to ' + sc.end_date;
         } else {
             recRow.classList.add('d-none');
         }
+
+        var sourceEl = document.getElementById('result-sector-source');
+        sourceEl.textContent = r.sector_return_source ? 'Sector falls: ' + r.sector_return_source + '.' : '';
 
         var warnDiv  = document.getElementById('result-warnings');
         var warnList = document.getElementById('result-warnings-list');
@@ -195,10 +194,9 @@
                 : '#ff8888';
             var rowBg = idx < 3 && !isGain ? 'background:rgba(255,77,77,.04);' : '';
 
-            var multColor = h.sector_multiplier > 1.3 ? '#ff8888'
-                : h.sector_multiplier > 1.0 ? '#ffaa00'
-                : h.sector_multiplier < 0 ? '#4caf50'
-                : '#888';
+            var sectorLabel = h.sector + (h.sector_weight < 0.995 ? ' ' + (h.sector_weight * 100).toFixed(0) + '%' : '');
+            var sectorDrop = h.sector_drop_pct === null ? '—'
+                : (h.sector_drop_pct > 0 ? '+' : '') + h.sector_drop_pct.toFixed(1) + '%';
 
             html += '<tr style="border-bottom:1px solid #1a1a1a;' + rowBg + '" '
                 + 'onmouseover="this.style.background=\'rgba(255,255,255,.03)\'" '
@@ -208,9 +206,9 @@
                 + '</td>'
                 + '<td style="padding:7px 10px;color:#ccc;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(h.name) + '</td>'
                 + '<td style="text-align:right;padding:7px 8px;color:#888;font-family:monospace;">' + (h.weight * 100).toFixed(1) + '%</td>'
-                + '<td style="text-align:right;padding:7px 8px;color:#aaa;font-family:monospace;">' + h.beta.toFixed(2) + '</td>'
-                + '<td style="padding:7px 8px;color:#777;font-size:11px;">' + escapeHtml(h.sector) + '</td>'
-                + '<td style="text-align:right;padding:7px 8px;font-family:monospace;color:' + multColor + ';">' + h.sector_multiplier.toFixed(2) + '×</td>'
+                + '<td style="text-align:right;padding:7px 8px;color:#aaa;font-family:monospace;">' + (h.beta === null ? '—' : h.beta.toFixed(2)) + '</td>'
+                + '<td style="padding:7px 8px;color:#777;font-size:11px;">' + escapeHtml(sectorLabel) + '</td>'
+                + '<td style="text-align:right;padding:7px 8px;font-family:monospace;color:#888;">' + sectorDrop + '</td>'
                 + '<td style="text-align:right;padding:7px 8px;font-family:monospace;color:' + dropColor + ';font-weight:700;">'
                 + (h.estimated_drop_pct >= 0 ? '+' : '') + h.estimated_drop_pct.toFixed(1) + '%'
                 + '</td>'

@@ -1,6 +1,6 @@
 """
 Covers:
-  • _compute_beta, _compute_vol, native_max_drawdown, _get_instrument_type (pure)
+  • multi_day_beta, _compute_vol, native_max_drawdown, _get_instrument_type (pure)
   • Bug 1: Portfolio beta normalized by covered-weight sum, not raw sum
   • Bug 2: Correlation matrix uses dropna(how='any') for PSD guarantee;
            negative variance is logged + data_warned, not silently discarded
@@ -14,7 +14,7 @@ Covers:
 
 import json
 import logging
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
@@ -22,6 +22,7 @@ import pytest
 from db import database as db
 from db.database import create_account, add_transaction
 from db.account_store import soft_delete_account
+from risk.current_risk import multi_day_beta
 from risk.xray_engine import (
     MAX_CARRIED_CLOSE_DAYS,
     fetch_close_returns_from_parquet,
@@ -193,8 +194,7 @@ class TestComputeBeta:
 
     def test_beta_close_to_1_5(self):
         asset, bench = self._series()
-        computer = XRayRiskComputer()
-        b = computer._compute_beta(asset, bench)
+        b = multi_day_beta(asset, bench)
         assert b is not None
         assert abs(b - 1.5) < 0.15, f"Expected beta ~1.5, got {b}"
 
@@ -202,12 +202,12 @@ class TestComputeBeta:
         rng = np.random.default_rng(0)
         asset = pd.Series(rng.normal(0, 0.01, 20))
         bench = pd.Series(rng.normal(0, 0.01, 20))
-        assert XRayRiskComputer()._compute_beta(asset, bench) is None
+        assert multi_day_beta(asset, bench) is None
 
     def test_zero_variance_benchmark_returns_none(self):
-        asset = pd.Series([0.01] * 60)
-        bench = pd.Series([0.0] * 60)
-        assert XRayRiskComputer()._compute_beta(asset, bench) is None
+        asset = pd.Series([0.01] * 300)
+        bench = pd.Series([0.0] * 300)
+        assert multi_day_beta(asset, bench) is None
 
 
 class TestComputeVol:
@@ -1176,7 +1176,6 @@ class TestRecommendationsInReport:
 # ─────────────────────────────────────────────────────────────────────────────
 
 from risk.xray_engine import _psd_fix_corr
-import numpy as np
 
 pytestmark = pytest.mark.restore_tables("account_transactions", "asset_profiles", "sector_volatility", "stock_signals", "treasury_bills", "xray_correlation_matrix", "xray_dividend_cache", "xray_returns_cache", "xray_risk_cache")
 

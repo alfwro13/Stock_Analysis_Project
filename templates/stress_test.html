@@ -6,8 +6,9 @@
 <h1 class="mb-1">&#128200; Historical Stress Tester</h1>
 <p class="text-muted mb-3">
     Simulates your portfolio through historical crashes using
-    <abbr title="Beta-adjusted shock: each holding's expected drop = market crash % × its beta × a sector-specific multiplier. Holdings with β > 1 amplify the market move; defensive sectors are dampened.">beta-adjusted scenario shocks</abbr>
+    <abbr title="Each holding falls as its sectors really did in that crash, moved up or down by how far its beta is from theirs.">sector and beta scenario shocks</abbr>
     — see the monetary impact before the next crash, not after.
+    Crash figures are in US dollars: they leave out what the exchange rate would do to your holdings in {{ config.get('BASE_CURRENCY', 'GBP') }}.
 </p>
 
 <a href="/tools" class="btn btn-outline-secondary btn-sm mb-3">&#8592; Back to Tools</a>
@@ -21,7 +22,7 @@
         <div class="stress-scenarios-grid" id="scenario-grid">
 
             <div class="stress-scenario-card selected" data-id="gfc_2008" onclick="selectScenario('gfc_2008')">
-                <div class="sc-name">&#128308; GFC 2008–09</div>
+                <div class="sc-name">&#128308; GFC 2007–09</div>
                 <div class="sc-drop">−57%</div>
                 <div class="sc-recovery">~49 months to recover</div>
                 <div class="sc-desc">US subprime collapse. Worst crash since 1929. Financials and Real Estate hardest hit.</div>
@@ -30,29 +31,29 @@
             <div class="stress-scenario-card" data-id="dotcom_2000" onclick="selectScenario('dotcom_2000')">
                 <div class="sc-name">&#128187; Dot-com 2000–02</div>
                 <div class="sc-drop">−49%</div>
-                <div class="sc-recovery">~84 months to recover</div>
-                <div class="sc-desc">Internet bubble burst. NASDAQ fell 78%. Tech and Comms devastated; defensive sectors cushioned.</div>
+                <div class="sc-recovery">~56 months to recover</div>
+                <div class="sc-desc">Internet bubble burst. NASDAQ fell 78%. Tech devastated; consumer staples and Real Estate held up.</div>
             </div>
 
             <div class="stress-scenario-card" data-id="covid_2020" onclick="selectScenario('covid_2020')">
                 <div class="sc-name">&#128567; COVID-19 2020</div>
                 <div class="sc-drop">−34%</div>
                 <div class="sc-recovery">~5 months to recover</div>
-                <div class="sc-desc">Fastest 30% decline in S&amp;P history. Energy crushed; tech and healthcare relatively resilient.</div>
+                <div class="sc-desc">Fastest 30% decline in S&amp;P history. Energy crushed; consumer staples and healthcare fell least.</div>
             </div>
 
             <div class="stress-scenario-card" data-id="inflation_2022" onclick="selectScenario('inflation_2022')">
                 <div class="sc-name">&#128200; Inflation 2022</div>
                 <div class="sc-drop">−25%</div>
-                <div class="sc-recovery">~12 months to recover</div>
-                <div class="sc-desc">Aggressive Fed tightening. Growth stocks crushed; energy surged. Tech and Comms worst hit.</div>
+                <div class="sc-recovery">~15 months to recover</div>
+                <div class="sc-desc">Aggressive Fed tightening. Growth stocks crushed; energy surged. Comms, consumer cyclicals and Tech worst hit.</div>
             </div>
 
             <div class="stress-scenario-card" data-id="custom" onclick="selectScenario('custom')">
                 <div class="sc-name">&#9881; Custom Scenario</div>
                 <div class="sc-drop" id="custom-drop-preview">−?%</div>
                 <div class="sc-recovery">Your own shock</div>
-                <div class="sc-desc">Enter any market drop %. No sector multipliers — pure beta shock across all holdings.</div>
+                <div class="sc-desc">Enter any market drop %. No sector figures: each holding falls by its beta alone.</div>
             </div>
 
         </div>
@@ -116,9 +117,9 @@
             </div>
 
             <div id="result-recovery-row" class="stress-recovery-row d-none">
-                <span class="small text-muted">Historical recovery time: </span>
+                <span class="small text-muted">Time to recover: </span>
                 <span class="stress-recovery-value" id="result-recovery">—</span>
-                <span class="small text-muted ms-4">Crash duration: </span>
+                <span class="small text-muted ms-4">Crash: </span>
                 <span class="stress-recovery-duration" id="result-duration">—</span>
             </div>
         </div>
@@ -139,6 +140,7 @@
         <div class="p-3">
             <h3 class="module-title mb-3">Sector Impact</h3>
             <div id="sector-bars"></div>
+            <p id="result-sector-source" class="small text-muted mt-2 mb-0"></p>
         </div>
     </div>
 
@@ -158,9 +160,9 @@
                         <th class="text-primary">Name</th>
                         <th class="text-end text-muted">Weight</th>
                         <th class="text-end text-muted"><abbr title="Beta measures how much the holding moves relative to the market. β=1.5 means 50% more volatile than the benchmark.">Beta</abbr></th>
-                        <th class="text-muted">Sector</th>
-                        <th class="text-end text-muted"><abbr title="Sector multiplier: how much more or less the sector fell vs the market in this specific crash. 1.7 = 70% worse than market; -0.6 = actually gained.">Sect Mult</abbr></th>
-                        <th class="text-end col-chop"><abbr title="Estimated drop = market crash % × beta × sector multiplier. Capped at −95%.">Est. Drop</abbr></th>
+                        <th class="text-muted"><abbr title="The largest sector. A percentage shows its share of a fund; the estimate uses all of the fund's sectors.">Sector</abbr></th>
+                        <th class="text-end text-muted"><abbr title="How far the holding's sectors really moved in this crash, weighted by how much of each it holds. A dash means no sector figure.">Sector Drop</abbr></th>
+                        <th class="text-end col-chop"><abbr title="The sector drop, moved by how far the holding's beta is from its sector's beta. It stays between the sector drop and the drop its beta alone gives.">Est. Drop</abbr></th>
                         <th class="text-end col-crash">Est. Loss</th>
                     </tr>
                 </thead>

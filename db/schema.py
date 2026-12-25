@@ -914,6 +914,7 @@ def init_db() -> None:
                 multi_day_vol REAL NOT NULL,
                 shares INTEGER NOT NULL,
                 last_updated TEXT NOT NULL,
+                multi_day_beta REAL,
                 PRIMARY KEY (sector, base_currency)
             )
         ''')
@@ -2649,6 +2650,7 @@ def migrate_db(conn, cursor) -> None:
         ("portfolio_heat_index", {"weighted_correlation": "REAL", "raw_tier": "TEXT", "fund_contents_unknown": "TEXT", "method_version": "INTEGER"}),
         ("portfolio_heat_index_history", {"weighted_correlation": "REAL", "raw_tier": "TEXT", "method_version": "INTEGER"}),
         ("pretrade_check_log", {"weighted_correlation": "REAL"}),
+        ("sector_volatility", {"multi_day_beta": "REAL"}),
     ):
         cursor.execute(f"PRAGMA table_info({risk_table})")
         existing_risk_columns = {info['name'] for info in cursor.fetchall()}
