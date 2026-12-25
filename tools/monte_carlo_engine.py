@@ -5,10 +5,8 @@ import logging
 import numpy as np
 
 from accounts.accounts_engine import native_currencies
-from config import load_config
 from db.database import get_connection
 from risk.xray_engine import BENCHMARK_SYMBOL, XRayScopeUnavailable, _psd_fix_corr, resolve_scope_holdings
-from universe.reverse_dcf_engine import risk_free_rate
 from utils import normalize_currency_bucket
 
 logger = logging.getLogger(__name__)
@@ -17,17 +15,17 @@ GLOBAL_EQUITY = "Global Equity ETF"
 UK_EQUITY = "UK Equity"
 BONDS = "Bond/Fixed Income"
 CASH = "Cash"
-# Continuous yearly growth in percent, before the drag from volatility. Cash is not here: it follows the risk-free rate.
-ASSET_CLASS_DRIFTS_PCT = {GLOBAL_EQUITY: 7.0, UK_EQUITY: 6.5, BONDS: 3.5}
-DRIFT_CLASSES = (*ASSET_CLASS_DRIFTS_PCT, CASH)
+# Continuous yearly growth in percent, before the drag from volatility. Cash is a long-run assumption, not today's
+# yield: a high current yield held for 30 years would make cash beat bonds without risk.
+ASSET_CLASS_DRIFTS_PCT = {GLOBAL_EQUITY: 7.0, UK_EQUITY: 6.5, BONDS: 5.0, CASH: 3.0}
+DRIFT_CLASSES = tuple(ASSET_CLASS_DRIFTS_PCT)
+_LTCMA_2027 = "J.P. Morgan 2027 Long-Term Capital Market Assumptions, sterling table, data of 30 September 2026"
+DRIFT_SOURCES = {
+    BONDS: f"Rounded from 5.1% a year for UK gilts ({_LTCMA_2027}).",
+    CASH: f"Rounded from 2.9% a year for UK cash ({_LTCMA_2027}).",
+}
 DEFAULT_VOL = 0.20
 N_SIMS = 1000
-
-
-def default_drifts_pct() -> dict:
-    """Drift per class in percent; Cash is the base currency's risk-free rate as a continuous rate."""
-    rate, _ = risk_free_rate(load_config().get("BASE_CURRENCY", "GBP"))
-    return {**ASSET_CLASS_DRIFTS_PCT, CASH: round(float(np.log1p(rate)) * 100, 2)}
 
 
 def _classify_asset_class(asset_class: str, currency: str, asset_sub_class: str = "") -> tuple:
@@ -130,7 +128,7 @@ def run_simulation(
 ) -> dict:
     """Raises XRayScopeUnavailable like resolve_scope_holdings(), except that an empty "all" scope is simulated as global equity."""
     rng = np.random.default_rng(seed)
-    drifts_pct = {**default_drifts_pct(), **(drift_overrides or {})}
+    drifts_pct = {**ASSET_CLASS_DRIFTS_PCT, **(drift_overrides or {})}
 
     holdings, warnings = _scope_holdings(account_id)
     tickers = [h["symbol"] for h in holdings]
