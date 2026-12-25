@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import config
 from data_sources import yahoo_engine
 from macro import regime_engine
 from db.database import add_transaction, create_account, get_connection
@@ -639,6 +640,12 @@ class TestCrashVetoLine:
 
 @pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "market_regimes")
 class TestRegimeScoreFromStoredRows:
+    @pytest.fixture(autouse=True)
+    def default_weights(self, monkeypatch):
+        """Settings tests save other weights to the config file the whole test run shares."""
+        settings = {**config.load_config(), "META_SCORING": config.DEFAULT_CONFIG["META_SCORING"]}
+        monkeypatch.setattr(config, "load_config", lambda: settings)
+
     @staticmethod
     def _seed(*rows):
         conn = get_connection()
