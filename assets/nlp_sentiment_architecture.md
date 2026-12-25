@@ -168,7 +168,9 @@ Labels are coarser (`positive` / `negative` / `neutral`) using ±0.15 as the thr
 
 ### 3.3 Central Bank NLP Alert (`run_central_bank_nlp_alert`)
 
-Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` every 30 minutes on weekdays in the hours 12 to 21 (`USER_TIMEZONE`, Settings) for same-day High-impact events under the names the calendar feed gives them: `Federal Funds Rate`, `Official Bank Rate`, `FOMC Meeting Minutes` and `BOE Gov Bailey Speaks`. The FOMC Statement and the MPC vote split come out at the same moment as the rate, so they send no alert of their own. It reads Yahoo headlines only.
+Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro_calendar` for same-day High-impact events under the names the calendar feed gives them: `Federal Funds Rate`, `Official Bank Rate`, `FOMC Meeting Minutes` and `BOE Gov Bailey Speaks`. The FOMC Statement and the MPC vote split come out at the same moment as the rate, so they send no alert of their own. It reads Yahoo headlines only.
+
+**Schedule:** `SCHEDULING.CB_NLP_ALERT` (`FREQUENCY`, `START_TIME`, `END_TIME`, `INTERVAL_MINUTES`, in `USER_TIMEZONE`). Polls are planned at `START_TIME` and every `INTERVAL_MINUTES` after it up to `END_TIME`, each starting 8 minutes later. The defaults (weekdays, 12:00 to 21:00, every 30 minutes) poll from 12:08 to 21:08.
 
 **Time filter:** Only headlines published at or after the event are scored, fetched past the 4-hour news cache. While there are none the event stays undispatched and the next poll tries again, until the polling window or the UTC day ends.
 

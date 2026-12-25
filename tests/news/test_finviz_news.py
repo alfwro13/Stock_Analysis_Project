@@ -1,5 +1,6 @@
 """The Finviz News Fetcher: what it stores, how it avoids doubling another feed's articles, its runner, schedule and routes."""
 import time
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -393,21 +394,22 @@ class TestSchedule:
         finally:
             scheduler_engine.reload_scheduler()
 
-    def test_the_job_is_registered_at_minute_41_over_the_configured_hours(self):
-        try:
-            with patch("scheduling.scheduler_engine.load_config", return_value=ON):
-                scheduler_engine.reload_scheduler()
-                job = scheduler_engine.scheduler.get_job("finviz_news_job")
-            fields = {f.name: str(f) for f in job.trigger.fields}
-            assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "7-22/1", "41")
-        finally:
-            scheduler_engine.reload_scheduler()
+    @staticmethod
+    def run_times(job):
+        start = datetime(2026, 12, 1, tzinfo=job.trigger.timezone)
+        times, fire = [], job.trigger.get_next_fire_time(None, start)
+        while fire.date() == start.date():
+            times.append(f"{fire:%H:%M}")
+            fire = job.trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
+        return times
 
-    @pytest.mark.parametrize("hours, expected", [(1, "7-22/1"), (2, "7-22/2"), (3, "7-22/3"), (4, "7-22/4"), (6, "7-22/6")])
-    def test_every_interval_settings_offers_builds_a_valid_trigger(self, hours, expected):
+    def test_the_job_runs_41_minutes_after_each_planned_time(self):
+        assert self.run_times(self.registered(ON)) == [f"{hour:02d}:41" for hour in range(7, 23)]
+
+    @pytest.mark.parametrize("hours", [1, 2, 3, 4, 6])
+    def test_every_interval_settings_offers_builds_a_valid_trigger(self, hours):
         config = {**ON, "SCHEDULING": {"FINVIZ_NEWS": {**ON["SCHEDULING"]["FINVIZ_NEWS"], "INTERVAL_HOURS": hours}}}
-        job = self.registered(config)
-        assert {f.name: str(f) for f in job.trigger.fields}["hour"] == expected
+        assert self.run_times(self.registered(config)) == [f"{hour:02d}:41" for hour in range(7, 23, hours)]
 
     def test_it_is_not_registered_while_its_own_switch_is_off(self):
         config = {**ON, "SCHEDULING": {"FINVIZ_NEWS": {**ON["SCHEDULING"]["FINVIZ_NEWS"], "ENABLED": False}}}

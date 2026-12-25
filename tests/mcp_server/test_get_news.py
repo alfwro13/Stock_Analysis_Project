@@ -5,10 +5,12 @@ from unittest.mock import patch
 
 import pytest
 
+import config as _config
 from constants import MCP_NEWS_HEADLINE_MAX_CHARS, MCP_NEWS_MAX_ROWS, MCP_NEWS_SUMMARY_MAX_CHARS
 from db.database import get_connection
 from mcp_server.tools.get_news import article_url
 from news.news_feed_engine import fetch_articles
+from scheduling import scheduler_engine
 
 from .helpers import call, emptied_tables, error_text, rpc, table_counts, tool_data, tool_units
 
@@ -311,6 +313,21 @@ class TestGoogleArticles:
         _google_article()
         data = tool_data(call(mcp_client, "get_news", {}))
         assert data["as_of"] == recent.replace(" ", "T") + "Z"
+
+    def test_the_registered_news_fetcher_job_is_read_for_its_due_time(self, mcp_client, news_tables):
+        schedule = {"SCHEDULING": {"GFETCHER": _config.DEFAULT_CONFIG["SCHEDULING"]["GFETCHER"]}}
+        _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), job_id="gfetcher_job")
+        _google_article()
+        try:
+            with patch("scheduling.scheduler_engine.load_config", return_value=schedule):
+                scheduler_engine.reload_scheduler()
+            assert scheduler_engine.scheduler.get_job("gfetcher_job").trigger.jitter == 120
+            with patch("scheduling.scheduler_engine.last_due_run_epoch", wraps=scheduler_engine.last_due_run_epoch) as due:
+                data = tool_data(call(mcp_client, "get_news", {}))
+            assert "gfetcher_job" in [c.args[0] for c in due.call_args_list]
+            assert data["missing"] == [] and data["freshness"]["status"] != "behind"
+        finally:
+            scheduler_engine.reload_scheduler()
 
     def test_a_google_only_install_is_not_reported_as_never_run(self, mcp_client, news_tables):
         _record_news_run(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), job_id="gfetcher_job")

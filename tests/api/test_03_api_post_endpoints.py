@@ -3506,6 +3506,22 @@ def test_post_settings_rejects_a_bad_hourly_window(client, step_up_headers, key,
 
 
 @pytest.mark.api
+@pytest.mark.parametrize("key, window, field", [
+    *[(key, window, field) for key in ("GFETCHER", "FINVIZ_NEWS", "CB_NLP_ALERT") for window, field in
+      (({"START_TIME": "18:00", "END_TIME": "08:00"}, "END_TIME"), ({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "8:00"}, "END_TIME"))],
+    ("GFETCHER", {"INTERVAL_MINUTES": 45}, "INTERVAL_MINUTES"), ("FINVIZ_NEWS", {"INTERVAL_HOURS": 5}, "INTERVAL_HOURS"),
+    ("CB_NLP_ALERT", {"INTERVAL_MINUTES": 0}, "INTERVAL_MINUTES"), ("CB_NLP_ALERT", {"INTERVAL_MINUTES": 1441}, "INTERVAL_MINUTES"),
+])
+def test_post_settings_rejects_a_bad_minute_window(client, step_up_headers, key, window, field):
+    import config as _config
+    before = _config.load_config()["SCHEDULING"][key]
+    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text
+    assert field in str([(error["loc"], error["msg"]) for error in resp.json()["detail"]])
+    assert _config.load_config()["SCHEDULING"][key] == before
+
+
+@pytest.mark.api
 @pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "NEWS_FEED"])
 def test_post_settings_accepts_an_hourly_window_of_one_moment(client, step_up_headers, key):
     import config as _config

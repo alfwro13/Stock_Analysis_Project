@@ -81,11 +81,11 @@ def _actuals_schedule() -> str:
     label = job_label(MACRO_CALENDAR_JOB_ID)
     if not macro.get("ENABLED", True):
         return f"actuals are filled by the {label} job, which is not scheduled"
-    text = f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME', '04:00')} {get_user_tz().key}"
+    text = f"actuals are filled by the daily {label} run at {macro.get('CALENDAR_TIME') or '04:00'} {get_user_tz().key}"
     if macro.get("ACTUALS_ENABLED", True):
         text += (
             f" and by the {job_label(ACTUAL_FILL_JOB_IDS[1])} runs on weekdays at "
-            f"{macro.get('ACTUALS_AM_TIME', '09:15')} and {macro.get('ACTUALS_PM_TIME', '11:00')} {exchange_tz('NYSE')}"
+            f"{macro.get('ACTUALS_AM_TIME') or '09:15'} and {macro.get('ACTUALS_PM_TIME') or '11:00'} {exchange_tz('NYSE')}"
         )
     return text
 

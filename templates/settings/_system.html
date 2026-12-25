@@ -136,6 +136,14 @@
                     <tbody>
                         {% for job_name, job_cfg in config.SCHEDULING.items() %}
                         {% if job_name not in ('MACRO_AUCTIONS', 'CRASH_ALERTS', 'MOONSHOT_ALERTS') %}
+                        {# The scheduler runs the default for an empty window, data or calendar time. #}
+                        {% set d = schedule_defaults.get(job_name, {}) %}
+                        {% set start = job_cfg.START_TIME or d.START_TIME %}
+                        {% set end = job_cfg.END_TIME or d.END_TIME %}
+                        {% set hours = job_cfg.INTERVAL_HOURS or (d.INTERVAL_HOURS if d.START_TIME) %}
+                        {% set minutes = job_cfg.INTERVAL_MINUTES or (d.INTERVAL_MINUTES if d.START_TIME) %}
+                        {% set data_day = job_cfg.DATA_DAY or d.DATA_DAY %}
+                        {% set data_time = job_cfg.DATA_TIME or d.DATA_TIME %}
                         <tr>
                             <td class="font-bold">
                                 <span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="{{ scheduler_job_ids[job_name] }}" data-job-label="{{ scheduler_job_label(scheduler_job_ids[job_name]) | e }}">{{ scheduler_job_label(scheduler_job_ids[job_name]) }}</span>
@@ -154,18 +162,18 @@
                                 {% elif job_cfg.DAYS %}{{ job_cfg.DAYS | join(', ') | upper }}
                                 {% elif job_cfg.FREQUENCY %}{{ job_cfg.FREQUENCY | upper }}
                                 {% elif job_cfg.DAY_OF_WEEK %}{{ job_cfg.DAY_OF_WEEK | upper }}
-                                {% elif job_cfg.DATA_DAY %}Daily + {{ job_cfg.DATA_DAY | upper }}
+                                {% elif data_day %}Daily + {{ data_day | upper }}
                                 {% else %}—{% endif %}
                             </td>
                             <td class="font-monospace">
-                                {% if job_cfg.INTERVAL_HOURS and job_cfg.INTERVAL_HOURS > 0 %}
-                                    Every {{ job_cfg.INTERVAL_HOURS }} Hour(s)
-                                {% elif job_cfg.INTERVAL_MINUTES and job_cfg.INTERVAL_MINUTES > 0 %}
-                                    Every {{ job_cfg.INTERVAL_MINUTES }} Min(s) ({{ job_cfg.START_TIME }} - {{ job_cfg.END_TIME }})
+                                {% if hours and hours > 0 %}
+                                    Every {{ hours }} Hour(s)
+                                {% elif minutes and minutes > 0 %}
+                                    Every {{ minutes }} Min(s){% if start %} ({{ start }} - {{ end }}){% endif %}
                                 {% elif job_cfg.TIME and not scheduler_chained_from.get(scheduler_job_ids[job_name]) %}
                                     {{ job_cfg.TIME }}
-                                {% elif job_cfg.DATA_TIME %}
-                                    Data: {{ job_cfg.DATA_TIME }} / Cal: {{ job_cfg.CALENDAR_TIME }}
+                                {% elif data_time %}
+                                    Data: {{ data_time }} / Cal: {{ job_cfg.CALENDAR_TIME or d.CALENDAR_TIME }}
                                 {% else %}—{% endif %}
                             </td>
                             <td class="text-muted font-monospace" data-sched-key="{{ job_name }}">—</td>
@@ -210,7 +218,7 @@
                                 {% endif %}
                             </td>
                             <td>MON-FRI</td>
-                            <td class="font-monospace">{{ _macro_cfg.ACTUALS_AM_TIME | default('09:15') }} / {{ _macro_cfg.ACTUALS_PM_TIME | default('11:00') }} ET</td>
+                            <td class="font-monospace">{{ _macro_cfg.ACTUALS_AM_TIME | default('09:15', true) }} / {{ _macro_cfg.ACTUALS_PM_TIME | default('11:00', true) }} ET</td>
                             <td class="text-muted font-monospace" data-sched-key="macro_actuals_job">—</td>
                         </tr>
                         <tr>
@@ -644,7 +652,7 @@
                 </div>
                 <div class="form-group mb-10">
                     <label for="DATA_SOURCE_COLLECTOR_TIME">Time</label>
-                    <input type="time" id="DATA_SOURCE_COLLECTOR_TIME" class="form-control" value="{{ dsc.TIME or '23:45' }}">
+                    <input type="time" id="DATA_SOURCE_COLLECTOR_TIME" class="form-control" value="{{ dsc.TIME or '23:25' }}">
                 </div>
                 <button type="button" class="btn btn-primary mt-0" id="data-source-collector-run">&#9654; Run Now</button>
                 <div id="data-source-collector-msg" class="status-msg-sm d-none"></div>

@@ -2010,9 +2010,9 @@ class TestLastDueRunEpoch:
         wednesday = datetime(2026, 11, 25, 13, tzinfo=timezone.utc)
         assert _sched_module.last_due_run_epoch("due_job", now=wednesday) == self._epoch(2026, 11, 25, 12)
 
-    def test_an_hourly_window_trigger_gives_its_latest_run_with_its_minutes(self, monkeypatch):
-        from scheduling.window_trigger import hourly_window_trigger
-        self._schedule(monkeypatch, hourly_window_trigger("mon-fri", "08:00", "18:00", 5, 12, "Europe/London"))
+    def test_a_delayed_window_trigger_gives_its_latest_run_with_its_minutes(self, monkeypatch):
+        from scheduling.window_trigger import delayed_window_trigger
+        self._schedule(monkeypatch, delayed_window_trigger("mon-fri", "08:00", "18:00", 300, 12, "Europe/London"))
         now = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
         assert _sched_module.last_due_run_epoch("due_job", now=now) == self._epoch(2026, 11, 27, 18, 12)
 
@@ -2023,7 +2023,7 @@ class TestLastDueRunEpoch:
         assert _sched_module.last_due_run_epoch("due_job", now=summer) == self._epoch(2026, 7, 1, 7)
 
     def test_a_jittered_trigger_gives_the_same_unjittered_slot_on_every_call(self, monkeypatch):
-        """Google News Fetcher (jitter=120, mon-fri): on a Sunday every call must name Friday's 22:41 slot exactly,
+        """A jittered weekday cron: on a Sunday every call must name Friday's 22:41 slot exactly,
         or a run that finished 54 s after the slot is randomly reported as behind; the live trigger keeps its jitter."""
         from apscheduler.triggers.cron import CronTrigger
         trigger = CronTrigger(day_of_week="mon-fri", hour="5-22", minute="11-59/30", timezone="Europe/London", jitter=120)

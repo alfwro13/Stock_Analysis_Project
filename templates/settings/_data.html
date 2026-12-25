@@ -339,17 +339,17 @@
                             </select>
                         </div>
                         <div class="form-group flex-1">
-                            <label>Start Time</label>
-                            <input type="time" id="GFETCHER_START" class="form-control" value="{{ gf.START_TIME | default('07:00') }}">
+                            <label><abbr title="The first run is planned at this time and the next ones at the set interval, up to the end time. Each run starts 11 to 13 minutes after its planned time, to keep it apart from other jobs.">Start Time</abbr></label>
+                            <input type="time" id="GFETCHER_START" class="form-control" value="{{ gf.START_TIME | default('05:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="GFETCHER_END" class="form-control" value="{{ gf.END_TIME | default('22:00') }}">
+                            <input type="time" id="GFETCHER_END" class="form-control" value="{{ gf.END_TIME | default('22:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval</label>
                             <select id="GFETCHER_INTERVAL" class="form-select">
-                                {% for m in [15, 20, 30, 60] %}<option value="{{ m }}" {% if gf.INTERVAL_MINUTES == m %}selected{% endif %}>{{ m }} min</option>{% endfor %}
+                                {% for m in [15, 20, 30, 60] %}<option value="{{ m }}" {% if gf.INTERVAL_MINUTES | default(30, true) == m %}selected{% endif %}>{{ m }} min</option>{% endfor %}
                             </select>
                         </div>
                     </div>
@@ -444,17 +444,17 @@
                             </select>
                         </div>
                         <div class="form-group flex-1">
-                            <label>Start Time</label>
-                            <input type="time" id="FINVIZ_NEWS_START" class="form-control" value="{{ fn.START_TIME | default('07:00') }}">
+                            <label><abbr title="The first run is planned at this time and the next ones at the set interval, up to the end time. Each run starts 41 minutes after its planned time, to keep it apart from other jobs.">Start Time</abbr></label>
+                            <input type="time" id="FINVIZ_NEWS_START" class="form-control" value="{{ fn.START_TIME | default('07:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="FINVIZ_NEWS_END" class="form-control" value="{{ fn.END_TIME | default('22:00') }}">
+                            <input type="time" id="FINVIZ_NEWS_END" class="form-control" value="{{ fn.END_TIME | default('21:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval</label>
                             <select id="FINVIZ_NEWS_INTERVAL" class="form-select">
-                                {% for h in [1, 2, 3, 4, 6] %}<option value="{{ h }}" {% if fn.INTERVAL_HOURS == h %}selected{% endif %}>{{ h }} h</option>{% endfor %}
+                                {% for h in [1, 2, 3, 4, 6] %}<option value="{{ h }}" {% if fn.INTERVAL_HOURS | default(1, true) == h %}selected{% endif %}>{{ h }} h</option>{% endfor %}
                             </select>
                         </div>
                     </div>
@@ -483,11 +483,11 @@
                     <div class="flex-gap-15 mb-15">
                         <div class="form-group flex-1">
                             <label>Daily Calendar Sync Time</label>
-                            <input type="time" id="MACRO_CALENDAR_TIME" class="form-control" value="{{ macro_sched.CALENDAR_TIME | default('04:00') }}">
+                            <input type="time" id="MACRO_CALENDAR_TIME" class="form-control" value="{{ macro_sched.CALENDAR_TIME | default('04:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Sunday Evening Calendar Sync Time</label>
-                            <input type="time" id="MACRO_CALENDAR_SUNDAY_TIME" class="form-control" value="{{ macro_sched.CALENDAR_SUNDAY_TIME | default('23:00') }}">
+                            <input type="time" id="MACRO_CALENDAR_SUNDAY_TIME" class="form-control" value="{{ macro_sched.CALENDAR_SUNDAY_TIME | default('23:00', true) }}">
                         </div>
                     </div>
                     <div class="flex-gap-15 mb-15">
@@ -500,7 +500,7 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Weekly Data Fetch Time</label>
-                            <input type="time" id="MACRO_DATA_TIME" class="form-control" value="{{ macro_sched.DATA_TIME | default('19:00') }}">
+                            <input type="time" id="MACRO_DATA_TIME" class="form-control" value="{{ macro_sched.DATA_TIME | default('19:00', true) }}">
                         </div>
                     </div>
                     <div class="checkbox-group mb-10">
@@ -510,12 +510,12 @@
                     <div class="flex-gap-15 mb-15">
                         <div class="form-group flex-1">
                             <label for="MACRO_ACTUALS_AM_TIME">Macro Actuals Fill, first run (ET)</label>
-                            <input type="time" id="MACRO_ACTUALS_AM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_AM_TIME | default('09:15') }}">
+                            <input type="time" id="MACRO_ACTUALS_AM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_AM_TIME | default('09:15', true) }}">
                             <p class="text-muted-desc">Eastern Time, so it follows US daylight saving.</p>
                         </div>
                         <div class="form-group flex-1">
                             <label for="MACRO_ACTUALS_PM_TIME">Macro Actuals Fill, second run (ET)</label>
-                            <input type="time" id="MACRO_ACTUALS_PM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_PM_TIME | default('11:00') }}">
+                            <input type="time" id="MACRO_ACTUALS_PM_TIME" class="form-control" value="{{ macro_sched.ACTUALS_PM_TIME | default('11:00', true) }}">
                             <p class="text-muted-desc">Catches releases the first run found not yet published.</p>
                         </div>
                     </div>
