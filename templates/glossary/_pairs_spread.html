@@ -17,7 +17,7 @@
 
             <div class="term-box">
                 <span class="term-title">Correlation Threshold &amp; Same-Currency Pairing</span>
-                <p>Before two tickers are even considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). This filters the scanned ticker universe down to only the pairs that have a genuine, statistically meaningful historical relationship — pairing two unrelated stocks would produce a spread with no real reason to revert.</p>
+                <p>Before two tickers are even considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). This filters the scanned ticker universe down to only the pairs that have a genuine, statistically meaningful historical relationship — pairing two unrelated stocks would produce a spread with no real reason to revert. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
                 <p>Pairs are also restricted to <strong>tickers quoted in the same currency</strong> (GBX pence and GBP pounds are treated as the same currency, since both describe UK-listed stocks). A US stock and a UK stock might be genuinely correlated, but their price ratio would also be pulled around by the GBP/USD exchange rate — mixing a real equity-relationship signal with FX noise. Restricting to same-currency pairs keeps the signal clean.</p>
             </div>
 
