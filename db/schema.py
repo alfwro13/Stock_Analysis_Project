@@ -2552,6 +2552,9 @@ def _momentum_history_corrected(conn) -> bool:
 def _correct_momentum_history(conn, cursor) -> None:
     """Dividing a second time corrupts the values, and rows the app writes hold the 12-1 formula already, so the marker shares the UPDATE's transaction and a failure stops the start."""
     try:
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quant_signals'")
+        if cursor.fetchone() is None:
+            return
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'momentum_12_1_and_band_horizon'")
         if cursor.fetchone() is not None:
             return

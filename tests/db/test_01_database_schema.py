@@ -1722,3 +1722,18 @@ def test_an_earlier_schema_failure_stops_the_start_only_while_the_momentum_histo
     else:
         with pytest.raises(db_schema.StartupMigrationError):
             db_schema.init_db()
+
+
+@pytest.mark.parametrize("has_history", [True, False])
+def test_the_momentum_correction_is_skipped_only_when_there_is_no_history_table(has_history):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        if has_history:
+            conn.execute("CREATE TABLE quant_signals (ticker TEXT)")
+            with pytest.raises(db_schema.StartupMigrationError):
+                db_schema._correct_momentum_history(conn, conn.cursor())
+        else:
+            db_schema._correct_momentum_history(conn, conn.cursor())
+    finally:
+        conn.close()
