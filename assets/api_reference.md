@@ -5819,7 +5819,7 @@ Triggers an on-demand-only full market-universe scan in the background — no sc
 
 ### `GET /api/pairs-spread/chart/{ticker_a}/{ticker_b}`
 
-Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `direction` is the same sentence as in the results; `gap_note` says whether the gap counts as wide under the configured z-score threshold and that the app does not test whether gaps close. `404` if there isn't enough overlapping price history for the pair.
+Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `direction` is the same sentence as in the results; `gap_note` says whether the gap counts as far from its average under the configured z-score threshold and that the app does not test whether gaps close. `404` if there isn't enough overlapping price history for the pair.
 
 **Response**
 
@@ -5833,7 +5833,7 @@ Recomputes aligned price history for both tickers from parquet on demand — not
     "normalized_a": [100.0, 100.33, "..."], "normalized_b": [100.0, 99.71, "..."],
     "correlation": 0.82, "zscore": 2.41,
     "direction": "AAPL has risen more than MSFT over the past year",
-    "gap_note": "This gap is wide compared with the past year. The app does not test whether such gaps close, and many never do. It is not a sign that either share is cheap or expensive."
+    "gap_note": "Today's gap is far from its average over the past year. The app does not test whether such gaps close, and many never do. It is not a sign that either share is cheap or expensive."
   }
 }
 ```

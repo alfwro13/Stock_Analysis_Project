@@ -2210,8 +2210,8 @@ CARDS = [
             "It requires a live options feed to function",
             "It replaces Trap Monitor and Crash/Moonshot rather than complementing them",
         ],
-        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and flags when the gap between their prices has become unusually wide.</p>
-<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart — one rallies on company-specific news while the other lags. The app does not test whether such gaps close, and many never do. A wide gap is not a sign that either share is cheap or expensive.</p>""",
+        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and shows when the gap between their prices is unusually far from its average.</p>
+<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart — one rallies on company-specific news while the other lags. The app does not test whether such gaps close, and many never do. An unusual gap is not a sign that either share is cheap or expensive.</p>""",
     },
     {
         "term_key": "correlation-threshold-same-currency-pairing",
@@ -2225,7 +2225,7 @@ CARDS = [
             "It is a regulatory requirement in the UK",
         ],
         "explanation": """<p>Before two tickers are considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). A high correlation means the two tend to have their good and bad days together. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
-<p>Correlation says nothing about whether a price gap will close. Two shares can move together daily and still drift apart for years, and the app does not test for that. Treat a wide gap as information about the past, not a sign that either share is cheap or expensive.</p>
+<p>Correlation says nothing about whether a price gap will close. Two shares can move together daily and still drift apart for years, and the app does not test for that. Treat an unusual gap as information about the past, not a sign that either share is cheap or expensive.</p>
 <p>Pairs are also restricted to <strong>tickers quoted in the same currency</strong> (GBX pence and GBP pounds are treated as the same currency, since both describe UK-listed stocks). A US stock and a UK stock might be genuinely correlated, but their price ratio would also be pulled around by the GBP/USD exchange rate — mixing a real equity-relationship signal with FX noise. Restricting to same-currency pairs keeps the signal clean.</p>""",
     },
     {
@@ -2240,7 +2240,7 @@ CARDS = [
             "It removes the need for a trailing lookback window",
         ],
         "explanation": """<p>For each correlated pair, the monitor computes the <strong>log-spread</strong> — <code>log(price_a) − log(price_b)</code> — every trading day over the same trailing 252-day window. Using a log ratio rather than a raw price difference means the measure is unit-invariant: it doesn't matter whether either ticker happens to be quoted in pence or pounds, or trades at £5 or £500, only how the two prices move <em>relative</em> to each other.</p>
-<p>The <strong>z-score</strong> is how many standard deviations today's log-spread sits from that window's own mean. A z-score of 0 means the gap is exactly at its average for the window. The page calls a gap wide from a configurable threshold (default 2.0). Alerts at that threshold are off by default and can be enabled in Settings → Tools.</p>
+<p>The <strong>z-score</strong> is how many standard deviations today's log-spread sits from that window's own mean. A z-score of 0 means the gap is exactly at its average for the window. The page counts a gap as far from its average from a configurable threshold (default 2.0). Alerts at that threshold are off by default and can be enabled in Settings → Tools.</p>
 <p>The <strong>Direction</strong> column says which share has risen more, or fallen less, from the first to the last day of the window, dividends included. The z-score compares today's gap with the average gap instead, so the two can point different ways.</p>""",
     },
     {

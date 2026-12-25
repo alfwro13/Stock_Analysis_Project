@@ -23,7 +23,6 @@ MIN_OVERLAP_DAYS = 60
 FULL_YEAR_MIN_DAYS = 240
 DEFAULT_ZSCORE_THRESHOLD = 2.0
 
-WIDE_GAP_TEXT = "This gap is wide compared with the past year."
 NO_SIGNAL_TEXT = (
     "The app does not test whether such gaps close, and many never do. "
     "It is not a sign that either share is cheap or expensive."
@@ -54,12 +53,16 @@ def _aligned_closes(
     return aligned
 
 
+def _period_text(days: int) -> str:
+    return "over the past year" if days >= FULL_YEAR_MIN_DAYS else f"over the past {days} trading days"
+
+
 def direction_text(aligned: pd.DataFrame, ticker_a: str, ticker_b: str) -> str:
     """Which share did better from the first to the last shared day. Taken from the price changes, not from the z-score:
     its sign compares today's gap with the window's average gap and can point the other way."""
     change_a = float(aligned["a"].iloc[-1] / aligned["a"].iloc[0]) - 1.0
     change_b = float(aligned["b"].iloc[-1] / aligned["b"].iloc[0]) - 1.0
-    period = "over the past year" if len(aligned) >= FULL_YEAR_MIN_DAYS else f"over the past {len(aligned)} trading days"
+    period = _period_text(len(aligned))
     if change_a == change_b:
         return f"{ticker_a} and {ticker_b} have changed by the same amount {period}"
     (better, high), (worse, low) = sorted(((ticker_a, change_a), (ticker_b, change_b)), key=lambda c: c[1], reverse=True)
@@ -70,16 +73,16 @@ def direction_text(aligned: pd.DataFrame, ticker_a: str, ticker_b: str) -> str:
     return f"{better} has risen and {worse} has fallen {period}"
 
 
-def gap_note(zscore: float, zscore_threshold: float) -> str:
-    """The text shown with a pair on the chart and in the alert: how wide the gap is, and what it does not mean."""
+def gap_note(zscore: float, zscore_threshold: float, days: int) -> str:
+    """The text shown with a pair on the chart and in the alert: how far the gap is from its average over the `days` shared days, and what that does not mean."""
     size = abs(zscore)
     if size >= zscore_threshold:
-        return f"{WIDE_GAP_TEXT} {NO_SIGNAL_TEXT}"
+        return f"Today's gap is far from its average {_period_text(days)}. {NO_SIGNAL_TEXT}"
     # Rounded down, so a value just under the threshold never reads as equal to it.
     shown = math.floor(size * 100) / 100
     return (
-        f"Today's gap is {shown:.2f} standard deviations from its average over the window, "
-        f"below the {zscore_threshold:.2f} that counts as wide. {NO_SIGNAL_TEXT}"
+        f"Today's gap is {shown:.2f} standard deviations from its average {_period_text(days)}, "
+        f"below the {zscore_threshold:.2f} that counts as far. {NO_SIGNAL_TEXT}"
     )
 
 
@@ -105,6 +108,7 @@ def compute_spread_zscore(
         "spread_std": round(std, 6),
         "last_spread": round(last, 6),
         "direction": direction_text(aligned, ticker_a, ticker_b),
+        "window_days": len(aligned),
     }
 
 
@@ -140,7 +144,7 @@ def build_chart_series(ticker_a: str, ticker_b: str, zscore_threshold: float = D
         "correlation": round(correlation, 4) if correlation is not None else None,
         "zscore": zscore,
         "direction": direction_text(aligned, a, b),
-        "gap_note": gap_note(zscore, zscore_threshold) if zscore is not None else NO_SIGNAL_TEXT,
+        "gap_note": gap_note(zscore, zscore_threshold, len(aligned)) if zscore is not None else NO_SIGNAL_TEXT,
     }
 
 

@@ -117,27 +117,27 @@ class TestDirectionText:
 
 
 class TestGapNote:
-    def test_wide_gap_carries_the_whole_text(self):
-        for z in (2.0, -3.1):
-            assert gap_note(z, 2.0) == (
-                "This gap is wide compared with the past year. The app does not test whether such gaps close, "
+    def test_far_gap_carries_the_whole_text(self):
+        for z, days, period in ((2.0, 252, "year"), (-3.1, 90, "90 trading days")):
+            assert gap_note(z, 2.0, days) == (
+                f"Today's gap is far from its average over the past {period}. The app does not test whether such gaps close, "
                 "and many never do. It is not a sign that either share is cheap or expensive."
             )
 
-    def test_gap_below_the_threshold_is_not_called_wide(self):
-        note = gap_note(-1.999, 2.0)
+    def test_gap_below_the_threshold_is_not_called_far(self):
+        note = gap_note(-1.999, 2.0, 252)
         assert "1.99 standard deviations" in note and "below the 2.00" in note
-        assert "is wide" not in note
+        assert "is far" not in note
         assert note.endswith("It is not a sign that either share is cheap or expensive.")
 
     def test_chart_carries_direction_and_note(self):
         close_a, close_b = _correlated_pair()
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history",
                    side_effect=lambda t, **_kwargs: _make_df(close_a) if t == T_A else _make_df(close_b)):
-            wide, narrow = build_chart_series(T_A, T_B, 2.0), build_chart_series(T_A, T_B, 99.0)
-        assert wide["direction"].startswith(T_A)
-        assert wide["gap_note"].startswith("This gap is wide")
-        assert "below the 99.00" in narrow["gap_note"]
+            far, near = build_chart_series(T_A, T_B, 2.0), build_chart_series(T_A, T_B, 99.0)
+        assert far["direction"].startswith(T_A)
+        assert far["gap_note"].startswith("Today's gap is far from its average over the past 100 trading days.")
+        assert "below the 99.00" in near["gap_note"]
 
 
 class TestStoredDirectionMigration:
@@ -371,6 +371,7 @@ class TestRunPairsSpreadMonitorJob:
             "currency": "USD", "correlation": correlation, "zscore": zscore,
             "spread_mean": 0.0, "spread_std": 0.1, "last_spread": zscore * 0.1,
             "direction": f"{ticker_a} has risen more than {ticker_b} over the past year",
+            "window_days": 252,
             "scan_ts": "2026-06-10 19:10:00",
         }
 
@@ -441,7 +442,7 @@ class TestRunPairsSpreadMonitorJob:
         _, _, mock_notify = self._run_job(ALERTS_ON, self._row(T_A, T_B, 3.0))
         for text in (mock_notify.call_args.args[2], mock_notify.call_args.kwargs["nextcloud_text"]):
             assert f"{T_A} has risen more than {T_B} over the past year." in text
-            assert gap_note(3.0, 2.0) in text
+            assert gap_note(3.0, 2.0, 252) in text
             assert " rich" not in text
 
     def test_new_direction_wording_does_not_repeat_the_alert(self):

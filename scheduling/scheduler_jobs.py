@@ -1406,7 +1406,7 @@ def run_pairs_spread_monitor_job():
             if suppress:
                 continue
 
-            note = gap_note(row["zscore"], engine.zscore_threshold)
+            note = gap_note(row["zscore"], engine.zscore_threshold, row["window_days"])
             feed_text = (
                 f"**{row['ticker_a']}/{row['ticker_b']}** — z-score {row['zscore']:+.2f} | "
                 f"correlation {row['correlation']:.2f} | {row['direction']}. {note}"

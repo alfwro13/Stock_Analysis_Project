@@ -73,7 +73,7 @@ scans a ticker within ~14 days of its next earnings date, so its own "last 5 sca
 table to support this rolling window) can span several calendar weeks for a
 ticker that isn't near-term — expected, not a gap.
 
-**Pairs Spread Monitor has no vote.** The Statistical pillar is earnings drift only. A wide gap
+**Pairs Spread Monitor has no vote.** The Statistical pillar is earnings drift only. An unusual gap
 between two correlated shares is not evidence that either is cheap or expensive, and the app does
 not test whether such gaps close (`assets/pairs_spread_monitor.md`).
 

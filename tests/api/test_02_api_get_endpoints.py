@@ -957,7 +957,7 @@ def test_pairs_spread_chart_uses_the_configured_threshold(client):
     import pandas as pd
     idx = pd.date_range("2025-01-02", periods=100, freq="B")
     closes = {"ZZPSA": pd.Series([100.0] * 99 + [120.0], index=idx), "ZZPSB": pd.Series([50.0] * 99 + [51.0], index=idx)}
-    for threshold, start in ((2.0, "This gap is wide"), (50.0, "Today's gap is")):
+    for threshold, start in ((2.0, "Today's gap is far from its average"), (50.0, "Today's gap is 9.")):
         config = {"SCHEDULING": {"PAIRS_SPREAD_MONITOR": {"ZSCORE_THRESHOLD": threshold}}}
         with patch("tools.pairs_spread_engine.load_daily_close", side_effect=lambda t, **_kwargs: closes[t]), \
              patch("api.routes_analysis.load_config", return_value=config):

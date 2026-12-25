@@ -85,7 +85,7 @@ The sign of `z` says which side of its *average* the gap is on, so it can point 
 `direction`.
 
 `gap_note()` writes the text shown with a pair on the chart and in the alert. At or above the z-score
-threshold it starts with "This gap is wide compared with the past year."; below it, it states the
+threshold it starts with "Today's gap is far from its average over the past year." (or `over the past N trading days`); below it, it states the
 z-score and the threshold. Both end with "The app does not test whether such gaps close, and many
 never do. It is not a sign that either share is cheap or expensive.", which the page also shows
 above the table. No text calls a share rich or cheap: a z-score of a price ratio is no valuation.
@@ -108,7 +108,7 @@ slowly-changing reference data into every table that references a ticker.
 
 `run_pairs_spread_monitor_job()` (`scheduling/scheduler_jobs.py`) runs a `SCOPE_PORTFOLIO_WATCHLIST` scan
 and saves the results. Alerts are sent only when `NOTIFICATIONS.PAIRS_SPREAD_MONITOR_ALERTS.ENABLED` is
-on (off by default: a wide gap is no evidence that it will close); the scan keeps feeding the page
+on (off by default: an unusual gap is no evidence that it will close); the scan keeps feeding the page
 either way, and the job's status row says when alerts are off. With alerts on, the job calls, for every pair with `abs(zscore) >= ZSCORE_THRESHOLD` (config, default 2.0),
 `IntradayOrchestrator._evaluate_alert_gate("PairsSpreadMonitor", pair_key, abs(zscore), reason, conn)`
 before dispatching via `notifications.notification_engine.notify("pairs_spread_alert", ...)`.
