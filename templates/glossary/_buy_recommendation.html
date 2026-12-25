@@ -22,7 +22,7 @@
 
             <div class="term-box">
                 <span class="term-title">Take-Profit Target Resolution</span>
-                <p>The take-profit target prefers a real, already-computed price objective over a generic one: if the ticker has a <strong>CONFIRMED</strong> Pattern Detection result whose own family resolves to an "up" direction, its <strong>measured-move target</strong> is used (the highest one, if more than one bullish pattern is simultaneously confirmed). Otherwise the <strong>ML Quantile Regression Q90 band</strong> — the same upper-band prediction already shown on the Position Targets panel — stands in. If neither is available, the gate has no signal at all (shown as "No signal," never a fabricated number).</p>
+                <p>The take-profit target prefers a real, already-computed price objective over a generic one: if the ticker has a <strong>CONFIRMED</strong> Pattern Detection result whose own family resolves to an "up" direction, its <strong>measured-move target</strong> is used (the highest one, if more than one bullish pattern is simultaneously confirmed). Otherwise the <strong>ML Quantile Regression Q90 band</strong> — the same upper-band prediction already shown on the Position Targets panel — stands in. Q90 is the optimistic case: the price is expected to be above it after {{ prediction_horizon }} trading days only about 1 time in 10. If neither is available, the gate has no signal at all (shown as "No signal," never a fabricated number).</p>
             </div>
 
             <div class="term-box">

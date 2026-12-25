@@ -431,7 +431,7 @@ CARDS = [
             "The portfolio has underperformed the S&P 500 for at least one calendar year",
             "The portfolio's total value has fallen below its original cost basis",
         ],
-        "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it.</p>
+        "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it. For example, two holdings that each swing 20% a year, held in equal parts, swing 20% together if they always move in step, but only about 14% if their moves are unrelated.</p>
 <p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance portfolio (Steadiest Mix) it derives from the frontier.</p>
 <p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance; in a broadly diversified portfolio it explains most of how much returns swing from period to period, but much less of why one investor does better than another) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
     },
@@ -463,7 +463,7 @@ CARDS = [
         ],
         "explanation": """<p><strong>Position sizing</strong> answers a different question from "should I buy this stock" — it answers "how many shares." Two positions in the same stock can have wildly different risk depending purely on size: a £500 position and a £5,000 position in an identical stock that falls 10% lose £50 and £500 respectively, from the exact same decision. Sizing, not stock-picking, is often the single biggest lever an investor actually controls trade-by-trade.</p>
 <p>This app's own Position Sizing tool (Settings → Position Sizing Defaults) uses a <strong>fixed-fractional, volatility-adjusted</strong> method: you set a fixed percentage of your account to risk per trade (e.g. 1%), and the number of shares is sized so that if the stock falls to its <a href="#technicals">ATR Stop-Loss</a>, the loss equals exactly that fixed percentage — a volatile stock (wide ATR) gets a smaller position, a calm stock (narrow ATR) gets a larger one, for the same amount of pounds at risk either way. This is a deliberately more conservative, easier-to-reason-about relative of the famous <strong>Kelly Criterion</strong> (<code>f = (bp − q) / b</code>, sizing a bet as a fraction of capital based on your edge and win probability) — Kelly's theoretically "optimal" full-size bet is aggressive enough that most practitioners only ever risk a fraction of it ("half-Kelly" or smaller), because Kelly assumes your edge estimate is exactly correct, and real-world edge estimates rarely are.</p>
-<p>The practical benefit of any fixed-fractional approach: no single trade, even a full stop-out, can meaningfully damage the account, which is what actually lets you survive a losing streak long enough for a real edge (if you have one) to show up in the results.</p>""",
+<p>The practical benefit of any fixed-fractional approach: no single trade, even a full stop-out, should do serious damage to the account, which is what lets you survive a losing streak long enough for a real edge (if you have one) to show up in the results. A stop-loss is not a guarantee: a price can jump past it, for example overnight after bad news, and the loss is then larger than planned.</p>""",
     },
     {
         "term_key": "value-investing-margin-of-safety",
@@ -1699,26 +1699,68 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Quantitative & Algorithmic Trading — Backtesting & Overfitting",
         "question": "Why is out-of-sample testing important when validating a quantitative trading rule?",
-        "answer": "It tests the rule against data it was never tuned against, guarding against overfitting to patterns that were only real by chance in the historical data used to build it",
+        "answer": "It shows whether the rule still works on data it was not tuned on",
         "distractors": [
-            "It's a legal requirement before any strategy can be published",
-            "It guarantees the strategy will be profitable in live trading",
-            "It only matters for strategies that trade options, not stocks",
+            "It gives the rule more past data to tune itself on before going live",
+            "It shows how much the rule would have earned over the whole history",
+            "It proves that a rule which worked in the past will keep working",
         ],
         "explanation": """<p><strong>Quantitative investing</strong> is what this whole section is an example of: replacing individual stock-picking judgement with systematic, rules-based signals derived from data — <strong>factor investing</strong> (value, momentum, quality, size, low-volatility — each a return driver identified by academic research) is the classic version, and this app's ML Confidence Score, Isolation Forest anomaly detection, and Market Regime classification are all more modern extensions of the same idea.</p>
 <p>Any quantitative strategy lives or dies on <strong>backtesting</strong> — testing the rule against historical data before trusting it with real money. The central danger is <strong>overfitting</strong> (also called data mining): with enough trial and error across enough historical data, it's always possible to find a rule that would have worked brilliantly in the past purely by chance, with no real predictive power going forward. Guarding against this means testing on data the rule was never tuned against (<strong>out-of-sample testing</strong>) and re-testing sequentially forward through time rather than all at once (<strong>walk-forward analysis</strong>) — this app's own ETF Predictor and Bubble Radar accuracy tracking (comparing predictions to what actually happened afterward) exists for exactly this reason: a model is only trustworthy once it's been checked against outcomes it couldn't have seen in advance.</p>
 <p>A second real-world risk is <strong>factor crowding</strong>: once a genuine edge becomes widely known and many investors chase the same signal simultaneously, the returns to that signal shrink or the strategy becomes prone to sudden, correlated unwinds (a variant of the momentum crash described in the Technical Analysis section) — a reminder that even a statistically sound signal is not a permanent, risk-free edge.</p>""",
     },
     {
+        "term_key": "walk-forward-testing",
+        "section_id": "machine-learning",
+        "term_title": "Walk-Forward Testing",
+        "question": "Why are ten trading days left out just before the test period?",
+        "answer": "So training outcomes do not overlap the test",
+        "distractors": [
+            "So the model has time to finish learning",
+            "So the test starts in a calmer market",
+            "So recent news has time to reach prices",
+        ],
+        "explanation": f"""<p><strong>Walk-forward testing</strong> means the model learns from earlier dates and is scored on later ones, as it would be in real life. Mixing the dates at random would let it learn from the future.</p>
+<p>Each training example is judged by what happened over the following {PREDICTION_HORIZON_DAYS} trading days. The app therefore leaves out {PREDICTION_HORIZON_DAYS} trading days before each test period, to keep those outcomes from reaching into it. The ML Confidence Score model is tested this way: tuned on the earliest 60% of dates, calibrated on the next 20% and scored on the last 20%.</p>""",
+    },
+    {
+        "term_key": "pr-auc-base-rate",
+        "section_id": "machine-learning",
+        "term_title": "PR-AUC & Base Rate",
+        "question": "PR-AUC is 0.50 and the base rate is 0.50. How good is the model?",
+        "answer": "No better than picking at random",
+        "distractors": [
+            "Halfway between useless and perfect",
+            "Worse than picking at random",
+            "Good, as half its picks are right",
+        ],
+        "explanation": f"""<p>The <strong>base rate</strong> is how often a random pick would be right. For the ML Confidence Score it is about {int(ML_CONFIDENCE_BASE_RATE)}%, because about half of the stocks beat the median. <strong>PR-AUC</strong> (area under the precision-recall curve) averages how often the model's picks are right, from its strictest choices to its loosest. It appears on the Notifications page when ML training finishes, where the base rate is called the baseline.</p>
+<p>Always compare the two. At the base rate, the model is no better than chance. A small gap, such as 52% against 50%, may be a slight edge or luck, depending on how much independent data was tested. Results for overlapping {PREDICTION_HORIZON_DAYS}-day periods, or for stocks that move together, are not independent.</p>""",
+    },
+    {
+        "term_key": "calibration",
+        "section_id": "machine-learning",
+        "term_title": "Calibration",
+        "question": "What should a calibrated score of 60% mean?",
+        "answer": "About 60 in 100 such cases came true",
+        "distractors": [
+            "The share should rise by about 60%",
+            "About 60 in 100 of all scores were right",
+            "It beats about 60 in 100 other shares",
+        ],
+        "explanation": """<p><strong>Calibration</strong> means adjusting scores so they mean what they say: of shares scored 55%, about 55 in 100 should beat the median. The adjustment for the ML Confidence Score is worked out on past dates that the models had not learned from.</p>
+<p>Calibrated does not mean useful. A model that always said 50% would be calibrated and tell you nothing. PR-AUC shows whether the model can tell better shares from worse ones.</p>""",
+    },
+    {
         "term_key": "value-at-risk-95",
         "section_id": "machine-learning",
         "term_title": "Value at Risk — 1-day, 95% (Historical Simulation)",
         "question": "What does a 1-day 95% VaR of 12% mean for a position?",
-        "answer": "There is a 95% probability the position will not lose more than 12% in a single trading day",
+        "answer": "On about 19 days in 20, the loss should be no more than 12%",
         "distractors": [
-            "The position is guaranteed to lose exactly 12% at some point",
-            "The position has a 95% chance of gaining 12% or more the next day",
-            "95% of the position's value is held in cash reserves",
+            "On the worst 1 day in 20, the average loss should be 12%",
+            "On any day, 12% is the largest loss that is possible",
+            "On about 19 days in 20, the loss should be more than 12%",
         ],
         "explanation": """<p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
@@ -1730,16 +1772,44 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Conditional VaR (CVaR) — Expected Shortfall",
         "question": "What does CVaR add beyond what VaR already tells you?",
-        "answer": "The average severity of losses on the days that exceed the VaR threshold, not just the threshold itself",
+        "answer": "The average loss on the days that are worse than the VaR",
         "distractors": [
-            "CVaR always equals exactly half of the VaR figure",
-            "CVaR replaces the need to calculate VaR at all",
-            "CVaR measures only gains, never losses",
+            "The largest loss on any single day in the history used",
+            "How often a day's loss is worse than the VaR",
+            "The average loss across all of the losing days",
         ],
         "explanation": """<p>VaR has a well-known blind spot: it tells you where the threshold is, but says nothing about how bad things get once you cross it. A 95% VaR of 12% could mean the worst 5% of days all cluster just below −13% (manageable), or that one of those days was −40% (catastrophic). The VaR number looks the same.</p>
 <p><strong>Conditional VaR (CVaR)</strong>, also called <strong>Expected Shortfall (ES)</strong>, solves this by averaging all the losses that exceed the VaR threshold. It answers: "Given that tomorrow is a catastrophic day (one of the worst 5%), how bad will it be on average?"</p>
 <p>CVaR is always worse (higher) than VaR. If VaR is 12% and CVaR is 18%, it means: on the bad days that cross the VaR boundary, your average loss is 18%, not 12%. This is the number that tells you the <em>severity</em> of tail risk, not just the frequency. Academic and regulatory risk frameworks (Basel III, FRTB) have been shifting toward CVaR as the primary risk metric precisely because of this.</p>
 <p>Practically: a stock with VaR=10% and CVaR=11% has a smooth tail — bad days are all similar severity. A stock with VaR=10% and CVaR=25% has a fat, lumpy tail — most bad days are okay but occasionally there is a violent crash. Same VaR, very different risk profiles.</p>""",
+    },
+    {
+        "term_key": "sharpe-ratio",
+        "section_id": "machine-learning",
+        "term_title": "Sharpe Ratio",
+        "question": "Return 12%, cash 4%, volatility 16%. What is the Sharpe Ratio?",
+        "answer": "0.5",
+        "distractors": [
+            "0.75",
+            "1.0",
+            "2.0",
+        ],
+        "explanation": """<p>The <strong>Sharpe Ratio</strong> is the yearly return above the risk-free rate, divided by yearly volatility. The risk-free rate is what cash would have earned. A 10% return with cash at 4% and volatility of 15% gives (10 − 4) ÷ 15 = 0.4. A higher figure means more return for each unit of ups and downs.</p>
+<p>It treats upward and downward swings alike, and it can hide rare large losses. A few years of data is too short to tell a good ratio from a lucky one, so the Portfolio X-ray shows a 95% range beside the figure. A range that includes zero means the return above cash could be luck.</p>""",
+    },
+    {
+        "term_key": "beta",
+        "section_id": "machine-learning",
+        "term_title": "Beta",
+        "question": "The market falls 10% and a holding's beta is 1.3. What would you expect?",
+        "answer": "A fall of about 13%, though it may differ",
+        "distractors": [
+            "A fall of exactly 13%, as beta is fixed",
+            "A fall of about 11.3%, though it may differ",
+            "A fall of about 7.7%, though it may differ",
+        ],
+        "explanation": """<p><strong>Beta</strong> is how far a holding has tended to move when its benchmark, such as the S&amp;P 500, moves 1%. With a beta of 1.3, a 10% market fall has tended to come with a fall of about 13%. A beta below 1 means smaller moves than the market, and a negative beta means moves in the opposite direction.</p>
+<p>It is an average of the past, not a promise. It covers only the part linked to the market: a share can fall on its own bad news while the market is flat. The Stock Detail page shows a published beta measured against the S&amp;P 500; the X-ray and the Stress Tester work out their own against a world index tracker (SWDA.L), so the figures can differ.</p>""",
     },
     {
         "term_key": "portfolio-heat-index-phi",
@@ -1914,9 +1984,9 @@ CARDS = [
         "question": "What is the 'drift' in a Monte Carlo simulation?",
         "answer": "The yearly growth rate you assume before the drag from volatility",
         "distractors": [
-            "The maximum possible loss the simulation will allow",
-            "The number of years simulated",
-            "The correlation between two specific assets",
+            "The yearly growth rate measured from about a year of daily prices",
+            "The yearly growth rate that is left after inflation and costs",
+            "The middle yearly growth rate of all the simulated outcomes",
         ],
         "explanation": """<p>In a Monte Carlo simulation, the <strong>drift</strong> (μ, the Greek letter "mu") is the yearly growth rate you assume before the drag from volatility. It is an assumption, not a measurement or a forecast, and it has a large effect on results over many years.</p>
 <p>The starting values are 7.0% for Global Equity ETFs, 6.5% for UK Equity, 5.0% for Bonds and 3.0% for Cash. The bond and cash figures are rounded from published long-run assumptions for a sterling investor, and the page names the source and its date. Cash is set to a long-run rate, because today's rate is unlikely to last for 20 or 30 years. You can change all four. A fund whose contents are unknown uses the Global Equity ETF figure. These rates are before inflation and costs. By contrast, volatility and correlation are measured from about one year of daily prices.</p>
@@ -2274,6 +2344,20 @@ CARDS = [
 <p>The <strong>Direction</strong> column says which share has risen more, or fallen less, from the first to the last day of the window, dividends included. The z-score compares today's gap with the average gap instead, so the two can point different ways.</p>""",
     },
     {
+        "term_key": "mean-reversion-stationarity",
+        "section_id": "pairs-spread-monitor",
+        "term_title": "Mean Reversion & Stationarity",
+        "question": "Does a z-score of 3 guarantee that the gap closes?",
+        "answer": "No, the normal level may have moved",
+        "distractors": [
+            "Yes, gaps that large always close",
+            "Yes, but only within three days",
+            "No, 3 is too small to be unusual",
+        ],
+        "explanation": """<p>A series is <strong>stationary</strong> when its average and its usual spread stay the same over time. Such a series tends to return to its average, which is called <strong>mean reversion</strong>. Share prices generally do not behave this way.</p>
+<p>A gap between two shares that looks extreme may mean the normal level has moved. The z-score can also return to zero without the gap closing, because the average it is measured from catches up as old days leave the window. A z-score back at zero is therefore no proof that the prices came back together.</p>""",
+    },
+    {
         "term_key": "pairs-spread-scope",
         "section_id": "pairs-spread-monitor",
         "term_title": "Scope: Portfolio + Watchlist vs Universe",
@@ -2432,7 +2516,7 @@ CARDS = [
             "The ticker's 52-week high",
             "The average analyst price target",
         ],
-        "explanation": """<p>The take-profit target prefers a real, already-computed price objective over a generic one: if the ticker has a <strong>CONFIRMED</strong> Pattern Detection result whose own family resolves to an "up" direction, its <strong>measured-move target</strong> is used (the highest one, if more than one bullish pattern is simultaneously confirmed). Otherwise the <strong>ML Quantile Regression Q90 band</strong> — the same upper-band prediction already shown on the Position Targets panel — stands in. If neither is available, the gate has no signal at all (shown as "No signal," never a fabricated number).</p>""",
+        "explanation": f"""<p>The take-profit target prefers a real, already-computed price objective over a generic one: if the ticker has a <strong>CONFIRMED</strong> Pattern Detection result whose own family resolves to an "up" direction, its <strong>measured-move target</strong> is used (the highest one, if more than one bullish pattern is simultaneously confirmed). Otherwise the <strong>ML Quantile Regression Q90 band</strong> — the same upper-band prediction already shown on the Position Targets panel — stands in. Q90 is the optimistic case: the price is expected to be above it after {PREDICTION_HORIZON_DAYS} trading days only about 1 time in 10. If neither is available, the gate has no signal at all (shown as "No signal," never a fabricated number).</p>""",
     },
     {
         "term_key": "buy-recommendation-no-kelly",
@@ -2803,11 +2887,11 @@ CARDS = [
         "section_id": "performance-analytics",
         "term_title": "Drawdown Duration & the Ulcer Index",
         "question": "What does the Ulcer Index capture that Max Drawdown alone does not?",
-        "answer": "How long the portfolio spent underwater, not just how deep the worst decline was",
+        "answer": "How long the portfolio stayed below its high, as well as how deep",
         "distractors": [
-            "The exact date of the portfolio's next drawdown",
-            "The correlation between two specific holdings",
-            "The dividend yield of the portfolio's largest holding",
+            "How large the daily ups and downs were, including the gains",
+            "How much was earned per year for each unit of the worst fall",
+            "How likely it is that a fall of the same depth happens again",
         ],
         "explanation": """<p>X-ray's Max Drawdown shows how deep the worst decline of the past year was. The Tearsheet adds <em>how long</em> it lasted: <strong>Longest Drawdown</strong> is the longest continuous stretch below a previous high, counted in calendar days from that high until it is reached again (or until the last day, if it has not been), and <strong>Time Underwater</strong> is how many calendar days it has been since the portfolio was last at its high — both computed from the full dated drawdown curve, not just its lowest point.</p>
 <p>The <strong>Ulcer Index</strong> combines depth and duration into a single number: the root-mean-square of the drawdown curve. Two portfolios can share the same max drawdown, but the one that spent months underwater — rather than snapping back in days — has a higher Ulcer Index, reflecting the greater psychological and practical cost of the decline.</p>""",
@@ -3187,7 +3271,7 @@ CARDS = [
             "A fixed 50% drop applied equally to every holding",
             "The holding's own historical maximum drawdown",
         ],
-        "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 is half as volatile as the market. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges). The app measures beta against a world index tracker (SWDA.L), in your base currency, from 5-day returns over up to two years: five days at a time, because markets that close at different hours look less linked day by day than they are. A holding with too little history has no measured beta.</p>
+        "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 has tended to move half as much as the market, though its own news can still move it sharply. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges). The app measures beta against a world index tracker (SWDA.L), in your base currency, from 5-day returns over up to two years: five days at a time, because markets that close at different hours look less linked day by day than they are. A holding with too little history has no measured beta.</p>
 <p>The test starts from how far the holding's sector really fell in that crash, then moves it by how far the holding's beta is from the beta of its sector. The <strong>sector beta</strong> is the middle value of the betas of large US shares (market value of 10 billion US dollars or more) in that sector. A higher beta than the sector's pushes the estimate towards a bigger fall, a lower beta towards a smaller one, within the limits described below.</p>
 <p>Example, for a technology share in 2008: technology shares fell 52% and the market fell 57%. Say the sector beta is 1.2 and your share's beta is 1.5. What is left of £1 is 0.48 (left after the sector fall) × 0.43 (left after the market fall) raised to the power 0.3 (1.5 − 1.2), which is about 0.37. The estimated drop is about 63%, or £628 on £1,000.</p>
 <p>The result is kept between two simpler estimates: the sector fall on its own (52% here) and the drop that the share's beta alone gives (72% here). This matters because a sector's beta today can be far from what it was in the crash, and without the limits a calm technology share could look almost safe in 2008. No holding can lose more than all of its value.</p>
