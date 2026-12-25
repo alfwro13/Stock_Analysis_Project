@@ -20,7 +20,7 @@ from db.helpers import average_value_traded
 from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
 from data_sources.session_loss import SessionTally
-from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, yahoo_engine
+from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
 from notifications.notification_engine import notify
@@ -217,6 +217,8 @@ class DataEngine:
                                 displaced.add(ticker)
                             if persist_daily_history(ticker, df, None):
                                 written.add(ticker)
+                            elif unusable_price_rows(ticker, df).any():
+                                unstorable.add(ticker)
                         except Exception as e:
                             unstorable.add(ticker)
                             logger.error('Storing the universe history of %s failed: %s', ticker, e)
@@ -244,6 +246,8 @@ class DataEngine:
             try:
                 if persist_daily_history(ticker, df, None):
                     written.add(ticker)
+                elif unusable_price_rows(ticker, df).any():
+                    unstorable.add(ticker)
             except Exception as e:
                 unstorable.add(ticker)
                 logger.error('Storing the universe history of %s failed: %s', ticker, e)

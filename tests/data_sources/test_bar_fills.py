@@ -80,6 +80,18 @@ class TestPersistFallbackBars:
         assert fill(path) == 0
         assert len(ledger()) == 3
 
+    def test_impossible_stored_bars_are_left_out_of_the_file_it_fills(self, history, caplog):
+        frame = yahoo_frame()
+        frame.loc[frame.index[[10, 11]], ["Open", "High", "Low", "Close"]] = -5.0
+        path = store(history, frame=frame)
+
+        with caplog.at_level("ERROR", logger=writer.logger.name):
+            assert fill(path) == 3
+
+        saved = pd.read_parquet(path)
+        assert len(saved) == 31 and (saved["Close"] > 0).all()
+        assert not caplog.records
+
     def test_spy_is_never_filled(self, history):
         path = store(history, "SPY")
         assert fill(path, "SPY") == 0
