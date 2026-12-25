@@ -188,7 +188,7 @@ class PairsSpreadEngine:
         for i, x in enumerate(tickers):
             for y in tickers[i + 1:]:
                 r = corr.loc[x, y]
-                if pd.isna(r) or abs(r) < self.correlation_threshold:
+                if pd.isna(r) or r < self.correlation_threshold:
                     continue
                 a, b = sorted((x, y))
                 spread_row = compute_spread_zscore(a, b, _cached_close(a), _cached_close(b))

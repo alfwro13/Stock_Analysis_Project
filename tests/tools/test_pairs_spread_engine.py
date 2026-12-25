@@ -228,6 +228,17 @@ class TestRunScan:
         pairs = {(r["ticker_a"], r["ticker_b"]) for r in results}
         assert not any(T_D in p for p in pairs), "GBP ticker must never pair with a USD ticker"
 
+    def test_strongly_negative_pair_is_left_out(self):
+        rng = np.random.default_rng(11)
+        returns = rng.normal(0.0, 0.01, 100)
+        returns_df = pd.DataFrame({T_A: returns, T_B: -returns, T_C: returns + rng.normal(0.0, 0.0008, 100)})
+        closes = {t: 100 * np.exp(returns_df[t].cumsum()) for t in returns_df}
+        with patch("tools.pairs_spread_engine.load_daily_close", side_effect=lambda t, **_kwargs: closes[t]):
+            pairs = PairsSpreadEngine({})._scan_bucket(returns_df, "USD", [T_A, T_B, T_C], SCOPE_UNIVERSE, "2026-01-02 00:00:00")
+
+        assert returns_df.corr().loc[T_A, T_B] < -0.99
+        assert [(p["ticker_a"], p["ticker_b"]) for p in pairs] == [tuple(sorted((T_A, T_C)))]
+
     def test_results_persisted_and_full_replace_scoped(self):
         loader = self._seed_universe_and_prices()
         engine = PairsSpreadEngine({})
