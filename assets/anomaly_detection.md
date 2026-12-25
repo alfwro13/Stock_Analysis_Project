@@ -57,7 +57,7 @@ One-Class SVM is computationally expensive at training time and requires careful
 Clustering methods require a density assumption and do not produce a continuous anomaly score. Isolation Forest produces a real-valued score for each observation that can be normalised, thresholded, and stored.
 
 **vs. Autoencoder (neural network):**  
-Autoencoders require substantially more data (thousands of rows) for stable training. With ~250 trading days per ticker, a tree-based method is more robust.
+Autoencoders require substantially more data (thousands of rows) for stable training. With at most about two years of daily bars per ticker (roughly 500 rows), a tree-based method is more robust.
 
 **Key properties exploited:**  
 - No assumption about the distribution of returns (financial returns are leptokurtic/fat-tailed — a normal assumption is inappropriate)
@@ -69,7 +69,7 @@ Autoencoders require substantially more data (thousands of rows) for stable trai
 
 ## 3. Feature Vector
 
-Each observation is a 6-dimensional vector. The features are computed identically during training (from Parquet OHLCV history) and during live intraday scoring (from live data + `quant_signals` metadata).
+Each observation is a 6-dimensional vector. Training computes them from Parquet OHLCV history; live intraday scoring takes them from live data and `quant_signals` metadata, so the windows differ as the table shows (see also §14). `beta` is a constant 1.0 in training.
 
 | # | Feature | Formula | Source (training) | Source (live) |
 |---|---------|---------|------------------|---------------|
@@ -78,7 +78,7 @@ Each observation is a 6-dimensional vector. The features are computed identicall
 | 3 | `daily_return_pct` | `(Close_t - Close_{t-1}) / Close_{t-1} × 100` | Parquet Close pct_change | `(current_price - df_hist['Close'].iloc[-1]) / df_hist['Close'].iloc[-1] × 100` |
 | 4 | `sma50_dist_pct` | `(Close - SMA50) / SMA50 × 100` | `ta.trend.SMAIndicator`, window=50 | `(current_price - asset_meta['sma_50']) / asset_meta['sma_50'] × 100` |
 | 5 | `hist_vol_20` | `std(log_returns, 20) × √252` | Rolling log-return std, annualised | `asset_meta['hist_vol_20']` from `quant_signals` |
-| 6 | `beta` | Absolute value, clamped to `[0.5, 2.0]` | `clamp_beta(beta)` from `stock_signals` | `clamp_beta(asset_meta['beta'])` |
+| 6 | `beta` | Absolute value, clamped to `[0.5, 2.0]` | Constant 1.0 | `clamp_beta(asset_meta['beta'])` |
 
 **Feature design rationale:**
 
@@ -88,7 +88,7 @@ Each observation is a 6-dimensional vector. The features are computed identicall
 - `daily_return_pct` is the raw price shock magnitude.
 - `sma50_dist_pct` captures distance from the institutional reference level. A -5% distance (well below SMA50) combined with high volume is structurally different from the same volume at SMA50.
 - `hist_vol_20` provides the volatility regime context. A 5% daily return in a low-vol regime is more anomalous than the same move in a high-vol regime.
-- `beta` normalises market sensitivity. High-beta stocks naturally exhibit larger moves; without beta, a 2× market-beta stock would always score more anomalous than a 0.5× stock during macro events. `utils.clamp_beta()` drops the sign, because an inverse fund (beta -3.8) swings as widely as its positive twin; Crash and Moonshot thresholds are multiplied by the same figure. `beta` in `stock_signals` is Yahoo's, or Finviz's for a US ticker Yahoo gives none for (`data_sources.fundamentals.resolve_fundamentals()`).
+- `beta` is in the vector but has no effect on the score. `train_all()` trains every model with a constant 1.0, and an Isolation Forest cannot split on a column that never varies, so the beta passed at scoring changes nothing. The score does not allow for a stock's market sensitivity; each per-ticker model learns that stock's own normal range. `utils.clamp_beta()` drops the sign, because an inverse fund (beta -3.8) swings as widely as its positive twin; Crash and Moonshot thresholds are multiplied by the same figure. `beta` in `stock_signals` is Yahoo's, or Finviz's for a US ticker Yahoo gives none for (`data_sources.fundamentals.resolve_fundamentals()`).
 
 **Missing value handling:**  
 If any live feature is unavailable (e.g. `rsi_14` is `None` because the ticker was added before the first Daily Quant Screener (Portfolio & Watchlist) run), the following neutral defaults are used:
@@ -112,7 +112,7 @@ IsolationForest(
 )
 ```
 
-- **`n_estimators = 100`**: 100 isolation trees. Sufficient for stable anomaly scores on ~250-row datasets. Higher values show diminishing returns beyond 100 trees.
+- **`n_estimators = 100`**: 100 isolation trees. Sufficient for stable anomaly scores on datasets of a few hundred rows. Higher values show diminishing returns beyond 100 trees.
 - **`contamination = 0.05`**: The algorithm expects 5% of training observations to be anomalous. This is a soft prior — it sets the decision boundary, not a hard label. For financial daily data, 5% ≈ 12 anomalous days per year, which is empirically reasonable (earnings, macro shocks, halts).
 - **`random_state = 42`**: Ensures reproducible training output. Models trained on the same data always produce the same scores.
 - **`n_jobs = compute_threads()`**: Parallelises tree construction across the host's CPU cores minus **Cores Left Free** (`CPU_RESERVED_CORES`, default 1), at least one.
@@ -120,12 +120,13 @@ IsolationForest(
 Each ticker has its own independent model. There is no cross-ticker or cross-sector model. This is intentional: a 3% daily move is anomalous for a utility stock but unremarkable for a speculative small-cap. Per-ticker models capture the correct baseline.
 
 **Persistence format:**  
-Each model is saved as a dict via `joblib.dump`:
+Each model is saved as a dict via `ml.model_compatibility_engine.dump_sklearn_artifact()`:
 ```python
 {
     'model':     IsolationForest,   # fitted model object
     'score_min': float,             # min decision_function score over training set
     'score_max': float,             # max decision_function score over training set
+    'trained_at': str,              # UTC time of the training run
 }
 ```
 The `score_min` and `score_max` are required for normalisation (see Section 5) and must be computed at training time, not inferred from live data.
@@ -174,24 +175,23 @@ For each ticker:
   4. Validate: must have ≥ 50 clean rows after NaN-drop
   5. Fit IsolationForest on feature matrix
   6. Compute score_min, score_max over training set
-  7. Save {model, score_min, score_max} → data/anomaly_models/{ticker}.joblib
+  7. Save {model, score_min, score_max, trained_at} → data/anomaly_models/{ticker}.joblib
   8. Save the installed scikit-learn version → data/anomaly_models/{ticker}.joblib.sklearn-version
   9. Save {trained_at} as JSON → data/anomaly_models/{ticker}.joblib.trained-at.json
 ```
 
-**Minimum data requirement:** 50 clean rows. This ensures:
+**Minimum data requirement:** 50 clean rows. The SMA50 needs 49 earlier bars, so a ticker needs at least 99 daily bars. This ensures:
 - RSI (14-period) has stabilised
 - Volume ratio rolling mean (20-period) has converged
 - Historical volatility (20-period) is meaningful
 - SMA50 has enough data points (50 periods)
 
-In practice, most portfolio tickers have 250–500+ rows. New tickers added to the portfolio will produce their first model on the first training run after accumulating 50 days of quant scan history.
+The stored daily history covers up to about two years, so a model trains on at most roughly 450 clean rows. A recent listing gets its first model on the first training run after it has 99 daily bars.
 
 **Tickers skipped at training:**  
 - No Parquet file in `data/historical/`
 - Fewer than 50 clean rows after NaN-drop
 - Missing required OHLCV columns
-- Beta is `None` in `stock_signals` (model is written but beta defaults to 1.0 via `clamp_beta`)
 
 ---
 
@@ -204,7 +204,7 @@ The backfill scores all existing `quant_signals` rows for trained tickers and wr
 
 ```
 For each ticker with a trained model:
-  1. Fetch beta from stock_signals (single bulk query for all tickers)
+  1. Fetch beta from stock_signals (single bulk query; it cannot change the score, see §3)
   2. Load Parquet, compute full feature matrix
   3. Call model.decision_function(X_all) — vectorised, one call for all rows
   4. Normalise each score
@@ -378,7 +378,7 @@ No schema changes required — the existing `alert_state` table handles the `"An
 The anomaly score flags structural divergence but does not predict whether the subsequent move will be up or down. A score of 0.90 is equally consistent with an imminent crash or a breakout.
 
 **2. Per-ticker training requires sufficient history**  
-Tickers with fewer than 50 trading days of OHLCV data in `data/historical/` are skipped. New tickers added to the portfolio will not have anomaly models until they accumulate sufficient history and the next training run executes.
+Tickers with fewer than 50 clean rows (about 99 daily bars) in `data/historical/` are skipped. New tickers added to the portfolio will not have anomaly models until they accumulate sufficient history and the next training run executes.
 
 **3. Live scoring uses yesterday's RSI and SMA50**  
 `rsi_14` and `sma_50` in `asset_meta` come from the latest `quant_signals` row, which is written by the overnight scan (T-1 close). The live `daily_return_pct` and `volume_ratio` use real-time data; the RSI and SMA50 lag by one session. This is acceptable for a daily-resolution anomaly signal but means intraday RSI divergences are not captured.

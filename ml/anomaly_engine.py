@@ -64,7 +64,8 @@ class AnomalyEngine:
     Per-ticker Isolation Forest anomaly detection.
 
     Training: call train_all() nightly after market close. Each ticker gets its own
-    IsolationForest fit on ~1 year of daily OHLCV history. The fitted model plus the
+    IsolationForest fit on the stored daily OHLCV history (up to about two years), with
+    beta held at 1.0 so the model cannot split on it. The fitted model plus the
     training-set score range are persisted to ANOMALY_MODELS_DIR/{ticker}.joblib.
 
     Scoring: call score() during the intraday scan. Loads the cached model, builds a

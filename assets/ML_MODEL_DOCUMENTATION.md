@@ -15,7 +15,7 @@
 4. [Feature Registry](#4-feature-registry)
 5. [Architecture](#5-architecture)
 6. [Training Data Safeguards](#6-training-data-safeguards)
-7. [Feature Selection Evidence](#7-feature-selection-evidence)
+7. [Feature Selection](#7-feature-selection)
 8. [Known Limitations & Assumptions](#8-known-limitations--assumptions)
 9. [Evaluation Methodology](#9-evaluation-methodology)
 10. [Operational Notes](#10-operational-notes)
@@ -68,7 +68,7 @@ Yahoo Finance via `yfinance` library, `auto_adjust=True` (split and dividend adj
 
 ### Universe
 Up to 350 tickers per training run, composed of:
-- User portfolio, watchlist, and account tickers, plus every Markets page index/commodity/FX/rate ticker from `market_ticker_registry` (all via `DataEngine.get_all_tickers()`; non-equity tickers have NULL fundamentals and receive cross-sectional median imputation, see below)
+- User portfolio, watchlist, and account tickers, plus every Markets page index/commodity/FX/rate ticker from `market_ticker_registry` (all via `DataEngine.get_all_tickers()`; non-equity tickers have no fundamentals, which are not model inputs, see §4.5)
 - Random sample of up to 300 tickers from the `market_universe` table
 
 ### History
@@ -92,7 +92,7 @@ All data must use `auto_adjust=True` consistently across backfill, training, and
 
 ## 4. Feature Registry
 
-The model uses **24 features** across five categories. All continuous features receive cross-sectional z-scoring before being passed to the model (see Section 5.2).
+The model uses **18 features** in four categories (§4.1 to §4.4). The fundamental columns in §4.5 are prepared but are not model inputs. All continuous features receive cross-sectional z-scoring before being passed to the model (see Section 5.2).
 
 ### 4.1 Technical Features (10)
 
@@ -142,29 +142,16 @@ Based on Jegadeesh & Titman (1993) *"Returns to Buying Winners and Selling Loser
 
 **Computation strategy:** SPY is downloaded once at the start of `run_historical_backfill()` via `_download_spy_benchmark()`. For each ticker, SPY returns are aligned to the ticker's date index via `reindex()`. Date mismatches (UK bank holidays vs US market holidays, or ticker-specific trading halts) produce NaN which are removed by the unified `dropna()`. The function returns `None` gracefully if SPY is unavailable, in which case relative strength columns are stored as NULL and filtered out of training via the SQL `WHERE` clause.
 
-### 4.5 Fundamental Factors (6)
+### 4.5 Fundamental Columns (not model inputs)
 
-Based on Fama & French (1992) *"The Cross-Section of Expected Stock Returns"*, Journal of Finance 47(2), pp. 427–465, and Novy-Marx (2013) *"The Other Side of Value: The Gross Profitability Premium"*.
+`trailing_pe`, `price_to_book`, `profit_margin`, `roe`, `revenue_growth` and `debt_to_equity` are not in `ml.ml_features.FEATURE_COLS`, so neither the classifier nor the Q10/Q90 models see them (§7).
 
-| Feature | Source column | Winsorization bounds | Rationale |
-|---|---|---|---|
-| `trailing_pe` | `stock_signals.trailing_pe` | Negative → NaN; cap 100 | Valuation factor. Fama-French HML value proxy. Negative PE (loss-making company) is set to NaN rather than treated as "very cheap" — it is a qualitatively different state |
-| `price_to_book` | `stock_signals.price_to_book` | Floor 0; cap 20 | Value factor. Low P/B = deep value. Cap at 20 covers Amazon/tech at peak multiples |
-| `profit_margin` | `stock_signals.profit_margin` | Clip [-1, 1] | Quality factor. Already a ratio. Negative margin = cash-burning company |
-| `roe` | `stock_signals.roe` | Clip [-1, 1.5] | Quality factor. Return on Equity. Novy-Marx quality premium. Capped at 1.5 (150%) to prevent financial leverage artefacts (e.g. Seagate's 1788% ROE from extreme buybacks) from dominating the cross-sectional z-score |
-| `revenue_growth` | `stock_signals.revenue_growth` | Clip [-1, 3] | Growth factor. YoY revenue change. Capped at 300% to remove post-merger/acquisition spikes |
-| `debt_to_equity` | `stock_signals.debt_to_equity` | Floor 0; cap 500 | Leverage/risk factor. Yahoo Finance returns as percentage (100 = 1.0× D/E). Capped at 500 (5.0× D/E) to handle financial stocks and REITs whose leverage is structural, not distress-driven |
-
-**Computation strategy:** Fundamental features are **not** stored in `quant_signals`. They are joined from `stock_signals` at training and inference time via:
+The training and inference queries join them from `stock_signals`:
 ```sql
 LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 ```
 
-`stock_signals` has `ticker TEXT PRIMARY KEY` — one row per ticker representing the most recent analysis snapshot.
-
-**NULL handling — Cross-sectional median imputation:** ETFs, futures, and stocks without reported fundamentals return NULL from yfinance and therefore have NULL in `stock_signals`. Rather than dropping these tickers, NULLs are filled with the cross-sectional median for that date before z-scoring (see `_winsorize_and_impute_fundamentals()`). These stocks receive a neutral z-score of approximately 0.0 — neither rewarded nor penalised for absent fundamentals.
-
-**Known limitation — Point-in-time bias:** `stock_signals` stores only the most recent fundamental snapshot. When joined to historical `quant_signals` rows during training, today's fundamentals are applied to rows from up to 18 months ago. This is mild lookahead bias. Fundamentals that change slowly (profit margins, ROE) are minimally affected. Valuation metrics (PE, P/B) can change significantly over 18 months. A production system would store time-stamped fundamental snapshots and join on the closest prior date. This is documented and accepted for a hobbyist project.
+`build_model_features()` winsorizes them to `FUNDAMENTAL_BOUNDS`, fills a missing value with that date's median and z-scores them. A zero or negative `trailing_pe` counts as missing, because a loss-making company is not a cheap one. Their only use is the feature drift check: training saves their statistics and inference compares against them.
 
 ---
 
@@ -227,7 +214,7 @@ z_score(feature, date, exchange) = (feature_value - mean(feature, date, exchange
 
 Where mean and std are computed across **all tickers on the same exchange on the same date** — not across time. The z-score is per exchange because the label is per exchange: pooled z-scores would rank LSE's lower volatility against US stocks. An exchange below `constants.ML_EXCHANGE_MIN_TICKERS` tickers on a date is z-scored against that date's whole cross-section. This forces the model to evaluate each stock relative to its peers on that specific trading day, neutralising absolute size and market-level bias. A stock with RSI 65 on a day when the whole market averages RSI 65 receives a z-score near 0. The same RSI 65 on a day when the market averages RSI 40 receives a strongly positive z-score — correctly identified as a genuine outlier.
 
-**Critical implementation note:** At inference time, z-scores must be computed across the full population of all tickers on the same date — not just the requested ticker subset. Computing z-scores on a batch of 3–10 tickers collapses all scores to the base rate because every stock's z-score approaches 0 when the peer group is trivially small. `update_daily_ml_predictions()` therefore reads EVERY feature-complete `quant_signals` row of EVERY stored ticker in the last `constants.ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days (`db.helpers.ml_fresh_cutoff_date()`, counted by `time_engine.trading_days_since()`, so a weekend or holiday does not age a row), regardless of the `tickers` parameter, and processes them in three steps:
+**Critical implementation note:** At inference time, z-scores must be computed across the full population of all tickers on the same date — not just the requested ticker subset. Z-scores and ranks over a batch of 3–10 tickers only compare those tickers with each other, not with the market, so the scores would be meaningless. `update_daily_ml_predictions()` therefore reads EVERY feature-complete `quant_signals` row of EVERY stored ticker in the last `constants.ML_FEATURE_MAX_AGE_TRADING_DAYS` trading days (`db.helpers.ml_fresh_cutoff_date()`, counted by `time_engine.trading_days_since()`, so a weekend or holiday does not age a row), regardless of the `tickers` parameter, and processes them in three steps:
 
 1. **Usable dates:** tickers are counted per date over the whole window, and a date holding fewer than `max(30, 25% of the training median tickers per date)` tickers is dropped by `ml.ml_features.inference_cross_section()`. A handful of tickers on one date is not the market the model was trained on.
 2. **Features per date:** winsorizing, imputing and z-scoring run over the full cross-section of each usable date, per exchange.
@@ -273,13 +260,13 @@ Fold 5: Train [blocks 1-5]    Test [block 6]
 
 Standard k-fold cross-validation is explicitly avoided because it allows future data to appear in training folds, producing spuriously optimistic evaluation metrics on financial time series.
 
-**Hyperparameter optimisation metric:** `average_precision` (area under the Precision-Recall curve). This is the correct metric for imbalanced binary classification — unlike accuracy, it is not fooled by a model that predicts the majority class for every observation. The random baseline for `average_precision` equals the positive class prevalence (0.335 at 10-day horizon).
+**Hyperparameter optimisation metric:** `average_precision` (area under the Precision-Recall curve). It scores how well the model ranks positive examples above negative ones across all thresholds, whereas accuracy depends on a single threshold. The random baseline for `average_precision` equals the share of positive examples, about 0.5 with the median label.
 
 ---
 
 ## 6. Training Data Safeguards
 
-The following safeguards keep the training, backfill and inference paths consistent. All results in §7 are measured with them in place.
+The following safeguards keep the training, backfill and inference paths consistent.
 
 ### Database error handling — `macro/macro_data_engine.py`
 The except block catches `sqlite3.Error` and the module imports `sqlite3`, so a database failure is reported as itself rather than masked by a secondary `NameError` inside the handler.
@@ -294,17 +281,7 @@ Adjusted:   close_price for NVDA in early 2025 ≈ $115–130
 ```
 
 ### Cross-sectional z-score population at inference
-Computing `groupby('date').transform(zscore)` on a 3-10 ticker batch gives z-scores over trivially small populations. All features collapse to near-zero z-scores, driving all model outputs to the base rate (~34%).
-
-**Score distribution when z-scoring only 3 tickers:**
-```
-count=3, mean=36.43, std=1.38, min=34.92, max=37.63
-```
-
-**Score distribution when z-scoring the full population (339 tickers):**
-```
-count=184, mean=34.03, std=11.62, min=3.90, max=70.17
-```
+Z-scores and ranks over a 3-10 ticker batch only compare those tickers with each other. The inputs and the score then depend on which tickers were requested, not on the market.
 
 `update_daily_ml_predictions()` therefore z-scores and ranks every fresh, well-covered date in full, regardless of which tickers are in the `tickers` parameter. The `tickers` parameter only governs which rows are written back to the database.
 
@@ -321,164 +298,21 @@ Hyperparameter search does not use `scoring='accuracy'`: accuracy rewards predic
 
 ---
 
-## 7. Feature Selection Evidence
+## 7. Feature Selection
 
-Each step below adds one change to the previous one. The figures were measured with a fixed 3% return threshold as the label, so they document the effect of each feature on that experiment and are not comparable with PR-AUC values under the current label. All steps are measured on the same 82,633-row dataset (350-ticker universe, 2y history, 10-day target horizon where specified). PR-AUC is the primary evaluation metric.
+### Included
 
-### Iteration 0 — Baseline
+| Group | Why it is in the model |
+|---|---|
+| Technical (§4.1) | Momentum oscillator, trend distance, volume, sector and liquidity. Price-based values are divided by the price level, so shares at different prices compare. |
+| Momentum (§4.2) | Stocks with strong prior returns over 3 to 12 months tend to keep outperforming (Jegadeesh & Titman, 1993). The 12-month measure skips the latest month, which tends to reverse. |
+| Volatility regime (§4.3) | Volatility affects how reliable a momentum signal is: the same move means less in a noisy stock. |
+| Relative strength vs SPY (§4.4) | Removes the market's own move, so a stock's own leadership is separated from rising with the tide (Carhart, 1997). |
 
-**Features:** 10 technical features only  
-**Target horizon:** 5 days  
-**PR-AUC:** 0.3232  
-**Random baseline:** 0.2625  
-**Gap above baseline:** 0.0607 (23% above random)
+### Excluded
 
-**Distribution:**
-```
-count=3 (inference z-scored on a 3-ticker batch)
-mean=36.43, std=1.38, min=34.92, max=37.63
-```
-
-*With full-population inference:*
-```
-count=109, mean=30.13, std=8.34, min=7.19, max=53.58
-```
-
----
-
-### Iteration 1 — Price Momentum Factors
-
-**Change:** Added 4 momentum features: `mom_1m`, `mom_3m`, `mom_6m`, `mom_12m_skip1m`  
-**Scientific basis:** Jegadeesh & Titman (1993) demonstrated that stocks with strong 3–12 month prior returns continue to outperform over the following 3–12 months. The skip-1-month construction (`close[T-21] / close[T-252] - 1`) removes the short-term reversal effect also documented in the same paper.  
-**Implementation note:** Computed from full 504-day yfinance download before `dropna()` to ensure 252-day lookback has sufficient history. Stored in `quant_signals` as columns.
-
-**Result:**
-```
-PR-AUC:           0.3325  (+0.0093 vs baseline)
-Random baseline:  0.2526
-Gap above random: 0.0799  (+32%)
-Max score:        53.58
-Std:              8.85
-```
-
-**Training rows:** ~82,895 (slightly different due to universe randomisation)
-
----
-
-### Iteration 2 — Volatility Regime Features
-
-**Change:** Added 2 volatility features: `atr_pct`, `hist_vol_20`  
-**Scientific basis:** Volatility regime affects the reliability of momentum signals. In low-volatility trending markets, a 3% move is a genuine signal. In high-volatility choppy markets, a 3% move is noise. ATR and historical volatility allow the model to learn this distinction, downweighting momentum signals in noisy regimes.  
-**Implementation note:** ATR requires High and Low prices from the OHLCV download. Both features are computed during backfill and stored in `quant_signals`. The `ta.volatility.AverageTrueRange` class is used (OOP API — the deprecated functional API `ta.trend.sma_indicator()` is not used anywhere in this codebase).
-
-**Result:**
-```
-PR-AUC:           0.3457  (+0.0132 vs iteration 1, +0.0225 vs baseline)
-Random baseline:  0.2531
-Gap above random: 0.0926  (+37%)
-Max score:        49.95
-Std:              11.56
-45-55 band:       2 stocks
-```
-
-**Key observation:** SNDK had 2.4× more raw 6-month momentum than CIEN but scored 9 points lower due to a higher volatility envelope (ATR 7.1% vs 5.9%). The model correctly penalised noisy momentum.
-
----
-
-### Iteration 3 — Relative Strength vs SPY
-
-**Change:** Added 2 relative strength features: `rel_strength_5d`, `rel_strength_20d`  
-**Scientific basis:** Cross-sectional momentum — stocks outperforming the market index tend to continue outperforming (Jegadeesh & Titman, 1993; Carhart, 1997 *"On Persistence in Mutual Fund Performance"*, Journal of Finance 52(1), pp. 57–82). Relative strength strips out the market beta component, isolating idiosyncratic price leadership from stocks simply rising with the tide.  
-**Implementation note:** SPY downloaded once via `download_spy_benchmark()` (`ml/ml_backfill_engine.py`, shared with `quant/quant_engine.py`'s daily scan) before the main ticker loop. UK stock caveat documented — SPY used as universal benchmark; FTSE-relative strength would be marginally more accurate for `.L` tickers.
-
-**Result:**
-```
-PR-AUC:           0.3557  (+0.0100 vs iteration 2, +0.0325 vs baseline)
-Random baseline:  0.2455
-Gap above random: 0.1102  (+45%)
-Max score:        49.04
-Std:              10.00
-45-55 band:       6 stocks
-```
-
-**Key observation:** MXL had 2.5× more raw 6-month momentum than LITE (6.39 vs 2.52) but scored lower because its relative strength was weaker — the model correctly identified that LITE's move was more idiosyncratic and less beta-driven.
-
-**Feature statistics:**
-```
-rel_strength_5d:  mean=0.0037, std=0.1137  (slight positive bias reflects
-rel_strength_20d: mean=0.0154, std=0.2292   Tech-heavy universe outperforming SPY)
-```
-
----
-
-### Iteration 4 — Fundamental Factors
-
-**Change:** Added 6 fundamental features joined from `stock_signals`: `trailing_pe`, `price_to_book`, `profit_margin`, `roe`, `revenue_growth`, `debt_to_equity`  
-**Scientific basis:**
-- **Value factor** (Fama & French, 1992): Low P/B and low PE stocks generate excess returns. The model captures the interaction between valuation and momentum — a cheap stock with momentum is a stronger signal than an expensive stock with the same momentum.
-- **Quality factor** (Novy-Marx, 2013): High gross profitability (profit_margin, ROE) predicts future returns independently of value. Quality + momentum is the strongest factor combination.
-- **Growth factor**: Revenue growth distinguishes genuine earnings-driven momentum from mean-reverting price spikes.
-
-**Preprocessing:**
-- Winsorization applied before z-scoring (e.g. trailing_pe capped at 100, ROE capped at 1.5)
-- Negative PE (loss-making companies) set to NaN before clipping — treated as absent data, not cheap valuation
-- Cross-sectional median imputation: ETFs and non-equity instruments with NULL fundamentals receive the cross-sectional median for that date → neutral z-score of ~0
-
-**No schema changes or backfill required.** Fundamentals are joined from existing `stock_signals` table at training and inference time.
-
-**Result:**
-```
-PR-AUC:           0.3592  (+0.0035 vs iteration 3, +0.0360 vs baseline)
-Random baseline:  0.2455
-Gap above random: 0.1137  (+46%)
-Max score:        54.77
-Std:              10.45
-45-55 band:       7 stocks
-```
-
-**Key observation:** CRDO (RSI 64.6, expanding margins 31.8%, ROE 27.5%, trailing PE 107) scored 54.77 — higher than HY9H.F despite HY9H.F having 4× more raw momentum, better relative strength, cheaper PE (18 vs 107), and better margins. The model weighted CRDO's consistent cross-sectional leadership over multiple factors above HY9H.F's concentrated raw momentum.
-
-**Known limitation:** Point-in-time bias — `stock_signals` stores only the most recent fundamental snapshot. Joining it to historical training rows applies today's fundamentals to data from up to 18 months ago.
-
----
-
-### Iteration 5 — 10-Day Prediction Horizon
-
-**Change:** `shift(-5)` → `shift(-10)` in target construction. One character change.  
-**Scientific basis:** Technical momentum signals operate over weeks, not days. At a 5-day horizon, market microstructure noise (bid-ask spreads, daily liquidity fluctuations) dominates over the momentum signal. At 10 days, the signal has time to express before mean-reversion kicks in. This is consistent with Jegadeesh & Titman's finding that momentum strategies perform best over 3–12 month holding periods, and with practitioner evidence that weekly (5-day) signals have much lower Sharpe ratios than monthly (20-day) signals.
-
-**Class distribution shift:**
-```
-5-day target:  Positive 24.6%  →  10-day target: Positive 33.5%
-```
-More ticker-date pairs clear the 3% threshold over 10 days than 5 days. `scale_pos_weight` recalculated automatically (2.95 → 1.99).
-
-**Result:**
-```
-PR-AUC:           0.4217  (+0.0625 vs iteration 4)  ← largest single improvement
-Random baseline:  0.3348  (higher due to more positive class instances)
-Gap above random: 0.0869  (+26%)
-Max score:        70.17   ← first score above 65
-Std:              11.62
-45-55 band:       29 stocks
-55-65 band:       1 stock
-65-100 band:      1 stock (CLS at 70.17)
-```
-
-**Note on gap above baseline:** The gap dropped from 0.1137 to 0.0869 because the baseline itself rose (higher positive prevalence makes random prediction harder to beat proportionally). This is not a regression — the absolute PR-AUC improvement of +0.0625 is the largest of any single step.
-
----
-
-### Complete Progress Table
-
-| Iteration | Change | PR-AUC | Baseline | Gap | % Above Random | Max Score | Std |
-|---|---|---|---|---|---|---|---|
-| 0 | Baseline | 0.3232 | 0.2625 | 0.0607 | 23% | 53.58 | 8.34 |
-| 1 | + Momentum factors | 0.3325 | 0.2526 | 0.0799 | 32% | 53.58 | 8.85 |
-| 2 | + Volatility regime | 0.3457 | 0.2531 | 0.0926 | 37% | 49.95 | 11.56 |
-| 3 | + Relative strength | 0.3557 | 0.2455 | 0.1102 | 45% | 49.04 | 10.00 |
-| 4 | + Fundamentals | 0.3592 | 0.2455 | 0.1137 | 46% | 54.77 | 10.45 |
-| 5 | + 10-day horizon | **0.4217** | 0.3348 | 0.0869 | 26% | **70.17** | **11.62** |
+- **Fundamentals** (§4.5): `stock_signals` holds only the latest snapshot. Joining it to historical rows would give the model facts that were not known on those dates (lookahead bias). A model with them scored no measurably better on PR-AUC.
+- **Earnings dates:** yfinance's dates are unreliable for some tickers.
 
 ---
 
@@ -488,18 +322,15 @@ Std:              11.62
 All data sourced from Yahoo Finance via `yfinance`. Known limitations:
 - **Dividend yield units:** Yahoo's `dividendYield` is a percent for every listing (2.21 means 2.21%); `helpers.fundamentals_helpers.dividend_yield_fraction()` stores it as a fraction in both writers (`quant/quant_signals.py`, `universe/universe_fundamentals_engine.py`).
 - **Mixed-currency valuation ratios:** when `financialCurrency` differs from the quote currency (a US ADR with TWD, EUR or KRW financials), Yahoo's `priceToBook` and `priceToSalesTrailing12Months` mix the two currencies. `helpers.fundamentals_helpers.currency_safe_price_ratios()` rebuilds them from the currency-free identities P/B = trailing P/E x ROE and P/S = trailing P/E x profit margin, and stores NULL for a ratio whose inputs are missing or not positive. A share-class mismatch (Yahoo's `priceToBook` more than `PRICE_TO_BOOK_MISMATCH_FACTOR` away from trailing P/E x ROE, e.g. BRK-B) is rebuilt from trailing P/E x ROE in the same way.
-- **Missing fundamentals:** ETFs, futures, and some international stocks have NULL fundamental data. Handled via cross-sectional median imputation.
+- **Missing fundamentals:** ETFs, futures, and some international stocks have NULL fundamental data. Fundamentals are not model inputs (§4.5).
 - **Earnings dates unreliability:** yfinance earnings dates are unreliable for some tickers. Not currently used in ML features.
 - **Rate limiting:** The backfill implements `time.sleep(0.5)` between tickers to avoid API rate limiting. Approximately 4–6 hours for a full 350-ticker backfill.
 
 ### 8.2 SPY as Universal Benchmark
 SPY is used as the benchmark for relative strength calculations for both US and UK stocks. UK stocks are better benchmarked against ISF.L (iShares FTSE 100) or the FTSE All-Share. The approximation introduces a systematic basis for UK names, particularly during UK-specific stress events (Brexit, Gilt crises) when UK and US markets decouple.
 
-### 8.3 Point-in-Time Fundamental Bias
-As documented in Section 4.5, training uses today's fundamental snapshot for all historical rows. This is lookahead bias. Its severity is limited because:
-- Fundamentals change slowly for most metrics (ROE, profit margins)
-- The training window is only 2 years
-- The signal direction (high quality vs low quality) is typically stable over this period
+### 8.3 No Point-in-Time Fundamentals
+`stock_signals` keeps only the latest fundamental snapshot, so the model cannot learn from valuation or quality (§7). `sector_code` also comes from that snapshot, and a sector rarely changes.
 
 ### 8.4 Execution Price Approximation
 The model uses `close[T+1]` as the entry price proxy. True execution would be at `open[T+1]`. The difference is typically 0.01–0.1% for liquid US names, larger for illiquid or volatile stocks. This slightly overstates model returns.
@@ -528,7 +359,7 @@ None of these are available free of charge. The model should be considered at or
 
 Average Precision is the area under the Precision-Recall curve. It is the correct primary metric for this use case because:
 
-1. **Imbalance robustness:** Unlike accuracy, it does not reward a model that predicts the majority class for every observation. A model predicting 0 for every input scores 0.0 AP (not an accuracy near the majority share).
+1. **Ranking quality:** it rewards placing the stocks that beat their median above those that do not, without picking one threshold. A model that gives every stock the same score gets the share of positive examples, about 0.5.
 
 2. **Practical alignment:** In a screener context, you care about precision (of the stocks the model flags, how many actually beat their exchange's median?) and recall (of all stocks that will beat it, how many does the model identify?). AP summarises the precision-recall tradeoff across all confidence thresholds.
 
@@ -538,7 +369,7 @@ Average Precision is the area under the Precision-Recall curve. It is the correc
 
 The distribution of `ml_confidence_score` across the inference universe is monitored at each training run. Key diagnostics:
 
-- **Std near 0:** the model has collapsed to the base rate (check that inference z-scores the full population, see §5.2)
+- **Std near 0:** the calibration is flat, so a ticker's rank does not move its score (check the Beta `a` and `b` values in the training log)
 - **Mean near 50:** each exchange's mean score is about 50
 - **Spread:** scores take many distinct values with no plateau; many tickers on one value signal a calibration fault
 
