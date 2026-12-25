@@ -849,7 +849,7 @@ def get_stress_test_scenarios(request: Request):
 @analysis_router.post("/stress-test/run")
 @limiter.limit("10/minute")
 def run_stress_test(request: Request, body: StressTestRequest):
-    """Applies a beta-adjusted scenario shock to the portfolio and returns a monetary impact report."""
+    """Applies a crash scenario (sector falls and beta) to the portfolio and returns a monetary impact report."""
     try:
         from risk.stress_engine import run_stress_test as _run
         result = _run(

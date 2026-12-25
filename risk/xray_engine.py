@@ -16,14 +16,14 @@ from db.database import get_connection
 from db.helpers import get_dividend_yields
 from db.account_store import get_account
 from helpers.fundamentals_helpers import get_instrument_type as _get_instrument_type
-from accounts.accounts_engine import derive_account_holdings, market_values_for_xray, get_combined_holdings, native_currencies
+from accounts.accounts_engine import market_values_for_xray, get_combined_holdings, native_currencies
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
 from helpers.portfolio_service import risk_currency
 from helpers.short_rate_helpers import short_rates_on
 from risk.current_risk import (
     MIN_MULTI_DAY_RETURNS, MULTI_DAY_LOOKBACK, MULTI_DAY_WINDOW, Z_95, RiskInputs, fill_closed_days, load_sector_volatilities,
-    multi_day_returns, refresh_sector_volatilities,
+    multi_day_beta, multi_day_returns, refresh_sector_volatilities,
 )
 from utils import cached_fundamentals_extra, ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_currency_bucket, sanitize_floats
 
@@ -477,19 +477,6 @@ class XRayRiskComputer:
     def _fetch_returns(self, symbols: List[str]) -> pd.DataFrame:
         return fetch_close_returns_from_parquet(symbols, tail=None)
 
-    def _compute_beta(
-        self, asset_rets: pd.Series, bench_rets: pd.Series
-    ) -> Optional[float]:
-        """Beta = Cov(r_asset, r_benchmark) / Var(r_benchmark). Requires MIN_MULTI_DAY_RETURNS shared observations."""
-        aligned = pd.concat([asset_rets, bench_rets], axis=1).dropna()
-        if len(aligned) < MIN_MULTI_DAY_RETURNS:
-            return None
-        cov = aligned.cov()
-        var_bench = float(cov.iloc[1, 1])
-        if var_bench == 0:
-            return None
-        return float(cov.iloc[0, 1] / var_bench)
-
     def _compute_vol(self, returns: pd.Series) -> Optional[float]:
         """Annualised daily vol = std(daily_returns) × √252."""
         clean = returns.dropna()
@@ -535,7 +522,7 @@ class XRayRiskComputer:
                 if sym not in converted.columns:
                     logger.warning("No returns data in %s for %s — skipping.", currency, sym)
                     continue
-                beta = self._compute_beta(multi_day[sym], bench_rets) if bench_rets is not None else None
+                beta = multi_day_beta(multi_day[sym], bench_rets) if bench_rets is not None else None
                 vol = self._compute_vol(trailing_year[sym])
                 conn.execute(
                     """INSERT OR REPLACE INTO xray_risk_cache
@@ -645,8 +632,8 @@ def run_xray_precompute() -> bool:
 
     risk_ok = XRayRiskComputer().compute_and_cache(holdings)
     try:
-        sectors = refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, cached_fx_close))
-        logger.info("X-ray pre-compute: volatility of large US shares stored for %s sectors.", sectors)
+        sectors = refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, cached_fx_close), BENCHMARK_SYMBOL, MAX_CARRIED_CLOSE_DAYS)
+        logger.info("X-ray pre-compute: volatility and beta of large US shares stored for %s sectors.", sectors)
     except Exception as e:
         logger.warning("X-ray sector volatility step failed (non-fatal): %s", e)
 

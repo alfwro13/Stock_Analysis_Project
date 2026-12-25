@@ -197,7 +197,7 @@ class TestWeightedCorrelation:
         _seed_listing("RW.FUND", quote_type="ETF", sector_weightings=json.dumps([{"name": "Financial Services", "weight": 1.0}]))
         _seed_returns({"RW.FUND": _wave(0.0)})
         _execute("DELETE FROM sector_volatility")
-        _execute("INSERT INTO sector_volatility VALUES ('Financial Services', 'GBP', 1.0, 10, '2026-06-03')")
+        _execute("INSERT INTO sector_volatility VALUES ('Financial Services', 'GBP', 1.0, 10, '2026-06-03', NULL)")
         candidate_only, _ = _book(HELD=1)
 
         inputs, _ = scope_risk_inputs(candidate_only, "RW.FUND")
@@ -218,7 +218,7 @@ class TestRefreshSectorVolatilities:
     def test_stores_the_median_of_sectors_with_ten_shares_in_the_base_currency(self):
         _execute("DELETE FROM stock_signals")
         _execute("DELETE FROM sector_volatility")
-        _execute("INSERT INTO sector_volatility VALUES ('Energy', 'GBP', 0.5, 12, '2026-01-01')")
+        _execute("INSERT INTO sector_volatility VALUES ('Energy', 'GBP', 0.5, 12, '2026-01-01', 0.7)")
         fx = pd.Series(0.8 * np.cumprod(1 + np.random.default_rng(1).normal(0, 0.004, DAYS)), index=DATES)
         closes = {}
         for sector, count in (("Technology", 10), ("Energy", 9)):
@@ -226,18 +226,73 @@ class TestRefreshSectorVolatilities:
                 ticker = f"RW{sector[:2]}{i}"
                 _seed_listing(ticker, "USD", sector=sector, market_cap=2e10)
                 closes[ticker] = 100 * (1 + _random_returns(100 + i, vol=0.005 * (i + 1))).cumprod()
+        closes[BENCHMARK_SYMBOL] = 50 * (1 + _random_returns(99, vol=0.01)).cumprod()
         _seed_listing("RWSMALL", "USD", sector="Technology", market_cap=1e9)
         closes["RWSMALL"] = closes["RWTe0"]
 
         with patch("risk.current_risk.load_daily_close", side_effect=lambda ticker, **_: closes[ticker]):
-            written = refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, lambda pair: fx))
+            written = refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, lambda pair: fx), BENCHMARK_SYMBOL, 5)
 
         assert written == 1
         stored = {r["sector"]: r for r in _query("SELECT * FROM sector_volatility")}
         expected = np.median([np.log(closes[f"RWTe{i}"] * fx).diff(5).std() for i in range(10)])
         assert stored["Technology"]["multi_day_vol"] == pytest.approx(expected)
         assert (stored["Technology"]["shares"], stored["Technology"]["base_currency"]) == (10, "GBP")
-        assert stored["Energy"]["multi_day_vol"] == 0.5
+        bench = np.log(closes[BENCHMARK_SYMBOL]).diff(5).dropna().tail(504)
+        shares = [np.log(closes[f"RWTe{i}"] * fx).diff(5).dropna().tail(504) for i in range(10)]
+        assert stored["Technology"]["multi_day_beta"] == pytest.approx(np.median([np.cov(s, bench)[0, 1] / bench.var() for s in shares]))
+        assert (stored["Energy"]["multi_day_vol"], stored["Energy"]["multi_day_beta"]) == (0.5, 0.7)
+
+    def test_a_missing_benchmark_keeps_the_stored_beta(self):
+        _execute("DELETE FROM stock_signals")
+        _execute("DELETE FROM sector_volatility")
+        _execute("INSERT INTO sector_volatility VALUES ('Technology', 'GBP', 0.5, 12, '2026-01-01', 1.4)")
+        closes = {}
+        for i in range(10):
+            _seed_listing(f"RWTe{i}", "USD", sector="Technology", market_cap=2e10)
+            closes[f"RWTe{i}"] = 100 * (1 + _random_returns(100 + i)).cumprod()
+        fx = pd.Series(0.8, index=DATES)
+
+        with patch("risk.current_risk.load_daily_close", side_effect=lambda ticker, **_: closes.get(ticker)):
+            refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, lambda pair: fx), BENCHMARK_SYMBOL, 5)
+
+        [row] = _query("SELECT * FROM sector_volatility")
+        assert row["multi_day_vol"] != 0.5 and row["multi_day_beta"] == 1.4
+
+    def test_a_holiday_on_one_side_counts_as_a_flat_day_in_the_sector_beta(self):
+        _execute("DELETE FROM stock_signals")
+        _execute("DELETE FROM sector_volatility")
+        bench = 50 * (1 + _random_returns(99)).cumprod()
+        closes = {BENCHMARK_SYMBOL: bench.drop(DATES[13::7])}
+        for i in range(10):
+            _seed_listing(f"RWTe{i}", "USD", sector="Technology", market_cap=2e10)
+            closes[f"RWTe{i}"] = (100 * (1 + _random_returns(100 + i)).cumprod()).drop(DATES[10::7])
+        fx = pd.Series(0.8, index=DATES)
+
+        with patch("risk.current_risk.load_daily_close", side_effect=lambda ticker, **_: closes[ticker]):
+            refresh_sector_volatilities(lambda tickers: base_currency_converter(tickers, lambda pair: fx), BENCHMARK_SYMBOL, 5)
+
+        def five_day(close):
+            return np.log(close.reindex(DATES).ffill()).diff(5).dropna().tail(504)
+
+        market = five_day(closes[BENCHMARK_SYMBOL])
+        expected = np.median([np.cov(five_day(closes[f"RWTe{i}"]), market)[0, 1] / market.var() for i in range(10)])
+        [row] = _query("SELECT * FROM sector_volatility")
+        assert row["multi_day_beta"] == pytest.approx(expected)
+
+    def test_migrate_db_adds_the_sector_beta_column_and_keeps_the_stored_volatility(self):
+        _execute("DELETE FROM sector_volatility")
+        _execute("ALTER TABLE sector_volatility DROP COLUMN multi_day_beta")
+        _execute("INSERT INTO sector_volatility VALUES ('Energy', 'GBP', 0.5, 12, '2026-01-01')")
+        conn = get_connection()
+        try:
+            migrate_db(conn, conn.cursor())
+            conn.commit()
+        finally:
+            conn.close()
+
+        [row] = _query("SELECT * FROM sector_volatility")
+        assert (row["multi_day_vol"], row["multi_day_beta"]) == (0.5, None)
 
 
 class TestPrecomputeInTheBaseCurrency:

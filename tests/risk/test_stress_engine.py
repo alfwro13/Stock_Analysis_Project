@@ -1,6 +1,6 @@
 """
 Covers:
- - _primary_sector       : sector selection from holdings data
+ - _sector_mix           : a holding's sector weights, summing to 1
  - _get_betas            : DB look-up via xray_risk_cache
  - run_stress_test       : guard paths, core calculation, custom scenario, data warnings
 """
@@ -9,9 +9,9 @@ import pytest
 from unittest.mock import patch
 
 from db import database as _db_module
-from risk.stress_engine import _primary_sector, _get_betas, run_stress_test, SCENARIOS
+from risk.stress_engine import SCENARIOS, _crash_growth, _get_betas, _sector_mix, run_stress_test
 
-pytestmark = [pytest.mark.stress, pytest.mark.restore_tables("xray_risk_cache")]
+pytestmark = [pytest.mark.stress, pytest.mark.restore_tables("sector_volatility", "xray_risk_cache")]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -47,41 +47,62 @@ def _clear_betas() -> None:
     conn = _db_module.get_connection()
     try:
         conn.execute("DELETE FROM xray_risk_cache")
+        conn.execute("DELETE FROM sector_volatility")
         conn.commit()
     finally:
         conn.close()
 
 
+_SECTOR_BETAS = {
+    "Technology": 1.6, "Financial Services": 0.85, "Communication Services": 0.6, "Consumer Cyclical": 0.6, "Consumer Defensive": 0.1,
+    "Healthcare": 0.4, "Industrials": 0.9, "Basic Materials": 0.7, "Energy": 0.75, "Utilities": 0.25, "Real Estate": 0.35,
+}
+_WORLD_FUND = [
+    ("Technology", 0.26), ("Financial Services", 0.17), ("Industrials", 0.11), ("Consumer Cyclical", 0.10), ("Healthcare", 0.10),
+    ("Communication Services", 0.08), ("Consumer Defensive", 0.06), ("Energy", 0.04), ("Basic Materials", 0.03), ("Utilities", 0.03), ("Real Estate", 0.02),
+]
+
+
+def _seed_sector_betas(betas=None) -> None:
+    conn = _db_module.get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR REPLACE INTO sector_volatility (sector, base_currency, multi_day_vol, shares, last_updated, multi_day_beta) VALUES (?, 'GBP', 0.03, 20, '2026-01-01', ?)",
+            list((_SECTOR_BETAS if betas is None else betas).items()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _in(*sectors):
+    return [{"name": name, "weight": weight} for name, weight in sectors]
+
+
 # ──────────────────────────────────────────────────────────────────────────────
-# 1. _primary_sector
+# 1. _sector_mix and the scenario data
 # ──────────────────────────────────────────────────────────────────────────────
 
-class TestPrimarySector:
+class TestSectorMix:
 
-    def test_returns_highest_weight_sector(self):
-        holding = _make_holding("X", 100, sectors=[
-            {"name": "Technology", "weight": 0.8},
-            {"name": "Healthcare", "weight": 0.2},
-        ])
-        assert _primary_sector(holding) == "Technology"
+    @pytest.mark.parametrize("sectors, expected", [
+        ([], [("Unknown", 1)]),
+        (None, [("Unknown", 1)]),
+        ([{"weight": 1.0}], [("Unknown", 1.0)]),
+        (_in(("Technology", 0.75)), [("Technology", 0.75), ("Unknown", 0.25)]),
+        (_in(("Technology", 1.5), ("Energy", 0.5)), [("Technology", 0.75), ("Energy", 0.25)]),
+        (_in(("Technology", 1.0), ("Energy", None)), [("Technology", 1.0)]),
+    ])
+    def test_weights_sum_to_one(self, sectors, expected):
+        assert _sector_mix({"sectors": sectors}) == expected
 
-    def test_returns_unknown_for_empty_sectors(self):
-        holding = _make_holding("X", 100, sectors=[])
-        assert _primary_sector(holding) == "Unknown"
 
-    def test_returns_unknown_when_sectors_key_missing(self):
-        assert _primary_sector({"symbol": "X", "value": 100}) == "Unknown"
-
-    def test_handles_missing_weight_field(self):
-        holding = _make_holding("X", 100, sectors=[
-            {"name": "Energy"},
-            {"name": "Technology", "weight": 0.5},
-        ])
-        assert _primary_sector(holding) == "Technology"
-
-    def test_returns_unknown_when_name_missing(self):
-        holding = _make_holding("X", 100, sectors=[{"weight": 1.0}])
-        assert _primary_sector(holding) == "Unknown"
+@pytest.mark.parametrize("scenario_id", [s for s in SCENARIOS if s != "custom"])
+def test_every_sector_return_has_a_source_and_dates(scenario_id):
+    scenario = SCENARIOS[scenario_id]
+    assert scenario["start_date"] < scenario["end_date"]
+    assert set(scenario["sector_returns"]) <= set(_SECTOR_BETAS)
+    assert all(r["fund"] and r["return"] > -1 for r in scenario["sector_returns"].values())
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -180,41 +201,97 @@ class TestRunStressTestCalculation:
                     "estimated_loss_pct", "portfolio_value", "data_warnings", "generated_at"):
             assert key in result, f"Missing key: {key}"
 
-    def test_drop_formula_market_x_beta_x_sector_mult(self):
-        # covid_2020 market_drop = -0.34; Technology sector_mult = 0.7
-        # beta=1.0 → expected drop = -0.34 × 1.0 × 0.7 = -0.238
-        _seed_beta("AAPL", 1.0)
-        h = [_make_holding("AAPL", 1000.0, sectors=[{"name": "Technology", "weight": 1.0}])]
-        result = self._run(h)
-        row = result["holdings"][0]
-        assert row["estimated_drop_pct"] == pytest.approx(-23.8, abs=0.1)
+    def _drop(self, beta, *sectors, scenario="gfc_2008"):
+        _seed_beta("X", beta)
+        return self._run([_make_holding("X", 1000.0, sectors=_in(*sectors))], scenario=scenario)["holdings"][0]["estimated_drop_pct"]
 
-    def test_high_beta_amplifies_drop(self):
-        # covid_2020 market_drop=-0.34, Energy sector_mult=1.9, beta=2.0
-        # expected = -0.34 × 2.0 × 1.9 = -1.292, clamped to -0.95
-        _seed_beta("XOM", 2.0)
-        h = [_make_holding("XOM", 1000.0, sectors=[{"name": "Energy", "weight": 1.0}])]
-        result = self._run(h)
-        row = result["holdings"][0]
-        assert row["estimated_drop_pct"] == pytest.approx(-95.0, abs=0.1)
+    def test_a_share_with_its_sectors_beta_falls_as_the_sector_did(self):
+        _seed_sector_betas()
+        assert self._drop(1.6, ("Technology", 1.0)) == pytest.approx(-52.19)
 
-    def test_drop_clamped_at_minus_95_pct(self):
-        # Any extreme calculation must not go below -95%
-        _seed_beta("EXTREME", 5.0)
-        h = [_make_holding("EXTREME", 1000.0, sectors=[{"name": "Energy", "weight": 1.0}])]
-        result = self._run(h)
-        row = result["holdings"][0]
-        assert row["estimated_drop_pct"] >= -95.0
+    def test_a_beta_above_the_sectors_adds_to_the_loss(self):
+        # 1 - 0.4781 x 0.4322^0.4 = 65.8%
+        _seed_sector_betas()
+        assert self._drop(2.0, ("Technology", 1.0)) == pytest.approx(-65.8, abs=0.1)
 
-    def test_missing_beta_defaults_to_1_and_triggers_warning(self):
-        # No beta seeded → defaults to 1.0 and appears in data_warnings
-        h = [_make_holding("NOBETA", 1000.0)]
-        result = self._run(h)
-        assert len(result["data_warnings"]) == 1
-        assert "NOBETA" in result["data_warnings"][0]
-        assert "β=1.0" in result["data_warnings"][0]
+    def test_a_calm_share_of_a_volatile_sector_does_not_look_safe(self):
+        # The sector's fall and its beta gap alone would give about -6%; its beta alone gives 1 - 0.4322^0.8.
+        _seed_sector_betas()
+        assert self._drop(0.8, ("Technology", 1.0)) == pytest.approx((0.4322 ** 0.8 - 1) * 100, abs=0.01)
+
+    def test_a_share_of_a_calm_sector_does_not_fall_more_than_both_its_sector_and_its_beta_say(self):
+        # The sector fell 30.6%; the beta gap alone would make it about -54%, beta alone gives 1 - 0.4322^0.6.
+        _seed_sector_betas()
+        assert self._drop(0.6, ("Consumer Defensive", 1.0)) == pytest.approx((0.4322 ** 0.6 - 1) * 100, abs=0.01)
+
+    def test_a_sector_that_rose_keeps_its_gain(self):
+        _seed_sector_betas()
+        assert self._drop(0.75, ("Energy", 1.0), scenario="inflation_2022") == pytest.approx(40.02)
+        assert self._drop(0.2, ("Energy", 1.0), scenario="inflation_2022") == pytest.approx(40.02)
+
+    @pytest.mark.parametrize("scenario_id", [s for s in SCENARIOS if s != "custom"])
+    def test_a_world_fund_with_beta_one_lands_near_the_market(self, scenario_id):
+        _seed_sector_betas()
+        assert self._drop(1.0, *_WORLD_FUND, scenario=scenario_id) == pytest.approx(SCENARIOS[scenario_id]["market_drop"] * 100, abs=5)
+
+    @pytest.mark.parametrize("scenario_id", [s for s in SCENARIOS if s != "custom"])
+    @pytest.mark.parametrize("beta", [-2.0, 0.0, 1.0, 6.0])
+    def test_no_loss_passes_100_percent_and_every_estimate_stays_between_its_limits(self, scenario_id, beta):
+        market = SCENARIOS[scenario_id]["market_drop"]
+        for name, r in SCENARIOS[scenario_id]["sector_returns"].items():
+            growth = _crash_growth(1 + r["return"], _SECTOR_BETAS[name], beta, market)
+            limits = sorted((1 + r["return"], (1 + market) ** beta))
+            assert growth > 0 and limits[0] <= growth <= limits[1]
+
+    def test_a_holding_without_sector_data_falls_by_its_beta_alone(self):
+        _seed_sector_betas()
+        assert self._drop(0.5) == pytest.approx((0.4322 ** 0.5 - 1) * 100, abs=0.01)
+
+    def test_a_sector_no_fund_tracked_falls_by_its_beta_alone_and_is_named(self):
+        _seed_sector_betas()
+        _seed_beta("X", 1.2)
+        result = self._run([_make_holding("X", 1000.0, sectors=_in(("Communication Services", 1.0)))], scenario="dotcom_2000")
+        assert result["holdings"][0]["estimated_drop_pct"] == pytest.approx((0.5085 ** 1.2 - 1) * 100, abs=0.01)
+        assert result["holdings"][0]["sector_drop_pct"] is None
+        [warning] = result["data_warnings"]
+        assert "Communication Services" in warning
+
+    def test_before_sector_betas_are_measured_holdings_fall_by_their_beta_alone_and_a_warning_says_so(self):
+        _seed_beta("X", 1.0)
+        result = self._run([_make_holding("X", 1000.0, sectors=_in(("Technology", 1.0)))], scenario="gfc_2008")
+        assert result["holdings"][0]["estimated_drop_pct"] == pytest.approx(-56.78)
+        [warning] = result["data_warnings"]
+        assert "No measured sector beta" in warning and "Technology" in warning
+
+    def test_a_holding_without_a_beta_falls_as_its_sector_did_and_is_named(self):
+        _seed_sector_betas()
+        result = self._run([_make_holding("NOBETA", 1000.0, sectors=_in(("Technology", 1.0)))], scenario="gfc_2008")
         row = result["holdings"][0]
-        assert row["beta"] == pytest.approx(1.0, abs=0.001)
+        assert row["beta"] is None and row["estimated_drop_pct"] == pytest.approx(-52.19)
+        [warning] = result["data_warnings"]
+        assert "NOBETA" in warning
+
+    def test_a_holding_without_beta_and_sector_falls_as_the_market_did(self):
+        _seed_sector_betas()
+        assert self._run([_make_holding("NOBETA", 1000.0)], scenario="gfc_2008")["holdings"][0]["estimated_drop_pct"] == pytest.approx(-56.78)
+
+    @pytest.mark.parametrize("drop", [-1.0, -1.5])
+    def test_a_custom_drop_of_100_percent_or_more_is_refused(self, drop):
+        with pytest.raises(ValueError, match="above -1"):
+            self._run([_make_holding("X", 1000.0)], scenario="custom", custom_drop=drop)
+
+    def test_sector_impact_splits_a_fund_and_adds_up_to_the_loss(self):
+        _seed_sector_betas()
+        _seed_beta("FUND", 1.0)
+        _seed_beta("SHARE", 0.8)
+        result = self._run([
+            _make_holding("FUND", 6000.0, sectors=_in(("Technology", 0.5), ("Energy", 0.3)), weight=0.6),
+            _make_holding("SHARE", 4000.0, sectors=_in(("Technology", 1.0)), weight=0.4),
+        ])
+        impact = {s["sector"]: s for s in result["sector_impact"]}
+        assert {name: s["weight"] for name, s in impact.items()} == pytest.approx({"Technology": 0.7, "Energy": 0.18, "Unknown": 0.12})
+        assert sum(s["estimated_loss"] for s in impact.values()) == pytest.approx(result["estimated_loss"], abs=0.05)
+        assert next(r for r in result["holdings"] if r["symbol"] == "FUND")["sector_weight"] == 0.5
 
     def test_a_treasury_bill_loses_nothing_and_needs_no_beta(self):
         result = self._run([_make_holding("TBILL-7", 10_000.0)], scenario="gfc_2008")
@@ -237,9 +314,10 @@ class TestRunStressTestCalculation:
         _seed_beta("AAPL", 1.0)
         h = [_make_holding("AAPL", 1000.0)]
         result = self._run(h, scenario="custom", custom_drop=-0.20)
-        # No sector multiplier for custom → drop = -0.20 × 1.0 × 1.0 = -20%
+        # A custom drop uses beta alone
         row = result["holdings"][0]
         assert row["estimated_drop_pct"] == pytest.approx(-20.0, abs=0.1)
+        assert row["sector_drop_pct"] is None and result["sector_return_source"] is None
 
     def test_custom_scenario_name_includes_percentage(self):
         h = [_make_holding("AAPL", 1000.0)]
