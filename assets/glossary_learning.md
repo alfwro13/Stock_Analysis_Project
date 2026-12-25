@@ -6,7 +6,7 @@ there is deliberately no separate navbar entry.
 
 ## Why
 
-The Glossary (`templates/glossary/_*.html`) holds ~250 curated explanations of the app's
+The Glossary (`templates/glossary/_*.html`) holds ~300 curated explanations of the app's
 concepts, metrics, and engines, but reading a definition once rarely makes it stick. Glossary
 Learning turns every term-box into a study card and schedules reviews using a **Leitner box**
 system — a well-established spaced-repetition method — so weak terms resurface more often than

@@ -26,6 +26,24 @@
             </div>
 
             <div class="term-box">
+                <span class="term-title">Walk-Forward Testing</span>
+                <p><strong>Walk-forward testing</strong> means the model learns from earlier dates and is scored on later ones, as it would be in real life. Mixing the dates at random would let it learn from the future.</p>
+                <p>Each training example is judged by what happened over the following {{ prediction_horizon }} trading days. The app therefore leaves out {{ prediction_horizon }} trading days before each test period, to keep those outcomes from reaching into it. The ML Confidence Score model is tested this way: tuned on the earliest 60% of dates, calibrated on the next 20% and scored on the last 20%.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">PR-AUC &amp; Base Rate</span>
+                <p>The <strong>base rate</strong> is how often a random pick would be right. For the ML Confidence Score it is about {{ ml_confidence_base_rate }}%, because about half of the stocks beat the median. <strong>PR-AUC</strong> (area under the precision-recall curve) averages how often the model's picks are right, from its strictest choices to its loosest. It appears on the Notifications page when ML training finishes, where the base rate is called the baseline.</p>
+                <p>Always compare the two. At the base rate, the model is no better than chance. A small gap, such as 52% against 50%, may be a slight edge or luck, depending on how much independent data was tested. Results for overlapping {{ prediction_horizon }}-day periods, or for stocks that move together, are not independent.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Calibration</span>
+                <p><strong>Calibration</strong> means adjusting scores so they mean what they say: of shares scored 55%, about 55 in 100 should beat the median. The adjustment for the ML Confidence Score is worked out on past dates that the models had not learned from.</p>
+                <p>Calibrated does not mean useful. A model that always said 50% would be calibrated and tell you nothing. PR-AUC shows whether the model can tell better shares from worse ones.</p>
+            </div>
+
+            <div class="term-box">
                 <span class="term-title">Value at Risk — 1-day, 95% (Historical Simulation)</span>
                 <p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
                 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
@@ -44,6 +62,18 @@
                 <p><strong>Conditional VaR (CVaR)</strong>, also called <strong>Expected Shortfall (ES)</strong>, solves this by averaging all the losses that exceed the VaR threshold. It answers: "Given that tomorrow is a catastrophic day (one of the worst 5%), how bad will it be on average?"</p>
                 <p>CVaR is always worse (higher) than VaR. If VaR is 12% and CVaR is 18%, it means: on the bad days that cross the VaR boundary, your average loss is 18%, not 12%. This is the number that tells you the <em>severity</em> of tail risk, not just the frequency. Academic and regulatory risk frameworks (Basel III, FRTB) have been shifting toward CVaR as the primary risk metric precisely because of this.</p>
                 <p>Practically: a stock with VaR=10% and CVaR=11% has a smooth tail — bad days are all similar severity. A stock with VaR=10% and CVaR=25% has a fat, lumpy tail — most bad days are okay but occasionally there is a violent crash. Same VaR, very different risk profiles.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Sharpe Ratio</span>
+                <p>The <strong>Sharpe Ratio</strong> is the yearly return above the risk-free rate, divided by yearly volatility. The risk-free rate is what cash would have earned. A 10% return with cash at 4% and volatility of 15% gives (10 − 4) ÷ 15 = 0.4. A higher figure means more return for each unit of ups and downs.</p>
+                <p>It treats upward and downward swings alike, and it can hide rare large losses. A few years of data is too short to tell a good ratio from a lucky one, so the Portfolio X-ray shows a 95% range beside the figure. A range that includes zero means the return above cash could be luck.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Beta</span>
+                <p><strong>Beta</strong> is how far a holding has tended to move when its benchmark, such as the S&amp;P 500, moves 1%. With a beta of 1.3, a 10% market fall has tended to come with a fall of about 13%. A beta below 1 means smaller moves than the market, and a negative beta means moves in the opposite direction.</p>
+                <p>It is an average of the past, not a promise. It covers only the part linked to the market: a share can fall on its own bad news while the market is flat. The Stock Detail page shows a published beta measured against the S&amp;P 500; the X-ray and the Stress Tester work out their own against a world index tracker (SWDA.L), so the figures can differ.</p>
             </div>
 
             <div class="term-box">

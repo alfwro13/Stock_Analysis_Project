@@ -300,7 +300,7 @@
         </div>
         {% endif %}
         <div class="data-row">
-            <span class="data-label"><abbr title="Volatility relative to the S&P500. Beta > 1 is more volatile, Beta < 1 is safer.">Beta (Risk):</abbr></span>
+            <span class="data-label"><abbr title="How far the share has tended to move when the S&P 500 moves 1%. A low beta does not mean safe: a share can fall on its own bad news.">Beta (Risk):</abbr></span>
             <span class="data-value">{% if stock.beta is not none %}{{ stock.beta|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.beta) }}</span>
         </div>
         {% if fundamentals_extra.average_volume_fmt %}

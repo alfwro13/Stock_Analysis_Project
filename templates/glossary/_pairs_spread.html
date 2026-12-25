@@ -31,6 +31,12 @@
             </div>
 
             <div class="term-box">
+                <span class="term-title">Mean Reversion &amp; Stationarity</span>
+                <p>A series is <strong>stationary</strong> when its average and its usual spread stay the same over time. Such a series tends to return to its average, which is called <strong>mean reversion</strong>. Share prices generally do not behave this way.</p>
+                <p>A gap between two shares that looks extreme may mean the normal level has moved. The z-score can also return to zero without the gap closing, because the average it is measured from catches up as old days leave the window. A z-score back at zero is therefore no proof that the prices came back together.</p>
+            </div>
+
+            <div class="term-box">
                 <span class="term-title">Scope: Portfolio + Watchlist vs Universe</span>
                 <p>By default the monitor scans your <strong>Portfolio + Watchlist</strong> — a small, fast scan that runs automatically on a schedule and is the only one that can send alerts. A <strong>Universe</strong> scope is also available, scanning the full market universe (thousands of tickers) for correlated pairs you don't currently hold or watch.</p>
                 <p>Universe is <strong>on-demand only</strong> — triggered manually from the report page, never run automatically. A full-universe correlation scan is expensive (many more tickers means many more candidate pairs to check), and firing alerts off a scan the operator didn't ask for and may not repeat again soon would defeat the point of the alert dedup/cooldown model, which assumes a recurring scan cadence. Universe results are shown on the page but never trigger a notification.</p>
