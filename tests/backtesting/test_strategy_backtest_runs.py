@@ -591,6 +591,7 @@ class TestApi:
         assert {s["id"] for s in data["strategies"]} == {
             "buy_hold_ew", "rebalanced_ew", "current_weights", "inverse_vol", "tolerance_band", "min_variance", "max_sharpe",
         }
+        assert [s["id"] for s in data["strategies"] if not s["in_optimizer"]] == ["max_sharpe"]
         assert data["defaults"]["cadence"] == "quarterly" and data["defaults"]["lookback"] == 252
         assert data["cost_presets"]["typical"]["commission_bps"] == 10.0
         assert all(len(s["steps"]) >= 3 and s["description"] for s in data["strategies"])

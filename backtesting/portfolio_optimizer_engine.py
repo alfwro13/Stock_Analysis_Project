@@ -130,8 +130,8 @@ def _short_history_warning(removed: List[Tuple[str, int]]) -> str:
     )
 
 
-def _closed_form_weights(mu: np.ndarray, cov: np.ndarray, rf: float) -> Dict:
-    """Unconstrained weights can be negative; callers must surface that, never clip it."""
+def _unconstrained_min_variance(mu: np.ndarray, cov: np.ndarray) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+    """Closed-form Min-Variance weights and the zero-sum shift that adds return at the least extra variance. Weights can be negative; callers must surface that, never clip it."""
     n = len(mu)
     ones = np.ones(n)
     cov_reg = cov + RIDGE * np.eye(n)
@@ -149,24 +149,7 @@ def _closed_form_weights(mu: np.ndarray, cov: np.ndarray, rf: float) -> Dict:
 
     raw_mv = inv_cov @ ones
     w_mv = raw_mv / (ones @ raw_mv)
-
-    raw_ms = inv_cov @ (mu - rf)
-    denom_ms = ones @ raw_ms
-    w_ms = None
-    if abs(denom_ms) > 1e-8:
-        w_ms = raw_ms / denom_ms
-        if denom_ms < 0:
-            warnings.append(
-                "Expected returns for this candidate set are below the risk-free rate on "
-                "average — interpret the Max-Sharpe allocation with caution."
-            )
-    else:
-        warnings.append(
-            "Max-Sharpe allocation could not be computed (near-zero excess-return spread "
-            "across candidates)."
-        )
-
-    return {"w_mv": w_mv, "w_ms": w_ms, "warnings": warnings}
+    return w_mv, inv_cov @ (mu - w_mv @ mu), warnings
 
 
 def _risk_return_point(w: np.ndarray, mu: np.ndarray, cov: np.ndarray, cash_return: float = 0.0) -> Dict:
@@ -176,16 +159,18 @@ def _risk_return_point(w: np.ndarray, mu: np.ndarray, cov: np.ndarray, cash_retu
     }
 
 
-def _efficient_frontier(w_mv: np.ndarray, w_ms: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> Dict:
-    """Two-fund separation: blending any two frontier portfolios traces the curve without re-optimizing."""
-    return {
-        "points": [
-            _risk_return_point(w_mv + t * (w_ms - w_mv), mu, cov)
-            for t in np.linspace(-0.5, 1.5, FRONTIER_POINTS)
-        ],
-        "min_variance": _risk_return_point(w_mv, mu, cov),
-        "max_sharpe": _risk_return_point(w_ms, mu, cov),
-    }
+def _unconstrained_frontier(w_mv: np.ndarray, shift: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> List[Dict]:
+    """Two-fund separation: Min-Variance plus a multiple of the shift is the steadiest mix at each target return, up to the best single ticker's."""
+    low, best = float(w_mv @ mu), float(mu.max())
+    # Short positions can lift the Min-Variance return above every single ticker's.
+    high = best if best - low > SOLVER_TOL else low + float(np.ptp(mu))
+    gain = float(shift @ mu)
+    if high - low <= SOLVER_TOL or gain <= ZERO_VARIANCE:
+        return [_risk_return_point(w_mv, mu, cov)]
+    return [
+        _risk_return_point(w_mv + (target - low) / gain * shift, mu, cov)
+        for target in np.linspace(low, high, FRONTIER_POINTS)
+    ]
 
 
 def _validated_solution(res, cap: float, budget: float) -> Optional[np.ndarray]:
@@ -301,8 +286,8 @@ def cap_is_infeasible(n: int, cap: float, budget: float) -> bool:
     return n * cap < budget - SOLVER_TOL
 
 
-def long_only_allocations(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float, budget: float) -> Dict:
-    """Min-Variance and Max-Sharpe long-only weights (None where unavailable) with their warnings; shared by the Portfolio Optimizer and the Strategy Backtester."""
+def long_only_steadiest_mix(cov: np.ndarray, cap: float, budget: float) -> Tuple[Optional[np.ndarray], List[str]]:
+    """Long-only Min-Variance weights (None where the solver fails) with their warnings; shared by the Portfolio Optimizer and the Strategy Backtester."""
     warnings: List[str] = []
     if np.linalg.cond(cov) > 1e10:
         warnings.append(
@@ -313,6 +298,13 @@ def long_only_allocations(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float
     w_mv = _long_only_min_variance(cov, cap, budget)
     if w_mv is None:
         warnings.append("The Steadiest Mix solver did not converge for this candidate set.")
+    return w_mv, warnings
+
+
+def long_only_allocations(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float, budget: float) -> Dict:
+    """Min-Variance and Max-Sharpe long-only weights (None where unavailable) with their warnings, for the Strategy Backtester's rolling strategies."""
+    w_mv, warnings = long_only_steadiest_mix(cov, cap, budget)
+    if w_mv is None:
         return {"w_mv": None, "w_ms": None, "warnings": warnings}
     w_ms, ms_warning = _long_only_max_sharpe(mu, cov, rf, cap, budget)
     if ms_warning:
@@ -434,27 +426,38 @@ def optimize_portfolio(
     app_config = load_config()
     rf = float(app_config.get("RISK_FREE_RATE", 0.045))
     config_base_currency = app_config.get("BASE_CURRENCY", "GBP")
+    cash_return = (1.0 - budget) * rf
 
     if long_only:
-        solved = long_only_allocations(mu, cov, rf, max_weight, budget)
-        data_warnings.extend(solved["warnings"])
-        w_mv, w_ms = solved["w_mv"], solved["w_ms"]
+        w_mv, solver_warnings = long_only_steadiest_mix(cov, max_weight, budget)
+        data_warnings.extend(solver_warnings)
         if w_mv is None:
             return _no_result(data_warnings, estimation_window)
+        frontier_points = _long_only_frontier(mu, cov, w_mv, max_weight, budget, cash_return)
     else:
-        result = _closed_form_weights(mu, cov, rf)
-        data_warnings.extend(result["warnings"])
-        w_mv, w_ms = result["w_mv"], result["w_ms"]
+        w_mv, shift, solver_warnings = _unconstrained_min_variance(mu, cov)
+        data_warnings.extend(solver_warnings)
+        frontier_points = _unconstrained_frontier(w_mv, shift, mu, cov)
     w_ew = np.full(n, budget / n)
 
-    held_weights = {t: held[t]["weight"] for t in resolved_tickers if t in held}
+    account_share = sum(held[t]["weight"] for t in resolved_tickers if t in held)
+    has_current = account_share > 1e-9
+    current_w = np.array([held[t]["weight"] / account_share if has_current and t in held else 0.0 for t in resolved_tickers])
+    compared_value = total_value * (account_share if has_current else 1.0)
+    if has_current and abs(account_share - 1.0) > 0.01:
+        data_warnings.append(
+            f"The tickers compared here are {account_share * 100:.1f}% of your current portfolio (the rest was left "
+            "unticked or has no usable price history). 'What You Hold Now' and 'Your Portfolio Today' are "
+            "rescaled so these tickers add up to 100%."
+        )
+
     strategy_info = None
     w_strategy = None
     if strategy:
         from backtesting.strategy_backtest_strategies import STRATEGIES, snapshot_target  # that module imports this one at load time
 
         w_strategy, reason = snapshot_target(strategy, returns_df, {
-            "current_weights": held_weights, "risk_free_rate": rf,
+            "current_weights": dict(zip(resolved_tickers, current_w)), "risk_free_rate": rf,
             "max_weight": max_weight if long_only else 1.0, "cash_reserve": cash_reserve if long_only else 0.0,
         })
         strategy_info = {"id": strategy, "label": STRATEGIES[strategy].label, "available": w_strategy is not None, "reason": reason}
@@ -466,26 +469,21 @@ def optimize_portfolio(
         if ticker in held:
             names[ticker] = held[ticker].get("name") or ticker
 
-    held_sum = sum(held_weights.values())
-    strategy_base = total_value * (held_sum if held_sum > 1e-9 else 1.0)
-
     any_short = False
     weights_out = []
     for i, ticker in enumerate(resolved_tickers):
-        current_weight = held.get(ticker, {}).get("weight", 0.0)
+        current_weight = float(current_w[i])
         mv = float(w_mv[i])
-        ms = float(w_ms[i]) if w_ms is not None else None
-        is_short = mv < 0 or (ms is not None and ms < 0)
+        is_short = mv < 0
         any_short = any_short or is_short
         weights_out.append({
             "symbol": ticker,
             "name": names.get(ticker, ticker),
             "current_weight": round(current_weight, 4),
             "suggested_weight_mv": round(mv, 4),
-            "suggested_weight_ms": round(ms, 4) if ms is not None else None,
             "suggested_weight_ew": round(float(w_ew[i]), 4),
             "suggested_weight_strategy": round(float(w_strategy[i]), 4) if w_strategy is not None else None,
-            "trade_value": round(float(w_strategy[i] * strategy_base - current_weight * total_value), 2) if w_strategy is not None else None,
+            "trade_value": round((float(w_strategy[i]) - current_weight) * compared_value, 2) if w_strategy is not None else None,
             "is_new_addition": current_weight == 0.0,
             "is_short": is_short,
         })
@@ -497,40 +495,20 @@ def optimize_portfolio(
             "no order execution and cannot act on it."
         )
 
-    current_w = np.array([held.get(t, {}).get("weight", 0.0) for t in resolved_tickers])
-    current_point = None
-    current_sum = float(current_w.sum())
-    if current_sum > 1e-9:
-        if abs(current_sum - 1.0) > 0.01:
-            data_warnings.append(
-                "Your selected candidates don't cover your whole current portfolio (some held "
-                "positions were left unchecked), so the 'Your Portfolio Today' point on the "
-                "chart only reflects the tickers included here, not your full account."
-            )
-        current_point = _risk_return_point(current_w, mu, cov)
-
     mixes = []
-    if current_sum > 1e-9:
-        mixes.append(("current", "Your Portfolio Today", current_w / current_sum))
+    if has_current:
+        mixes.append(("current", "Your Portfolio Today", current_w))
     mixes.append(("mv", "Steadiest Mix", w_mv))
-    if w_ms is not None:
-        mixes.append(("ms", "Best Reward-for-Risk Mix", w_ms))
     mixes.append(("ew", "Equal Weight Mix", w_ew))
     if w_strategy is not None:
         mixes.append(("strategy", strategy_info["label"], w_strategy))
 
-    cash_return = (1.0 - budget) * rf
-    if long_only:
-        frontier = {
-            "points": _long_only_frontier(mu, cov, w_mv, max_weight, budget, cash_return),
-            "min_variance": _risk_return_point(w_mv, mu, cov, cash_return),
-            "max_sharpe": _risk_return_point(w_ms, mu, cov, cash_return) if w_ms is not None else None,
-        }
-    else:
-        frontier = _efficient_frontier(w_mv, w_ms, mu, cov) if w_ms is not None else None
-    if frontier is not None:
-        frontier["equal_weight"] = _risk_return_point(w_ew, mu, cov, cash_return)
-        frontier["current"] = current_point
+    frontier = {
+        "points": frontier_points,
+        "min_variance": _risk_return_point(w_mv, mu, cov, cash_return),
+        "equal_weight": _risk_return_point(w_ew, mu, cov, cash_return),
+        "current": _risk_return_point(current_w, mu, cov) if has_current else None,
+    }
 
     return {
         "status": "success",

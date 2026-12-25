@@ -417,7 +417,7 @@ CARDS = [
             "The portfolio's total value has fallen below its original cost basis",
         ],
         "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it.</p>
-<p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance and Max-Sharpe portfolios it derives from the frontier.</p>
+<p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance portfolio (Steadiest Mix) it derives from the frontier.</p>
 <p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance; in a broadly diversified portfolio it explains most of how much returns swing from period to period, but much less of why one investor does better than another) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
     },
     {
@@ -2819,9 +2819,9 @@ CARDS = [
             "Deletes any holding with a suggested weight below 5%",
             "Requires a brokerage API key to compute the suggestions",
         ],
-        "explanation": """<p>In plain terms: it looks at how your tickers have actually moved in the past and works out alternative ways you could have mixed them — one aimed at the smoothest ride, one aimed at the best return for the bumps involved, and a plain equal split as a baseline. It then shows those next to what you actually hold today, with the change for each ticker, so you can see how your real mix compares.</p>
-<p>More precisely, the <strong>Portfolio Optimizer</strong> computes two textbook "optimal" allocations for a chosen account scope — <strong>Min-Variance</strong> (the Steadiest Mix) and <strong>Max-Sharpe</strong> (the Best Reward-for-Risk Mix) — plus the <strong>Equal Weight Mix</strong>. In <strong>Long-Only</strong> mode (the page default) it solves them numerically within your Weight Cap and Cash Reserve; in <strong>Unconstrained</strong> mode it uses closed-form matrix algebra with no rules at all. Returns are converted to your base currency using each day's FX close, so they include the currency move.</p>
-<p>It's informational only: this app has no order execution, so nothing is rebalanced automatically. Held tickers are pre-selected candidates; <a href="/watchlist">Watchlist</a> tickers can be opted in to see them suggested as a brand-new position with a nonzero weight.</p>""",
+        "explanation": """<p>In plain terms: it looks at how your tickers have actually moved in the past and works out other ways you could have mixed them — one aimed at the smoothest ride, and a plain equal split as a baseline. It then shows those next to what you actually hold today, with the change for each ticker, so you can see how your real mix compares.</p>
+<p>More precisely, the <strong>Portfolio Optimizer</strong> computes the <strong>Min-Variance</strong> allocation (the Steadiest Mix) for a chosen account scope and sets the <strong>Equal Weight Mix</strong> beside it. In <strong>Long-Only</strong> mode (the page default) it solves the Steadiest Mix numerically within your Weight Cap and Cash Reserve; in <strong>Unconstrained</strong> mode it uses closed-form matrix algebra with no rules at all. It does not try to pick the mix with the best return: past average returns are a weak guide to future ones, so such a mix mostly follows the past year's winners. Returns are converted to your base currency using each day's FX close, so they include the currency move.</p>
+<p>It's informational only: this app has no order execution, so nothing is rebalanced automatically. Held tickers are pre-selected candidates; <a href="/watchlist">Watchlist</a> tickers can be opted in to see what share each mix would give them.</p>""",
     },
     {
         "term_key": "min-variance-portfolio",
@@ -2838,31 +2838,17 @@ CARDS = [
 <p>In Long-Only mode a numerical solver finds the steadiest mix that follows your rules; in Unconstrained mode it's the closed-form answer with no shorting or position-size limits. Either way it answers "if I only cared about the smoothest possible ride, how would I have weighted these holdings?"</p>""",
     },
     {
-        "term_key": "max-sharpe-portfolio",
-        "section_id": "portfolio-optimizer",
-        "term_title": "Max-Sharpe Portfolio (\"Best Reward-for-Risk Mix\")",
-        "question": "What does the Max-Sharpe (Best Reward-for-Risk) Portfolio maximize?",
-        "answer": "Historical return per unit of risk — the tangency point on the efficient frontier",
-        "distractors": [
-            "Total historical return, regardless of volatility",
-            "The number of candidate tickers included",
-            "Dividend income only",
-        ],
-        "explanation": """<p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> involved — the best trade-off between reward and risk, not simply the highest return on its own.</p>
-<p>If no allowed mix has a historical return above the risk-free rate, or the best mix has zero volatility, the ratio is meaningless, so the Optimizer marks this mix as unavailable and explains why instead of showing a misleading number. In Unconstrained mode it warns when expected returns sit below the risk-free rate or their spread is too thin.</p>""",
-    },
-    {
         "term_key": "equal-weight-mix",
         "section_id": "portfolio-optimizer",
         "term_title": "Equal Weight Mix",
         "question": "What is the Equal Weight Mix used for in the Portfolio Optimizer?",
-        "answer": "A simple 1/N baseline to judge whether the optimized mixes are actually worth their extra complexity",
+        "answer": "A simple 1/N baseline to judge whether the Steadiest Mix is actually worth its extra complexity",
         "distractors": [
             "It is the Optimizer's recommended final allocation",
             "It weights each ticker by its market capitalization",
             "It copies the weights you currently hold",
         ],
-        "explanation": """<p>The simplest possible mix: every selected ticker gets the same share. It needs no history or maths at all, which is exactly why it's a useful baseline — if the Steadiest Mix or the Best Reward-for-Risk Mix can't clearly beat it, the extra complexity may not be worth much.</p>
+        "explanation": """<p>The simplest possible mix: every selected ticker gets the same share. It needs no history or maths at all, which is exactly why it's a useful baseline — if the Steadiest Mix can't clearly beat it, the extra complexity may not be worth much.</p>
 <p>It is shown as its own table column and as a blue square on the chart. When a Weight Cap is set, the Equal Weight Mix always respects it, because a cap too small for an equal split is rejected before anything is calculated.</p>""",
     },
     {
@@ -2876,7 +2862,7 @@ CARDS = [
             "The suggested mix will have the highest possible return",
             "Weights are rounded to the nearest 5%",
         ],
-        "explanation": """<p><strong>Long-Only</strong> mode (the page default) only allows mixes you could actually hold: no negative (bet-against) amounts, no ticker above the Weight Cap, and an optional Cash Reserve held back. Because those rules rule out the textbook formulas, the Optimizer uses a numerical solver (SLSQP) to find the best mix that obeys them, then checks the answer genuinely meets every rule — a result that doesn't is reported as unavailable, never quietly adjusted.</p>
+        "explanation": """<p><strong>Long-Only</strong> mode (the page default) only allows mixes you could actually hold: no negative (bet-against) amounts, no ticker above the Weight Cap, and an optional Cash Reserve held back. Because those rules rule out the textbook formulas, the Optimizer uses a numerical solver (SLSQP) to find the steadiest mix that obeys them, then checks the answer genuinely meets every rule — a result that doesn't is reported as unavailable, never quietly adjusted.</p>
 <p><strong>Unconstrained</strong> mode shows the pure closed-form maths with no rules, which can suggest negative weights or putting most of the money in one ticker. It is useful as a reference for what the numbers want in theory; the Weight Cap and Cash Reserve don't apply there.</p>""",
     },
     {
@@ -2890,7 +2876,7 @@ CARDS = [
             "The Optimizer needs at least 10 tickers in every mode",
             "A Weight Cap only works when a Cash Reserve is also set",
         ],
-        "explanation": """<p>The most any single ticker may make up of the whole portfolio in Long-Only mode — 20% by default. It stops the Optimizer from piling most of the money into whichever ticker happened to do best in the past.</p>
+        "explanation": """<p>The most any single ticker may make up of the whole portfolio in Long-Only mode — 20% by default. It stops the Optimizer from piling most of the money into whichever tickers happened to be the calmest in the past.</p>
 <p>A cap can be too tight to be possible: with N tickers each limited to the cap, they can hold at most N × cap between them. If that is less than the share to be invested (100% minus any Cash Reserve), the Optimizer says so and suggests the smallest workable cap instead of bending the rule — for example, a 20% cap needs at least 5 tickers.</p>""",
     },
     {
@@ -2905,7 +2891,7 @@ CARDS = [
             "The cash is assumed to track the S&P 500",
         ],
         "explanation": """<p>A share of the portfolio deliberately kept in cash in Long-Only mode — 0% by default. The tickers then share only what is left (for a 10% Cash Reserve, their weights add up to 90%), and the table shows the cash as its own row so every column still adds up to 100%.</p>
-<p>For the chart and the Best Reward-for-Risk Mix, cash is assumed to earn the app's configured risk-free rate with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
+<p>For the chart, cash is assumed to earn the app's configured risk-free rate with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
     },
     {
         "term_key": "min-days-of-history",
@@ -2930,15 +2916,15 @@ CARDS = [
         "distractors": [
             "It re-runs the Monte Carlo Wealth Simulator for each point",
             "It queries a third-party portfolio-optimization API",
-            "It blends the two named mixes, even if that breaks the Weight Cap",
+            "It blends two fixed mixes, even if that breaks the Weight Cap",
         ],
-        "explanation": """<p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
-<p>In Unconstrained mode the Optimizer traces the curve using <strong>two-fund separation</strong>: every point on the frontier is a linear combination of the Steadiest Mix and the Best Reward-for-Risk Mix, so sweeping a blend factor between (and slightly beyond) the two traces the whole curve without a second optimization pass. Blending can break the Long-Only rules, so in Long-Only mode it instead solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow.</p>""",
+        "explanation": """<p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The return shown is the yearly return over the past days used (normally the past year), not a forecast. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
+<p>In Long-Only mode the Optimizer solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow. In Unconstrained mode it uses <strong>two-fund separation</strong>: every point on the curve is the Steadiest Mix plus more or less of one fixed adjustment, which moves money between tickers without changing the total. The curve runs from the Steadiest Mix's return up to the return of the best single ticker (further if betting against tickers already lifts the Steadiest Mix that high), and does not depend on the risk-free rate. If every ticker has the same return, it is a single point.</p>""",
     },
     {
         "term_key": "negative-short-weights",
         "section_id": "portfolio-optimizer",
-        "term_title": "Negative (Short) Weights — the \"Model says: avoid\" tag",
+        "term_title": "Negative (Short) Weights — the \"Negative weight\" tag",
         "question": "Why can the Portfolio Optimizer show a negative suggested weight?",
         "answer": "In Unconstrained mode there is no shorting or position-cap rule, so a negative weight is the true closed-form result and is shown as-is",
         "distractors": [
@@ -2946,7 +2932,7 @@ CARDS = [
             "It means the ticker will be automatically sold short",
             "Negative weights are always clipped to zero before display",
         ],
-        "explanation": """<p>Occasionally the maths comes back wanting a <em>negative</em> amount of a ticker — in plain terms, betting against it rather than owning it. This can only happen in <strong>Unconstrained</strong> mode, which has no "no shorting" rule and no per-position cap: it reflects the true closed-form math, not a recommendation to actually short a position, and <strong>this app has no order execution and cannot act on it</strong>. Negative weights are always shown as-is, flagged with a badge, and never silently clipped to zero, since clipping would misrepresent the actual result. Long-Only mode never produces them.</p>""",
+        "explanation": """<p>Occasionally the maths comes back wanting a <em>negative</em> amount of a ticker — in plain terms, betting against it rather than owning it. It means that betting against that ticker would have made the mix steadier in the past; it is not a sell signal. This can only happen in <strong>Unconstrained</strong> mode, which has no "no shorting" rule and no per-position cap: it reflects the true closed-form math, not a recommendation to actually short a position, and <strong>this app has no order execution and cannot act on it</strong>. Negative weights are always shown as-is, flagged with a badge, and never silently clipped to zero, since clipping would misrepresent the actual result. Long-Only mode never produces them.</p>""",
     },
     {
         "term_key": "chosen-strategy-trade-amounts",
@@ -2959,7 +2945,8 @@ CARDS = [
             "The commission and spread paid on each holding",
             "The profit or loss each holding has made so far",
         ],
-        "explanation": """<p>The <strong>Strategy</strong> setting adds one of the Strategy Backtester's rules to the table: its target mix as of today, the change from what you hold now, and a <strong>Trade</strong> amount — the money to buy (positive) or sell (negative) in your base currency to move from your holdings to that mix. It uses the same allocation rule the Backtester replays over history, so the two pages cannot disagree about what a strategy does.</p>
+        "explanation": """<p>The <strong>Strategy</strong> setting adds one of the Strategy Backtester's rules to the table: its target mix as of today (every rule except Best Reward-for-Risk, which is only in the Backtester), the change from what you hold now, and a <strong>Trade</strong> amount — the money to buy (positive) or sell (negative) in your base currency to move from your holdings to that mix. It uses the same allocation rule the Backtester replays over history, so the two pages cannot disagree about what a strategy does.</p>
+<p><strong>What You Hold Now</strong> is rescaled so that the compared tickers add up to 100%: if you leave a holding unticked, the other shares rise, and the warning box says how much of your portfolio is being compared. Trade amounts are worked out on the value of the compared holdings (the value of the whole scope if you hold none of them).</p>
 <p>A target mix is a snapshot, not a schedule. Buy-and-Hold and Tolerance-Band Rebalancing show the equal mix they start from, and how they behave over time needs the Strategy Backtester, which the page links to. Trade amounts leave out trading costs, UK stamp duty and whole-share rounding.</p>""",
     },
     {
@@ -2973,8 +2960,8 @@ CARDS = [
             "The yearly return of each ticker on its own",
             "The trades the app will place for each mix",
         ],
-        "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Best Reward-for-Risk Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
-<p>The optimized mixes were fitted on these very days, so their lines flatter themselves; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
+        "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
+<p>The Steadiest Mix was fitted on these very days, so its line looks steadier than it honestly would have been on days it had not seen; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
     },
     {
         "term_key": "what-strategy-backtester-does",
@@ -2988,7 +2975,7 @@ CARDS = [
             "Retrains the machine-learning models on past data",
         ],
         "explanation": """<p>In plain terms: it replays the past. You pick a basket of tickers and a few ways of splitting the money between them, and it shows what each way would have turned the starting capital into, day by day, so you can compare the rules against each other before trusting any of them.</p>
-<p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing and rolling versions of the Portfolio Optimizer's Steadiest and Best Reward-for-Risk mixes over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>""",
+<p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing, a rolling version of the Portfolio Optimizer's Steadiest Mix and a rolling Best Reward-for-Risk Mix over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>""",
     },
     {
         "term_key": "fixed-current-basket-test",
@@ -3070,8 +3057,23 @@ CARDS = [
             "They wait until the benchmark has doubled in value",
             "They need at least five years of history before any run",
         ],
-        "explanation": """<p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies re-run the Portfolio Optimizer's long-only maths at every rebalance date, but using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
+        "explanation": """<p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver as the Portfolio Optimizer page), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
 <p>If the solver cannot produce a valid mix on the very first date, or the Weight Cap is too small for the number of tickers, that strategy is reported as unavailable with the reason. Later failed decisions simply keep the existing holdings and are logged.</p>""",
+    },
+    {
+        "term_key": "max-sharpe-portfolio",
+        "section_id": "strategy-backtester",
+        "term_title": "Max-Sharpe Portfolio (\"Best Reward-for-Risk Mix\")",
+        "question": "Why is the Max-Sharpe (Best Reward-for-Risk) Mix offered only in the Strategy Backtester?",
+        "answer": "It mostly follows past winners, so it is judged only on days the solver had not seen",
+        "distractors": [
+            "It needs a paid data feed that only the Backtester uses",
+            "It always holds negative weights, which only a backtest can trade",
+            "It guarantees the highest return, so it needs no further testing",
+        ],
+        "explanation": """<p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> over the past days used — the best trade-off between reward and risk, not simply the highest return on its own. In the Strategy Backtester it is the Rolling Best Reward-for-Risk Mix strategy; the Portfolio Optimizer does not offer it.</p>
+<p>The mix mostly follows the winners of the Training Lookback period, and past average returns are a weak guide to future ones. That is why it is judged only in the Strategy Backtester, on days the solver had not seen: each mix is built from earlier prices and then measured on what happened next.</p>
+<p>If no allowed mix has a historical return above the risk-free rate, or the best mix has zero volatility, the ratio is meaningless, so no mix is produced. On the first decision date the strategy is reported as unavailable with the reason; on a later date the existing holdings are kept and the decision is logged.</p>""",
     },
     {
         "term_key": "trading-costs-commission-spread-slippage",

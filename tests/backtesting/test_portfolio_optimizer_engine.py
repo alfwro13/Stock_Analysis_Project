@@ -2,7 +2,7 @@
 tests/test_portfolio_optimizer_engine.py — Portfolio Optimizer engine tests
 
 Covers:
-  • Closed-form Min-Variance/Max-Sharpe weight math against analytically-known answers
+  • Closed-form Min-Variance weights and frontier against analytically-known answers
   • Singular-matrix pseudo-inverse fallback
   • Negative-weight surfacing (never clipped)
   • The two-tier returns-matrix read (xray_returns_cache + parquet fallback for
@@ -30,9 +30,10 @@ from backtesting.portfolio_optimizer_engine import (
     cap_infeasible_warning,
     _drop_short_history,
     _history_days,
-    _closed_form_weights,
     _long_only_frontier,
     _long_only_max_sharpe,
+    _unconstrained_frontier,
+    _unconstrained_min_variance,
     _long_only_min_variance,
     cap_is_infeasible,
     long_only_allocations,
@@ -97,56 +98,69 @@ def _base_currency_quotes():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. _closed_form_weights — analytically-known answers
+# 1. Closed-form Min-Variance and frontier — analytically-known answers
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestClosedFormWeights:
+class TestUnconstrainedMinVariance:
     def test_min_variance_is_inverse_variance_weighted(self):
         # Uncorrelated assets: MV weight ratio = inverse-variance ratio (sigma1^2=1, sigma2^2=4).
-        mu = np.array([0.1, 0.1])
-        cov = np.array([[1.0, 0.0], [0.0, 4.0]])
-        result = _closed_form_weights(mu, cov, rf=0.0)
-        assert result["w_mv"] == pytest.approx([0.8, 0.2], abs=1e-4)
-
-    def test_max_sharpe_known_ratio(self):
-        # Uncorrelated assets, excess = mu - rf = [0.1, 0.2], sigma^2 = [1, 4]:
-        # raw = [0.1, 0.05] -> normalized [2/3, 1/3].
-        mu = np.array([0.1, 0.2])
-        cov = np.array([[1.0, 0.0], [0.0, 4.0]])
-        result = _closed_form_weights(mu, cov, rf=0.0)
-        assert result["w_ms"] == pytest.approx([2 / 3, 1 / 3], abs=1e-4)
-        assert result["warnings"] == []
+        w_mv, _, warnings = _unconstrained_min_variance(np.array([0.1, 0.1]), np.diag([1.0, 4.0]))
+        assert w_mv == pytest.approx([0.8, 0.2], abs=1e-4)
+        assert warnings == []
 
     def test_negative_weight_is_not_clipped(self):
-        mu = np.array([-0.05, 0.2])
-        cov = np.array([[1.0, 0.0], [0.0, 1.0]])
-        result = _closed_form_weights(mu, cov, rf=0.0)
-        assert result["w_ms"][0] < 0
-        assert sum(result["w_ms"]) == pytest.approx(1.0)
-
-    def test_max_sharpe_near_zero_denominator_returns_none_with_warning(self):
-        mu = np.array([0.045, 0.045])
-        cov = np.array([[1.0, 0.0], [0.0, 1.0]])
-        result = _closed_form_weights(mu, cov, rf=0.045)
-        assert result["w_ms"] is None
-        assert any("near-zero excess-return spread" in w for w in result["warnings"])
-
-    def test_max_sharpe_negative_denominator_warns_but_still_computes(self):
-        mu = np.array([0.01, 0.02])
-        cov = np.array([[1.0, 0.0], [0.0, 1.0]])
-        result = _closed_form_weights(mu, cov, rf=0.5)
-        assert result["w_ms"] is not None
-        assert sum(result["w_ms"]) == pytest.approx(1.0)
-        assert any("below the risk-free rate" in w for w in result["warnings"])
+        # raw = inv(cov) @ 1 is proportional to [4 - 1.8, 1 - 1.8] = [2.2, -0.8].
+        w_mv, _, _ = _unconstrained_min_variance(np.array([0.1, 0.1]), np.array([[1.0, 1.8], [1.8, 4.0]]))
+        assert w_mv == pytest.approx([2.2 / 1.4, -0.8 / 1.4], abs=1e-4)
 
     def test_singular_matrix_falls_back_to_pseudo_inverse(self):
-        mu = np.array([0.1, 0.1])
-        cov = np.array([[1.0, 1.0], [1.0, 1.0]])  # rank-1, singular
         with patch("numpy.linalg.inv", side_effect=np.linalg.LinAlgError):
-            result = _closed_form_weights(mu, cov, rf=0.0)
-        assert result["w_mv"] is not None
-        assert sum(result["w_mv"]) == pytest.approx(1.0)
-        assert any("pseudo-inverse fallback" in w for w in result["warnings"])
+            w_mv, _, warnings = _unconstrained_min_variance(np.array([0.1, 0.1]), np.ones((2, 2)))
+        assert sum(w_mv) == pytest.approx(1.0)
+        assert any("pseudo-inverse fallback" in w for w in warnings)
+
+
+class TestUnconstrainedFrontier:
+    def _points(self, mu, cov):
+        w_mv, shift, _ = _unconstrained_min_variance(mu, cov)
+        return w_mv, shift, _unconstrained_frontier(w_mv, shift, mu, cov)
+
+    def test_two_uncorrelated_assets_end_at_the_better_ticker(self):
+        """With two tickers the return target fixes the mix, so the last point is 100% of the 20% ticker."""
+        _, shift, points = self._points(np.array([0.1, 0.2]), np.diag([0.01, 0.04]))
+        assert shift.sum() == pytest.approx(0.0, abs=1e-9)
+        assert points[0] == {"return": 0.12, "volatility": pytest.approx(0.0894, abs=1e-4)}
+        assert points[-1] == {"return": 0.2, "volatility": 0.2}
+
+    @pytest.mark.parametrize("shift_mu", [0.0, -0.6])
+    def test_curve_rises_and_is_never_beaten_by_a_random_mix(self, shift_mu):
+        """Returns all below the risk-free rate (or below zero) must not flip the curve (E9)."""
+        mu, cov = _random_problem(5)
+        mu = mu + shift_mu
+        w_mv, _, points = self._points(mu, cov)
+        returns = [p["return"] for p in points]
+        vols = [p["volatility"] for p in points]
+        assert len(points) == 25
+        assert returns == sorted(returns) and vols == sorted(vols)
+        assert returns[0] == pytest.approx(float(w_mv @ mu), abs=1e-4)
+        assert returns[-1] == pytest.approx(float(mu.max()), abs=1e-4)
+        rng = np.random.default_rng(4)
+        for w in rng.dirichlet(np.ones(5), 200):
+            if w @ mu >= returns[0]:
+                assert (w @ cov @ w) ** 0.5 >= np.interp(w @ mu, returns, vols) - 1e-3
+
+    def test_equal_returns_collapse_to_the_min_variance_point(self):
+        assert len(self._points(np.array([0.1, 0.1]), np.diag([0.01, 0.04]))[2]) == 1
+
+    def test_nearly_equal_returns_do_not_explode(self):
+        points = self._points(np.array([0.1, 0.1 + 1e-5]), np.diag([0.01, 0.04]))[2]
+        assert max(p["volatility"] for p in points) <= 0.2 + 1e-4
+
+    def test_short_positions_lifting_min_variance_above_every_ticker_still_draws_a_curve(self):
+        mu = np.array([0.2, 0.0])
+        w_mv, _, points = self._points(mu, np.array([[0.01, 0.018], [0.018, 0.04]]))
+        assert w_mv @ mu > mu.max()
+        assert len(points) == 25 and points[-1]["return"] > points[0]["return"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -455,9 +469,8 @@ class TestLongOnlyHelpers:
         assert warning is None
         assert w == pytest.approx([2 / 3, 1 / 3], abs=1e-5)
 
-    def test_max_sharpe_never_shorts_where_unconstrained_would(self):
+    def test_max_sharpe_never_shorts_a_losing_ticker(self):
         mu, cov = np.array([-0.05, 0.2]), np.eye(2)
-        assert _closed_form_weights(mu, cov, rf=0.0)["w_ms"][0] < 0
         w, warning = _long_only_max_sharpe(mu, cov, rf=0.0, cap=1.0, budget=1.0)
         assert warning is None
         assert w == pytest.approx([0.0, 1.0], abs=1e-6)
@@ -624,11 +637,12 @@ class TestOptimizePortfolioLongOnly:
         assert report["mode"] == MODE_LONG_ONLY
         assert report["max_weight"] == 0.2
         assert report["cash_reserve"] == 0.0
-        for key in ("suggested_weight_mv", "suggested_weight_ms", "suggested_weight_ew"):
+        for key in ("current_weight", "suggested_weight_mv", "suggested_weight_ew"):
             ws = [w[key] for w in report["weights"]]
             assert sum(ws) == pytest.approx(1.0, abs=1e-3)
             assert min(ws) >= 0.0
-            assert max(ws) <= 0.2 + 1e-4
+            if key != "current_weight":
+                assert max(ws) <= 0.2 + 1e-4
         assert all(w["is_short"] is False for w in report["weights"])
         assert all(w["suggested_weight_ew"] == pytest.approx(1 / 6, abs=1e-4) for w in report["weights"])
 
@@ -687,19 +701,20 @@ class TestOptimizePortfolioLongOnly:
         assert sum(ws) == pytest.approx(1.0, abs=1e-3)
         assert max(ws) <= 0.5 + 1e-4
 
-    def test_all_returns_below_risk_free_leaves_max_sharpe_unavailable(self):
+    @pytest.mark.parametrize("mode", [MODE_LONG_ONLY, "unconstrained"])
+    def test_returns_below_the_risk_free_rate_still_give_a_full_report_without_max_sharpe(self, mode):
         tickers = ["POE_LO_NEG1", "POE_LO_NEG2"]
-        aid = _seed_long_only_account("PoeLoNegAcc", tickers, seed=28)
+        aid = _seed_long_only_account(f"PoeLoNegAcc{mode}", tickers, seed=28)
         rng = np.random.default_rng(29)
         _seed_returns_cache(
             {t: rng.normal(-0.002, 0.01, 252).tolist() for t in tickers}, _bdate_strings(252)
         )
-        report = _run(aid, mode=MODE_LONG_ONLY, max_weight=1.0)
+        report = _run(aid, mode=mode, max_weight=1.0)
 
-        assert all(w["suggested_weight_ms"] is None for w in report["weights"])
-        assert all(w["suggested_weight_mv"] is not None for w in report["weights"])
-        assert report["efficient_frontier"]["max_sharpe"] is None
-        assert any("above the risk-free rate" in w for w in report["data_warnings"])
+        assert all(w["suggested_weight_mv"] is not None and "suggested_weight_ms" not in w for w in report["weights"])
+        assert set(report["efficient_frontier"]) == {"points", "min_variance", "equal_weight", "current"}
+        assert [s["key"] for s in report["growth"]["series"]] == ["current", "mv", "ew"]
+        assert not any("Reward-for-Risk" in w or "risk-free" in w for w in report["data_warnings"])
 
     def test_unconstrained_default_keeps_closed_form_weights(self):
         aid = _seed_long_only_account("PoeUncAcc", LO_TICKERS[:3], seed=30)
@@ -711,13 +726,10 @@ class TestOptimizePortfolioLongOnly:
         assert len(report["efficient_frontier"]["points"]) == 25
 
         df, _, _ = _returns_matrix_for_candidates(LO_TICKERS[:3])
-        expected = _closed_form_weights(
-            df.mean(axis=0).to_numpy() * 252, df.cov().to_numpy() * 252, 0.045
-        )
+        expected, _, _ = _unconstrained_min_variance(df.mean(axis=0).to_numpy() * 252, df.cov().to_numpy() * 252)
         by_symbol = {w["symbol"]: w for w in report["weights"]}
         for i, t in enumerate(df.columns):
-            assert by_symbol[t]["suggested_weight_mv"] == pytest.approx(round(float(expected["w_mv"][i]), 4))
-            assert by_symbol[t]["suggested_weight_ms"] == pytest.approx(round(float(expected["w_ms"][i]), 4))
+            assert by_symbol[t]["suggested_weight_mv"] == pytest.approx(round(float(expected[i]), 4))
             assert by_symbol[t]["suggested_weight_ew"] == pytest.approx(round(1 / 3, 4))
 
     def test_unconstrained_ignores_cap_and_cash_arguments(self):
@@ -726,6 +738,47 @@ class TestOptimizePortfolioLongOnly:
         with_args = _run(aid, max_weight=0.2, cash_reserve=0.5)
         assert with_args["weights"] == plain["weights"]
         assert with_args["max_weight"] is None and with_args["cash_reserve"] is None
+
+
+class TestCurrentWeightsRescaled:
+    def test_unticked_holding_rescales_table_dot_growth_and_trades(self):
+        """Holdings worth 500, 605, 720 with the third unticked: the other two must read as 500/1105 and 605/1105 everywhere."""
+        aid = _seed_long_only_account("PoeRescaleAcc", LO_TICKERS[:3], seed=60)
+        ticked = LO_TICKERS[:2]
+        report = _run(aid, include_tickers=ticked, mode=MODE_LONG_ONLY, max_weight=1.0, strategy="rebalanced_ew")
+
+        rows = {w["symbol"]: w for w in report["weights"]}
+        weights = {LO_TICKERS[0]: 500 / 1105, LO_TICKERS[1]: 605 / 1105}
+        for t in ticked:
+            assert rows[t]["current_weight"] == pytest.approx(weights[t], abs=1e-4)
+            assert rows[t]["trade_value"] == pytest.approx((0.5 - weights[t]) * 1105, abs=0.02)
+
+        df, _, _ = _returns_matrix_for_candidates(ticked)
+        daily = sum(df[t] * weights[t] for t in ticked)
+        current = report["efficient_frontier"]["current"]
+        assert current["return"] == pytest.approx(daily.mean() * 252, abs=1e-4)
+        assert current["volatility"] == pytest.approx(daily.std() * 252 ** 0.5, abs=1e-4)
+        line = next(s for s in report["growth"]["series"] if s["key"] == "current")
+        assert line["values"][-1] == pytest.approx(100 * (1 + daily).prod(), abs=0.01)
+        assert any("60.5% of your current portfolio" in w for w in report["data_warnings"])
+
+    def test_whole_portfolio_ticked_gives_no_rescale_warning(self):
+        aid = _seed_long_only_account("PoeNoRescaleAcc", LO_TICKERS[:3], seed=61)
+        assert not any("rescaled" in w for w in _run(aid)["data_warnings"])
+
+
+class TestSoldTickerCacheRow:
+    def test_stale_row_is_ignored_and_the_full_window_comes_from_parquet(self):
+        aid = _seed_long_only_account("PoeSoldAcc", LO_TICKERS[:2], seed=62)
+        dates = _bdate_strings(252)
+        rng = np.random.default_rng(63)
+        _seed_returns_cache({"POE_SOLD": rng.normal(0, 0.01, 100).tolist()}, dates[:100], last_updated="2025-06-03")
+        parquet = pd.DataFrame({"POE_SOLD": rng.normal(0, 0.01, 252)}, index=pd.to_datetime(dates))
+        with patch("backtesting.portfolio_optimizer_engine.fetch_close_returns_from_parquet", return_value=parquet):
+            report = _run(aid, include_tickers=LO_TICKERS[:2] + ["POE_SOLD"])
+
+        assert "POE_SOLD" in {w["symbol"] for w in report["weights"]}
+        assert report["estimation_window"]["trading_days"] == 252
 
 
 class TestDropShortHistory:
@@ -859,7 +912,7 @@ class TestGrowthSeries:
         report = _run(aid, mode=MODE_LONG_ONLY, max_weight=0.3, strategy="inverse_vol")
 
         growth = report["growth"]
-        assert [s["key"] for s in growth["series"]] == ["current", "mv", "ms", "ew", "strategy"]
+        assert [s["key"] for s in growth["series"]] == ["current", "mv", "ew", "strategy"]
         assert len(growth["dates"]) == report["estimation_window"]["trading_days"]
         for line in growth["series"]:
             assert len(line["values"]) == len(growth["dates"])

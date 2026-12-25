@@ -6,7 +6,7 @@ var poPrefill = null;
 var PO_SCHEDULE_NOTES = {
     initial_only: "This strategy never rebalances: the mix shown is only what it buys on day one. Its behaviour over time needs the Strategy Backtester.",
     every_session: "The mix shown is this strategy's starting point. It only trades when a holding drifts beyond the band, which needs the Strategy Backtester to see.",
-    cadence: "The mix shown is what this strategy would hold after a rebalance today. It is always long-only, even when the three standard mixes are Unconstrained.",
+    cadence: "The mix shown is what this strategy would hold after a rebalance today. It is always long-only, even when the standard mixes are Unconstrained.",
 };
 
 function _fmt_pct(v) {
@@ -77,16 +77,15 @@ function renderWeightsTable(data) {
     var rows = data.weights.map(function (w) {
         var badges = "";
         if (w.is_new_addition) {
-            badges += ' <abbr class="badge bg-info" title="You don\'t currently hold this — the model thinks adding it would have helped, based on its past prices.">Not held yet</abbr>';
+            badges += ' <abbr class="badge bg-info" title="You don\'t currently hold this — the columns show the share each mix would give it.">Not held yet</abbr>';
         }
         if (w.is_short) {
-            badges += ' <abbr class="badge bg-danger" title="The maths wants a negative amount of this ticker (like betting against it). You cannot act on this in the app — treat it as a hint that this holding hurt the mix, not an instruction.">Model says: avoid</abbr>';
+            badges += ' <abbr class="badge bg-danger" title="Betting against this ticker would have made the mix steadier in the past. It is not a sell signal, and this app cannot act on it.">Negative weight</abbr>';
         }
         return "<tr>"
             + "<td>" + escapeHtml(w.symbol) + badges + "<div class='text-muted small'>" + escapeHtml(w.name) + "</div></td>"
             + "<td>" + _fmt_pct(w.current_weight) + "</td>"
             + _weightCells(w.suggested_weight_mv, w.current_weight)
-            + _weightCells(w.suggested_weight_ms, w.current_weight)
             + _weightCells(w.suggested_weight_ew, w.current_weight)
             + (strategyOn
                 ? _weightCells(w.suggested_weight_strategy, w.current_weight)
@@ -98,12 +97,10 @@ function renderWeightsTable(data) {
         ? Math.max(0, 1 - data.weights.reduce(function (sum, w) { return sum + w.suggested_weight_strategy; }, 0))
         : 0;
     if (data.cash_reserve) {
-        var hasMs = data.weights.some(function (w) { return w.suggested_weight_ms !== null; });
         rows.push("<tr>"
             + "<td>Cash Reserve<div class='text-muted small'>Held back as cash</div></td>"
             + "<td>" + _fmt_pct(0) + "</td>"
             + _weightCells(data.cash_reserve, 0)
-            + _weightCells(hasMs ? data.cash_reserve : null, 0)
             + _weightCells(data.cash_reserve, 0)
             + (strategyOn ? _weightCells(strategyCash, 0) + "<td></td>" : "")
             + "</tr>");
@@ -132,7 +129,7 @@ function renderStrategyBox(data) {
     var strategy = poStrategies.find(function (s) { return s.id === info.id; });
     document.getElementById("po-strategy-title").textContent = info.label + (info.available ? "" : " — not available for this selection");
     document.getElementById("po-strategy-note").textContent = info.available
-        ? strategy.description + " " + PO_SCHEDULE_NOTES[strategy.schedule] + " Weight Cap and Cash Reserve apply only to the two optimizer strategies, as in the Strategy Backtester."
+        ? strategy.description + " " + PO_SCHEDULE_NOTES[strategy.schedule] + " Weight Cap and Cash Reserve apply only to the Rolling Steadiest Mix, as in the Strategy Backtester."
         : info.reason;
     document.getElementById("po-strategy-steps").innerHTML = strategyStepsHtml(strategy.steps, _strategyParams(data));
     var params = {
@@ -163,7 +160,7 @@ function renderResultsMeta(data) {
     document.getElementById("po-results-meta").textContent = parts.join(" ");
 }
 
-var PO_GROWTH_COLORS = { current: "#ffffff", mv: "#00ffcc", ms: "#ffaa00", ew: "#4da6ff", strategy: "#ff6b6b" };
+var PO_GROWTH_COLORS = { current: "#ffffff", mv: "#00ffcc", ew: "#4da6ff", strategy: "#ff6b6b" };
 
 function renderGrowthChart(growth) {
     var el = document.getElementById("po-growth-chart");
@@ -190,12 +187,12 @@ function renderGrowthChart(growth) {
     Plotly.react(el, traces, layout, { responsive: true, displaylogo: false });
 }
 
-function renderFrontierChart(frontier, longOnly) {
+function _pastWindowLabel(tradingDays) {
+    return tradingDays >= 240 ? "past year" : "past " + tradingDays + " trading days";
+}
+
+function renderFrontierChart(frontier, longOnly, tradingDays) {
     var el = document.getElementById("po-chart");
-    if (!frontier) {
-        el.innerHTML = "<p class='text-muted'>Efficient frontier unavailable for this candidate set.</p>";
-        return;
-    }
     var traces = [
         {
             x: frontier.points.map(function (p) { return p.volatility * 100; }),
@@ -212,13 +209,6 @@ function renderFrontierChart(frontier, longOnly) {
             marker: { color: "#00ffcc", size: 12, symbol: "diamond" },
         },
     ];
-    if (frontier.max_sharpe) {
-        traces.push({
-            x: [frontier.max_sharpe.volatility * 100], y: [frontier.max_sharpe.return * 100],
-            mode: "markers", name: "Best Reward-for-Risk (Max-Sharpe)",
-            marker: { color: "#ffaa00", size: 12, symbol: "star" },
-        });
-    }
     if (frontier.equal_weight) {
         traces.push({
             x: [frontier.equal_weight.volatility * 100], y: [frontier.equal_weight.return * 100],
@@ -234,13 +224,13 @@ function renderFrontierChart(frontier, longOnly) {
         });
     }
     var layout = {
-        title: { text: "Risk vs. Reward — Where You Are and Where the Model Would Aim", x: 0.5, xanchor: "center" },
+        title: { text: "Risk vs. Past Return — Your Portfolio Beside the Other Mixes", x: 0.5, xanchor: "center" },
         template: "plotly_dark", height: _poChartHeight(),
         margin: { l: 60, r: 20, t: 50, b: 60 },
         legend: { orientation: "h", yanchor: "top", y: -0.15, xanchor: "center", x: 0.5 },
         paper_bgcolor: "#1e1e1e", plot_bgcolor: "#1e1e1e", font: { color: "#ccc" },
         xaxis: { title: "Bumpiness (yearly ups and downs) →", ticksuffix: "%", automargin: true, gridcolor: "#333" },
-        yaxis: { title: "Yearly Return →", ticksuffix: "%", automargin: true, gridcolor: "#333" },
+        yaxis: { title: "Yearly Return (" + _pastWindowLabel(tradingDays) + ", not a forecast) →", ticksuffix: "%", automargin: true, gridcolor: "#333" },
     };
     Plotly.react(el, traces, layout, { responsive: true, displaylogo: false });
 }
@@ -331,7 +321,7 @@ function runOptimization() {
             renderWeightsTable(data);
             renderStrategyBox(data);
             renderGrowthChart(data.growth);
-            renderFrontierChart(data.efficient_frontier, data.mode === "long_only");
+            renderFrontierChart(data.efficient_frontier, data.mode === "long_only", data.estimation_window.trading_days);
         })
         .catch(function (err) {
             errEl.textContent = "Request failed: " + err.message;
@@ -403,7 +393,7 @@ function loadStrategies() {
     fetch("/api/strategy-backtester/meta")
         .then(function (resp) { return resp.json(); })
         .then(function (data) {
-            poStrategies = data.strategies || [];
+            poStrategies = (data.strategies || []).filter(function (s) { return s.in_optimizer; });
             poDefaults = data.defaults || {};
             var select = document.getElementById("po-strategy");
             poStrategies.forEach(function (s) {
