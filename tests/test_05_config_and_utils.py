@@ -279,6 +279,28 @@ def test_load_config_fills_missing_xray_and_file_logging_sub_keys_from_defaults(
 
 
 @pytest.mark.config
+def test_load_config_drops_retired_regime_labels_and_the_macro_training_time(tmp_path, monkeypatch):
+    import config as _config
+    late_cycle = {"equities": [10.0, 20.0], "bonds": [30.0, 40.0], "commodities": [1.0, 2.0], "cash": [3.0, 4.0]}
+    stored = tmp_path / "old.json"
+    stored.write_text(json.dumps({
+        "REGIME_TARGETS": {"Risk-On": late_cycle, "Recovery": late_cycle, "Contraction": late_cycle, "Late Cycle": late_cycle},
+        "SCHEDULING": {"MACRO_ENGINE": {"TRAINING_TIME": "06:15", "DATA_TIME": "05:00"}},
+    }))
+    monkeypatch.setattr(_config, "SECRETS_PATH", stored)
+    _config._clear_config_cache()
+    try:
+        result = _config.load_config()
+    finally:
+        monkeypatch.undo()
+        _config._clear_config_cache()
+    assert set(result["REGIME_TARGETS"]) == {"Late Cycle", "Stagflation"}
+    assert result["REGIME_TARGETS"]["Late Cycle"] == late_cycle
+    assert "TRAINING_TIME" not in result["SCHEDULING"]["MACRO_ENGINE"]
+    assert result["SCHEDULING"]["MACRO_ENGINE"]["DATA_TIME"] == "05:00"
+
+
+@pytest.mark.config
 def test_load_config_fills_missing_scheduling_sub_keys_from_defaults(tmp_path):
     """load_config() must fill in missing keys within a SCHEDULING sub-block from defaults.
 
@@ -2156,12 +2178,6 @@ class TestLivePriceStreamConfig:
 
 
 class TestDefaultConfig:
-    @pytest.mark.config
-    def test_macro_models_train_after_the_data_fetch_of_the_same_day(self):
-        import config
-        macro = config.DEFAULT_CONFIG["SCHEDULING"]["MACRO_ENGINE"]
-        assert macro["DATA_TIME"] < macro["TRAINING_TIME"]
-
     @pytest.mark.config
     def test_index_members_are_scraped_the_evening_before_the_weekend_universe_routine(self):
         import config

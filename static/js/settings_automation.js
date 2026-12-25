@@ -139,25 +139,25 @@ async function triggerMacroInit() {
     btn.innerText = "⚙️ Initializing Macro Engine...";
     try {
         const job = await postJobTrigger('/api/macro/init-pipeline');
-        alert(job.ok ? "Macro AI Pipeline initialized in the background. It will sync the calendar and indicators, then train the models sequentially. Check system notifications for progress. The page will reload once complete to update the button state." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Macro data initialization started in the background. It will sync the calendar and the indicators, then update the regime labels. Check system notifications for progress. The page will reload once complete to update the button state." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to initiate Macro AI Pipeline. Network or server error.");
+        alert("Failed to start the macro data initialization. Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;
-        btn.innerText = "⚙️ Initialize Macro AI Pipeline";
+        btn.innerText = "⚙️ Initialize Macro Data";
     }, 3000);
 }
 
 async function triggerMacroRun() {
     const btn = document.querySelector('button[onclick="triggerMacroRun()"]');
     btn.disabled = true;
-    btn.innerText = "▶️ Running Macro Inference...";
+    btn.innerText = "▶️ Running Macro Data Update...";
     try {
         const job = await postJobTrigger('/api/macro/run-pipeline');
-        alert(job.ok ? "Macro AI Run initiated in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
+        alert(job.ok ? "Macro data run started in the background. Check system notifications for progress." : (job.message || "The server did not start the job."));
     } catch (error) {
-        alert("Failed to run Macro AI Pipeline. Network or server error.");
+        alert("Failed to run the macro data update. Network or server error.");
     }
     setTimeout(() => {
         btn.disabled = false;

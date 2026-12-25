@@ -4,7 +4,7 @@ tests/test_macro_calendar_consumers.py  ── MACRO CALENDAR READERS
 Covers the consumers that read upcoming events through db_helpers.get_upcoming_macro_events():
   • ai_engine's 7-day Tier-1 radar: High impact only, soonest first, at most 12 rows, window [now, now + 7d]
   • the Market Sentiment page: urgent (48h, every currency), US and UK lists from one 7-day read
-  • the Market Sentiment prompts: per-currency list in [now, now + 7d], highest surprise probability first (NULL last), at most 5
+  • the Market Sentiment prompts: per-currency list in [now, now + 7d], soonest first, at most 5
 """
 
 from datetime import datetime, timedelta, timezone
@@ -26,12 +26,12 @@ def _at(**delta) -> str:
     return (datetime.now(timezone.utc) + timedelta(**delta)).strftime(_STAMP)
 
 
-def _insert(conn, event_id, when, name, currency="USD", impact="High", forecast=None, previous=None, miss=None, vol=0.0,
+def _insert(conn, event_id, when, name, currency="USD", impact="High", forecast=None, previous=None,
             forecast_text=None, previous_text=None):
     conn.execute(
         "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, previous_val, "
-        "ai_consensus_miss_prob, ai_volatility_warning, forecast_text, previous_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (event_id, when, currency, impact, name, forecast, previous, miss, vol, forecast_text, previous_text),
+        "forecast_text, previous_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (event_id, when, currency, impact, name, forecast, previous, forecast_text, previous_text),
     )
 
 
@@ -114,7 +114,7 @@ class TestMarketSentimentPage:
 
     def test_one_week_read_is_split_into_urgent_us_and_uk_lists(self, client, calendar):
         _seed([
-            {"when": _at(hours=2), "name": "ZZ Urgent USD", "forecast": 3.1, "previous": 3.0, "miss": 0.62, "vol": 1.4},
+            {"when": _at(hours=2), "name": "ZZ Urgent USD", "forecast": 3.1, "previous": 3.0},
             {"when": _at(hours=5), "name": "ZZ Urgent GBP", "currency": "GBP"},
             {"when": _at(days=4), "name": "ZZ Midweek USD"},
             {"when": _at(days=4, hours=1), "name": "ZZ Midweek GBP", "currency": "GBP", "impact": "Medium"},
@@ -137,11 +137,10 @@ class TestMarketSentimentPage:
         assert [e["event_name"] for e in context["us_events"]] == ["ZZ Medium Soon USD", "ZZ High Soon USD"]
 
     def test_events_are_enriched_for_the_template(self, client, calendar):
-        _seed([{"when": _at(hours=2), "name": "ZZ Urgent USD", "forecast": 3.1, "previous": 3.0, "miss": 0.62, "vol": 1.4}])
+        _seed([{"when": _at(hours=2), "name": "ZZ Urgent USD", "forecast": 3.1, "previous": 3.0}])
         event = self._context(client)["urgent_events"][0]
         assert event["display_date"] and event["insight"]
-        assert event["ai_consensus_miss_prob"] == pytest.approx(0.62)
-        assert event["ai_volatility_warning"] == pytest.approx(1.4)
+        assert event["history"] == {}
 
     def test_a_vote_split_reaches_the_template_as_display_text(self, client, calendar):
         _seed([{"when": _at(hours=2), "name": "ZZ MPC Vote", "currency": "GBP", "forecast_text": "7-0-2", "previous": 3.0}])
@@ -155,32 +154,29 @@ class TestMarketSentimentPage:
 
 
 class TestSentimentPromptEvents:
-    def test_each_currency_gets_its_own_events_highest_miss_probability_first(self, calendar):
+    def test_each_currency_gets_its_own_events_soonest_first(self, calendar):
         _seed([
-            {"when": _at(days=1), "name": "ZZ Low USD", "miss": 0.2},
-            {"when": _at(days=2), "name": "ZZ High USD", "miss": 0.9},
-            {"when": _at(days=3), "name": "ZZ Unscored USD"},
-            {"when": _at(days=4), "name": "ZZ Mid USD", "miss": 0.5},
-            {"when": _at(days=1), "name": "ZZ Only GBP", "currency": "GBP", "miss": 0.1},
-            {"when": _at(days=9), "name": "ZZ Beyond Window", "miss": 0.99},
-            {"when": _at(hours=-3), "name": "ZZ Already Past", "miss": 0.99},
+            {"when": _at(days=3), "name": "ZZ Third USD"},
+            {"when": _at(days=1), "name": "ZZ First USD"},
+            {"when": _at(days=2), "name": "ZZ Second USD"},
+            {"when": _at(days=1), "name": "ZZ Only GBP", "currency": "GBP"},
+            {"when": _at(days=9), "name": "ZZ Beyond Window"},
+            {"when": _at(hours=-3), "name": "ZZ Already Past"},
         ])
         engine = AISentimentPromptEngine()
-        assert [e["event_name"] for e in engine._upcoming_events("USD")] == [
-            "ZZ High USD", "ZZ Mid USD", "ZZ Low USD", "ZZ Unscored USD",
-        ]
+        assert [e["event_name"] for e in engine._upcoming_events("USD")] == ["ZZ First USD", "ZZ Second USD", "ZZ Third USD"]
         assert [e["event_name"] for e in engine._upcoming_events("GBP")] == ["ZZ Only GBP"]
 
-    def test_keeps_the_five_highest_and_ignores_every_other_impact_level(self, calendar):
+    def test_keeps_the_five_soonest_and_ignores_every_other_impact_level(self, calendar):
         _seed([
-            {"when": _at(hours=1 + n), "name": f"ZZ Event {n}", "miss": n / 10, "impact": {9: "Low", 8: "Medium"}.get(n, "High")}
+            {"when": _at(hours=1 + n), "name": f"ZZ Event {n}", "impact": {0: "Low", 1: "Medium"}.get(n, "High")}
             for n in range(10)
         ])
         names = [e["event_name"] for e in AISentimentPromptEngine()._upcoming_events("USD")]
-        assert names == [f"ZZ Event {n}" for n in (7, 6, 5, 4, 3)]
+        assert names == [f"ZZ Event {n}" for n in (2, 3, 4, 5, 6)]
 
     def test_prompt_data_carries_the_events(self, calendar):
-        _seed([{"when": _at(days=1), "name": "ZZ Prompt USD", "miss": 0.4}, {"when": _at(days=1), "name": "ZZ Prompt GBP", "currency": "GBP"}])
+        _seed([{"when": _at(days=1), "name": "ZZ Prompt USD"}, {"when": _at(days=1), "name": "ZZ Prompt GBP", "currency": "GBP"}])
         engine = AISentimentPromptEngine()
         assert [e["event_name"] for e in engine._gather_us_data()["us_events"]] == ["ZZ Prompt USD"]
         assert [e["event_name"] for e in engine._gather_uk_data()["uk_events"]] == ["ZZ Prompt GBP"]

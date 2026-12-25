@@ -13,7 +13,10 @@ from macro.regime_engine import (
     calculate_market_regime,
     get_latest_regime,
     calculate_systemic_macro_threat,
-    _classify_regime,
+    classify_regime,
+    credit_stress,
+    regime_inputs,
+    recompute_macro_regime_labels,
     classify_macro_regime,
     _build_if_features,
     _hmm_close_problem,
@@ -465,57 +468,143 @@ class TestMacroThreatLseDataStandIn:
 
 
 class TestClassifyRegime:
-    """Unit tests for the pure _classify_regime() function — no DB needed."""
+    """classify_regime(curve, cpi, spread, real_yield, in_credit_stress): fixed rules, first match wins."""
 
-    def test_risk_on_all_clear(self):
-        assert _classify_regime(0.50, 2.5, 3.0, 0, 1.2) == "Risk-On"
+    @pytest.mark.parametrize("curve, cpi, spread, real_yield, stress, expected", [
+        (0.50, 2.5, 3.0, 1.2, False, "Neutral"),
+        (0.50, 4.5, 5.5, 0.5, False, "Stagflation"),
+        (0.50, 4.1, 3.0, -0.3, False, "Stagflation"),
+        (0.50, 4.5, 3.5, 1.0, False, "Neutral"),
+        (0.50, 4.0, 7.0, -1.0, False, "Neutral"),
+        (0.50, 4.5, 5.0, 0.0, False, "Neutral"),
+        (0.10, 4.5, 7.0, -1.0, True, "Stagflation"),
+        (0.10, 3.5, 7.0, 1.0, True, "Credit Stress"),
+        (0.10, 3.5, 4.2, 1.1, False, "Late Cycle"),
+        (0.20, 3.2, 4.0, 1.0, False, "Late Cycle"),
+        (-0.80, 3.2, 4.0, 1.0, False, "Late Cycle"),
+        (0.21, 3.2, 4.0, 1.0, False, "Neutral"),
+        (0.10, 3.0, 4.0, 1.0, False, "Neutral"),
+        (-0.30, 2.0, 6.5, 1.0, True, "Credit Stress"),
+    ])
+    def test_each_rule_and_its_limits(self, curve, cpi, spread, real_yield, stress, expected):
+        assert classify_regime(curve, cpi, spread, real_yield, stress) == expected
 
-    def test_risk_on_hmm_zero_positive_curve(self):
-        assert _classify_regime(0.80, 1.5, 2.5, 0, 2.0) == "Risk-On"
+    @pytest.mark.parametrize("curve, cpi, spread, real_yield, stress, expected", [
+        (0.50, 5.0, None, -0.5, None, "Stagflation"),
+        (0.50, 5.0, 5.5, None, False, "Stagflation"),
+        (0.50, 5.0, 4.0, None, False, "Not enough data"),
+        (0.50, None, 7.0, 1.0, True, "Not enough data"),
+        (0.50, None, 4.0, 1.0, False, "Neutral"),
+        (0.10, None, 4.0, 1.0, False, "Not enough data"),
+        (None, 2.5, 7.0, 1.0, True, "Credit Stress"),
+        (None, 2.5, 4.0, 1.0, False, "Neutral"),
+        (None, 3.5, 4.0, 1.0, False, "Not enough data"),
+        (0.50, 2.5, None, 1.0, None, "Not enough data"),
+        (0.50, 2.5, 4.0, None, False, "Neutral"),
+        (None, None, None, None, None, "Not enough data"),
+    ])
+    def test_a_missing_input_matters_only_where_it_could_change_the_result(self, curve, cpi, spread, real_yield, stress, expected):
+        assert classify_regime(curve, cpi, spread, real_yield, stress) == expected
 
-    def test_late_cycle_flattening_curve_elevated_cpi(self):
-        assert _classify_regime(0.10, 3.5, 4.2, 1, 1.1) == "Late Cycle"
 
-    def test_late_cycle_curve_at_upper_boundary(self):
-        # 0.20 is the boundary — should still be Late Cycle when CPI > 3
-        assert _classify_regime(0.20, 3.2, 4.0, 0, 1.0) == "Late Cycle"
+@pytest.mark.parametrize("spreads, expected", [
+    ([], None),
+    ([6.01], True),
+    ([6.0], False),
+    ([5.5], False),
+    ([4.9, 7.0], False),
+    ([5.5, 6.1], True),
+    ([5.0, 6.1], True),
+    ([6.0, 5.0, 6.1], True),
+    ([5.5, 4.9, 7.0], False),
+])
+def test_credit_stress_starts_above_six_and_ends_below_five(spreads, expected):
+    """Newest first."""
+    assert credit_stress(spreads) is expected
 
-    def test_stagflation_high_cpi_with_blown_spreads(self):
-        assert _classify_regime(0.30, 4.5, 5.5, 0, 0.5) == "Stagflation"
 
-    def test_stagflation_high_cpi_with_negative_real_yield(self):
-        assert _classify_regime(0.50, 4.1, 3.0, 0, -0.3) == "Stagflation"
+def _indicators(*rows):
+    """Replace macro_indicators with (date, {column: value}) rows."""
+    conn = database.get_connection()
+    try:
+        conn.execute("DELETE FROM macro_indicators")
+        for date, values in rows:
+            columns = ["date", *values]
+            conn.execute(
+                f"INSERT INTO macro_indicators ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                [date, *values.values()],
+            )
+        conn.commit()
+    finally:
+        conn.close()
 
-    def test_contraction_inverted_and_hmm_recession(self):
-        assert _classify_regime(-0.20, 2.5, 4.5, 2, 1.0) == "Contraction"
 
-    def test_contraction_inverted_blown_spreads_no_hmm(self):
-        # Spreads > 6.0% with inverted curve = Contraction regardless of HMM
-        assert _classify_regime(-0.10, 2.0, 6.5, 0, 1.0) == "Contraction"
+class TestRegimeInputs:
+    AS_OF = "2099-06-30"
 
-    def test_recovery_hmm_choppy_positive_curve(self):
-        assert _classify_regime(0.40, 2.0, 3.8, 1, 1.5) == "Recovery"
+    def _read(self):
+        conn = database.get_connection()
+        try:
+            return regime_inputs(conn.cursor(), self.AS_OF)
+        finally:
+            conn.close()
 
-    def test_risk_on_when_all_inputs_none(self):
-        # Must not raise; defaults to Risk-On
-        assert _classify_regime(None, None, None, None, None) == "Risk-On"
+    @pytest.mark.parametrize("column, max_age", [
+        ("us_yield_curve", 10), ("us_cpi_inflation", 60), ("us_high_yield_spread", 10), ("us_real_yield_10y", 10),
+    ])
+    def test_a_value_is_used_up_to_its_age_limit_and_not_past_it(self, column, max_age):
+        as_of = pd.Timestamp(self.AS_OF)
+        _indicators(((as_of - pd.Timedelta(days=max_age)).strftime("%Y-%m-%d"), {column: 2.5}))
+        assert self._read()[column] == 2.5
+        _indicators(((as_of - pd.Timedelta(days=max_age + 1)).strftime("%Y-%m-%d"), {column: 2.5}))
+        assert self._read()[column] is None
 
-    def test_stagflation_requires_both_cpi_and_stress(self):
-        # High CPI alone (no spread blow-out, positive real yield) does not trigger Stagflation
-        assert _classify_regime(0.50, 4.5, 3.5, 0, 1.0) == "Risk-On"
+    def test_the_newest_stored_value_counts_and_later_rows_are_ignored(self):
+        _indicators(
+            ("2099-06-25", {"us_yield_curve": 0.3, "us_high_yield_spread": 4.0}),
+            ("2099-06-29", {"us_yield_curve": None, "us_high_yield_spread": 4.5}),
+            ("2099-07-01", {"us_yield_curve": -1.0, "us_high_yield_spread": 9.0}),
+        )
+        assert self._read() == {"us_yield_curve": 0.3, "us_cpi_inflation": None, "us_high_yield_spread": 4.5, "us_real_yield_10y": None}
 
-    def test_hy_spread_is_read_in_percent_for_stagflation(self):
-        assert _classify_regime(0.50, 4.5, 5.5, 0, 1.0) == "Stagflation"
 
-    def test_hy_spread_is_read_in_percent_for_contraction(self):
-        assert _classify_regime(-0.30, 2.0, 6.5, None, 1.0) == "Contraction"
+class TestRecomputeMacroRegimeLabels:
+    def _relabel(self, *dates):
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM macro_regimes")
+            conn.executemany("INSERT INTO macro_regimes (date, regime_label) VALUES (?, ?)", dates)
+            conn.commit()
+            count = recompute_macro_regime_labels(conn.cursor())
+            conn.commit()
+            return count, dict(conn.execute("SELECT date, regime_label FROM macro_regimes").fetchall())
+        finally:
+            conn.close()
 
-    def test_hmm_state_one_with_positive_curve_is_recovery(self):
-        assert _classify_regime(0.60, 2.0, 3.0, 1, 1.0) == "Recovery"
+    def test_each_row_uses_only_what_was_known_on_its_date_and_unlabelled_rows_stay_unlabelled(self):
+        base = {"us_yield_curve": 0.5, "us_cpi_inflation": 2.5, "us_real_yield_10y": 1.0}
+        _indicators(
+            ("2099-01-01", {**base, "us_high_yield_spread": 4.0}),
+            ("2099-02-01", {**base, "us_high_yield_spread": 6.5}),
+            ("2099-03-01", {**base, "us_high_yield_spread": 5.5}),
+            ("2099-04-01", {**base, "us_high_yield_spread": 4.5}),
+        )
+        count, labels = self._relabel(
+            ("2099-01-02", "Risk-On"), ("2099-02-02", "Contraction"), ("2099-03-02", "Recovery"),
+            ("2099-04-02", "Risk-On"), ("2099-05-02", "Risk-On"), ("2099-03-03", None),
+        )
+        assert count == 5
+        assert labels == {
+            "2099-01-02": "Neutral", "2099-02-02": "Credit Stress", "2099-03-02": "Credit Stress",
+            "2099-04-02": "Neutral", "2099-05-02": "Not enough data", "2099-03-03": None,
+        }
 
-    def test_late_cycle_not_triggered_below_cpi_threshold(self):
-        # Flattening curve but CPI under 3% → Risk-On, not Late Cycle
-        assert _classify_regime(0.10, 2.8, 3.5, 0, 1.0) == "Risk-On"
+    def test_a_stale_spread_is_missing_even_when_older_rows_show_stress(self):
+        _indicators(
+            ("2099-01-01", {"us_high_yield_spread": 8.0}),
+            ("2099-02-01", {"us_yield_curve": 0.5, "us_cpi_inflation": 2.5, "us_real_yield_10y": 1.0}),
+        )
+        assert self._relabel(("2099-02-02", "Risk-On"))[1] == {"2099-02-02": "Not enough data"}
 
 
 class TestClassifyMacroRegime:
@@ -565,7 +654,7 @@ class TestClassifyMacroRegime:
         classify_macro_regime()
         result = self._read_result()
         assert result is not None
-        assert result["regime_label"] == "Risk-On"
+        assert result["regime_label"] == "Neutral"
 
     def test_inverted_curve_sets_flag(self):
         self._seed(us_yield_curve=-0.15)
@@ -581,28 +670,16 @@ class TestClassifyMacroRegime:
         assert result is not None
         assert result["yield_curve_inverted"] == 0
 
-    def _seed_market_regime(self, date, state):
+    def test_a_spread_between_the_two_lines_keeps_credit_stress_from_an_earlier_row(self):
+        self._seed(us_yield_curve=0.60, us_cpi=2.0, us_hy_spread=5.5)
         conn = database.get_connection()
         try:
-            conn.execute("DELETE FROM market_regimes WHERE date=?", (date,))
-            conn.execute("INSERT INTO market_regimes (date, ai_hmm_state) VALUES (?, ?)", (date, state))
+            conn.execute("INSERT INTO macro_indicators (date, us_high_yield_spread) VALUES ('2099-05-01', 6.4)")
             conn.commit()
         finally:
             conn.close()
-
-    def test_uses_hmm_state_from_an_older_row_within_the_age_limit(self):
-        self._seed(us_yield_curve=0.60, us_cpi=2.0)
-        self._seed_market_regime("2099-05-30", 1)
-        self._seed_market_regime(self._DATE, None)
         classify_macro_regime()
-        assert self._read_result()["regime_label"] == "Recovery"
-
-    def test_ignores_hmm_state_older_than_the_age_limit(self):
-        self._seed(us_yield_curve=0.60, us_cpi=2.0)
-        self._seed_market_regime("2099-05-20", 1)
-        self._seed_market_regime(self._DATE, None)
-        classify_macro_regime()
-        assert self._read_result()["regime_label"] == "Risk-On"
+        assert self._read_result()["regime_label"] == "Credit Stress"
 
     def test_no_macro_indicators_does_not_raise(self):
         conn = database.get_connection()
@@ -611,7 +688,15 @@ class TestClassifyMacroRegime:
             conn.commit()
         finally:
             conn.close()
-        classify_macro_regime()  # must not raise
+        self._seed(us_yield_curve=0.50)
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM macro_indicators")
+            conn.commit()
+        finally:
+            conn.close()
+        classify_macro_regime()
+        assert self._read_result()["regime_label"] == "Not enough data"
 
 
 def _make_if_raw(n=60):

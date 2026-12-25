@@ -2998,7 +2998,7 @@ def migrate_db(conn, cursor) -> None:
         'event_name': 'TEXT', 'forecast_val': 'REAL', 'previous_val': 'REAL',
         'actual_val': 'REAL', 'post_event_spy_gap': 'REAL', 'ai_volatility_warning': 'REAL',
         'is_event_passed': 'BOOLEAN DEFAULT 0', 'alert_dispatched': 'BOOLEAN DEFAULT 0',
-        'ai_consensus_miss_prob': 'REAL',  # Surface standalone RF probability to UI
+        'ai_consensus_miss_prob': 'REAL',
         'forecast_text': 'TEXT', 'previous_text': 'TEXT', 'actual_text': 'TEXT'
     }
 
@@ -4026,12 +4026,10 @@ def migrate_db(conn, cursor) -> None:
         if cursor.fetchone() is None:
             conn.commit()
             from macro.macro_calendar_engine import remove_synthetic_seed_rows
-            from macro.macro_ai_engine import discard_persisted_models
             removed = remove_synthetic_seed_rows()
-            discard_persisted_models(MODELS_DIR)
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_synthetic_rows_removed')")
             conn.commit()
-            logger.info("[MIGRATION] Removed %d synthetic macro calendar row(s) and the macro consensus-miss and volatility models trained on them.", removed)
+            logger.info("[MIGRATION] Removed %d synthetic macro calendar row(s).", removed)
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to remove the synthetic macro calendar rows: %s", e)
 
@@ -4040,12 +4038,10 @@ def migrate_db(conn, cursor) -> None:
         if cursor.fetchone() is None:
             conn.commit()
             from macro.macro_calendar_engine import clear_unmeasured_spy_gaps
-            from macro.macro_ai_engine import MACRO_XGB_FILE, discard_persisted_models
             cleared = clear_unmeasured_spy_gaps()
-            discard_persisted_models(MODELS_DIR, (MACRO_XGB_FILE,))
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_unmeasured_spy_gaps_cleared')")
             conn.commit()
-            logger.info("[MIGRATION] Cleared %d macro calendar SPY gap(s) stored as 0.0 and the volatility model trained on them.", cleared)
+            logger.info("[MIGRATION] Cleared %d macro calendar SPY gap(s) stored as 0.0.", cleared)
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to clear the unmeasured macro calendar SPY gaps: %s", e)
 
@@ -4462,6 +4458,27 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to rename Yahoo insider trade types: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_models_removed'")
+        if cursor.fetchone() is None:
+            from macro.regime_engine import recompute_macro_regime_labels
+            from ml.model_compatibility_engine import remove_sklearn_artifact
+            cursor.execute("UPDATE market_regimes SET ai_hmm_state = NULL WHERE ai_hmm_state IS NOT NULL")
+            cursor.execute(
+                "UPDATE macro_calendar SET ai_consensus_miss_prob = NULL, ai_volatility_warning = NULL "
+                "WHERE ai_consensus_miss_prob IS NOT NULL OR ai_volatility_warning IS NOT NULL"
+            )
+            relabelled = recompute_macro_regime_labels(cursor)
+            for model_file in ("macro_hmm.joblib", "macro_rf.joblib", "macro_xgb.joblib"):
+                remove_sklearn_artifact(MODELS_DIR / model_file)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_models_removed')")
+            conn.commit()
+            if relabelled:
+                logger.info("[MIGRATION] Cleared the macro model outputs and recomputed %d Macro Regime label(s).", relabelled)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the macro model outputs: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

@@ -8,6 +8,7 @@ Tests for the released events' actuals from FRED vintages, ONS and the Bank of E
   has_actual_source()       — which events carry a source
   _load_actual_series()     — one read per source series
   fill_released_actuals()   — DB fill of the released events still without an actual
+  backfill_release_history() — the one-time store of past releases from LSE Data
 """
 
 import logging
@@ -26,7 +27,7 @@ from data_sources.gate import ProviderGate
 from data_sources.types import Dataset
 from db.database import get_connection
 from macro.macro_actuals_engine import (
-    ACTUAL_SOURCES, LSEDATA_COUNTRIES, LSEDATA_EVENTS, _load_actual_series, _series_as_of, actual_due_at, fill_released_actuals, has_actual_source, resolve_actual,
+    ACTUAL_SOURCES, LSEDATA_COUNTRIES, LSEDATA_EVENTS, _load_actual_series, _series_as_of, actual_due_at, backfill_release_history, fill_released_actuals, has_actual_source, resolve_actual,
 )
 from macro.macro_calendar_engine import upsert_calendar_events
 from tests.data_sources.test_lsedata import KEY, LIMITS
@@ -45,7 +46,6 @@ _CAL_DDL = """
         previous_val      REAL,
         actual_val        REAL,
         post_event_spy_gap REAL,
-        ai_volatility_warning REAL,
         is_event_passed   INTEGER DEFAULT 0,
         alert_dispatched  INTEGER DEFAULT 0,
         forecast_text     TEXT,
@@ -67,7 +67,7 @@ def cal_db_path(tmp_path):
 
 
 def _make_row(event_id="abc", actual=None):
-    return (event_id, "2026-06-07 08:30:00", "USD", "High", "CPI", 3.1, 3.0, actual, None, 0, 0, 0, None, None, None)
+    return (event_id, "2026-06-07 08:30:00", "USD", "High", "CPI", 3.1, 3.0, actual, None, 0, 0, None, None, None)
 
 
 def _utc(year, month, day, hour=12):
@@ -657,3 +657,156 @@ class TestLseDataFill:
         assert has_actual_source("USD", "ISM Manufacturing PMI") and has_actual_source("USD", "CPI y/y")
         monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LIMITS, "enabled": False}}})
         assert not has_actual_source("USD", "ISM Manufacturing PMI") and has_actual_source("USD", "CPI y/y")
+
+
+class TestBackfillReleaseHistory:
+    """backfill_release_history() against the shared test DB with the clock frozen at NOW; LSE Data answers from `lse` by country code (None = the call failed)."""
+
+    pytestmark = pytest.mark.restore_tables("macro_calendar", "data_provenance")
+
+    @pytest.fixture(autouse=True)
+    def world(self, monkeypatch):
+        monkeypatch.setattr("macro.macro_actuals_engine.datetime", FrozenDatetime)
+        monkeypatch.setattr(lsedata, "GATE", ProviderGate("lsedata", cooldown_seconds=60, persist_cooldown=False))
+        monkeypatch.setattr(lsedata, "_auth_refused", False)
+        monkeypatch.setenv("LSE_DATA_API_KEY", KEY)
+        monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": dict(LIMITS)}})
+        # An empty answer counts as a failed call, so each country starts with a row the app has no name for.
+        self.lse = {"US": [], "GB": [], "UK": []}
+        for country in self.lse:
+            self.listed(country, "Unknown Release")
+        self.calls = []
+
+        def economic_calendar(country, start, end):
+            self.calls.append((country, start, end))
+            return self.lse[country]
+
+        monkeypatch.setattr(lsedata.ADAPTER, "economic_calendar", economic_calendar)
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM macro_calendar")
+            conn.commit()
+        finally:
+            conn.close()
+        yield
+        gate_module.flush()
+
+    def listed(self, country, event, ago=timedelta(days=100), consensus="3.0%", actual="3.2%", previous="2.9%",
+               created="2030-01-01 00:00:00", period=None):
+        self.lse[country].append({
+            "datetime": (NOW - ago).strftime(STAMP), "event": event, "created_at": created, "consensus": consensus,
+            "actual": actual, "previous": previous, "period_hint": period,
+        })
+
+    def rows(self):
+        conn = get_connection()
+        try:
+            return [dict(r) for r in conn.execute("SELECT * FROM macro_calendar ORDER BY currency, event_name, event_date")]
+        finally:
+            conn.close()
+
+    def names(self):
+        return [(r["currency"], r["event_name"]) for r in self.rows()]
+
+    def seed_stored(self, ago, currency="USD", name="CPI y/y", forecast=9.0):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val) VALUES ('stored', ?, ?, 'High', ?, ?)",
+                ((NOW - ago).strftime(STAMP), currency, name, forecast),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_asks_each_country_for_three_years_up_to_thirty_days_back(self):
+        assert backfill_release_history() == 0
+        start = (NOW - timedelta(days=3 * 365)).date().isoformat()
+        end = (NOW - timedelta(days=30)).date().isoformat()
+        assert self.calls == [("US", start, end), ("GB", start, end), ("UK", start, end)]
+
+    def test_a_release_is_stored_as_a_passed_event_with_no_impact_and_its_provenance(self):
+        self.listed("US", "Inflation Rate YoY")
+        assert backfill_release_history() == 1
+        (row,) = self.rows()
+        assert (row["currency"], row["event_name"], row["impact"]) == ("USD", "CPI y/y", None)
+        assert (row["forecast_val"], row["actual_val"], row["previous_val"]) == (3.0, 3.2, 2.9)
+        assert (row["is_event_passed"], row["alert_dispatched"]) == (1, 1)
+        assert row["event_date"] == (NOW - timedelta(days=100)).strftime(STAMP)
+        sources = provenance.non_yahoo(Dataset.MACRO_EVENT, row["event_id"])
+        assert sources == {"forecast_val": "lsedata", "previous_val": "lsedata", "actual_val": "lsedata"}
+
+    def test_a_gb_row_and_a_uk_row_of_the_same_release_are_stored_under_the_apps_name(self):
+        self.listed("GB", "Inflation Rate YoY", ago=timedelta(days=400))
+        self.listed("UK", "Inflation Rate YoY", ago=timedelta(days=100))
+        self.listed("GB", "GDP MoM", ago=timedelta(days=200))
+        self.listed("UK", "GDP MoM", ago=timedelta(days=200))
+        assert backfill_release_history() == 3
+        assert self.names() == [("GBP", "CPI y/y"), ("GBP", "CPI y/y"), ("GBP", "GDP m/m")]
+
+    def test_names_that_say_the_estimate_are_stored_and_the_bare_ones_are_left_out(self):
+        self.listed("UK", "S&P Global Services PMI Flash", consensus="50.0", actual="51.0")
+        self.listed("UK", "S&P Global Services PMI", ago=timedelta(days=90))
+        self.listed("US", "GDP Growth Rate QoQ Adv")
+        self.listed("US", "GDP Growth Rate QoQ", ago=timedelta(days=90))
+        self.listed("US", "Michigan Consumer Sentiment", ago=timedelta(days=80))
+        self.listed("US", "Something Else", ago=timedelta(days=70))
+        assert backfill_release_history() == 2
+        assert self.names() == [("GBP", "Flash Services PMI"), ("USD", "Advance GDP q/q")]
+
+    def test_the_period_suffix_is_removed_from_the_vendor_name(self):
+        self.listed("US", "Inflation Rate YoY DEC/27", period="DEC/27")
+        assert backfill_release_history() == 1
+        assert self.names() == [("USD", "CPI y/y")]
+
+    def test_the_newest_row_that_has_each_figure_counts(self):
+        self.listed("US", "Inflation Rate YoY", consensus="3.1%", actual="", created="2030-03-01 00:00:00")
+        self.listed("US", "Inflation Rate YoY", consensus="", actual="3.4%", previous="", created="2030-04-01 00:00:00")
+        self.listed("US", "Inflation Rate YoY", consensus="2.0%", actual="2.0%", previous="1.0%", created="2030-02-01 00:00:00")
+        assert backfill_release_history() == 1
+        (row,) = self.rows()
+        assert (row["forecast_val"], row["actual_val"], row["previous_val"]) == (3.1, 3.4, 2.9)
+
+    def test_a_release_without_both_a_consensus_and_an_actual_is_left_out(self):
+        self.listed("US", "Inflation Rate YoY", consensus="")
+        self.listed("US", "Inflation Rate MoM", actual="")
+        assert backfill_release_history() == 0
+        assert self.rows() == []
+
+    def test_a_stored_release_is_left_as_it_is_and_a_second_run_adds_nothing(self):
+        self.seed_stored(timedelta(days=100))
+        self.listed("US", "Inflation Rate YoY")
+        self.listed("US", "Inflation Rate MoM")
+        assert backfill_release_history() == 1
+        stored = next(r for r in self.rows() if r["event_id"] == "stored")
+        assert (stored["forecast_val"], stored["actual_val"], stored["impact"]) == (9.0, None, "High")
+        assert backfill_release_history() == 0
+        assert len(self.rows()) == 2
+
+    def test_once_something_older_than_two_years_is_stored_nothing_is_asked(self):
+        self.listed("US", "Inflation Rate YoY", ago=timedelta(days=800))
+        assert backfill_release_history() == 1
+        self.calls.clear()
+        assert backfill_release_history() == 0
+        assert self.calls == []
+
+    @pytest.mark.parametrize("answer", [None, []])
+    @pytest.mark.parametrize("failing", ["US", "GB", "UK"])
+    def test_one_failed_or_empty_country_answer_writes_nothing(self, failing, answer):
+        for country in ("US", "GB", "UK"):
+            self.listed(country, "Inflation Rate YoY")
+        self.lse[failing] = answer
+        assert backfill_release_history() == 0
+        assert self.rows() == []
+
+    @pytest.mark.parametrize("reason", ["switched off", "no key", "key refused"])
+    def test_nothing_is_asked_while_lsedata_cannot_be_used(self, reason, monkeypatch):
+        if reason == "switched off":
+            monkeypatch.setattr(lsedata, "load_config", lambda: {"DATA_SOURCES": {"lsedata": {**LIMITS, "enabled": False}}})
+        elif reason == "no key":
+            monkeypatch.delenv("LSE_DATA_API_KEY")
+        else:
+            monkeypatch.setattr(lsedata, "_auth_refused", True)
+        self.listed("US", "Inflation Rate YoY")
+        assert backfill_release_history() == 0
+        assert self.calls == [] and self.rows() == []

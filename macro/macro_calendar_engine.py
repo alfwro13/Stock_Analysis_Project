@@ -8,7 +8,7 @@ from constants import MACRO_SPY_GAP_LOOKBACK_DAYS
 from data_sources.providers import watch
 from datetime import datetime, timedelta, timezone
 from db.database import get_connection, write_or_defer
-from macro.macro_actuals_engine import STAMP_FORMAT, fill_released_actuals
+from macro.macro_actuals_engine import STAMP_FORMAT, backfill_release_history, fill_released_actuals
 from time_engine import parse_stored_utc, utc_to_exchange_local
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -136,7 +136,6 @@ def fetch_and_process_calendar() -> List[Tuple]:
                 previous_val,
                 actual_val,
                 None, # post_event_spy_gap (calculated later by reconcile_past_events)
-                None, # ai_volatility_warning (set by MacroAIEngine inference)
                 is_passed,
                 0,    # alert_dispatched default
                 vote_split_text(forecast_raw),
@@ -151,14 +150,14 @@ def _write_calendar_events(events: List[Tuple]) -> None:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        # COALESCE preserves existing ML warnings or actuals if the ForexFactory feed later omits them
+        # COALESCE preserves existing actuals if the ForexFactory feed later omits them
         cursor.executemany('''
             INSERT INTO macro_calendar (
                 event_id, event_date, currency, impact, event_name,
                 forecast_val, previous_val, actual_val, post_event_spy_gap,
-                ai_volatility_warning, is_event_passed, alert_dispatched,
+                is_event_passed, alert_dispatched,
                 forecast_text, previous_text, actual_text
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(event_id) DO UPDATE SET
                 impact = excluded.impact,
                 forecast_val = excluded.forecast_val,
@@ -330,6 +329,7 @@ def update_macro_calendar() -> None:
     upsert_calendar_events(data)
     mark_passed_events()
     fill_released_actuals()
+    backfill_release_history()
     reconcile_past_events()
     logger.info("Macro Calendar Ingestion Complete.")
 

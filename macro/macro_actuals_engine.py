@@ -3,7 +3,7 @@ import os
 import pandas as pd
 from typing import Dict, Optional, List, Tuple
 from datetime import date, datetime, timedelta, timezone
-from constants import MACRO_ACTUALS_BACKFILL_DAYS, MACRO_ACTUALS_BOE_PUBLISHED_BY, MACRO_ACTUALS_FIRST_PRINT_DAYS, MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES
+from constants import MACRO_ACTUALS_BACKFILL_DAYS, MACRO_ACTUALS_BOE_PUBLISHED_BY, MACRO_ACTUALS_FIRST_PRINT_DAYS, MACRO_ACTUALS_LSEDATA_SETTLE_MINUTES, MACRO_RELEASE_BACKFILL_END_DAYS, MACRO_RELEASE_HISTORY_YEARS
 from data_sources import lsedata, provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, write_or_defer
@@ -83,6 +83,28 @@ LSEDATA_EVENTS = {
     ("GBP", "Retail Sales m/m"): "Retail Sales MoM",
     ("GBP", "Flash Manufacturing PMI"): "S&P Global Manufacturing PMI",
     ("GBP", "Flash Services PMI"): "S&P Global Services PMI",
+}
+
+# LSE Data files UK releases under GB up to early February 2026 and under UK since.
+BACKFILL_COUNTRIES = (("USD", "US"), ("GBP", "GB"), ("GBP", "UK"))
+# LSE Data names that cover several releases (every GDP estimate; preliminary and final surveys), so such a row cannot be told apart.
+BACKFILL_AMBIGUOUS = {
+    "GDP Growth Rate QoQ", "Michigan Consumer Sentiment", "Michigan 1 Year Inflation Expectations",
+    "S&P Global Manufacturing PMI", "S&P Global Services PMI",
+}
+# Names LSE Data gives the same releases in its older rows, where they say which estimate or survey round it is.
+BACKFILL_NAMES = {
+    ("USD", "PPI MoM"): "PPI m/m",
+    ("USD", "GDP Growth Rate QoQ Adv"): "Advance GDP q/q",
+    ("USD", "GDP Growth Rate QoQ 2nd Est"): "Prelim GDP q/q",
+    ("USD", "GDP Growth Rate QoQ Final"): "Final GDP q/q",
+    ("USD", "Michigan Consumer Sentiment Prel"): "Prelim UoM Consumer Sentiment",
+    ("GBP", "GDP MoM"): "GDP m/m",
+    ("GBP", "S&P Global Manufacturing PMI Flash"): "Flash Manufacturing PMI",
+    ("GBP", "S&P Global Services PMI Flash"): "Flash Services PMI",
+    ("GBP", "Unemployment Rate"): "Unemployment Rate",
+    ("GBP", "Average Earnings incl. Bonus (3Mo/Yr)"): "Average Earnings Index 3m/y",
+    ("GBP", "Average Earnings incl. Bonus"): "Average Earnings Index 3m/y",
 }
 
 def has_actual_source(currency: str, event_name: str) -> bool:
@@ -277,3 +299,91 @@ def fill_released_actuals() -> int:
         write_or_defer("Macro calendar actuals", lambda: _write_actuals(updates, frozenset(from_lsedata)))
     logger.info("Macro actuals: %s of %s released events filled, %s from LSE Data.", len(updates), len(pending), len(from_lsedata))
     return len(updates)
+
+
+def _past_releases(currency: str, rows: List[dict]) -> List[dict]:
+    """One dict per past release with both a consensus and an actual; LSE Data lists a release several times, so the newest row that has the figure counts."""
+    from macro.macro_calendar_engine import clean_value
+
+    names = {vendor: name for (cur, name), vendor in LSEDATA_EVENTS.items() if cur == currency and vendor not in BACKFILL_AMBIGUOUS}
+    names.update({vendor: name for (cur, vendor), name in BACKFILL_NAMES.items() if cur == currency})
+    releases: Dict[tuple, dict] = {}
+    for row in sorted(rows, key=lambda r: r.get("created_at") or ""):
+        vendor = row.get("event") or ""
+        period = row.get("period_hint")
+        if period:
+            vendor = vendor.removesuffix(f" {period}")
+        event_dt = parse_stored_utc(row.get("datetime"))
+        if vendor not in names or event_dt is None:
+            continue
+        release = releases.setdefault((names[vendor], event_dt.date()), {"currency": currency, "name": names[vendor]})
+        release["at"] = event_dt.strftime(STAMP_FORMAT)
+        for field, column in (("forecast", "consensus"), ("previous", "previous"), ("actual", "actual")):
+            value = clean_value(row.get(column), vendor)
+            if value is not None:
+                release[field] = value
+    return [r for r in releases.values() if "forecast" in r and "actual" in r]
+
+
+def _write_past_releases(releases: List[dict]) -> int:
+    from macro.macro_calendar_engine import generate_event_id
+
+    conn = None
+    try:
+        conn = get_connection()
+        fetched_at = datetime.now(timezone.utc).timestamp()
+        stored = {tuple(row) for row in conn.execute("SELECT currency, event_name, date(event_date) FROM macro_calendar")}
+        added = 0
+        for r in releases:
+            if (r["currency"], r["name"], r["at"][:10]) in stored:
+                continue
+            event_id = generate_event_id(r["at"], r["currency"], r["name"])
+            conn.execute(
+                "INSERT INTO macro_calendar (event_id, event_date, currency, event_name, forecast_val, previous_val, actual_val, is_event_passed, alert_dispatched) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)",
+                (event_id, r["at"], r["currency"], r["name"], r["forecast"], r.get("previous"), r["actual"]),
+            )
+            provenance.record(conn, Dataset.MACRO_EVENT, event_id, {
+                f"{field}_val": Fetched(value=r[field], source=lsedata.SOURCE, fetched_at=fetched_at)
+                for field in ("forecast", "previous", "actual") if field in r
+            })
+            added += 1
+        conn.commit()
+        return added
+    finally:
+        if conn:
+            conn.close()
+
+
+def backfill_release_history() -> int:
+    """Stores the releases of the last MACRO_RELEASE_HISTORY_YEARS years that predate the calendar feed, once, from LSE Data (its consensus as the forecast, impact NULL because it has none). Returns the number added."""
+    if not lsedata.configured() or lsedata.ADAPTER.unavailable():
+        return 0
+    now = datetime.now(timezone.utc)
+    conn = None
+    try:
+        conn = get_connection()
+        filled = conn.execute(
+            "SELECT 1 FROM macro_calendar WHERE event_date < ? LIMIT 1", ((now - timedelta(days=2 * 365)).strftime(STAMP_FORMAT),)
+        ).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    if filled:
+        return 0
+
+    start = (now - timedelta(days=365 * MACRO_RELEASE_HISTORY_YEARS)).date().isoformat()
+    end = (now - timedelta(days=MACRO_RELEASE_BACKFILL_END_DAYS)).date().isoformat()
+    rows_by_currency: Dict[str, List[dict]] = {}
+    for currency, country in BACKFILL_COUNTRIES:
+        rows = lsedata.ADAPTER.economic_calendar(country, start, end)
+        # An empty answer counts as a failure: storing the other countries would end the backfill without this one.
+        if not rows:
+            logger.warning("Macro release history: LSE Data returned nothing for %s; the next run asks again.", country)
+            return 0
+        rows_by_currency.setdefault(currency, []).extend(rows)
+    releases = [r for currency, rows in rows_by_currency.items() for r in _past_releases(currency, rows)]
+    added: List[int] = []
+    write_or_defer("Macro release history", lambda: added.append(_write_past_releases(releases)))
+    logger.info("Macro release history: %d past release(s) added from LSE Data.", sum(added))
+    return sum(added)

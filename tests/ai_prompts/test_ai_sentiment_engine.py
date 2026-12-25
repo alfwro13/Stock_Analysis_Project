@@ -75,31 +75,23 @@ class TestFmtEvents:
         result = self.engine._fmt_events([])
         assert "No events found" in result
 
-    def test_populated_list_contains_event_name(self):
-        events = [{"event_name": "CPI", "event_date": "2026-06-21",
-                   "forecast_val": 3.1, "previous_val": 3.3,
-                   "ai_consensus_miss_prob": 0.42, "ai_volatility_warning": None}]
+    def test_an_event_with_history_adds_its_sentences(self):
+        events = [{"event_name": "CPI", "event_date": "2026-06-21", "forecast_val": 3.1, "previous_val": 3.3,
+                   "history": {"results": 12, "above": 7, "in_line": 2, "below": 3}}]
         result = self.engine._fmt_events(events)
-        assert "CPI" in result
-        assert "42.0%" in result
+        assert "CPI on 2026-06-21: forecast=3.1, prev=3.3. Last 3 years: above forecast 7 of 12 times, in line 2, below 3." in result
 
-    def test_none_miss_prob_formats_as_na(self):
-        events = [{"event_name": "NFP", "event_date": "2026-06-21",
-                   "forecast_val": None, "previous_val": None,
-                   "ai_consensus_miss_prob": None, "ai_volatility_warning": None}]
-        result = self.engine._fmt_events(events)
-        assert "N/A" in result
+    def test_an_event_without_history_ends_after_the_previous_value(self):
+        events = [{"event_name": "NFP", "event_date": "2026-06-21", "forecast_val": 180, "previous_val": 175, "history": {}}]
+        assert self.engine._fmt_events(events).endswith("forecast=180, prev=175")
 
-    def test_multiple_events_all_appear(self):
+    def test_multiple_events_all_appear_in_the_order_given(self):
         events = [
-            {"event_name": "CPI", "event_date": "2026-06-21", "forecast_val": 3.1,
-             "previous_val": 3.3, "ai_consensus_miss_prob": 0.4, "ai_volatility_warning": None},
-            {"event_name": "NFP", "event_date": "2026-06-22", "forecast_val": 180,
-             "previous_val": 175, "ai_consensus_miss_prob": 0.3, "ai_volatility_warning": None},
+            {"event_name": "CPI", "event_date": "2026-06-21", "forecast_val": 3.1, "previous_val": 3.3, "history": {}},
+            {"event_name": "NFP", "event_date": "2026-06-22", "forecast_val": 180, "previous_val": 175, "history": {}},
         ]
         result = self.engine._fmt_events(events)
-        assert "CPI" in result
-        assert "NFP" in result
+        assert result.index("CPI") < result.index("NFP")
 
 
 # ── generate_us_prompt ────────────────────────────────────────────────────────

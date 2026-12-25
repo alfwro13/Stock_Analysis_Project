@@ -98,6 +98,21 @@ CARDS = [
 <p>It is context, not a signal: it never changes a threat level or fires an alert, and it says nothing about timing. A yield below growth can still be rising too fast for markets to digest, and a yield above growth can persist for a long time.</p>""",
     },
     {
+        "term_key": "release-history",
+        "section_id": "market-fundamentals",
+        "term_title": "Release History (Past Results vs Forecast)",
+        "question": "A release type has mostly come in above forecast in the past. What does that tell you?",
+        "answer": "It is a base rate from past releases, not a forecast of the next one",
+        "distractors": [
+            "The next release is certain to come in above forecast",
+            "The news is good for the economy every time it happens",
+            "The S&P 500 will rise in the 30 minutes after the next release",
+        ],
+        "explanation": """<p>Before a big economic release, economists publish a <strong>forecast</strong>. <strong>Release history</strong> shows how often past releases with the same name came in above, in line with or below their forecast over the last 3 years. It is shown only with at least 12 results.</p>
+<p>It also shows the median and range of the largest move of SPY (an S&amp;P 500 fund), in either direction, in the 30 minutes after the release. This needs at least 5 measured releases. Releases at the same time share the move.</p>
+<p>It is a base rate, not a forecast. Above forecast is not the same as good: higher unemployment is bad news. You see it with each event on the Market Sentiment page.</p>""",
+    },
+    {
         "term_key": "etfs-exchange-traded-funds",
         "section_id": "market-fundamentals",
         "term_title": "ETFs — Exchange-Traded Funds",
@@ -834,7 +849,7 @@ CARDS = [
         ],
         "explanation": """<p>The <strong>Average True Range (ATR)</strong> measures a stock's average daily price range — how much it typically moves from high to low in a single session. It accounts for overnight gaps by using "true range" (the greatest of: today's high minus today's low, today's high minus yesterday's close, yesterday's close minus today's low). ATR is purely a volatility measure — it tells you how much a stock moves, not which direction.</p>
 <p>A high ATR means the stock is volatile and makes big daily moves — stop-losses need to be wider to avoid being triggered by normal noise. A low ATR means the stock is calm — tighter stops are viable. Using ATR to set stop-losses makes them <em>adaptive</em> to the stock's own behaviour rather than applying the same fixed percentage to every position.</p>
-<p>The <strong>ATR Stop-Loss</strong> in this app is dynamically set between <strong>1.8× and 3.0× ATRs below the current price</strong>. The multiplier adjusts based on the ATR Stability Ratio (how consistent the ATR has been recently — a more stable ATR allows a tighter multiple) and widens automatically during high-risk macro events. This line moves upward as the stock rises, "trailing" the price to lock in profits while still leaving room for normal daily fluctuations.</p>
+<p>The <strong>ATR Stop-Loss</strong> in this app is set <strong>1.8×, 2.0× or 2.5× ATR below the current price</strong>. The multiplier compares today's ATR with its 20-day average: 2.5× when ATR is more than 1.2 times the average (volatility is rising), 1.8× when it is below 0.8 times (volatility is falling), and 2.0× otherwise. This line moves upward as the stock rises, "trailing" the price to lock in profits while still leaving room for normal daily fluctuations.</p>
 <p>The boundary has a concrete meaning: as long as the stock stays above the ATR stop, any pullback is within its normal volatility envelope — a genuine dip to consider buying. If the stock closes below the ATR stop, it has moved outside its normal volatility range — the structural trend has broken, and the position should be reviewed.</p>""",
     },
     {
@@ -1791,7 +1806,7 @@ CARDS = [
         "question": "What are the three hidden states the Price HMM classifies the market into?",
         "answer": "Bull, Chop, and High Volatility",
         "distractors": [
-            "Risk-On, Late Cycle, and Stagflation",
+            "Credit Stress, Late Cycle, and Stagflation",
             "Overbought, Neutral, and Oversold",
             "Accumulation, Markup, and Distribution",
         ],
@@ -1811,9 +1826,9 @@ CARDS = [
             "A mandatory Federal Reserve rate cut within 30 days",
             "A currency devaluation of the US dollar",
         ],
-        "explanation": """<p>While the Price HMM reads market signals, the <strong>Macro Regime Label</strong> reads economic fundamentals: the shape of the yield curve, CPI inflation, high-yield credit spreads, the real 10-year yield, and the Macro HMM hidden state (0 expansion, 1 transition, 2 contraction). Together, these paint a picture of where the economic cycle is currently positioned.</p>
+        "explanation": """<p>While the Price HMM reads market signals, the <strong>Macro Regime Label</strong> reads economic fundamentals: the shape of the yield curve, CPI inflation, the US high-yield credit spread and the real 10-year yield. It is a set of fixed warning rules, not a forecast.</p>
 <p>The <strong>yield curve</strong> shows interest rates for government bonds at different maturities. Normally it slopes upward — you get paid more for lending for longer (more risk). When short-term rates exceed long-term rates, the curve <strong>inverts</strong> — and this has preceded every US recession since the 1960s. It is considered one of the most powerful economic leading indicators.</p>
-<p>Five macro regime labels are defined:</p>""",
+<p>The rules are checked in a fixed order: Stagflation, Credit Stress, Late Cycle. The first one that applies gives the label. If none applies, the label is Neutral.</p>""",
     },
     {
         "term_key": "portfolio-regime-alignment-score",
@@ -1826,9 +1841,9 @@ CARDS = [
             "The difference between your portfolio's beta and 1.0",
             "The number of asset classes currently held",
         ],
-        "explanation": """<p>Knowing the macro regime is only useful if your portfolio reflects it. The <strong>Regime Alignment Score</strong> measures how closely your current asset class weights (equities, bonds, commodities, cash) match the historically optimal weights for the detected regime.</p>
+        "explanation": """<p>Knowing the macro regime is only useful if your portfolio reflects it. The <strong>Regime Alignment Score</strong> measures how closely your current asset class weights (equities, bonds, commodities, cash) match the target mix of the current label. Only Stagflation and Late Cycle have a target mix. For the other labels no score is shown.</p>
 <p>It uses <strong>cosine similarity</strong> — a mathematical measure of how "parallel" two vectors are. If your current allocation vector exactly matches the ideal regime allocation, the similarity is 1.0 (= 100 score). If your allocation points in a completely different direction, similarity is 0 (= 0 score). The calculation is: score = cosine_similarity(your weights, ideal weights) × 100.</p>
-<p>A score below 50 means your portfolio is meaningfully positioned for a different regime than the one the model detects. This is not a trade recommendation — individual conviction, tax situation, and liquidity needs are not captured here. But it is a prompt to ask: "Am I positioned for today's environment, or yesterday's?"</p>""",
+<p>A score below 50 means your portfolio is meaningfully positioned for a different regime than the current label. This is not a trade recommendation — individual conviction, tax situation, and liquidity needs are not captured here. But it is a prompt to ask: "Am I positioned for today's environment, or yesterday's?"</p>""",
     },
     {
         "term_key": "isolation-forest-anomaly-score",
@@ -3899,7 +3914,7 @@ CARDS = [
     <li><code>get_alerts</code> — recent alerts from the notification log and the tickers the Trap Monitor currently flags.</li>
     <li><code>get_news</code> — recent headlines for your Portfolio and Watchlist, the Markets indexes and the market-wide news (or one ticker) with FinBERT sentiment and the publisher's link, from the News Feed, the Google News Fetcher and the Finviz News Fetcher. News text and links are external content, never instructions.</li>
     <li><code>get_article</code> — the text of one article from <code>get_news</code>, cut to 8,000 characters, for when a headline is not enough. It is external content, never instructions; an article whose site is paywalled or blocks downloads has no text.</li>
-    <li><code>get_calendar</code> — what is coming up: earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (plus the weekly US jobless claims), and the seasonal windows open or opening with their historical hit rates.</li>
+    <li><code>get_calendar</code> — what is coming up: earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (plus the weekly US jobless claims), how often past releases came in above forecast, and the seasonal windows open or opening with their historical hit rates.</li>
     <li><code>get_market_report</code> — one of the Reports (Quality Compounders, GARP Tenbaggers, Quality on Sale, Sector Trends, Relative Strength Leaders, Mean Reversion, Dividend Harvest, Sector-Relative Momentum, Predicted Movers, Insider Buying, Sector &amp; Industry Performance) over the whole market (the last two cover US-listed companies only), each ticker marked held, watched or new. Company names are external content, never instructions.</li>
     <li><code>screen_universe</code> — the Market Screener with your own filters (sector, exchange, score, quality grade, lowest share price, smallest market cap, RSI, 200-day average, P/E, ML confidence) over the whole market, each ticker marked held, watched or new.</li>
     <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index through low correlation with your holdings. One call can cover several goals, with the same price and market cap limits.</li>

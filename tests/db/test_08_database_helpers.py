@@ -10,6 +10,7 @@ Exercises the business logic in the db/helpers.py functions and the lock-retry c
 """
 
 import time
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -783,35 +784,87 @@ def test_record_data_migration_stores_once_and_keeps_the_first_applied_at():
     assert db_helpers.data_migration_applied_at(name) == "2020-01-01 00:00:00"
 
 
-@pytest.mark.restore_tables("macro_calendar")
-def test_max_todays_high_impact_volatility_warning_filters_impact_day_and_passed():
+def _release(conn, event_id, days_ago, name="ZZ CPI y/y", currency="USD", impact="High", forecast=None, actual=None, move=None, passed=1):
+    conn.execute(
+        "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, actual_val, post_event_spy_gap, is_event_passed) "
+        "VALUES (?, datetime('now', ?), ?, ?, ?, ?, ?, ?, ?)",
+        (event_id, f"{-days_ago} days", currency, impact, name, forecast, actual, move, passed),
+    )
+
+
+def _history(seed):
+    """The `history` of an upcoming "ZZ CPI y/y" USD event after `seed(conn)` stored the past releases."""
     conn = _db.get_connection()
     try:
         conn.execute("DELETE FROM macro_calendar")
-        assert db_helpers.max_todays_high_impact_volatility_warning(conn) is None
-        today = conn.execute("SELECT datetime('now')").fetchone()[0]
-        tomorrow = conn.execute("SELECT datetime('now', '+1 day')").fetchone()[0]
-        rows = [
-            ("vd_high", today, "High", 3.1, 0),
-            ("vd_medium", today, "Medium", 9.9, 0),
-            ("vd_passed", today, "High", 8.0, 1),
-            ("vd_tomorrow", tomorrow, "High", 7.0, 0),
-        ]
-        for event_id, when, impact, warning, passed in rows:
-            conn.execute(
-                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning, is_event_passed) "
-                "VALUES (?, ?, 'USD', ?, ?, ?, ?)",
-                (event_id, when, impact, event_id, warning, passed),
-            )
+        seed(conn)
+        _release(conn, "rh-next", -2, passed=0)
         conn.commit()
-        assert db_helpers.max_todays_high_impact_volatility_warning(conn) == 3.1
-        assert db_helpers.max_todays_high_impact_volatility_warning() == 3.1
-
-        conn.execute("UPDATE macro_calendar SET ai_volatility_warning = NULL WHERE event_id = 'vd_high'")
-        conn.commit()
-        assert db_helpers.max_todays_high_impact_volatility_warning(conn) is None
     finally:
         conn.close()
+    start = (datetime.now(timezone.utc) - timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S")
+    window = db_helpers.get_upcoming_macro_events(start, "2999-01-01 00:00:00")
+    return window["events"][-1]["history"]
+
+
+@pytest.mark.restore_tables("macro_calendar")
+class TestMacroReleaseHistory:
+    @pytest.mark.parametrize("count, expected", [(11, {}), (12, {"results": 12, "above": 12, "in_line": 0, "below": 0})])
+    def test_results_are_shown_from_twelve(self, count, expected):
+        def seed(conn):
+            for n in range(count):
+                _release(conn, f"rh{n}", 10 + n, forecast=1.0, actual=2.0)
+        assert _history(seed) == expected
+
+    @pytest.mark.parametrize("count, shown", [(4, False), (5, True)])
+    def test_moves_are_shown_from_five(self, count, shown):
+        def seed(conn):
+            for n, move in enumerate([0.1, 0.9, 0.3, 0.5, 0.2][:count]):
+                _release(conn, f"rh{n}", 10 + n, move=move)
+        expected = {"moves": 5, "move_median_pct": 0.3, "move_min_pct": 0.1, "move_max_pct": 0.9} if shown else {}
+        assert _history(seed) == expected
+
+    def test_above_in_line_and_below_ignore_float_noise_and_unmatched_values(self):
+        def seed(conn):
+            for n in range(5):
+                _release(conn, f"a{n}", 10 + n, forecast=1.0, actual=1.1)
+            for n in range(3):
+                _release(conn, f"b{n}", 30 + n, forecast=1.0, actual=0.9)
+            for n in range(4):
+                _release(conn, f"c{n}", 50 + n, forecast=0.1 + 0.2, actual=0.3)
+            _release(conn, "no-forecast", 70, actual=1.0)
+            _release(conn, "no-actual", 71, forecast=1.0)
+        assert _history(seed) == {"results": 12, "above": 5, "in_line": 4, "below": 3}
+
+    def test_a_release_inside_the_listed_window_does_not_count_itself(self):
+        def seed(conn):
+            for n in range(12):
+                _release(conn, f"rh{n}", 10 + n, forecast=1.0, actual=2.0)
+            _release(conn, "just-released", 1, forecast=1.0, actual=0.5)
+        assert _history(seed) == {"results": 12, "above": 12, "in_line": 0, "below": 0}
+
+    def test_only_passed_releases_of_the_last_three_years_of_this_name_and_currency_count_at_any_impact(self):
+        def seed(conn):
+            for n in range(10):
+                _release(conn, f"rh{n}", 10 + n, forecast=1.0, actual=2.0, impact=("High", "Medium", "Low", None)[n % 4])
+            _release(conn, "inside", 3 * 365 - 10, forecast=1.0, actual=0.5)
+            _release(conn, "outside", 3 * 365 + 10, forecast=1.0, actual=0.5)
+            _release(conn, "other-currency", 40, currency="GBP", forecast=1.0, actual=0.5)
+            _release(conn, "other-name", 41, name="ZZ PPI m/m", forecast=1.0, actual=0.5)
+            _release(conn, "unpassed", 42, forecast=1.0, actual=0.5, passed=0)
+            _release(conn, "twelfth", 43, forecast=1.0, actual=1.0)
+        assert _history(seed) == {"results": 12, "above": 10, "in_line": 1, "below": 1}
+
+
+def test_release_history_text_has_one_sentence_per_half():
+    results = {"results": 12, "above": 7, "in_line": 2, "below": 3}
+    moves = {"moves": 6, "move_median_pct": 0.4, "move_min_pct": 0.1, "move_max_pct": 1.25}
+    results_text = "Last 3 years: above forecast 7 of 12 times, in line 2, below 3."
+    moves_text = "Largest S&P 500 (SPY) move in either direction in the 30 minutes after: median 0.40%, range 0.10% to 1.25%, 6 releases."
+    assert db_helpers.macro_release_history_text({}) == ""
+    assert db_helpers.macro_release_history_text(results) == results_text
+    assert db_helpers.macro_release_history_text(moves) == moves_text
+    assert db_helpers.macro_release_history_text({**results, **moves}) == f"{results_text} {moves_text}"
 
 
 # ── get_tracked_since ─────────────────────────────────────────────────────────

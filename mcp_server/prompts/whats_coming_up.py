@@ -32,7 +32,7 @@ def whats_coming_up(
         "Then answer with these sections, in this order:\n"
         "1. Timeline: every dated event in order, one line each (date, ticker or release, what it is, held or watched), with the as_of of the calendar.\n"
         "2. Positions at risk: held tickers reporting earnings, with the position weight, and any policy limit that a surprise move could breach or \"no policy\".\n"
-        "3. Macro to watch: the releases that matter most for the regime and for my holdings, with forecast against previous and the surprise probability when the tool gives one.\n"
+        "3. Macro to watch: the releases that matter most for the regime and for my holdings, with forecast against previous and, where past_results is given, how often it came in above forecast (a base rate, not a forecast).\n"
         "4. Seasonal windows: each window open or opening, with its dates, hit rate, years and badge. Only a Significant one may shape the preparation below, and only for holdings in that market; a historical base rate, never a forecast or a reason to trade on its own.\n"
         "5. Dividends: held tickers going ex-dividend in the window; remind me that the price drops by about the dividend on that date, and mark any tax wrapper rule from the policy.\n"
         "6. Preparation: concrete things I could decide before each event (size, limits, orders to review), each tied to a policy rule or marked \"no policy\". You cannot place any of them.\n"

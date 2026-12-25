@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -19,13 +19,21 @@ from data_sources import lsedata, provenance, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 from constants import (
-    MACRO_HMM_N_ITER, MACRO_HMM_N_STATES, MACRO_HMM_STATE_MAX_AGE_DAYS, REGIME_CRASH_VOL, REGIME_VOLATILE_VOL,
+    PRICE_HMM_N_ITER, PRICE_HMM_N_STATES, REGIME_CRASH_VOL, REGIME_VOLATILE_VOL,
     HMM_CACHE_MAX_ABS_LOG_RETURN, HMM_CACHE_MAX_GAP_DAYS, HMM_CACHE_MIN_ROWS, HMM_MIN_STATE_FRACTION,
     IF_STRESS_N_ESTIMATORS, IF_STRESS_CONTAMINATION, IF_STRESS_MIN_ROWS,
     IF_STRESS_VOL_WINDOW, IF_STRESS_ALERT_THRESHOLD, IF_STRESS_ALERT_DAYS,
 )
 
 logger = logging.getLogger(__name__)
+
+REGIME_NEUTRAL = "Neutral"
+REGIME_CREDIT_STRESS = "Credit Stress"
+CREDIT_STRESS_ENTER = 6.0
+CREDIT_STRESS_EXIT = 5.0
+# The weekly data fetch leaves the newest daily row up to 9 days old around a market holiday; CPI is monthly.
+REGIME_INPUT_MAX_AGE_DAYS = {"us_yield_curve": 10, "us_cpi_inflation": 60, "us_high_yield_spread": 10, "us_real_yield_10y": 10}
+REGIME_NO_DATA = "Not enough data"
 
 _HMM_CACHE_PATH = HISTORICAL_DIR / "SPY_hmm.parquet"
 _HMM_LABEL_MAP = {0: "Bull", 1: "Chop", 2: "High Volatility"}
@@ -112,9 +120,9 @@ def run_price_regime_hmm() -> dict:
     X = scaler.fit_transform(features.values)
 
     model = hmmlib.GaussianHMM(
-        n_components=MACRO_HMM_N_STATES,
+        n_components=PRICE_HMM_N_STATES,
         covariance_type="full",
-        n_iter=MACRO_HMM_N_ITER,
+        n_iter=PRICE_HMM_N_ITER,
         random_state=42,
     )
     model.fit(X)
@@ -125,7 +133,7 @@ def run_price_regime_hmm() -> dict:
     remap[state_order] = np.arange(len(state_order))
 
     raw_states = model.predict(X)
-    state_share = np.bincount(raw_states, minlength=MACRO_HMM_N_STATES) / len(raw_states)
+    state_share = np.bincount(raw_states, minlength=PRICE_HMM_N_STATES) / len(raw_states)
     if state_share.min() < HMM_MIN_STATE_FRACTION:
         logger.error(
             "HMM: degenerate fit, state shares %s fall below the %.0f%% minimum — nothing stored.",
@@ -450,37 +458,82 @@ def calculate_market_regime() -> Optional[dict]:
     stress_result = run_market_stress_if()
     return {"hmm": hmm_result, "market_stress": stress_result}
 
-def _classify_regime(
+def _any(*conditions: Optional[bool]) -> Optional[bool]:
+    return True if True in conditions else None if None in conditions else False
+
+
+def _all(*conditions: Optional[bool]) -> Optional[bool]:
+    return False if False in conditions else None if None in conditions else True
+
+
+def _above(value: Optional[float], limit: float) -> Optional[bool]:
+    return None if value is None else value > limit
+
+
+def credit_stress(spreads: List[float]) -> Optional[bool]:
+    """High-yield spreads in percent, newest first: stress starts above CREDIT_STRESS_ENTER and ends below CREDIT_STRESS_EXIT, so a spread near one line does not flip the label daily."""
+    if not spreads:
+        return None
+    for spread in spreads:
+        if spread > CREDIT_STRESS_ENTER:
+            return True
+        if spread < CREDIT_STRESS_EXIT:
+            return False
+    return False
+
+
+def classify_regime(
     us_yield_curve: Optional[float],
     us_cpi: Optional[float],
     us_hy_spread: Optional[float],
-    ai_hmm_state: Optional[int],
     us_real_yield: Optional[float],
+    in_credit_stress: Optional[bool],
 ) -> str:
-    """Returns a named macro regime label based on the provided signal values."""
-    inverted = us_yield_curve is not None and us_yield_curve < 0
+    """Macro Regime label from fixed warning rules, first match wins. None is a missing input: REGIME_NO_DATA only where it could change the result. REGIME_NEUTRAL means that no rule applies, not that conditions are good."""
+    real_yield_negative = None if us_real_yield is None else us_real_yield < 0
+    curve_flat_or_inverted = None if us_yield_curve is None else us_yield_curve <= 0.20
+    rules = (
+        ("Stagflation", _all(_above(us_cpi, 4.0), _any(_above(us_hy_spread, 5.0), real_yield_negative))),
+        (REGIME_CREDIT_STRESS, in_credit_stress),
+        ("Late Cycle", _all(curve_flat_or_inverted, _above(us_cpi, 3.0))),
+    )
+    for label, applies in rules:
+        if applies is None:
+            return REGIME_NO_DATA
+        if applies:
+            return label
+    return REGIME_NEUTRAL
 
-    # Stagflation: persistent inflation + financial stress or negative real yield
-    if us_cpi is not None and us_cpi > 4.0:
-        if (us_hy_spread is not None and us_hy_spread > 5.0) or \
-                (us_real_yield is not None and us_real_yield < 0):
-            return "Stagflation"
 
-    # Contraction: inverted yield curve + recession-mode HMM or blown spreads
-    if inverted:
-        if ai_hmm_state == 2 or (us_hy_spread is not None and us_hy_spread > 6.0):
-            return "Contraction"
+def regime_inputs(cursor, as_of: str) -> Dict[str, Optional[float]]:
+    """Newest stored value of each Macro Regime input on or before `as_of`, None when it is older than its REGIME_INPUT_MAX_AGE_DAYS."""
+    inputs: Dict[str, Optional[float]] = {}
+    for column, max_age in REGIME_INPUT_MAX_AGE_DAYS.items():
+        row = cursor.execute(
+            f"SELECT {column} FROM macro_indicators WHERE {column} IS NOT NULL AND date <= ? AND date >= date(?, ?) ORDER BY date DESC LIMIT 1",
+            (as_of, as_of, f"-{max_age} days"),
+        ).fetchone()
+        inputs[column] = row[0] if row else None
+    return inputs
 
-    # Late Cycle: flattening curve with elevated CPI
-    if us_yield_curve is not None and 0.0 <= us_yield_curve <= 0.20:
-        if us_cpi is not None and us_cpi > 3.0:
-            return "Late Cycle"
 
-    # Recovery: HMM transitioning (choppy) with positive curve
-    if ai_hmm_state == 1 and not inverted:
-        return "Recovery"
+def _regime_label(cursor, as_of: str) -> str:
+    inputs = regime_inputs(cursor, as_of)
+    spread = inputs["us_high_yield_spread"]
+    stress = None
+    if spread is not None:
+        stress = credit_stress([row[0] for row in cursor.execute(
+            "SELECT us_high_yield_spread FROM macro_indicators WHERE us_high_yield_spread IS NOT NULL AND date <= ? ORDER BY date DESC", (as_of,)
+        )])
+    return classify_regime(inputs["us_yield_curve"], inputs["us_cpi_inflation"], spread, inputs["us_real_yield_10y"], stress)
 
-    return "Risk-On"
+
+def recompute_macro_regime_labels(cursor) -> int:
+    """Relabel every labelled macro_regimes row from the indicators known on its date; the caller commits."""
+    dates = [row[0] for row in cursor.execute("SELECT date FROM macro_regimes WHERE regime_label IS NOT NULL").fetchall()]
+    for date in dates:
+        cursor.execute("UPDATE macro_regimes SET regime_label = ? WHERE date = ?", (_regime_label(cursor, date), date))
+    return len(dates)
 
 
 def classify_macro_regime() -> None:
@@ -490,28 +543,10 @@ def classify_macro_regime() -> None:
         conn = get_connection()
         cursor = conn.cursor()
 
-        cursor.execute(
-            "SELECT us_yield_curve, us_cpi_inflation, us_high_yield_spread, us_real_yield_10y "
-            "FROM macro_indicators WHERE us_yield_curve IS NOT NULL ORDER BY date DESC LIMIT 1"
-        )
-        ind_row = cursor.fetchone()
-        if not ind_row:
-            logger.warning("classify_macro_regime: no macro_indicators data available.")
+        date_row = cursor.execute("SELECT date FROM macro_regimes ORDER BY date DESC LIMIT 1").fetchone()
+        if not date_row:
+            logger.warning("classify_macro_regime: no macro_regimes row to update.")
             return
-
-        us_yield_curve = ind_row['us_yield_curve']
-        us_cpi = ind_row['us_cpi_inflation']
-        us_hy_spread = ind_row['us_high_yield_spread']
-        us_real_yield = ind_row['us_real_yield_10y']
-
-        # Nightly macro inference stamps the newest row at its run; rows written after it (same day or later) carry no state of their own.
-        cursor.execute(
-            "SELECT ai_hmm_state FROM market_regimes WHERE ai_hmm_state IS NOT NULL "
-            "AND date >= (SELECT date(MAX(date), ?) FROM market_regimes) ORDER BY date DESC LIMIT 1",
-            (f"-{MACRO_HMM_STATE_MAX_AGE_DAYS} days",),
-        )
-        hmm_row = cursor.fetchone()
-        ai_hmm_state = hmm_row['ai_hmm_state'] if hmm_row and hmm_row['ai_hmm_state'] is not None else None
 
         # most recent inversion streak
         cursor.execute(
@@ -526,14 +561,8 @@ def classify_macro_regime() -> None:
             else:
                 break
 
-        currently_inverted = us_yield_curve is not None and us_yield_curve < 0
-        regime_label = _classify_regime(us_yield_curve, us_cpi, us_hy_spread, ai_hmm_state, us_real_yield)
-
-        cursor.execute("SELECT date FROM macro_regimes ORDER BY date DESC LIMIT 1")
-        date_row = cursor.fetchone()
-        if not date_row:
-            logger.warning("classify_macro_regime: no macro_regimes row to update.")
-            return
+        currently_inverted = days_inverted > 0
+        regime_label = _regime_label(cursor, date_row['date'])
 
         cursor.execute(
             "UPDATE macro_regimes SET yield_curve_inverted=?, days_inverted=?, regime_label=? WHERE date=?",

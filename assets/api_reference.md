@@ -934,21 +934,19 @@ Runs daily ML inference on the scored set (`db.helpers.get_ml_inference_tickers(
 
 ## 9. Macro Economy
 
-The macro engine combines FRED API data (US M2, jobless claims, yield spreads) with UK economic indicators to train Hidden Markov Models and ensemble models for volatility prediction.
+The macro engine combines FRED API data (US M2, jobless claims, yield spreads) with UK economic indicators, and keeps the economic calendar with its release history.
 
 ### `POST /api/macro/init-pipeline`
 
 Full one-time initialisation sequence:
-1. Sync the calendar from the external feed and fill the actuals of released events
+1. Sync the calendar from the external feed, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Fetch all macro indicators from FRED and UK data sources
-3. Train the HMM regime clustering model (3 states: expansion / choppy / recession)
-4. Train the Random Forest consensus miss probability model
-5. Train the XGBoost volatility magnitude model
-6. Run inference for today's date
+3. Compute the US and UK yield threat levels and the Macro Regime label
+4. Run the Price HMM and the market stress score
 
-Training and inference share the Settings "Run Now" sequence below; the Macroeconomic Automation Schedulers (Model Training) job repeats steps 3–5 weekly (see `assets/db_schema_and_architecture.md`). Steps 3–5 persist their trained models to `models/macro_hmm.joblib`, `models/macro_rf.joblib`, and `models/macro_xgb.joblib`; `MacroAIEngine.__init__` loads them back on every subsequent instantiation (including inside `/macro/run-pipeline`, which otherwise builds a fresh instance with only the persisted models). Steps 4 and 5 train on stored calendar rows only (see `MacroAIEngine` in `assets/db_schema_and_architecture.md`): with fewer than 10 usable rows the step is skipped and its persisted model is deleted, and inference then leaves the upcoming events unscored.
+`POST /api/macro/run-pipeline` (the Settings "Run Now" button) runs the same steps.
 
-Only needs to be run once. Runs asynchronously — may take 5–15 minutes.
+Only needs to be run once. Runs asynchronously and may take several minutes.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -1007,10 +1005,10 @@ stored 4 to 10 days back (the writer stores `NULL`, never `0.0` or a Treasury-ba
 ### `POST /api/macro/run-pipeline`
 
 Standard macro update (after initialisation is complete):
-1. Sync macro calendar events and fill the actuals of released events
+1. Sync macro calendar events, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Refresh FRED and UK macro indicators
-3. Train the Macro HMM on the structural macro indicators, then retrain the Random Forest consensus miss model and the XGBoost volatility model on the stored calendar rows (the two calendar models are skipped, with the persisted model deleted, while fewer than 10 usable rows exist)
-4. Run inference: persist today's `market_regimes.ai_hmm_state`, then score the events of the next 48 hours (an event is scored only while the Random Forest model exists; the volatility warning needs the volatility model as well)
+3. Compute the US and UK yield threat levels and the Macro Regime label
+4. Run the Price HMM and the market stress score
 
 **Request body:** none  
 **Response:** standard background task response
@@ -1403,7 +1401,7 @@ Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM 
 
 ### `GET /api/ai-prompt/market-sentiment/us`
 
-Compiles an AI-consumable prompt using live US market sentiment data: regime label, turbulence index, VIX, HMM macro state, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (ranked by AI surprise probability), and AI sector contagion status.
+Compiles an AI-consumable prompt using live US market sentiment data: regime label, turbulence index, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
 
 **Query parameters**
 
@@ -1421,7 +1419,7 @@ Compiles an AI-consumable prompt using live US market sentiment data: regime lab
 
 ### `GET /api/ai-prompt/market-sentiment/uk`
 
-Compiles an AI-consumable prompt using live UK market sentiment data: regime label, turbulence, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events. The `UK vs US Comparison` mode also includes all US data for side-by-side context.
+Compiles an AI-consumable prompt using live UK market sentiment data: regime label, turbulence, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
 
 **Query parameters**
 
@@ -2821,9 +2819,7 @@ Returns a comprehensive diagnostic snapshot of the system: universe coverage, ML
       "mtime": "2026-05-25 09:15:00",
       "size_mb": 18.4
     },
-    "feature_count": 21,
-    "macro_hmm_outputs": 850,
-    "macro_rf_outputs": 120
+    "feature_count": 21
   },
   "infra": {
     "cpu": [0.45, 0.38, 0.30],
@@ -3307,8 +3303,8 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `POST` | `/api/ml/trigger-backfill` | Build ML feature history |
 | `POST` | `/api/ml/trigger-training` | Train ML ensemble model |
 | `POST` | `/api/ml/trigger-inference` | Run daily ML predictions |
-| `POST` | `/api/macro/init-pipeline` | First-time macro AI setup |
-| `POST` | `/api/macro/run-pipeline` | Daily macro AI update |
+| `POST` | `/api/macro/init-pipeline` | First-time macro data setup |
+| `POST` | `/api/macro/run-pipeline` | Daily macro data update |
 | `POST` | `/api/trigger-treasury-auction-check` | Run the Sovereign Debt Auction Monitor now |
 | `GET` | `/api/universe/profiler-status` | Fundamentals profiler queue |
 | `GET` | `/api/universe/freetrade-enrichment-status` | Freetrade Data Enrichment queue |
@@ -3997,7 +3993,7 @@ Manually triggers the X-ray risk cache pre-compute job in the background (recomp
 
 ## 21. Macro Regime & Yield Curve Allocator
 
-Synthesises live macro signals (yield curve, CPI, HY credit spread in percent, real yield, Macro HMM state) into a named economic regime label and returns the historically optimal asset class allocation for that regime. Requires the Macro Data Engine to have run at least once (`POST /api/macro/run-pipeline`). Portfolio alignment requires Ghostfolio to be configured.
+Applies fixed warning rules to macro signals (yield curve, CPI, US high-yield credit spread in percent, real yield) and returns the Macro Regime label and, where the label has one, its target asset class allocation. Requires the Macro Data Engine to have run at least once (`POST /api/macro/run-pipeline`). Portfolio alignment requires Ghostfolio to be configured.
 
 ### `GET /api/macro-regime-allocation`
 
@@ -4035,7 +4031,7 @@ Returns the full regime allocation payload. Consumed by the Portfolio X-ray pane
 }
 ```
 
-`current_allocation`, `alignment_score`, and `rebalance_deltas` are `null` when Ghostfolio is not configured; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
+`regime_label` is `Stagflation`, `Credit Stress`, `Late Cycle`, `Neutral` or `Not enough data` (rules under `macro_regimes` in `assets/db_schema_and_architecture.md`). Only `Stagflation` and `Late Cycle` have a target mix: for the other labels `ideal_allocation`, `alignment_score` and `rebalance_deltas` are `null` and `regime_ranges` is `{}`. A `key_signals` input used by the label is `null` when no recent value is stored. `current_allocation`, `alignment_score`, and `rebalance_deltas` are also `null` when portfolio data is unavailable; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
 
 Rate limit: 30/minute.
 

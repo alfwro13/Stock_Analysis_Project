@@ -156,7 +156,6 @@ class ScheduleItemConfig(FiniteModel):
     CALENDAR_SUNDAY_TIME: Optional[str] = None
     DATA_DAY: Optional[str] = None
     DATA_TIME: Optional[str] = None
-    TRAINING_TIME: Optional[str] = None
     DAY_OF_WEEK: Optional[str] = None
     DAYS_TO_KEEP_FILES: Optional[int] = None
     MAX_PER_TICKER: Optional[int] = None
@@ -1410,9 +1409,6 @@ def get_system_metrics():
         """)
         inference_threshold = max(30, int(0.25 * train_universe_size)) if train_universe_size else 0
 
-        hmm_states = get_cnt("SELECT COUNT(*) FROM market_regimes WHERE ai_hmm_state IS NOT NULL")
-        rf_states = get_cnt("SELECT COUNT(*) FROM macro_calendar WHERE ai_consensus_miss_prob IS NOT NULL")
-
         from ml.anomaly_engine import read_trained_at
         from config import ANOMALY_MODELS_DIR
         _stale_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
@@ -1466,7 +1462,7 @@ def get_system_metrics():
             cfg_key: (job_last_runs.get(job_id) or {}).get("last_run") or ""
             for cfg_key, job_id in config_key_to_job.items()
         }
-        for auction_job_id in ("macro_auction_job_am", "macro_auction_job_pm", "macro_model_training_job", "macro_actuals_job"):
+        for auction_job_id in ("macro_auction_job_am", "macro_auction_job_pm", "macro_actuals_job"):
             scheduler_last_runs[auction_job_id] = time_engine.fmt_stored_utc((job_last_runs.get(auction_job_id) or {}).get("last_run"), fallback="Never")
             scheduler_last_runs_sort[auction_job_id] = (job_last_runs.get(auction_job_id) or {}).get("last_run") or ""
 
@@ -1480,7 +1476,6 @@ def get_system_metrics():
             },
             "ml": {
                 "ensemble": ensemble_stats, "feature_count": feature_count,
-                "macro_hmm_outputs": hmm_states, "macro_rf_outputs": rf_states,
                 "anomaly_model_count": anomaly_model_cnt,
                 "anomaly_stale_count": anomaly_stale_cnt,
                 "inference_coverage": inference_coverage,

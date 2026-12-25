@@ -28,8 +28,6 @@
                                 <tr><td>Micro-Equities Ensemble</td><td class="val-col" id="diag-ml-state">--</td><td class="sub-val-col" id="diag-ml-sub">--</td></tr>
                                 <tr><td>Vector Feature Dimensions</td><td class="val-col" id="diag-ml-feat">--</td><td class="sub-val-col">feature_stats.json</td></tr>
                                 <tr><td><abbr title="Tickers with all four ML features populated on the latest scan date. Must meet 25% of training universe size.">Inference Universe Coverage</abbr></td><td class="val-col" id="diag-ml-cov">--</td><td class="sub-val-col" id="diag-ml-cov-sub">--</td></tr>
-                                <tr><td>Macro HMM State Outputs</td><td class="val-col" id="diag-mac-hmm">--</td><td class="sub-val-col">Rows logged</td></tr>
-                                <tr><td>Macro RF Surprise Outputs</td><td class="val-col" id="diag-mac-rf">--</td><td class="sub-val-col">Rows logged</td></tr>
                                 <tr><td>Macro Indicators (FRED/BoE)</td><td class="val-col" id="diag-mac-ind">--</td><td class="sub-val-col">Structural rows</td></tr>
                                 <tr><td>Isolation Forest Models</td><td class="val-col" id="diag-anomaly-cnt">--</td><td class="sub-val-col">anomaly_models/</td></tr>
                                 <tr><td>Notification Ledger</td><td class="val-col" id="diag-notes-sent">--</td><td class="sub-val-col" id="diag-notes-pending">--</td></tr>
@@ -202,19 +200,6 @@
                             <td class="text-muted font-monospace" data-sched-key="macro_auction_job_pm">—</td>
                         </tr>
                         {% set _macro_cfg = config.SCHEDULING.MACRO_ENGINE if config.SCHEDULING.MACRO_ENGINE else {} %}
-                        <tr>
-                            <td class="font-bold"><span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="macro_model_training_job" data-job-label="{{ scheduler_job_label('macro_model_training_job') | e }}">{{ scheduler_job_label('macro_model_training_job') }}</span></td>
-                            <td>
-                                {% if _macro_cfg.ENABLED != false %}
-                                    <span class="status-pill status-enabled">ACTIVE</span>
-                                {% else %}
-                                    <span class="status-pill status-disabled">DISABLED</span>
-                                {% endif %}
-                            </td>
-                            <td>{{ (_macro_cfg.DATA_DAY | default('sun')) | upper }}</td>
-                            <td class="font-monospace">{{ _macro_cfg.TRAINING_TIME | default('20:30') }}</td>
-                            <td class="text-muted font-monospace" data-sched-key="macro_model_training_job">—</td>
-                        </tr>
                         <tr>
                             <td class="font-bold"><span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="macro_actuals_job" data-job-label="{{ scheduler_job_label('macro_actuals_job') | e }}">{{ scheduler_job_label('macro_actuals_job') }}</span></td>
                             <td>

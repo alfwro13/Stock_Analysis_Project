@@ -59,7 +59,7 @@ else:
     uk_threat_level = "GREEN"
 ```
 
-Both results are written to `macro_regimes` (see Section 3) and immediately feed `classify_macro_regime()`, which layers on the broader business-cycle label (`Expansion`/`Late Cycle`/`Contraction`/`Recovery`/`Risk-On`) used elsewhere in the app.
+Both results are written to `macro_regimes` (see Section 3) and immediately feed `classify_macro_regime()`, which layers on the broader business-cycle label (`Stagflation`/`Credit Stress`/`Late Cycle`/`Neutral`/`Not enough data`) used elsewhere in the app.
 
 ### **B. Intraday Yield Shock Warning — `alerts/intraday_orchestrator.py`**
 
