@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from scheduling.window_trigger import WindowTrigger
 
 from scheduling import scheduler_engine
 from scheduling import scheduler_monitor
@@ -482,6 +483,7 @@ def test_producer_next_end_is_null_without_a_known_duration(monkeypatch):
     (CronTrigger(hour="2,6,10,14,18,22", minute=30), "Every 4 hours from 02:30"),
     (CronTrigger(hour="3,6,9,12,15,18,21", minute=0), "Daily at 03:00, 06:00, 09:00, 12:00, 15:00, 18:00, 21:00"),
     (CronTrigger(day_of_week="mon-fri", hour="7-21", minute="*/2"), "Every 2 min, 07:00–21:59, weekdays (Mon–Fri)"),
+    (WindowTrigger("mon-fri", "09:23", "21:00", 20, 6, "Europe/London"), "Every 20 min, 09:26–20:46, weekdays (Mon–Fri)"),
     (CronTrigger(hour="7-21", minute="5,35"), "Several times a day (7-21 h, minute 5,35), every day"),
 ])
 def test_describe_frequency_in_plain_words(trigger, expected):

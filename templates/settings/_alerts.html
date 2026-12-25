@@ -1,6 +1,31 @@
             <details class="settings-card" id="crash-moonshot-card">
                 <summary>🚨 Crash &amp; Moonshot Alerts</summary>
-                <p class="settings-desc">Configure the intraday crash and moonshot scanning engines, their market-hours schedules, and the signal thresholds that trigger Nextcloud Talk alerts.</p>
+                <p class="settings-desc">Configure the intraday crash and moonshot scanning engines, their shared schedule, and the signal thresholds that trigger Nextcloud Talk alerts.</p>
+
+                <div class="settings-panel border-left-cyan">
+                    <h4 class="settings-panel-header text-cyan">⏱️ Scan Schedule</h4>
+                    <p class="settings-desc-sm">One scan serves both engines below and also checks Position Targets and ATR stop-losses, so it runs even when both engines are off. Times are in your time zone.</p>
+                    <div class="flex-gap-15 mb-10">
+                        <div class="form-group flex-1">
+                            <label>Active Days</label>
+                            <select id="INTRADAY_SCAN_FREQ" class="form-select">
+                                <option value="mon-fri" {% if config.SCHEDULING.INTRADAY_SCAN.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
+                            </select>
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Start Time</label>
+                            <input type="time" id="INTRADAY_SCAN_START" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.START_TIME }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>End Time</label>
+                            <input type="time" id="INTRADAY_SCAN_END" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.END_TIME }}">
+                        </div>
+                        <div class="form-group flex-1">
+                            <label>Interval (Mins)</label>
+                            <input type="number" id="INTRADAY_SCAN_MINUTES" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.INTERVAL_MINUTES }}" min="5" max="60">
+                        </div>
+                    </div>
+                </div>
 
                 <div class="settings-panel border-left-red">
                     <h4 class="settings-panel-header text-red">📉 Intraday Crash Engine</h4>
@@ -8,26 +33,6 @@
                     <div class="checkbox-group">
                         <input type="checkbox" id="CRASH_ALERTS_SCHED_ENABLED" {% if config.SCHEDULING.CRASH_ALERTS.ENABLED %}checked{% endif %}>
                         <label for="CRASH_ALERTS_SCHED_ENABLED">Enable high-frequency crash scanning</label>
-                    </div>
-                    <div class="flex-gap-15 mb-10">
-                        <div class="form-group flex-1">
-                            <label>Active Days</label>
-                            <select id="CRASH_ALERTS_FREQ" class="form-select">
-                                <option value="mon-fri" {% if config.SCHEDULING.CRASH_ALERTS.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
-                            </select>
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>Start Time</label>
-                            <input type="time" id="CRASH_ALERTS_START" class="form-control" value="{{ config.SCHEDULING.CRASH_ALERTS.START_TIME }}">
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>End Time</label>
-                            <input type="time" id="CRASH_ALERTS_END" class="form-control" value="{{ config.SCHEDULING.CRASH_ALERTS.END_TIME }}">
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>Interval (Mins)</label>
-                            <input type="number" id="CRASH_ALERTS_MINUTES" class="form-control" value="{{ config.SCHEDULING.CRASH_ALERTS.INTERVAL_MINUTES }}" min="5" max="60">
-                        </div>
                     </div>
                 </div>
 
@@ -66,26 +71,6 @@
                     <div class="checkbox-group">
                         <input type="checkbox" id="MOONSHOT_ALERTS_SCHED_ENABLED" {% if config.SCHEDULING.MOONSHOT_ALERTS.ENABLED %}checked{% endif %}>
                         <label for="MOONSHOT_ALERTS_SCHED_ENABLED">Enable high-frequency upside scanning</label>
-                    </div>
-                    <div class="flex-gap-15 mb-10">
-                        <div class="form-group flex-1">
-                            <label>Active Days</label>
-                            <select id="MOONSHOT_ALERTS_FREQ" class="form-select">
-                                <option value="mon-fri" {% if config.SCHEDULING.MOONSHOT_ALERTS.FREQUENCY == 'mon-fri' %}selected{% endif %}>Mon-Fri</option>
-                            </select>
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>Start Time</label>
-                            <input type="time" id="MOONSHOT_ALERTS_START" class="form-control" value="{{ config.SCHEDULING.MOONSHOT_ALERTS.START_TIME }}">
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>End Time</label>
-                            <input type="time" id="MOONSHOT_ALERTS_END" class="form-control" value="{{ config.SCHEDULING.MOONSHOT_ALERTS.END_TIME }}">
-                        </div>
-                        <div class="form-group flex-1">
-                            <label>Interval (Mins)</label>
-                            <input type="number" id="MOONSHOT_ALERTS_MINUTES" class="form-control" value="{{ config.SCHEDULING.MOONSHOT_ALERTS.INTERVAL_MINUTES }}" min="5" max="60">
-                        </div>
                     </div>
                 </div>
 
@@ -144,7 +129,7 @@
 
                 <div class="settings-panel border-left-purple">
                     <h4 class="settings-panel-header text-purple">⏱️ Scan Schedule</h4>
-                    <p class="settings-desc-sm">Wide windows (e.g. 09:00–21:00) cover US pre-market (opens ~14:00 UTC) and post-market for earnings reactions.</p>
+                    <p class="settings-desc-sm">A wide window (e.g. 09:00–21:00 in the UK) also covers US pre-market trading, for earnings reactions. Nothing is scanned after the US close. Times are in your time zone.</p>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="AI_CONTAGION_SCHED_ENABLED" {% if ac_sched.ENABLED %}checked{% endif %}>
                         <label for="AI_CONTAGION_SCHED_ENABLED">Enable AI Contagion Monitor (runs every N minutes)</label>
@@ -158,11 +143,11 @@
                             </select>
                         </div>
                         <div class="form-group flex-1">
-                            <label>Start Time <span class="text-muted text-xs">(UTC)</span></label>
+                            <label>Start Time</label>
                             <input type="time" id="AI_CONTAGION_START" class="form-control" value="{{ ac_sched.START_TIME | default('09:00') }}">
                         </div>
                         <div class="form-group flex-1">
-                            <label>End Time <span class="text-muted text-xs">(UTC)</span></label>
+                            <label>End Time</label>
                             <input type="time" id="AI_CONTAGION_END" class="form-control" value="{{ ac_sched.END_TIME | default('21:00') }}">
                         </div>
                         <div class="form-group flex-1">
@@ -256,11 +241,11 @@
                             </select>
                         </div>
                         <div class="form-group flex-1">
-                            <label>Start Time <span class="text-muted text-xs">(UTC)</span></label>
+                            <label>Start Time</label>
                             <input type="time" id="TRAP_MONITOR_START" class="form-control" value="{{ trap_sched.START_TIME | default('08:00') }}">
                         </div>
                         <div class="form-group flex-1">
-                            <label>End Time <span class="text-muted text-xs">(UTC)</span></label>
+                            <label>End Time</label>
                             <input type="time" id="TRAP_MONITOR_END" class="form-control" value="{{ trap_sched.END_TIME | default('21:00') }}">
                         </div>
                         <div class="form-group flex-1">

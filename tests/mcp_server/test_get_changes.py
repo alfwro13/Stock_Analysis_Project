@@ -872,6 +872,7 @@ class TestNewHistoriesArePendingFeatures:
     def _live_since_now(self, monkeypatch):
         from scheduling import scheduler_engine
         from types import SimpleNamespace
+        from apscheduler.triggers.cron import CronTrigger
         conn = get_connection()
         try:
             for mark in self.MARKS:
@@ -879,7 +880,7 @@ class TestNewHistoriesArePendingFeatures:
             conn.commit()
         finally:
             conn.close()
-        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=None))
+        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=None, trigger=CronTrigger(hour=1, timezone="UTC")))
 
     def test_until_their_job_runs_they_are_pending_not_missing(self, mcp_client):
         with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):

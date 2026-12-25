@@ -151,7 +151,7 @@ _UNKNOWN_CURRENCY = "UNKNOWN"
 
 
 def _hedged_currency(fund_name: Optional[str], recorded_currency: str) -> Optional[str]:
-    """The currency a fund's full name says it is hedged to (`GBP Hdg`, `GBPH`), its recorded currency when the name only says hedged, None for an unhedged fund."""
+    """The currency a fund's full name says it is hedged to (`GBP Hdg`, `GBPH`), its quote currency when the name only says hedged, None for an unhedged fund."""
     for match in _HEDGED_NAME_RE.finditer(fund_name or ""):
         code = match.group(1) or match.group(2)
         if code in _CURRENCY_SYMBOLS:
@@ -162,7 +162,7 @@ def _hedged_currency(fund_name: Optional[str], recorded_currency: str) -> Option
 
 
 def _currency_look_through(holdings: List[Dict]) -> List[Dict]:
-    """Weight per currency with each ETF or fund split by the currencies of its holdings' countries (a hedged one counts fully in its hedge currency); a share or Treasury Bill keeps its recorded currency."""
+    """Weight per currency with each ETF or fund split by the currencies of its holdings' countries (a hedged one counts fully in its hedge currency); a share keeps its quote currency, a Treasury Bill its recorded one."""
     totals: Dict[str, float] = {}
     for h in holdings:
         recorded = (h.get("currency") or "").upper() or _UNKNOWN_CURRENCY
@@ -1227,6 +1227,7 @@ def _builtin_account_holdings(account_id: Optional[int]) -> List[Dict]:
         return []
     tickers = [r["ticker"] for r in rows]
     profiles = _asset_profile_map(tickers)
+    quoted_in = native_currencies(tickers)
     fund_composition = _fund_composition_map(tickers)
 
     underlying_symbols = set()
@@ -1271,7 +1272,7 @@ def _builtin_account_holdings(account_id: Optional[int]) -> List[Dict]:
             "name": r["company_name"] or ticker,
             "asset_class": asset_class,
             "asset_sub_class": "",
-            "currency": r["currency"] or "",
+            "currency": normalize_currency_bucket(quoted_in.get(ticker) or r["currency"]) or "",
             "data_source": "YAHOO",
             "value": value,
             "investment": r["total_investment"],
@@ -1670,10 +1671,13 @@ def assemble_xray_report(account_id: str) -> Dict:
         logger.warning("Portfolio return stats computation failed: %s", e)
 
     if not risk_cache:
+        from scheduling.scheduler_engine import next_run_text
+
+        next_run = next_run_text("xray_risk_cache_job")
         data_warnings.append(
             "Risk metrics (beta, volatility, correlation) are not yet available. "
-            "Trigger the X-ray risk cache job from Settings → Scheduler, "
-            "or wait for the next scheduled run (daily at 19:00)."
+            "Trigger the X-ray risk cache job from Settings → Scheduler"
+            + (f", or wait for the next scheduled run ({next_run})." if next_run else ".")
         )
     elif cache_date:
         try:

@@ -524,6 +524,10 @@ def test_stale_pricing_warning_names_unpriced_tickers():
     assert warning is not None
     assert "ZZWARN1" in warning
     assert "1 holding" in warning
+    assert warning.endswith("after the next Quantamental Analysis Engine run.")
+
+    with patch("scheduling.scheduler_engine.next_run_text", return_value="2026-01-06 21:20 GMT"):
+        assert accounts_engine.stale_pricing_warning(rows).endswith("run (2026-01-06 21:20 GMT).")
 
 
 @pytest.mark.db

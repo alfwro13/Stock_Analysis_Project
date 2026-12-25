@@ -135,7 +135,7 @@
                     </thead>
                     <tbody>
                         {% for job_name, job_cfg in config.SCHEDULING.items() %}
-                        {% if job_name != 'MACRO_AUCTIONS' %}
+                        {% if job_name not in ('MACRO_AUCTIONS', 'CRASH_ALERTS', 'MOONSHOT_ALERTS') %}
                         <tr>
                             <td class="font-bold">
                                 <span role="button" tabindex="0" class="scheduler-job-history-btn" data-job-id="{{ scheduler_job_ids[job_name] }}" data-job-label="{{ scheduler_job_label(scheduler_job_ids[job_name]) | e }}">{{ scheduler_job_label(scheduler_job_ids[job_name]) }}</span>
@@ -143,7 +143,7 @@
                             <td>
                                 {% if job_cfg.ENABLED %}
                                     <span class="status-pill status-enabled">ACTIVE</span>
-                                {% elif job_cfg.ENABLED is undefined and job_cfg.DAYS %}
+                                {% elif job_cfg.ENABLED is undefined and (job_cfg.DAYS or job_cfg.INTERVAL_MINUTES) %}
                                     <span class="status-pill status-enabled">SCHEDULED</span>
                                 {% else %}
                                     <span class="status-pill status-disabled">DISABLED</span>
