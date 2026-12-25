@@ -20,7 +20,7 @@ from macro.macro_allocator_engine import (
     _get_portfolio_asset_class_weights,
 )
 
-pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("account_transactions", "asset_profiles", "macro_indicators", "macro_regimes", "stock_signals")]
+pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("account_transactions", "asset_profiles", "macro_indicators", "macro_publication_dates", "macro_regimes", "stock_signals")]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -235,6 +235,21 @@ class TestGetMacroAllocationData:
         signals = get_macro_allocation_data()["key_signals"]
         assert signals["us_yield_curve"] is None and signals["us_cpi_inflation"] == 2.7
 
+    def test_unknown_inversion_and_frozen_policy_rates_are_none(self):
+        _seed_regime_label("Neutral", "2099-06-10")
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("DELETE FROM macro_indicators")
+            conn.execute("INSERT INTO macro_indicators (date, us_fed_funds_rate, uk_base_rate) VALUES ('2099-06-10', 3.5, 4.0)")
+            conn.execute("INSERT INTO macro_publication_dates (indicator, published_on) VALUES ('uk_base_rate', '2099-04-25')")
+            conn.commit()
+        finally:
+            conn.close()
+        result = get_macro_allocation_data()
+        assert result["yield_curve_inverted"] is None and result["days_inverted"] is None
+        assert result["key_signals"]["uk_base_rate"] is None
+        assert result["key_signals"]["us_fed_funds_rate"] == 3.5
+
 
 class TestGetPortfolioAssetClassWeightsBuiltinFallback:
     """Without Ghostfolio configured, Alignment Score must fall back to built-in Trading account
@@ -333,6 +348,18 @@ assert.ok(usPart(missing).includes('color:#00ffcc'), usPart(missing));
 const known = render('RED', 'YELLOW');
 assert.ok(usPart(known).includes('color:#ff4444'));
 assert.ok(ukPart(known).includes('color:#ffcc00'));
+const curve = inverted => context._renderMacroSection({
+    status: 'ok', regime_label: 'Neutral', yield_curve_inverted: inverted, key_signals: {us_yield_curve: null},
+    ideal_allocation: {}, regime_ranges: {}, regime_history: [],
+}, {}).html.split('10y–2y Yield Curve')[1].split('US CPI Inflation')[0];
+assert.ok(!curve(null).includes('Normal') && !curve(null).includes('Inverted'), curve(null));
+assert.ok(curve(false).includes('Normal'), curve(false));
+assert.ok(curve(true).includes('Inverted'), curve(true));
+assert.ok(curve(null).includes('color:#aaa') && !curve(null).includes('#00ffcc'), curve(null));
+const empty = context._renderMacroSection({
+    status: 'ok', regime_label: 'Neutral', key_signals: {}, ideal_allocation: {}, regime_ranges: {}, regime_history: [],
+}, {}).html.split('US CPI Inflation')[1].split('Alignment Score')[0];
+assert.ok(empty.includes('color:#aaa') && !empty.includes('#00ffcc'), empty);
 """
     js = Path(__file__).resolve().parents[2] / "static/js/portfolio.js"
     result = subprocess.run([node, "-e", script, str(js)], text=True, capture_output=True)

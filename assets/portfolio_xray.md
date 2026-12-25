@@ -142,7 +142,7 @@ Every risk figure is measured in `BASE_CURRENCY`. A return in another currency i
 | **Return / Worst Fall** | `Compound Annual Return / abs(Max Drawdown)`, both over all shared days. The Calmar ratio is the same sum over 36 months |
 | **HHI** | `Σ wᵢ²` |
 
-**Short rate.** `helpers.short_rate_helpers.short_rates_on()` gives each date the stored Bank Rate (GBP) or Fed funds rate (USD) from `macro_indicators`, the last one up to 45 days old. A date without one, and every date in another base currency, takes the configured `RISK_FREE_RATE`, and a data warning says for how many days it is assumed.
+**Short rate.** `helpers.short_rate_helpers.short_rates_on()` gives each date the stored Bank Rate (GBP) or Fed funds rate (USD) from `macro_indicators`, the last one, as long as the rate was last published no more than 45 days before that date. A date without one, and every date in another base currency, takes the configured `RISK_FREE_RATE`, and a data warning says for how many days it is assumed.
 
 ---
 

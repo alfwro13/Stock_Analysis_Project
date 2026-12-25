@@ -23,6 +23,7 @@ import requests
 
 
 from db import database as _db_module
+from helpers.macro_indicator_helpers import MACRO_MAX_AGE_DAYS
 from macro.macro_data_engine import (
     fetch_fred_api,
     fetch_boe_data,
@@ -36,9 +37,10 @@ from macro.macro_data_engine import (
     get_nominal_gdp_yoy_series,
     nominal_gdp_yoy_by_release,
     yield_gdp_link,
+    _PUBLICATION_DATE_COLUMNS,
 )
 
-pytestmark = pytest.mark.restore_tables("macro_indicators", "macro_regimes", "data_migrations")
+pytestmark = pytest.mark.restore_tables("macro_indicators", "macro_publication_dates", "macro_regimes", "data_migrations")
 
 
 
@@ -595,6 +597,75 @@ class TestUpdateMacroIndicators:
 
         assert len(self._rows(marker)) == 1
         assert self._rows(value)[0][0] == pytest.approx((1.003 ** 12 - 1) * 100)
+
+    def test_publication_dates_hold_only_real_figures_up_to_today_when_a_series_fails(self):
+        today = self._today()
+        day = [(today - timedelta(days=n)).strftime("%Y-%m-%d") for n in (3, 2, 1)]
+        ahead = (today + timedelta(days=3)).strftime("%Y-%m-%d")
+        payloads = {
+            "T10Y2Y": _fred_payload("T10Y2Y", [(day[0], 0.5), (day[1], "."), (day[2], 0.6)]),
+            "BAMLH0A0HYM2": _fred_payload("BAMLH0A0HYM2", [(day[1], 3.0), (ahead, 3.1)]),
+        }
+
+        def get(url, params=None, **kwargs):
+            if params["series_id"] == "DFII10":
+                raise requests.exceptions.ConnectionError("down")
+            resp = MagicMock()
+            resp.raise_for_status = MagicMock()
+            resp.json.return_value = payloads.get(params["series_id"], {"observations": []})
+            return resp
+
+        session = MagicMock()
+        session.get.side_effect = get
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_publication_dates")
+        conn.commit()
+        conn.close()
+        self._run_update(session=session)
+        self._run_update(session=session)
+
+        stored = {tuple(r) for r in self._rows("SELECT indicator, published_on FROM macro_publication_dates")}
+        assert stored == {("us_yield_curve", day[0]), ("us_yield_curve", day[2]), ("us_high_yield_spread", day[1])}
+
+    def test_a_late_figure_dated_before_the_last_one_adds_its_date(self):
+        days = [(self._today() - timedelta(days=n)).strftime("%Y-%m-%d") for n in (5, 2)]
+        curve = lambda *dates: pd.DataFrame({"T10Y2Y": [0.5] * len(dates)}, index=pd.to_datetime(list(dates)))
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_publication_dates")
+        conn.commit()
+        conn.close()
+        self._run_update({"T10Y2Y": curve(days[1])})
+        self._run_update({"T10Y2Y": curve(*days)})
+
+        stored = self._rows("SELECT published_on FROM macro_publication_dates WHERE indicator = 'us_yield_curve' ORDER BY published_on")
+        assert [r[0] for r in stored] == days
+
+    def test_every_series_with_an_age_limit_has_its_publication_dates_stored(self):
+        assert set(_PUBLICATION_DATE_COLUMNS.values()) == set(MACRO_MAX_AGE_DAYS)
+
+    def test_the_cpi_relabel_in_the_same_run_sees_the_publication_dates(self):
+        months = pd.date_range("2025-01-01", "2026-08-01", freq="MS")
+        cpi = pd.DataFrame({"CPIAUCSL": [300.0 * 1.003 ** i for i in range(len(months))]}, index=months + pd.DateOffset(days=30))
+        daily = pd.date_range("2026-12-01", "2026-12-31")
+        frames = {"CPIAUCSL": cpi}
+        for series_id, value in (("T10Y2Y", 0.1), ("BAMLH0A0HYM2", 3.0), ("DFII10", 1.0)):
+            frames[series_id] = pd.DataFrame({series_id: [value] * len(daily)}, index=daily)
+        conn = _db_module.get_connection()
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("DELETE FROM macro_publication_dates")
+        conn.execute("DELETE FROM macro_regimes")
+        conn.execute("DELETE FROM data_migrations WHERE name = 'us_cpi_same_month_yoy'")
+        conn.execute("INSERT INTO macro_regimes (date, regime_label) VALUES ('2026-12-31', 'Neutral')")
+        conn.commit()
+        conn.close()
+
+        with patch("macro.macro_data_engine.time_engine") as mock_te:
+            mock_te.now_local.return_value = datetime(2026, 12, 31)
+            self._run_update(frames)
+
+        assert self._rows("SELECT MAX(published_on) FROM macro_publication_dates WHERE indicator = 'us_cpi_inflation'")[0][0] == "2026-09-30"
+        assert self._rows("SELECT us_cpi_inflation FROM macro_indicators WHERE date = '2026-12-31'")[0][0] > 3
+        assert self._rows("SELECT regime_label FROM macro_regimes WHERE date = '2026-12-31'")[0][0] == "Not enough data"
 
     def test_insert_or_ignore_does_not_overwrite_existing_rows(self):
         """

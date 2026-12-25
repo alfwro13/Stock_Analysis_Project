@@ -13,9 +13,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from datetime import timedelta
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+import time_engine
 from db import database as _db_module
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine, _ALLOWED_US_MODES, _ALLOWED_UK_MODES
 
@@ -168,3 +170,22 @@ class TestGenerateUkPrompt:
         r1 = self.engine.generate_uk_prompt(mode)
         r2 = self.engine.generate_uk_prompt(mode)
         assert r1 is r2
+
+
+@pytest.mark.restore_tables("macro_indicators", "macro_publication_dates", "macro_regimes")
+@pytest.mark.parametrize("inverted, shown", [(None, "N/A"), (0, "No"), (1, "Yes")])
+def test_us_prompt_shows_unknown_inversion_and_frozen_figures_as_na(inverted, shown):
+    today = time_engine.now_local().date()
+    conn = _db_module.get_connection()
+    conn.execute("DELETE FROM macro_indicators")
+    conn.execute("DELETE FROM macro_publication_dates")
+    conn.execute("INSERT INTO macro_indicators (date, us_cpi_inflation, us_yield_curve) VALUES (?, 3.2, 0.5)", (today.isoformat(),))
+    conn.execute("INSERT INTO macro_publication_dates (indicator, published_on) VALUES ('us_cpi_inflation', ?)",
+                 ((today - timedelta(days=76)).isoformat(),))
+    conn.execute("INSERT OR REPLACE INTO macro_regimes (date, yield_curve_inverted) VALUES ('2099-01-01', ?)", (inverted,))
+    conn.commit()
+    conn.close()
+    prompt = AISentimentPromptEngine().generate_us_prompt("US Market Health Check")
+    assert f"Yield Curve Inverted: {shown}\n" in prompt
+    assert "US CPI Inflation (YoY): N/A\n" in prompt
+    assert "US Yield Curve Spread: 0.500%" in prompt

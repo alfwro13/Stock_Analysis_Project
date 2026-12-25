@@ -4056,7 +4056,7 @@ Returns the full regime allocation payload. Consumed by the Portfolio X-ray pane
 }
 ```
 
-`regime_label` is `Stagflation`, `Credit Stress`, `Late Cycle`, `Neutral` or `Not enough data` (rules under `macro_regimes` in `assets/db_schema_and_architecture.md`). Only `Stagflation` and `Late Cycle` have a target mix: for the other labels `ideal_allocation`, `alignment_score` and `rebalance_deltas` are `null` and `regime_ranges` is `{}`. A `key_signals` input used by the label is `null` when no recent value is stored. `current_allocation`, `alignment_score`, and `rebalance_deltas` are also `null` when portfolio data is unavailable; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
+`regime_label` is `Stagflation`, `Credit Stress`, `Late Cycle`, `Neutral` or `Not enough data` (rules under `macro_regimes` in `assets/db_schema_and_architecture.md`). Only `Stagflation` and `Late Cycle` have a target mix: for the other labels `ideal_allocation`, `alignment_score` and `rebalance_deltas` are `null` and `regime_ranges` is `{}`. A `key_signals` value is `null` when its series has published nothing recently (age limits under `macro_publication_dates` in `assets/db_schema_and_architecture.md`); this includes `us_fed_funds_rate` and `uk_base_rate`. `yield_curve_inverted` and `days_inverted` are `null` when there is no recent yield curve, which does not mean the curve is normal. `current_allocation`, `alignment_score`, and `rebalance_deltas` are also `null` when portfolio data is unavailable; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
 
 Rate limit: 30/minute.
 

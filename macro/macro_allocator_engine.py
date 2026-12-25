@@ -5,9 +5,10 @@ from typing import Dict, List, Optional, Any
 
 from config import load_config, GHOSTFOLIO_URL, GHOSTFOLIO_TOKEN
 from db.database import get_connection
-from macro.regime_engine import regime_inputs
+from macro.regime_engine import REGIME_INPUTS
 from risk.xray_engine import GhostfolioXRayClient, _builtin_account_holdings
 from helpers.fundamentals_helpers import get_instrument_type
+from helpers.macro_indicator_helpers import latest_macro_values
 
 logger = logging.getLogger(__name__)
 
@@ -33,27 +34,17 @@ def get_current_regime_state() -> Optional[Dict[str, Any]]:
         if not regime_row:
             return None
 
-        cursor.execute(
-            "SELECT us_fed_funds_rate, uk_base_rate FROM macro_indicators ORDER BY date DESC LIMIT 1"
-        )
-        ind_row = cursor.fetchone()
-        inputs = regime_inputs(cursor, regime_row["date"])
+        signals = latest_macro_values(cursor, (*REGIME_INPUTS, "us_fed_funds_rate", "uk_base_rate"), regime_row["date"])
+        inverted = regime_row["yield_curve_inverted"]
 
         return {
             "date": regime_row["date"],
             "regime_label": regime_row["regime_label"],
-            "yield_curve_inverted": bool(regime_row["yield_curve_inverted"]),
-            "days_inverted": regime_row["days_inverted"] or 0,
+            "yield_curve_inverted": None if inverted is None else bool(inverted),
+            "days_inverted": regime_row["days_inverted"],
             "us_threat_level": regime_row["us_threat_level"],
             "uk_threat_level": regime_row["uk_threat_level"],
-            "key_signals": {
-                "us_yield_curve": inputs["us_yield_curve"],
-                "us_cpi_inflation": inputs["us_cpi_inflation"],
-                "us_high_yield_spread": inputs["us_high_yield_spread"],
-                "us_fed_funds_rate": ind_row["us_fed_funds_rate"] if ind_row else None,
-                "us_real_yield_10y": inputs["us_real_yield_10y"],
-                "uk_base_rate": ind_row["uk_base_rate"] if ind_row else None,
-            },
+            "key_signals": signals,
         }
     except Exception as e:
         logger.error("get_current_regime_state failed: %s", e)

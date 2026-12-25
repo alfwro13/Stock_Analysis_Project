@@ -48,6 +48,12 @@ _MACRO_INDICATOR_VALUE_COLUMNS = (
     'us_cpi_inflation', 'us_fed_funds_rate', 'us_real_yield_10y', 'uk_base_rate',
     'us_nominal_gdp_yoy', 'uk_nominal_gdp_yoy',
 )
+# Series whose readers limit the age of a value (MACRO_MAX_AGE_DAYS).
+_PUBLICATION_DATE_COLUMNS = {
+    'T10Y2Y': 'us_yield_curve', 'BAMLH0A0HYM2': 'us_high_yield_spread', 'DFII10': 'us_real_yield_10y', 'BAMLHE00EHYIOAS': 'uk_corporate_spread',
+    'CPIAUCSL': 'us_cpi_inflation', 'D7G7': 'uk_cpi_inflation', 'WM2NS': 'us_m2', 'LPMAUYN': 'uk_m4',
+    'FEDFUNDS': 'us_fed_funds_rate', 'IUDBEDR': 'uk_base_rate',
+}
 US_GDP_RELEASE_LAG_DAYS = 30
 # FRED publishes weekly claims (dated by the week-ending Saturday) the following Thursday.
 FRED_WEEKLY_CLAIMS_LAG_DAYS = 5
@@ -389,6 +395,13 @@ def update_macro_indicators() -> None:
         logger.warning("Duplicate publication dates in %s; keeping the last row of each before the merge.", duplicated)
         dfs = [d[~d.index.duplicated(keep='last')] for d in dfs]
 
+    # Taken before the fill below, which repeats each value on every later row.
+    publication_dates = [
+        (_PUBLICATION_DATE_COLUMNS[series_id], day.strftime("%Y-%m-%d"))
+        for df in dfs for series_id in df.columns if series_id in _PUBLICATION_DATE_COLUMNS
+        for day in df[series_id].dropna().index if day <= end_dt
+    ]
+
     merged_df = pd.concat(dfs, axis=1, sort=False)
     merged_df.sort_index(inplace=True)
     merged_df.ffill(inplace=True)
@@ -432,6 +445,7 @@ def update_macro_indicators() -> None:
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', records)
         inserted = cursor.rowcount
+        cursor.executemany("INSERT OR IGNORE INTO macro_publication_dates (indicator, published_on) VALUES (?, ?)", publication_dates)
         restate_from = (end_dt - timedelta(days=MACRO_INDICATORS_RESTATE_DAYS)).strftime("%Y-%m-%d")
         recent = [r for r in records if r[0] >= restate_from]
         # COALESCE: a series missing from this fetch leaves the stored value untouched.
