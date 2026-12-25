@@ -49,7 +49,7 @@
             <div class="term-box">
                 <span class="term-title">Portfolio Heat Index (PHI)</span>
                 <p>Individual risk metrics — VaR, correlation, drawdown — are useful on their own, but nobody wants to check three separate numbers every morning to answer one question: "is my whole portfolio running too hot right now?" The <strong>Portfolio Heat Index (PHI)</strong> answers that question with a single 0–100 score, computed per account (and for every account combined), that synthesizes three inputs into one traffic-light reading.</p>
-                <p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> as a percentage of that scope's equity, the highest pairwise correlation among current holdings, and the portfolio's maximum drawdown — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown).</p>
+                <p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> as a percentage of that scope's equity, the highest pairwise correlation among current holdings, and the portfolio's maximum drawdown over the past year — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown).</p>
                 <ul>
                     <li><strong>Green (&lt; 40):</strong> Risk is within normal bounds across all three inputs.</li>
                     <li><strong>Yellow (40–75):</strong> At least one input is elevated — worth a closer look before adding more risk.</li>

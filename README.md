@@ -43,7 +43,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 **Portfolio & Accounts**
 * **Built-in Accounts (Native Ledger)** — Trading, House, Pension and Watchlist accounts with FX-aware transactions, dividends, [CSV import/export](assets/csv_import_format.md), Auto Top-up, Pension Reminders, UK Treasury Bills and an Account Price Scraper.
 * **Auto-Syncing Portfolio (Ghostfolio, opt-in)** — live holdings sync with selective account discovery.
-* **[Portfolio Tearsheet](assets/performance_analytics.md)** and **Monte Carlo Wealth Simulator** — Sortino, Calmar and drawdown analytics, and 10/20/30-year wealth projections.
+* **[Portfolio Tearsheet](assets/performance_analytics.md)** and **Monte Carlo Wealth Simulator** — Sortino, Return / Worst Fall and drawdown analytics, and 10/20/30-year wealth projections.
 * **Portfolio Optimizer** and **[Strategy Backtester](assets/strategy_backtester.md)** — suggested allocations with buy/sell amounts, and rule-based strategies replayed over stored price history.
 * **[Seasonal Calendar](assets/seasonality.md)** — how often seasonal market windows have worked, and whether the result is convincing or folklore.
 * **Watchlist Analytics & Selection Tools** — Quality Grade, report tags, heatmap and scatter chart.

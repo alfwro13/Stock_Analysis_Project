@@ -124,6 +124,47 @@ def usd_gbp(histories):
     return histories[FX_PAIR]
 
 
+class TestSavedRunRatios:
+    def test_ratios_follow_the_stored_equity_not_the_stored_summary(self, account, histories):
+        """A run saved under other formulas shows figures from the current ones; its cost and trade figures stay."""
+        run_id = _run(account, [SBT_A, SBT_B])
+        before = sbq.get_run(run_id)["result"]
+        conn = db.get_connection()
+        summary = json.loads(conn.execute("SELECT summary_json FROM strategy_backtest_runs WHERE id = ?", (run_id,)).fetchone()[0])
+        for stored in (summary["strategies"]["buy_hold_ew"]["summary"], summary["benchmark"]):
+            stored["sharpe_ratio"] = 99.0
+            stored["metrics"]["risk_adjusted_ratios"]["sortino_ratio"] = 99.0
+        conn.execute("UPDATE strategy_backtest_runs SET summary_json = ? WHERE id = ?", (json.dumps(summary), run_id))
+        conn.commit()
+        conn.close()
+        after = sbq.get_run(run_id)["result"]
+        assert after["strategies"][0]["summary"] == before["strategies"][0]["summary"]
+        assert after["benchmark"]["summary"] == before["benchmark"]["summary"]
+        assert after["strategies"][0]["summary"]["trade_count"] == 2
+
+    def test_a_gap_in_a_stored_equity_series_is_answered_as_null(self, account, histories):
+        run_id = _run(account, [SBT_A, SBT_B])
+        path = sbr.run_dir(run_id) / "equity.parquet"
+        equity = pd.read_parquet(path)
+        equity.iloc[0, equity.columns.get_loc("benchmark")] = float("nan")
+        equity.to_parquet(path, engine="pyarrow")
+        result = sbq.get_run(run_id)["result"]
+        assert result["benchmark"]["summary"]["total_return"] is None
+        json.dumps(result["benchmark"]["summary"], allow_nan=False)
+
+    @pytest.mark.parametrize("sessions, warned", [(252, True), (253, False)])
+    def test_a_tested_period_under_a_year_is_flagged(self, account, histories, sessions, warned):
+        run_id = _run(account, [SBT_A, SBT_B])
+        conn = db.get_connection()
+        summary = json.loads(conn.execute("SELECT summary_json FROM strategy_backtest_runs WHERE id = ?", (run_id,)).fetchone()[0])
+        summary["period"]["sessions"] = sessions
+        conn.execute("UPDATE strategy_backtest_runs SET summary_json = ? WHERE id = ?", (json.dumps(summary), run_id))
+        conn.commit()
+        conn.close()
+        warnings = sbq.get_run(run_id)["result"]["warnings"]
+        assert any("less than a year" in w for w in warnings) is warned
+
+
 class TestCurrencyConversion:
     def test_mixed_basket_converts_usd_closes_with_the_dated_fx_close(self, account, usd_gbp, histories):
         run_id = _run(account, [SBT_A, SBT_USD], convert_currency=True)

@@ -40,6 +40,7 @@ def _fake_report(**overrides):
         "currency_look_through": [{"currency": "USD", "weight": 0.6}, {"currency": "GBP", "weight": 0.4}],
         "risk_metrics": {
             "portfolio_beta": 1.1, "annualized_vol": 0.2, "max_drawdown": -0.1, "var_95_1d": 20.0, "sharpe_ratio": 0.5,
+            "sharpe_range": [-0.9, 1.9], "return_days": 504,
             "benchmark": "SWDA.L", "cache_date": "2026-10-15", "avg_pairwise_correlation": 0.3, "max_pairwise_correlation": 0.6,
         },
         "recommendations": {
@@ -214,6 +215,26 @@ class TestGetXray:
             data = self._xray(mcp_client)
         assert data["stale"] is False and data["incomplete"] is True
         assert data["missing"] == ["country_exposure.Unknown: 25.0% of the holdings' market value has no known country"]
+
+    def test_a_sharpe_ratio_missing_for_a_short_window_is_expected(self):
+        report = _fake_report()
+        report["risk_metrics"].update({"sharpe_ratio": None, "sharpe_range": None, "return_days": 60})
+        body, missing = get_xray_tool._xray_summary(report)
+        assert [type(line) for line in missing] == [ExpectedGap]
+        assert missing[0].startswith("risk.sharpe_ratio: needs 252 days") and "60 exist" in missing[0]
+        assert body["risk"]["return_days"] == 60 and body["risk"]["sharpe_range"] is None
+
+    def test_holdings_with_no_shared_day_are_a_fault(self):
+        report = _fake_report()
+        report["risk_metrics"].update({"sharpe_ratio": None, "sharpe_range": None, "return_days": 0})
+        _, missing = get_xray_tool._xray_summary(report)
+        assert [type(line) for line in missing] == [str]
+
+    def test_a_sharpe_ratio_missing_without_any_returns_is_a_fault(self):
+        report = _fake_report()
+        report["risk_metrics"].update({"sharpe_ratio": None, "sharpe_range": None, "return_days": None})
+        _, missing = get_xray_tool._xray_summary(report)
+        assert missing == ["risk.sharpe_ratio: not available (see data_warnings)"] and type(missing[0]) is str
 
     def test_null_risk_metrics_are_listed_as_missing(self):
         report = _fake_report()

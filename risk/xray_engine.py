@@ -41,6 +41,9 @@ class XRayScopeUnavailable(RuntimeError):
 
 BENCHMARK_SYMBOL = "SWDA.L"   # iShares MSCI World — always fetched independently
 LOOKBACK_DAYS = 252            # 1-year trailing window
+TRADING_DAYS = 252
+MIN_ANNUALISED_RETURNS = 252   # a shorter record is never scaled up to a yearly figure
+MIN_RETURN_DAYS = 30
 AMBER_THRESHOLD = 0.10         # position weight colouring
 RED_THRESHOLD = 0.20
 
@@ -203,7 +206,7 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "Higher = larger day-to-day price changes."
     ),
     "max_drawdown": (
-        "Max Drawdown: the worst peak-to-trough decline over the measured period. "
+        "Max Drawdown: the worst peak-to-trough decline over the past year. "
         "Shows the most you would have lost had you bought at the peak and held through the trough."
     ),
     "var": (
@@ -271,12 +274,17 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "Low = portfolio moves similarly to the benchmark; High = significant active bets."
     ),
     "sharpe_ratio": (
-        "Sharpe Ratio: (portfolio 1-year return − risk-free rate) ÷ annualised volatility. "
-        "Measures return per unit of total risk. Above 1 = good; above 2 = excellent."
+        "Sharpe Ratio: the average daily return above the risk-free rate ÷ the standard deviation of those same "
+        "daily returns, scaled to a year, over all stored history. The range beside it is where the true value "
+        "plausibly lies (95%). If the range includes 0, there is too little history to tell the result from luck."
     ),
     "calmar_ratio": (
-        "Calmar Ratio: (portfolio 1-year return) ÷ |max drawdown|. "
-        "Measures return per unit of drawdown risk. Higher = better risk-adjusted compounding."
+        "Return / Worst Fall: compound annual return ÷ the worst peak-to-trough fall, both over all stored history, "
+        "which is longer than the one year behind the Max Drawdown card. The Calmar ratio is the same sum over 36 months."
+    ),
+    "annualized_return": (
+        "Compound Annual Return: the yearly growth rate that today's mix of holdings would have earned over all "
+        "stored history. It describes the past and is not a forecast. Shown only with at least one year of shared history."
     ),
     "skewness": (
         "Return Skewness: asymmetry of the daily return distribution. "
@@ -418,13 +426,13 @@ MAX_CARRIED_CLOSE_DAYS = 5
 MIN_PRICED_SHARE_TO_CARRY = 0.5
 
 
-def fetch_close_returns_from_parquet(symbols: List[str], cache_only: bool = False, close_transform=None, read_only: bool = False) -> pd.DataFrame:
-    """1-year daily close returns, read from each symbol's own historical parquet (only hits Yahoo for a symbol with no parquet cached yet, unless cache_only; read_only never fetches or queues a refresh). On a day some symbols trade and one does not (a holiday, a late fund price) that one keeps its last close for up to MAX_CARRIED_CLOSE_DAYS days, so the day is not lost to every reader that needs all symbols and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted); a symbol priced on fewer than MIN_PRICED_SHARE_TO_CARRY of the days in its own span is not carried; weekend bars (a 7-day market) are left out, so they add no flat days to the others. `close_transform(symbol, close)` may rescale a close series first (None drops the symbol)."""
+def fetch_close_returns_from_parquet(symbols: List[str], cache_only: bool = False, close_transform=None, read_only: bool = False, tail: Optional[int] = LOOKBACK_DAYS) -> pd.DataFrame:
+    """Daily close returns over the last `tail` closes (1 year by default, None for all stored history), read from each symbol's own historical parquet (only hits Yahoo for a symbol with no parquet cached yet, unless cache_only; read_only never fetches or queues a refresh). On a day some symbols trade and one does not (a holiday, a late fund price) that one keeps its last close for up to MAX_CARRIED_CLOSE_DAYS days, so the day is not lost to every reader that needs all symbols and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted); a symbol priced on fewer than MIN_PRICED_SHARE_TO_CARRY of the days in its own span is not carried; weekend bars (a 7-day market) are left out, so they add no flat days to the others. `close_transform(symbol, close)` may rescale a close series first (None drops the symbol)."""
     if not symbols:
         return pd.DataFrame()
     closes: Dict[str, pd.Series] = {}
     for t in symbols:
-        close = load_daily_close(t, cache_only=cache_only, read_only=read_only, tail=252)
+        close = load_daily_close(t, cache_only=cache_only, read_only=read_only, tail=tail)
         if close is not None:
             if close_transform is not None:
                 close = close_transform(t, close)
@@ -446,7 +454,7 @@ class XRayRiskComputer:
     # Benchmark SWDA.L is always fetched independently — never assumed to be a portfolio holding.
 
     def _fetch_returns(self, symbols: List[str]) -> pd.DataFrame:
-        return fetch_close_returns_from_parquet(symbols)
+        return fetch_close_returns_from_parquet(symbols, tail=None)
 
     def _compute_beta(
         self, asset_rets: pd.Series, bench_rets: pd.Series
@@ -483,8 +491,10 @@ class XRayRiskComputer:
             logger.error("X-ray risk compute: yfinance returned empty data.")
             return False
 
+        # Each ticker's own last year: a history that ended long ago keeps its figures instead of dropping out of a shared calendar window.
+        trailing_year = pd.DataFrame({s: returns_df[s].dropna().tail(LOOKBACK_DAYS) for s in returns_df.columns})
         bench_rets: Optional[pd.Series] = (
-            returns_df[BENCHMARK_SYMBOL]
+            trailing_year[BENCHMARK_SYMBOL]
             if BENCHMARK_SYMBOL in returns_df.columns
             else None
         )
@@ -500,7 +510,7 @@ class XRayRiskComputer:
                 if sym not in returns_df.columns:
                     logger.warning("No returns data for %s — skipping.", sym)
                     continue
-                asset_rets = returns_df[sym]
+                asset_rets = trailing_year[sym]
                 beta = self._compute_beta(asset_rets, bench_rets) if bench_rets is not None else None
                 vol = self._compute_vol(asset_rets)
                 conn.execute(
@@ -531,7 +541,7 @@ class XRayRiskComputer:
 
             available = [s for s in portfolio_symbols if s in returns_df.columns]
             if len(available) >= 2:
-                corr_raw = returns_df[available].corr(min_periods=MIN_CORRELATION_OVERLAP_DAYS).to_numpy(copy=True)
+                corr_raw = trailing_year[available].corr(min_periods=MIN_CORRELATION_OVERLAP_DAYS).to_numpy(copy=True)
                 np.fill_diagonal(corr_raw, 1.0)
                 # Stored unprojected with null for pairs lacking overlap, so readers can tell an
                 # unmeasured pair from a measured 0; risk maths projects to PSD on read (_psd_fix_corr).
@@ -622,13 +632,14 @@ def run_xray_precompute() -> bool:
 
 
 def get_scope_returns_matrix(
-    tickers: List[str], include_benchmark: bool = True, series_transform=None
+    tickers: List[str], include_benchmark: bool = True, series_transform=None, lookback: Optional[int] = LOOKBACK_DAYS
 ) -> Tuple[Optional[pd.DataFrame], List[str]]:
     """Per-ticker daily-return DataFrame (dates x tickers) read from xray_returns_cache and
     date-aligned on the days every ticker has a return, before any weighting/blending — the shared read path behind
     get_scope_return_series() (portfolio-level blend) and backtesting/portfolio_optimizer_engine.py (needs
-    the raw per-ticker matrix). None if fewer than 2 tickers resolve or fewer than 30 overlapping
-    cached days. `series_transform(ticker, returns)` may rewrite each ticker's own series before
+    the raw per-ticker matrix). None if no ticker resolves or fewer than MIN_RETURN_DAYS
+    overlapping cached days. `lookback` keeps each ticker's last N returns; None reads all stored history, and then a
+    short shared window is returned as it is, with a warning naming the ticker with the shortest history. `series_transform(ticker, returns)` may rewrite each ticker's own series before
     alignment (None drops the ticker); the benchmark series is never transformed."""
     data_warnings: List[str] = []
     tickers = list({t for t in tickers if t})
@@ -665,48 +676,63 @@ def get_scope_returns_matrix(
         if sym in returns_cache:
             dates, rets = returns_cache[sym]
             series = pd.Series(rets, index=pd.to_datetime(dates))
+            if lookback is not None:
+                series = series.tail(lookback)
             if series_transform is not None:
                 series = series_transform(sym, series)
             if series is not None:
                 series_map[sym] = series
     if include_benchmark and BENCHMARK_SYMBOL in returns_cache:
         bench_dates, bench_rets_raw = returns_cache[BENCHMARK_SYMBOL]
-        series_map[BENCHMARK_SYMBOL] = pd.Series(bench_rets_raw, index=pd.to_datetime(bench_dates))
+        bench_series = pd.Series(bench_rets_raw, index=pd.to_datetime(bench_dates))
+        series_map[BENCHMARK_SYMBOL] = bench_series if lookback is None else bench_series.tail(lookback)
 
-    min_series = 2 if include_benchmark else 1
-    if len(series_map) < min_series:
+    if not any(t in series_map for t in tickers):
         return None, data_warnings
 
     combined_df = pd.DataFrame(series_map).dropna(how="any")
-    if len(combined_df) < 30:
+    if lookback is None:
+        if len(combined_df) < MIN_ANNUALISED_RETURNS:
+            data_warnings.append(_short_window_warning(len(combined_df), series_map))
+    elif len(combined_df) < MIN_RETURN_DAYS:
         return None, data_warnings
 
     return combined_df, data_warnings
 
 
+def _short_window_warning(shared_days: int, series_map: Dict[str, pd.Series]) -> str:
+    ticker, series = min(series_map.items(), key=lambda kv: (len(kv[1]), kv[0] == BENCHMARK_SYMBOL, kv[0]))
+    return (
+        f"All holdings share only {shared_days} days of returns; {ticker} has the shortest history ({len(series)} days, from "
+        f"{series.index[0]:%Y-%m-%d}). Annualised return, Sharpe, Sortino and return / worst fall need {MIN_ANNUALISED_RETURNS} days and are not shown."
+    )
+
+
 def get_scope_return_series(
-    holdings: List[Dict], total_value: float
+    holdings: List[Dict], total_value: float, lookback: Optional[int] = LOOKBACK_DAYS
 ) -> Tuple[Optional[pd.Series], Optional[pd.Series], List[str]]:
     """Weighted daily-return series (portfolio, benchmark) for an already-resolved scope,
     derived from xray_returns_cache. Single source of truth for assemble_xray_report() and
-    risk/performance_analytics_engine.py — None/None if fewer than 30 overlapping cached days."""
+    risk/performance_analytics_engine.py — None/None if fewer than MIN_RETURN_DAYS overlapping cached days, except
+    with lookback=None (all stored history), where the caller judges the length. A Treasury Bill is a zero return at
+    its own weight; a holding without cached returns is left out and the others are scaled up."""
     portfolio_symbols = [h["symbol"] for h in holdings if h.get("weight", 0) > 0]
     if not portfolio_symbols:
         return None, None, []
 
-    combined_df, data_warnings = get_scope_returns_matrix(portfolio_symbols, include_benchmark=True)
+    combined_df, data_warnings = get_scope_returns_matrix(portfolio_symbols, include_benchmark=True, lookback=lookback)
     if combined_df is None:
         return None, None, data_warnings
 
     weights = pd.Series({
         h["symbol"]: h["weight"] for h in holdings if h["symbol"] in combined_df.columns
     })
-    port_cols = [c for c in weights.index if c != BENCHMARK_SYMBOL]
-    if not port_cols or weights[port_cols].sum() <= 0:
+    if weights.empty or weights.sum() <= 0:
         return None, None, data_warnings
 
-    weights = weights[port_cols] / weights[port_cols].sum()
-    port_rets_series = (combined_df[port_cols] * weights[port_cols]).sum(axis=1)
+    tbill_weight = sum(h["weight"] for h in holdings if parse_tbill_buy_txn_id(h["symbol"]) is not None)
+    weights = weights / (weights.sum() + tbill_weight)
+    port_rets_series = (combined_df[weights.index] * weights).sum(axis=1)
     bench_rets_series = combined_df[BENCHMARK_SYMBOL]
     return port_rets_series, bench_rets_series, data_warnings
 
@@ -957,12 +983,28 @@ def annualized_return(returns: pd.Series) -> float:
     return float((1 + returns).prod() ** (252 / len(returns)) - 1)
 
 
+def excess_returns(returns: pd.Series, rf: float) -> pd.Series:
+    """Daily returns above the daily share of the yearly risk-free rate: the one series behind Sharpe, Sortino and Omega."""
+    return returns - rf / TRADING_DAYS
+
+
+def sharpe_with_range(returns: pd.Series, rf: float) -> Tuple[Optional[float], Optional[List[float]]]:
+    """Annualised Sharpe ratio (arithmetic mean over standard deviation of the excess returns) and its 95% range from Lo's (2002) standard error."""
+    excess = excess_returns(returns, rf)
+    deviation = float(excess.std())
+    if not deviation > 1e-12:
+        return None, None
+    sharpe = float(excess.mean()) / deviation * np.sqrt(TRADING_DAYS)
+    margin = 1.96 * np.sqrt(TRADING_DAYS / len(excess) * (1 + sharpe ** 2 / (2 * TRADING_DAYS)))
+    return round(sharpe, 3), [round(sharpe - margin, 2), round(sharpe + margin, 2)]
+
+
 def native_max_drawdown(returns: pd.Series) -> Tuple[float, pd.Series]:
     """Peak-to-trough max drawdown and the full dated drawdown series, derived from a daily
-    return series — the only max-drawdown source available for built-in-account-only scopes
+    return series and measured from the value before its first return — the only max-drawdown source available for built-in-account-only scopes
     (Ghostfolio's performance-chart endpoint has no equivalent for those)."""
     cumulative = (1 + returns).cumprod()
-    running_max = cumulative.cummax()
+    running_max = cumulative.cummax().clip(lower=1.0)
     drawdown_series = cumulative / running_max - 1
     return float(drawdown_series.min()), drawdown_series
 
@@ -1126,7 +1168,6 @@ def _generate_xray_recommendations(
     rm_t = targets.get("risk_metric_targets", {})
     beta = risk_metrics.get("portfolio_beta")
     vol = risk_metrics.get("annualized_vol")
-    sharpe = risk_metrics.get("sharpe_ratio")
     drawdown = risk_metrics.get("max_drawdown")
     avg_corr = risk_metrics.get("avg_pairwise_correlation")
 
@@ -1136,10 +1177,6 @@ def _generate_xray_recommendations(
             result["risk_metrics"].append(item)
     if vol is not None:
         item = _rec_item("Annualised Volatility", vol * 100, None, rm_t.get("annualized_vol_max_pct"))
-        if item:
-            result["risk_metrics"].append(item)
-    if sharpe is not None:
-        item = _rec_item("Sharpe Ratio", sharpe, rm_t.get("sharpe_ratio_min"), None, "")
         if item:
             result["risk_metrics"].append(item)
     if drawdown is not None:
@@ -1539,7 +1576,7 @@ def assemble_xray_report(account_id: str) -> Dict:
     for h in holdings_sorted:
         sym = h["symbol"]
         rc = risk_cache.get(sym, {})
-        h["beta"] = rc.get("beta")
+        h["beta"] = 0.0 if parse_tbill_buy_txn_id(sym) is not None else rc.get("beta")
         h["vol"] = rc.get("vol")
         dc = div_cache.get(sym) if h.get("from_ghostfolio") else None
         if dc:
@@ -1552,9 +1589,12 @@ def assemble_xray_report(account_id: str) -> Dict:
 
     # Weighted portfolio/benchmark return series, derived for THIS scope from per-ticker
     # cached series (xray_returns_cache) — works for any account scope.
-    port_rets_series, bench_rets_series, series_warnings = get_scope_return_series(
-        holdings_sorted, total_value
+    port_rets_series, _, series_warnings = get_scope_return_series(
+        holdings_sorted, total_value, lookback=None
     )
+    # Each holding's own last year, not the tail of the all-history window: a history that ended long ago would pull older days into it.
+    year_rets, year_bench, _ = get_scope_return_series(holdings_sorted, total_value)
+    return_days: Optional[int] = len(port_rets_series) if port_rets_series is not None else None
 
     # --- Data warnings (initialised early so risk blocks can append to it) ------
     data_warnings: List[str] = list(series_warnings)
@@ -1566,7 +1606,8 @@ def assemble_xray_report(account_id: str) -> Dict:
     max_pairwise_corr: Optional[float] = None
 
     beta_pairs = [(h["weight"], h["beta"]) for h in holdings_sorted if h.get("beta") is not None]
-    if beta_pairs:
+    beta_measured = any(h["symbol"] in risk_cache and h["beta"] is not None for h in holdings_sorted)
+    if beta_measured or len(beta_pairs) == len(holdings_sorted):
         covered_weight = sum(w for w, _ in beta_pairs)
         portfolio_beta = round(sum(w * b for w, b in beta_pairs) / covered_weight, 3)
 
@@ -1672,16 +1713,19 @@ def assemble_xray_report(account_id: str) -> Dict:
     historical_var_95_1d: Optional[float] = None
     cvar_95_1d: Optional[float] = None
     tracking_error: Optional[float] = None
+    annual_return: Optional[float] = None
     sharpe_ratio: Optional[float] = None
+    sharpe_range: Optional[List[float]] = None
     calmar_ratio: Optional[float] = None
+    history_max_drawdown: Optional[float] = None
     skewness: Optional[float] = None
     excess_kurtosis: Optional[float] = None
     max_drawdown: Optional[float] = None
 
-    if port_rets_series is not None and len(port_rets_series) >= 30:
-        try:
-            import scipy.stats as _stats
-            pr = np.array(port_rets_series)
+    try:
+        import scipy.stats as _stats
+        if year_rets is not None:
+            pr = np.array(year_rets)
 
             var_threshold = float(np.percentile(pr, 5))
             historical_var_95_1d = round(abs(var_threshold) * total_value, 2)
@@ -1692,30 +1736,26 @@ def assemble_xray_report(account_id: str) -> Dict:
             skewness = round(float(_stats.skew(pr)), 3)
             excess_kurtosis = round(float(_stats.kurtosis(pr)), 3)  # Fisher = excess
 
-            ann_return = annualized_return(port_rets_series)
-            max_drawdown = round(native_max_drawdown(port_rets_series)[0], 4)
+            max_drawdown = round(native_max_drawdown(year_rets)[0], 4)
 
-            if bench_rets_series is not None and len(bench_rets_series) == len(port_rets_series):
-                br = np.array(bench_rets_series)
-                active_rets = pr - br
-                tracking_error = round(float(active_rets.std() * np.sqrt(252)), 4)
+            active_rets = pr - np.array(year_bench)
+            tracking_error = round(float(active_rets.std() * np.sqrt(252)), 4)
+        elif risk_cache:
+            data_warnings.append(
+                "Historical VaR, CVaR, max drawdown, tracking error and skewness need at least "
+                f"{MIN_RETURN_DAYS} overlapping cached trading days across this scope's holdings — not yet available. "
+                "Wait for the next nightly risk cache run, or trigger it from Settings → Scheduler."
+            )
 
-            # Sharpe ratio — risk-free rate from config, default 4.5%
-            rf_rate: float = float(config.get("RISK_FREE_RATE", 0.045))
-            if portfolio_vol and portfolio_vol > 0:
-                sharpe_ratio = round((ann_return - rf_rate) / portfolio_vol, 3)
+        if port_rets_series is not None and len(port_rets_series) >= MIN_ANNUALISED_RETURNS:
+            annual_return = round(annualized_return(port_rets_series), 4)
+            history_max_drawdown = round(native_max_drawdown(port_rets_series)[0], 4)
+            sharpe_ratio, sharpe_range = sharpe_with_range(port_rets_series, float(config.get("RISK_FREE_RATE", 0.045)))
+            if history_max_drawdown < 0:
+                calmar_ratio = round(annual_return / abs(history_max_drawdown), 3)
 
-            if max_drawdown < 0:
-                calmar_ratio = round(ann_return / abs(max_drawdown), 3)
-
-        except Exception as e:
-            logger.warning("Portfolio return stats computation failed: %s", e)
-    elif risk_cache:
-        data_warnings.append(
-            "Historical VaR, CVaR, Sharpe/Calmar ratio, tracking error and skewness need at least "
-            "30 overlapping cached trading days across this scope's holdings — not yet available. "
-            "Wait for the next nightly risk cache run, or trigger it from Settings → Scheduler."
-        )
+    except Exception as e:
+        logger.warning("Portfolio return stats computation failed: %s", e)
 
     if not risk_cache:
         data_warnings.append(
@@ -1781,7 +1821,6 @@ def assemble_xray_report(account_id: str) -> Dict:
             "portfolio_beta": portfolio_beta,
             "annualized_vol": portfolio_vol,
             "max_drawdown": max_drawdown,
-            "sharpe_ratio": sharpe_ratio,
             "avg_pairwise_correlation": avg_pairwise_corr,
             "max_pairwise_correlation": max_pairwise_corr,
         },
@@ -1823,8 +1862,12 @@ def assemble_xray_report(account_id: str) -> Dict:
             "avg_pairwise_correlation": avg_pairwise_corr,
             "max_pairwise_correlation": max_pairwise_corr,
             "tracking_error": tracking_error,
+            "annualized_return": annual_return,
             "sharpe_ratio": sharpe_ratio,
+            "sharpe_range": sharpe_range,
             "calmar_ratio": calmar_ratio,
+            "history_max_drawdown": history_max_drawdown,
+            "return_days": return_days,
             "skewness": skewness,
             "excess_kurtosis": excess_kurtosis,
             "benchmark": BENCHMARK_SYMBOL,

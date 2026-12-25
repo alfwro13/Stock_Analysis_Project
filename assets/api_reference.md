@@ -3955,6 +3955,8 @@ Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scop
 }
 ```
 
+A UK Treasury Bill holding has beta 0. Any other holding with no cached beta is given 1.0 and counted in `data_warnings`.
+
 Returns HTTP 400 if `scenario_id` is unknown or `custom_drop` is missing for a custom scenario.
 
 ---
@@ -3975,7 +3977,11 @@ Returns the full X-ray report JSON for the given account scope.
 | `account_id=<ghostfolio-uuid>` | One active Ghostfolio account only |
 | `account_id=acct:{id}` | One built-in Trading account only (no Ghostfolio) |
 
-Historical VaR, CVaR, Sharpe/Calmar ratio, tracking error and skewness are derived at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings — this works for any scope (Ghostfolio, built-in, or combined). They are `null` with an entry in `data_warnings` only when fewer than 30 overlapping cached trading days exist across the in-scope tickers (e.g. newly-added holdings, before the next nightly risk cache run). Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry). `fx_exposure` (`[{currency, weight}]`) is the weight by the currency each position is recorded in; `currency_look_through` (`[{currency, weight}]`, descending, adding up to 1) is the Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' countries, a fund whose stored full name says it is hedged counts fully in its hedge currency, shares and Treasury Bills keep their recorded currency, and `UNKNOWN` is capital whose currency could not be resolved. The `tooltips` object carries a `currency_look_through` text.
+`risk_metrics` carries two windows. `portfolio_beta`, `annualized_vol`, `max_drawdown`, `var_95_1d`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
+
+The figures derived from returns are computed at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings, so they work for any scope (Ghostfolio, built-in, or combined). A UK Treasury Bill is a zero return at its own weight and has beta 0. The one-year figures take each holding's last 252 returns and need 30 days shared among those, else the historical VaR, CVaR, drawdown, tracking error and skewness fields are `null` with a `data_warnings` entry (so they can be `null` while `return_days` is 30 or more); below 252 shared days of all history the annual return, Sharpe, its range, `calmar_ratio` and `history_max_drawdown` are `null` with a warning naming the ticker with the shortest history.
+
+Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry). `fx_exposure` (`[{currency, weight}]`) is the weight by the currency each position is recorded in; `currency_look_through` (`[{currency, weight}]`, descending, adding up to 1) is the Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' countries, a fund whose stored full name says it is hedged counts fully in its hedge currency, shares and Treasury Bills keep their recorded currency, and `UNKNOWN` is capital whose currency could not be resolved. The `tooltips` object carries a `currency_look_through` text.
 
 Any other `account_id` (a typo, a different case such as `ALL`, a malformed or non-existent or soft-deleted `acct:` id, a Ghostfolio id that is not active) returns `404` with `{"error": "Unknown account scope. ..."}`; it is never treated as `all`. The text is fixed and does not echo the id. The same check runs in `risk.xray_engine.resolve_scope_holdings()`, so every consumer of the scope convention (Portfolio Tearsheet, Portfolio Optimizer, Stress Test, Strategy Backtester, Heat Index) refuses an unknown id with that message too.
 
@@ -4440,6 +4446,8 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
 |---|---|---|---|
 | `account_id` | string | `"all"` | `"all"` = every configured source combined; a Ghostfolio account UUID; or `"acct:{id}"` for one built-in Trading account |
 
+The report covers all the stored history the in-scope holdings share; `return_days` is that day count. `annualized_return`, `sortino_ratio` and `calmar_ratio` (shown as Return / Worst Fall) are `null` below 252 days.
+
 **Response (sufficient cached history — ≥30 overlapping trading days):**
 
 ```json
@@ -4447,6 +4455,7 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
   "status": "success",
   "account_id": "all",
   "annualized_return": 0.084,
+  "return_days": 498,
   "metrics": {
     "risk_adjusted_ratios": {
       "sortino_ratio": 1.12, "calmar_ratio": 0.61, "omega_ratio": 1.08, "profit_factor": 1.15
@@ -4472,13 +4481,14 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
 }
 ```
 
-**Response (fewer than 30 overlapping cached days):**
+**Response (fewer than 30 overlapping cached days; `return_days` is `null` when no shared series exists, otherwise the number of days):**
 
 ```json
 {
   "status": "success",
   "account_id": "acct:5",
   "annualized_return": null,
+  "return_days": null,
   "metrics": null,
   "charts": null,
   "data_warnings": ["Not enough cached return history for this scope yet — need at least 30 overlapping cached trading days across the in-scope holdings."]
@@ -6362,11 +6372,11 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
   "dates": ["2026-01-02", "..."],
   "period": {"start": "2026-01-02", "end": "2026-10-07", "sessions": 190},
   "shared_window": {"start": "2024-10-08", "end": "2026-10-07", "sessions": 500},
-  "warnings": [], "issues": [], "issues_total": 0, "incomplete": false,
+  "warnings": ["The tested period is only 190 sessions, less than a year. CAGR, Sharpe, Sortino and Return / Worst Fall scale that short record up to a full year, so they can be far too high or too low."], "issues": [], "issues_total": 0, "incomplete": false,
   "strategies": [
     {"id": "rebalanced_ew", "label": "Rebalanced Equal Weight", "available": true,
      "summary": {"final_value": 10412.3, "total_return": 0.0412, "gross_total_return": 0.0436,
-                 "annualized_return": 0.0531, "volatility": 0.121, "sharpe_ratio": 0.07,
+                 "annualized_return": 0.0531, "volatility": 0.121, "sharpe_ratio": 0.12,
                  "costs_total": 24.1, "trade_count": 14, "turnover_per_year": 0.31, "average_exposure": 1.0,
                  "metrics": {"risk_adjusted_ratios": {}, "drawdown_analytics": {"max_drawdown": -0.081}}},
      "equity": [], "drawdown": [], "cash_fraction": [],
@@ -6380,7 +6390,7 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
 }
 ```
 
-Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count). Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
+Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count). Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
 
 ### `GET /api/strategy-backtester/runs/{run_id}/allocations`
 
