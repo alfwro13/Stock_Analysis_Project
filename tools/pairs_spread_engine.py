@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -19,6 +20,13 @@ logger = logging.getLogger(__name__)
 
 LOOKBACK_DAYS = 252
 MIN_OVERLAP_DAYS = 60
+FULL_YEAR_MIN_DAYS = 240
+DEFAULT_ZSCORE_THRESHOLD = 2.0
+
+NO_SIGNAL_TEXT = (
+    "The app does not test whether such gaps close, and many never do. "
+    "It is not a sign that either share is cheap or expensive."
+)
 
 SCOPE_PORTFOLIO_WATCHLIST = "portfolio_watchlist"
 SCOPE_UNIVERSE = "universe"
@@ -45,6 +53,39 @@ def _aligned_closes(
     return aligned
 
 
+def _period_text(days: int) -> str:
+    return "over the past year" if days >= FULL_YEAR_MIN_DAYS else f"over the past {days} trading days"
+
+
+def direction_text(aligned: pd.DataFrame, ticker_a: str, ticker_b: str) -> str:
+    """Which share did better from the first to the last shared day. Taken from the price changes, not from the z-score:
+    its sign compares today's gap with the window's average gap and can point the other way."""
+    change_a = float(aligned["a"].iloc[-1] / aligned["a"].iloc[0]) - 1.0
+    change_b = float(aligned["b"].iloc[-1] / aligned["b"].iloc[0]) - 1.0
+    period = _period_text(len(aligned))
+    if change_a == change_b:
+        return f"{ticker_a} and {ticker_b} have changed by the same amount {period}"
+    (better, high), (worse, low) = sorted(((ticker_a, change_a), (ticker_b, change_b)), key=lambda c: c[1], reverse=True)
+    if low >= 0:
+        return f"{better} has risen more than {worse} {period}"
+    if high <= 0:
+        return f"{better} has fallen less than {worse} {period}"
+    return f"{better} has risen and {worse} has fallen {period}"
+
+
+def gap_note(zscore: float, zscore_threshold: float, days: int) -> str:
+    """The text shown with a pair on the chart and in the alert: how far the gap is from its average over the `days` shared days, and what that does not mean."""
+    size = abs(zscore)
+    if size >= zscore_threshold:
+        return f"Today's gap is far from its average {_period_text(days)}. {NO_SIGNAL_TEXT}"
+    # Rounded down, so a value just under the threshold never reads as equal to it.
+    shown = math.floor(size * 100) / 100
+    return (
+        f"Today's gap is {shown:.2f} standard deviations from its average {_period_text(days)}, "
+        f"below the {zscore_threshold:.2f} that counts as far. {NO_SIGNAL_TEXT}"
+    )
+
+
 def compute_spread_zscore(
     ticker_a: str, ticker_b: str,
     close_a: Optional[pd.Series] = None, close_b: Optional[pd.Series] = None,
@@ -61,20 +102,17 @@ def compute_spread_zscore(
         return None
     last = float(log_spread.iloc[-1])
     z = (last - mean) / std
-    rich_ticker, cheap_ticker = (ticker_a, ticker_b) if z > 0 else (ticker_b, ticker_a)
-    direction = f"{rich_ticker} rich vs {cheap_ticker}"
     return {
         "zscore": round(z, 3),
         "spread_mean": round(mean, 6),
         "spread_std": round(std, 6),
         "last_spread": round(last, 6),
-        "direction": direction,
-        "cheap_ticker": cheap_ticker,
-        "rich_ticker": rich_ticker,
+        "direction": direction_text(aligned, ticker_a, ticker_b),
+        "window_days": len(aligned),
     }
 
 
-def build_chart_series(ticker_a: str, ticker_b: str) -> Optional[dict]:
+def build_chart_series(ticker_a: str, ticker_b: str, zscore_threshold: float = DEFAULT_ZSCORE_THRESHOLD) -> Optional[dict]:
     """Aligned price history for both tickers, each indexed to 100 at the start of the window
     so the two lines are visually comparable regardless of absolute price or currency scale —
     the intuitive complement to the (fairly abstract) log-spread z-score the alert fires on."""
@@ -105,6 +143,8 @@ def build_chart_series(ticker_a: str, ticker_b: str) -> Optional[dict]:
         "normalized_b": [round(float(v), 3) for v in normalized_b.tolist()],
         "correlation": round(correlation, 4) if correlation is not None else None,
         "zscore": zscore,
+        "direction": direction_text(aligned, a, b),
+        "gap_note": gap_note(zscore, zscore_threshold, len(aligned)) if zscore is not None else NO_SIGNAL_TEXT,
     }
 
 
@@ -116,7 +156,7 @@ class PairsSpreadEngine:
     def __init__(self, config: dict) -> None:
         cfg = config.get("SCHEDULING", {}).get("PAIRS_SPREAD_MONITOR", {})
         self.correlation_threshold: float = float(cfg.get("CORRELATION_THRESHOLD", 0.7))
-        self.zscore_threshold: float = float(cfg.get("ZSCORE_THRESHOLD", 2.0))
+        self.zscore_threshold: float = float(cfg.get("ZSCORE_THRESHOLD", DEFAULT_ZSCORE_THRESHOLD))
         self.ignored_tickers: set = ignored_tickers_set(config)
 
     def _get_universe(self, scope: str) -> list[str]:
@@ -221,13 +261,13 @@ class PairsSpreadEngine:
                     """
                     INSERT INTO pairs_spread_results
                         (pair_key, scope, ticker_a, ticker_b, currency, correlation, zscore,
-                         spread_mean, spread_std, last_spread, direction, cheap_ticker, rich_ticker, scan_ts)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                         spread_mean, spread_std, last_spread, direction, scan_ts)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         row["pair_key"], row["scope"], row["ticker_a"], row["ticker_b"], row["currency"],
                         row["correlation"], row["zscore"], row["spread_mean"], row["spread_std"],
-                        row["last_spread"], row["direction"], row["cheap_ticker"], row["rich_ticker"], row["scan_ts"],
+                        row["last_spread"], row["direction"], row["scan_ts"],
                     ),
                 )
             conn.commit()

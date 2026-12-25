@@ -1268,8 +1268,6 @@ def init_db() -> None:
                 spread_std    REAL,
                 last_spread   REAL,
                 direction     TEXT,
-                cheap_ticker  TEXT,
-                rich_ticker   TEXT,
                 scan_ts       TEXT NOT NULL
             )
         ''')
@@ -3744,15 +3742,16 @@ def migrate_db(conn, cursor) -> None:
         if 'scope' not in existing_pairs_spread_columns:
             logger.info("[MIGRATION] Adding column: scope to pairs_spread_results...")
             cursor.execute("ALTER TABLE pairs_spread_results ADD COLUMN scope TEXT NOT NULL DEFAULT 'portfolio_watchlist'")
-        for col, ddl in (
-            ('cheap_ticker', "ALTER TABLE pairs_spread_results ADD COLUMN cheap_ticker TEXT"),
-            ('rich_ticker', "ALTER TABLE pairs_spread_results ADD COLUMN rich_ticker TEXT"),
-        ):
-            if col not in existing_pairs_spread_columns:
-                logger.info("[MIGRATION] Adding column: %s to pairs_spread_results...", col)
-                cursor.execute(ddl)
+        # A z-score is no valuation, and Universe rows stay until someone starts that scan again, so the stored text is cleared here.
+        cleared = cursor.execute("UPDATE pairs_spread_results SET direction = NULL WHERE direction LIKE '% rich vs %'").rowcount
+        if cleared:
+            logger.info("[MIGRATION] Cleared the direction text of %d Pairs Spread Monitor row(s).", cleared)
+        for col in ('cheap_ticker', 'rich_ticker'):
+            if col in existing_pairs_spread_columns:
+                logger.info("[MIGRATION] Dropping column: %s from pairs_spread_results...", col)
+                cursor.execute(f"ALTER TABLE pairs_spread_results DROP COLUMN {col}")
     except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add scope to pairs_spread_results: %s", e)
+        logger.error("[MIGRATION ERROR] Failed to migrate pairs_spread_results: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(earnings_volatility)")

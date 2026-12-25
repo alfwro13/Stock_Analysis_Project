@@ -73,12 +73,9 @@ scans a ticker within ~14 days of its next earnings date, so its own "last 5 sca
 table to support this rolling window) can span several calendar weeks for a
 ticker that isn't near-term — expected, not a gap.
 
-**Statistical pillar's sibling column.** `pairs_spread_results` has `cheap_ticker`/
-`rich_ticker` columns (alongside the human-readable `direction` string
-like `"AAA rich vs BBB"`) so a pair's cheap side can be read as a value without
-string-parsing — kept for extensibility, not currently wired into this pillar's vote
-(the Statistical pillar is earnings drift only; Pairs Spread Monitor evaluates a relationship
-between two tickers, not one ticker in isolation, and isn't folded in here).
+**Pairs Spread Monitor has no vote.** The Statistical pillar is earnings drift only. An unusual gap
+between two correlated shares is not evidence that either is cheap or expensive, and the app does
+not test whether such gaps close (`assets/pairs_spread_monitor.md`).
 
 **Surfaced as:** a `📈`/`📉` "Pillar Confluence" badge on Portfolio/Watchlist (in the same
 "Setups & Tags" cell as Trap Monitor/Bubble Radar/Pattern Detection tags), a "Pillar

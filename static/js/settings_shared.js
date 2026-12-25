@@ -723,6 +723,7 @@ async function saveSettings(silent = false) {
                     .split(/[,\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
             },
             "PAIRS_SPREAD_MONITOR_ALERTS": {
+                "ENABLED": document.getElementById('PAIRS_SPREAD_ALERTS_ENABLED').checked,
                 "COOLDOWN_MINUTES": parseFloat(document.getElementById('PAIRS_SPREAD_COOLDOWN').value),
                 "RETRIGGER_PERCENT": parseFloat(document.getElementById('PAIRS_SPREAD_RETRIGGER').value),
                 "REARM_PERCENT": parseFloat(document.getElementById('PAIRS_SPREAD_REARM').value)

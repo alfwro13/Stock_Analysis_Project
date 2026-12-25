@@ -750,6 +750,17 @@ def test_post_settings_with_risk_orchestrator_alerts(client, step_up_headers):
 
 
 @pytest.mark.api
+def test_post_settings_with_pairs_spread_alerts_switch(client, step_up_headers):
+    """The Pairs Spread Monitor alert switch must persist and round-trip through POST /api/settings."""
+    import config as _config
+    for enabled in (True, False):
+        payload = {"NOTIFICATIONS": {"PAIRS_SPREAD_MONITOR_ALERTS": {"ENABLED": enabled}}}
+        resp = client.post("/api/settings", json=payload, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["NOTIFICATIONS"]["PAIRS_SPREAD_MONITOR_ALERTS"]["ENABLED"] is enabled
+
+
+@pytest.mark.api
 def test_post_settings_with_meta_scoring(client, step_up_headers):
     """POST /api/settings with META_SCORING (Regime-Weighted Conviction Score's regime-switched
     weight vectors and crash-veto threshold) must persist and round-trip via load_config."""
