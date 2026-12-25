@@ -55,6 +55,8 @@ FRED_WEEKLY_CLAIMS_LAG_DAYS = 5
 MACRO_INDICATORS_RESTATE_DAYS = 45
 UK_GDP_RELEASE_LAG_DAYS = 45
 GDP_HISTORY_DAYS = 600
+# Index levels are not stored, so the past YoY values and the labels built on them are corrected by the first fetch, not by migrate_db().
+CPI_SAME_MONTH_MIGRATION = "us_cpi_same_month_yoy"
 
 _GDP_YOY_COLUMNS = {"US": "us_nominal_gdp_yoy", "UK": "uk_nominal_gdp_yoy"}
 _YIELD_CLOSE_KEYS = {"US": "tnx_close", "UK": "uk_gilt_close"}
@@ -343,8 +345,9 @@ def update_macro_indicators() -> None:
             # resulting month-end labels (matching fetch_ons_taxonomy_data's own MonthEnd+30d convention).
             true_dated = df_cpi_raw.copy()
             true_dated.index = true_dated.index - pd.DateOffset(days=30)
-            monthly_cpi = true_dated['CPIAUCSL'].resample('ME').last().dropna()
-            cpi_yoy = (monthly_cpi.pct_change(periods=12) * 100).dropna()
+            # A month FRED has no figure for stays as an empty row: dropping it would compare the 12 months after it over 13 months.
+            monthly_cpi = true_dated['CPIAUCSL'].resample('ME').last()
+            cpi_yoy = (monthly_cpi.pct_change(periods=12, fill_method=None) * 100).dropna()
             cpi_yoy.index = cpi_yoy.index + pd.DateOffset(days=30)
             cpi_yoy_window = cpi_yoy[cpi_yoy.index >= pd.Timestamp(start_dt.date())]
             if not cpi_yoy_window.empty:
@@ -451,16 +454,19 @@ def update_macro_indicators() -> None:
         # CPI YoY never exceeds 20% in modern history; values > 20 are legacy raw-index artefacts, nullify them.
         cursor.execute("UPDATE macro_indicators SET us_cpi_inflation=NULL WHERE us_cpi_inflation > 20")
 
-        # Patch all rows in the current window with correctly computed YoY% values.
-        if 'CPIAUCSL' in merged_df.columns:
-            cpi_patch = [
-                (float(row['CPIAUCSL']) if pd.notna(row['CPIAUCSL']) else None, dt.strftime("%Y-%m-%d"))
-                for dt, row in merged_df.iterrows()
-            ]
+        # Every stored date from the first known figure on, not only this fetch's dates: the one-time relabel reads them all.
+        known_cpi = merged_df['CPIAUCSL'].dropna() if 'CPIAUCSL' in merged_df.columns else pd.Series(dtype=float)
+        if not known_cpi.empty:
+            stored = cursor.execute("SELECT date FROM macro_indicators WHERE date >= ?", (known_cpi.index[0].strftime("%Y-%m-%d"),)).fetchall()
             cursor.executemany(
                 "UPDATE macro_indicators SET us_cpi_inflation=? WHERE date=?",
-                [(v, d) for v, d in cpi_patch if v is not None],
+                [(float(known_cpi.asof(pd.Timestamp(row[0]))), row[0]) for row in stored],
             )
+            if cursor.execute("SELECT 1 FROM data_migrations WHERE name = ?", (CPI_SAME_MONTH_MIGRATION,)).fetchone() is None:
+                from macro.regime_engine import recompute_macro_regime_labels
+                relabelled = recompute_macro_regime_labels(cursor)
+                cursor.execute("INSERT INTO data_migrations (name) VALUES (?)", (CPI_SAME_MONTH_MIGRATION,))
+                logger.info("Recomputed %d Macro Regime label(s) from the corrected US CPI history.", relabelled)
 
         # LPMVWNM (superseded 2026-07) was a monthly growth-rate series miswritten into this billions-scale
         # column; any legacy value in that range is unmistakably wrong (real M4 is always > 1000bn), nullify it.
