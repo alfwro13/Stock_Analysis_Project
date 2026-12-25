@@ -953,37 +953,31 @@ class TestWorkflowManifest:
         assert _resolve_manifest(job_id) is not None
 
 
-class TestIntradayOrchestratorTrigger:
-    """hour/minute cron fields combine independently, so truncating END_TIME's minute when building
-    the trigger can stop the last */interval_mins tick short of the configured end (fixed 2026-07-08,
-    alongside the related timezone bug in IntradayOrchestrator._run's bounds check)."""
+class TestWindowSchedules:
+    def _times(self, scheduling, job_id):
+        with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": scheduling}):
+            reload_scheduler()
+            job = _sched_module.scheduler.get_job(job_id)
+        reload_scheduler()
+        return job and job.trigger.times
 
-    def _cfg(self, end_time):
-        return {
-            "SCHEDULING": {
-                "CRASH_ALERTS": {
-                    "ENABLED": True, "FREQUENCY": "mon-fri",
-                    "START_TIME": "08:16", "END_TIME": end_time, "INTERVAL_MINUTES": 10,
-                },
-                "MOONSHOT_ALERTS": {"ENABLED": False},
-            },
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_the_intraday_scan_runs_whatever_the_alert_switches_say(self, enabled):
+        """It also checks Position Targets and ATR stops."""
+        scheduling = {
+            "CRASH_ALERTS": {"ENABLED": enabled}, "MOONSHOT_ALERTS": {"ENABLED": enabled},
+            "INTRADAY_SCAN": {"START_TIME": "08:16", "END_TIME": "21:45", "INTERVAL_MINUTES": 10},
         }
+        assert self._times(scheduling, "intraday_orchestrator_job") == "every 10 min, 08:22–21:42"
 
-    def _hour_field(self):
-        job = _sched_module.scheduler.get_job("intraday_orchestrator_job")
-        return next(str(f) for f in job.trigger.fields if f.name == "hour")
-
-    def test_end_time_on_the_hour_is_not_bumped(self):
-        with patch("scheduling.scheduler_engine.load_config", return_value=self._cfg("21:00")):
-            reload_scheduler()
-            assert self._hour_field() == "8-21"
-        reload_scheduler()
-
-    def test_end_time_with_minutes_bumps_hour_up_by_one(self):
-        with patch("scheduling.scheduler_engine.load_config", return_value=self._cfg("21:45")):
-            reload_scheduler()
-            assert self._hour_field() == "8-22"
-        reload_scheduler()
+    @pytest.mark.parametrize("key, job_id, minutes, expected", [
+        ("INTRADAY_SCAN", "intraday_orchestrator_job", 60, "every 60 min, 09:02–20:02"),
+        ("AI_CONTAGION", "ai_contagion_job", 60, "every 60 min, 09:06–20:06"),
+        ("TRAP_MONITORS", "trap_monitor_job", 120, "every 120 min, 09:04–19:04"),
+    ])
+    def test_the_longest_interval_settings_allow_is_scheduled(self, key, job_id, minutes, expected):
+        block = {"ENABLED": True, "START_TIME": "09:00", "END_TIME": "21:00", "INTERVAL_MINUTES": minutes}
+        assert self._times({key: block}, job_id) == expected
 
 
 class TestXrayRiskCacheSchedule:

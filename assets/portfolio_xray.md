@@ -64,8 +64,8 @@ Two donuts under the **Currency Exposure** heading, drawn when the scope has hol
 
 | Chart | What it shows |
 |---|---|
-| **FX / Currency Exposure** | Weight by the currency each position is recorded in; a GBP-listed S&P 500 ETF counts as GBP. Report key `fx_exposure`. |
-| **Look-through Currency Exposure** | An estimate of the underlying currency. An ETF or fund is split by the currencies of its top-10 holdings' countries (the same countries as Country Exposure, rescaled to 100%; euro-area countries share EUR). A fund whose stored full name says it is currency-hedged (`GBP Hdg`, `GBPH`, `Hedged`) counts fully in its hedge currency, or in its recorded currency when the name names none. Shares and Treasury Bills keep their recorded currency. Capital whose currency cannot be resolved is `UNKNOWN`. Report key `currency_look_through` (`[{currency, weight}]`), built by `_currency_look_through()`. |
+| **FX / Currency Exposure** | Weight by the currency each position is quoted in, pence counted as GBP, whatever currency its trades were entered in; a GBP-listed S&P 500 ETF counts as GBP. Report key `fx_exposure`. |
+| **Look-through Currency Exposure** | An estimate of the underlying currency. An ETF or fund is split by the currencies of its top-10 holdings' countries (the same countries as Country Exposure, rescaled to 100%; euro-area countries share EUR). A fund whose stored full name says it is currency-hedged (`GBP Hdg`, `GBPH`, `Hedged`) counts fully in its hedge currency, or in its quote currency when the name names none. Shares keep their quote currency and Treasury Bills the currency they were bought in. Capital whose currency cannot be resolved is `UNKNOWN`. Report key `currency_look_through` (`[{currency, weight}]`), built by `_currency_look_through()`. |
 
 ### Row 3 — Position Concentration
 

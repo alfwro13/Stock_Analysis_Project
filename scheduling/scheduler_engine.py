@@ -15,6 +15,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR
 from config import load_config
+from scheduling.window_trigger import WindowTrigger
 import time_engine
 from notifications.notification_engine import notify, set_job_source, clear_job_source, current_job_source, SCHEDULER_STATUS_SOURCE
 import memory_helpers
@@ -196,6 +197,12 @@ def next_run_epoch(job_id: str) -> float | None:
     job = scheduler.get_job(job_id)
     next_run = getattr(job, "next_run_time", None) if job is not None else None
     return None if next_run is None else next_run.timestamp()
+
+
+def next_run_text(job_id: str) -> str | None:
+    """The job's next scheduled run as local display text for user-facing messages; None when it is not scheduled."""
+    epoch = next_run_epoch(job_id)
+    return None if epoch is None else time_engine.fmt_datetime(datetime.fromtimestamp(epoch, timezone.utc))
 
 
 def get_all_job_last_runs() -> dict:
@@ -631,35 +638,19 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Sentiment Scan: %s", e)
 
-    crash_cfg = scheduling.get("CRASH_ALERTS", {})
-    moon_cfg = scheduling.get("MOONSHOT_ALERTS", {})
-    crash_enabled = crash_cfg.get("ENABLED", False)
-    moon_enabled = moon_cfg.get("ENABLED", False)
-    if crash_enabled or moon_enabled:
-        active_cfg = crash_cfg if crash_enabled else moon_cfg
-        freq = active_cfg.get("FREQUENCY", "mon-fri")
-        start_time = active_cfg.get("START_TIME", "09:30")
-        end_time = active_cfg.get("END_TIME", "16:00")
-        interval_mins = int(active_cfg.get("INTERVAL_MINUTES", 10))
-        try:
-            start_h, _ = map(int, start_time.split(':'))
-            end_h, end_m = map(int, end_time.split(':'))
-            # Bump end_h up when END_TIME has a non-zero minute so the */interval_mins ticks still reach
-            # it — hour/minute cron fields combine independently, so a truncated end_h can stop the last
-            # tick short of the configured end time. run_intraday_orchestrator's own bounds check (in
-            # IntradayOrchestrator._run) gates the exact window, so over-covering here is harmless.
-            if end_m > 0:
-                end_h += 1
-            scheduler.add_job(
-                run_intraday_orchestrator,
-                # Starts at minute 2, not 0 — see the sentiment_scan_job offset comment above for why
-                # on-the-hour jobs are staggered rather than all firing at :00/:10/:20/:30.
-                CronTrigger(day_of_week=freq, hour=f"{start_h}-{end_h}", minute=f"2-59/{interval_mins}", timezone=user_tz),
-                id='intraday_orchestrator_job'
-            )
-            logger.info("Unified Intraday Orchestrator scheduled for %s between %s-%s every %d mins.", freq, start_time, end_time, interval_mins)
-        except Exception as e:
-            logger.error("Failed to schedule Intraday Orchestrator: %s", e)
+    # Always scheduled: the job also checks Position Targets and ATR stops; the Crash and Moonshot switches gate only their own alerts.
+    intraday_cfg = scheduling.get("INTRADAY_SCAN", {})
+    try:
+        trigger = WindowTrigger(
+            intraday_cfg.get("FREQUENCY", "mon-fri"), intraday_cfg.get("START_TIME") or "08:16", intraday_cfg.get("END_TIME") or "21:00",
+            # Offset 2, not 0 — see the sentiment_scan_job offset comment above for why
+            # on-the-hour jobs are staggered rather than all firing at :00/:10/:20/:30.
+            int(intraday_cfg.get("INTERVAL_MINUTES", 10)), 2, user_tz,
+        )
+        scheduler.add_job(run_intraday_orchestrator, trigger, id='intraday_orchestrator_job')
+        logger.info("%s scheduled %s.", job_label("intraday_orchestrator_job"), trigger.times)
+    except Exception as e:
+        logger.error("Failed to schedule %s: %s", job_label("intraday_orchestrator_job"), e)
 
     maint_cfg = scheduling.get("MAINTENANCE", {})
     if maint_cfg.get("ENABLED", True):
@@ -932,44 +923,26 @@ def reload_scheduler():
     ai_c_sched = scheduling.get("AI_CONTAGION", {})
     if ai_c_sched.get("ENABLED", False):
         try:
-            start_h = int(ai_c_sched.get("START_TIME", "09:00").split(":")[0])
-            end_h   = int(ai_c_sched.get("END_TIME",   "21:00").split(":")[0])
-            mins    = int(ai_c_sched.get("INTERVAL_MINUTES", 15))
-            freq    = ai_c_sched.get("FREQUENCY", "mon-fri")
-            scheduler.add_job(
-                run_ai_contagion_job,
-                # Starts at minute 6 — see sentiment_scan_job's offset comment above.
-                CronTrigger(day_of_week=freq, hour=f"{start_h}-{end_h}", minute=f"6-59/{mins}", timezone=user_tz),
-                id='ai_contagion_job',
-                replace_existing=True,
-                misfire_grace_time=300,
+            trigger = WindowTrigger(
+                ai_c_sched.get("FREQUENCY", "mon-fri"), ai_c_sched.get("START_TIME") or "09:00", ai_c_sched.get("END_TIME") or "21:00",
+                # Offset 6 — see sentiment_scan_job's offset comment above.
+                int(ai_c_sched.get("INTERVAL_MINUTES", 15)), 6, user_tz,
             )
-            logger.info(
-                "AI Contagion Monitor scheduled (%s %02d:00–%02d:00 every %dm).",
-                freq, start_h, end_h, mins,
-            )
+            scheduler.add_job(run_ai_contagion_job, trigger, id='ai_contagion_job', replace_existing=True, misfire_grace_time=300)
+            logger.info("AI Contagion Monitor scheduled %s.", trigger.times)
         except Exception as e:
             logger.error("Failed to schedule AI Contagion Monitor: %s", e)
 
     trap_sched = scheduling.get("TRAP_MONITORS", {})
     if trap_sched.get("ENABLED", False):
         try:
-            start_h = int(trap_sched.get("START_TIME", "08:00").split(":")[0])
-            end_h   = int(trap_sched.get("END_TIME",   "21:00").split(":")[0])
-            mins    = int(trap_sched.get("INTERVAL_MINUTES", 30))
-            freq    = trap_sched.get("FREQUENCY", "mon-fri")
-            scheduler.add_job(
-                run_trap_monitor_job,
-                # Starts at minute 4 — see sentiment_scan_job's offset comment above.
-                CronTrigger(day_of_week=freq, hour=f"{start_h}-{end_h}", minute=f"4-59/{mins}", timezone=user_tz),
-                id='trap_monitor_job',
-                replace_existing=True,
-                misfire_grace_time=300,
+            trigger = WindowTrigger(
+                trap_sched.get("FREQUENCY", "mon-fri"), trap_sched.get("START_TIME") or "08:00", trap_sched.get("END_TIME") or "21:00",
+                # Offset 4 — see sentiment_scan_job's offset comment above.
+                int(trap_sched.get("INTERVAL_MINUTES", 30)), 4, user_tz,
             )
-            logger.info(
-                "Trap Monitor scheduled (%s %02d:00–%02d:00 every %dm).",
-                freq, start_h, end_h, mins,
-            )
+            scheduler.add_job(run_trap_monitor_job, trigger, id='trap_monitor_job', replace_existing=True, misfire_grace_time=300)
+            logger.info("Trap Monitor scheduled %s.", trigger.times)
         except Exception as e:
             logger.error("Failed to schedule Trap Monitor: %s", e)
 

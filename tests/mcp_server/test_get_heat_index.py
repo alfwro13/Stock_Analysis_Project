@@ -115,6 +115,21 @@ class TestGetHeatIndex:
         assert data["data"]["heat_index"] is None and data["missing"] == []
         assert [entry["feature"] for entry in data["pending_features"]] == ["Heat Index by recent volatility"]
         assert data["data"]["top_risk_contributors"] == []
+        assert data["stale"] is False and data["freshness"]["reason"] == "No data yet: see pending_features."
+
+    @pytest.mark.parametrize("run_missed, stale", [(False, False), (True, True)])
+    def test_an_empty_answer_is_behind_only_when_a_run_was_missed_since_the_reset(self, mcp_client, heat_tables, monkeypatch, run_missed, stale):
+        from mcp_server import freshness
+        conn = get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:heat_index_method', '2999-01-01 00:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        monkeypatch.setattr(freshness, "schedule_behind", lambda job_id, as_of, **kwargs: as_of is None or run_missed)
+        data = self._heat(mcp_client)
+        assert data["pending_features"] and data["stale"] is stale
+        assert (data["freshness"]["status"] == "behind") is stale
 
     def test_top_contributors_are_the_hottest_five_in_order(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions

@@ -4,13 +4,9 @@ from typing import Any, Dict, List, Optional
 from config import PORTFOLIO_PATH, WATCHLIST_PATH, load_config
 from db.database import get_connection
 from ml.ml_features import FEATURE_STATS_PATH, load_feature_stats
+from utils import minutes_of_day
 
 logger = logging.getLogger(__name__)
-
-
-def _time_to_minutes(time_str: str) -> int:
-    h, m = map(int, time_str.split(':'))
-    return h * 60 + m
 
 
 def _load_train_universe_size() -> Optional[int]:
@@ -57,8 +53,8 @@ def run_system_checks() -> List[Dict[str, Any]]:
         backfill_days = set(ml_backfill.get("DAYS", ["sat"]))
         overlap = train_days & backfill_days
         if overlap:
-            train_mins = _time_to_minutes(ml_training.get("TIME", "04:00"))
-            backfill_mins = _time_to_minutes(ml_backfill.get("TIME", "02:00"))
+            train_mins = minutes_of_day(ml_training.get("TIME", "04:00"))
+            backfill_mins = minutes_of_day(ml_backfill.get("TIME", "02:00"))
             if train_mins < backfill_mins:
                 overlap_str = ", ".join(sorted(overlap))
                 issues.append({

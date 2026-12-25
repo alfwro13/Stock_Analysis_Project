@@ -7,6 +7,7 @@ from threading import Lock
 from accounts.account_reminders_engine import reminder_job_display_name
 from db.account_store import get_account
 from scheduling.scheduler_manifest import JOB_GRAPH, TIME_INPUT_IDS, _DYNAMIC_ETF_RE, _DYNAMIC_ACCOUNT_SCRAPER_RE, _DYNAMIC_ACCOUNT_TOPUP_RE, _DYNAMIC_ACCOUNT_REMINDER_RE, _resolve_manifest, job_label, chained_parent
+from scheduling.window_trigger import WindowTrigger
 from constants import SCHEDULER_RUN_HISTORY_LIMIT
 from time_engine import get_user_tz, now_local, parse_stored_utc
 
@@ -466,6 +467,8 @@ def describe_frequency(trigger) -> str | None:
     hour, minute = fields.get("hour", "*"), fields.get("minute", "*")
     day = fields.get("day", "*")
     days_text, n_days = _describe_days(fields.get("day_of_week", "*"))
+    if isinstance(trigger, WindowTrigger):
+        return f"E{trigger.times[1:]}, {days_text}"
     hours = hour.split(",")
     if all(h.isdigit() for h in hours) and minute.isdigit():
         step_hours = 24 // len(hours)

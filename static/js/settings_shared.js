@@ -383,18 +383,16 @@ async function saveSettings(silent = false) {
             },
             "CRASH_ALERTS": {
                 "ENABLED": document.getElementById('CRASH_ALERTS_SCHED_ENABLED').checked,
-                "FREQUENCY": document.getElementById('CRASH_ALERTS_FREQ').value,
-                "START_TIME": document.getElementById('CRASH_ALERTS_START').value,
-                "END_TIME": document.getElementById('CRASH_ALERTS_END').value,
-                "INTERVAL_MINUTES": parseInt(document.getElementById('CRASH_ALERTS_MINUTES').value) || 10,
                 "FLASH_CRASH_THRESHOLD": parseFloat(document.getElementById('CRASH_FLASH_THRESHOLD').value)
+            },
+            "INTRADAY_SCAN": {
+                "FREQUENCY": document.getElementById('INTRADAY_SCAN_FREQ').value,
+                "START_TIME": document.getElementById('INTRADAY_SCAN_START').value,
+                "END_TIME": document.getElementById('INTRADAY_SCAN_END').value,
+                "INTERVAL_MINUTES": parseInt(document.getElementById('INTRADAY_SCAN_MINUTES').value) || 10
             },
             "MOONSHOT_ALERTS": {
                 "ENABLED": document.getElementById('MOONSHOT_ALERTS_SCHED_ENABLED').checked,
-                "FREQUENCY": document.getElementById('MOONSHOT_ALERTS_FREQ').value,
-                "START_TIME": document.getElementById('MOONSHOT_ALERTS_START').value,
-                "END_TIME": document.getElementById('MOONSHOT_ALERTS_END').value,
-                "INTERVAL_MINUTES": parseInt(document.getElementById('MOONSHOT_ALERTS_MINUTES').value) || 58,
                 "SPIKE_PERCENT": parseFloat(document.getElementById('MOONSHOT_SPIKE_PERCENT').value),
                 "SPIKE_DAYS": parseInt(document.getElementById('MOONSHOT_SPIKE_DAYS').value),
                 "SMA_LENGTH": parseInt(document.getElementById('MOONSHOT_SMA_LENGTH').value),

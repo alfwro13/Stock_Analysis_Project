@@ -541,6 +541,12 @@ def listing_identity(info: dict, ticker: str) -> tuple[Optional[str], Optional[s
     return quote_type, currency
 
 
+def minutes_of_day(hhmm: str) -> int:
+    """Minutes after midnight of an "HH:MM" text; ValueError when it is not one."""
+    hour, minute = map(int, hhmm.split(":"))
+    return hour * 60 + minute
+
+
 def normalize_currency_bucket(currency: Optional[str]) -> Optional[str]:
     """Collapses LSE pence (GBp/GBX) and GBP into one "GBP" bucket for same-currency grouping — Yahoo reports either depending on the ticker. Ratio-based callers never need the 100x conversion."""
     if not currency:

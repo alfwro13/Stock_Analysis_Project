@@ -496,11 +496,15 @@ def stale_pricing_warning(holdings: list) -> Optional[str]:
     unpriced = [h["ticker"] for h in holdings if h.get("priced_at_cost")]
     if not unpriced:
         return None
+    from scheduling.scheduler_engine import next_run_text
+
+    next_run = next_run_text("quant_analysis_job")
     return (
         f"{len(unpriced)} holding(s) priced at cost basis, not market value — price data missing for: "
         + ", ".join(unpriced[:5])
         + (f" and {len(unpriced) - 5} more" if len(unpriced) > 5 else "")
-        + ". This resolves automatically after the next nightly data pipeline run (22:00 Mon-Fri)."
+        + ". This resolves automatically after the next Quantamental Analysis Engine run"
+        + (f" ({next_run})." if next_run else ".")
     )
 
 

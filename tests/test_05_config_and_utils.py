@@ -231,7 +231,7 @@ def test_load_config_migrates_et_as_utc_defaults(tmp_path):
     try:
         _config.SECRETS_PATH = legacy_config_path
         result = _config.load_config()
-        for key in ("SENTIMENT_ENGINE", "CRASH_ALERTS"):
+        for key in ("SENTIMENT_ENGINE", "INTRADAY_SCAN"):
             block = result["SCHEDULING"][key]
             assert block["START_TIME"] == "08:00", (
                 f"SCHEDULING.{key}.START_TIME must be migrated from '09:30' to '08:00'"
@@ -2269,3 +2269,23 @@ class TestDefaultConfig:
             reload_scheduler()
         assert not [r.getMessage() for r in caplog.records if r.name.startswith("scheduling") and r.levelname == "ERROR"]
         assert {"overnight_quant_scan_job", "xray_risk_cache_job", "news_feed_job", "trap_monitor_job", "backup_job"} <= scheduled
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("saved, expected", [
+    ({"CRASH_ALERTS": {"ENABLED": True, "START_TIME": "08:30", "END_TIME": "20:00", "INTERVAL_MINUTES": 15}, "MOONSHOT_ALERTS": {"ENABLED": True, "INTERVAL_MINUTES": 58}}, ("08:30", "20:00", 15)),
+    ({"CRASH_ALERTS": {"ENABLED": False, "INTERVAL_MINUTES": 15}, "MOONSHOT_ALERTS": {"ENABLED": True, "START_TIME": "09:00", "END_TIME": "18:00", "INTERVAL_MINUTES": 58}}, ("09:00", "18:00", 58)),
+    ({"CRASH_ALERTS": {"INTERVAL_MINUTES": 15}, "INTRADAY_SCAN": {"START_TIME": "09:30", "END_TIME": "16:00", "INTERVAL_MINUTES": 5}}, ("09:30", "16:00", 5)),
+    ({"CRASH_ALERTS": {"ENABLED": False, "INTERVAL_MINUTES": 15}, "MOONSHOT_ALERTS": {"ENABLED": False, "INTERVAL_MINUTES": 58}}, ("08:16", "21:00", 15)),
+    ({"CRASH_ALERTS": {"START_TIME": "", "END_TIME": "", "INTERVAL_MINUTES": 15}}, ("08:16", "21:00", 15)),
+    ({}, ("08:16", "21:00", 10)),
+])
+def test_the_shared_intraday_schedule_takes_over_the_one_the_job_ran_on(tmp_path, monkeypatch, saved, expected):
+    import config as _config
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"SCHEDULING": saved}))
+    monkeypatch.setattr(_config, "SECRETS_PATH", path)
+    schedules = _config.load_config()["SCHEDULING"]
+    scan = schedules["INTRADAY_SCAN"]
+    assert (scan["START_TIME"], scan["END_TIME"], scan["INTERVAL_MINUTES"]) == expected
+    assert not set(_config.INTRADAY_SCAN_FIELDS) & (set(schedules["CRASH_ALERTS"]) | set(schedules["MOONSHOT_ALERTS"]))

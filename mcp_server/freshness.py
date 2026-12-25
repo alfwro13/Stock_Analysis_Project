@@ -66,6 +66,12 @@ def pending(key: str) -> Optional[dict]:
     }
 
 
+def first_run_missed(key: str) -> bool:
+    """For a pending feature: True when a run of its job was due since it went live and has not succeeded."""
+    feature = FEATURES[key]
+    return bool(schedule_behind(feature["job"], _epoch(data_migration_applied_at(feature["since"])), lookback_days=DUE_RUN_LOOKBACK_DAYS))
+
+
 def _last_session_on_or_before(day: date) -> date:
     for _ in range(14):
         if any(exchange_had_session(exchange, day) for exchange in ("LSE", "NYSE")):

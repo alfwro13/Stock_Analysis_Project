@@ -203,8 +203,8 @@ def _fake_datetime(fixed_utc):
 
 
 class TestScheduleBoundsGating:
-    """CRASH_ALERTS START_TIME/END_TIME are entered in the Settings UI as USER_TIMEZONE wall-clock
-    time (no '(UTC)' label, unlike AI_CONTAGION/TRAP_MONITOR) and the scheduler fires this job on a
+    """INTRADAY_SCAN START_TIME/END_TIME are entered in the Settings UI as USER_TIMEZONE wall-clock
+    time and the scheduler fires this job on a
     CronTrigger(timezone=user_tz) — so the in-job bounds check must localize before comparing to UTC
     'now'. A bare string compare silently delayed the first successful daily scan by the DST offset
     during BST (fixed 2026-07-08)."""
@@ -214,7 +214,7 @@ class TestScheduleBoundsGating:
         # 07:10 UTC on a July (BST, UTC+1) day = 08:10 Europe/London.
         now_utc = datetime(2026, 7, 8, 7, 10, 0, tzinfo=timezone.utc)
         orchestrator = IntradayOrchestrator()
-        orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {
+        orchestrator.config.setdefault("SCHEDULING", {})["INTRADAY_SCAN"] = {
             "START_TIME": "08:00", "END_TIME": "21:00",
         }
         with patch("alerts.intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
@@ -229,7 +229,7 @@ class TestScheduleBoundsGating:
         # 07:10 UTC on a July (BST, UTC+1) day = 08:10 Europe/London — before a 09:30 local start.
         now_utc = datetime(2026, 7, 8, 7, 10, 0, tzinfo=timezone.utc)
         orchestrator = IntradayOrchestrator()
-        orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {
+        orchestrator.config.setdefault("SCHEDULING", {})["INTRADAY_SCAN"] = {
             "START_TIME": "09:30", "END_TIME": "21:00",
         }
         with patch("alerts.intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
@@ -261,7 +261,7 @@ class TestQuoteSettlementGating:
         idx = pd.date_range(end=datetime.now(timezone.utc).date(), periods=25, freq="D")
         return pd.DataFrame({"Close": [90.0 + i * 0.1 for i in range(25)], "Volume": [10000.0] * 25}, index=idx)
 
-    def _run_with_ticker(self, tmp_path, ticker="VOD.L", currency="GBP", is_settled=False, anomaly=False):
+    def _run_with_ticker(self, tmp_path, ticker="VOD.L", currency="GBP", is_settled=False, anomaly=False, crash=True):
         conn = get_connection()
         conn.execute(
             "INSERT OR REPLACE INTO stock_signals (ticker, currency, company_name) VALUES (?, ?, ?)",
@@ -273,9 +273,9 @@ class TestQuoteSettlementGating:
         fake_dfs = {ticker: self._intraday_df(), "SPY": self._intraday_df(), "^TYX": self._intraday_df()}
 
         orchestrator = IntradayOrchestrator()
-        orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {
-            "ENABLED": True, "START_TIME": "00:00", "END_TIME": "23:59",
-        }
+        orchestrator.config.setdefault("SCHEDULING", {})["CRASH_ALERTS"] = {"ENABLED": crash}
+        orchestrator.config["SCHEDULING"]["MOONSHOT_ALERTS"] = {"ENABLED": False}
+        orchestrator.config["SCHEDULING"]["INTRADAY_SCAN"] = {"START_TIME": "00:00", "END_TIME": "23:59"}
         orchestrator.config.setdefault("NOTIFICATIONS", {})["ANOMALY_ALERTS"] = {"ENABLED": anomaly}
 
         with (
@@ -295,6 +295,13 @@ class TestQuoteSettlementGating:
             orchestrator._run(conn)
 
         return mock_settled, mock_upsert
+
+    @pytest.mark.db
+    def test_position_targets_are_checked_with_both_alert_switches_off(self, tmp_path):
+        with patch.object(IntradayOrchestrator, "_check_holding_limits") as mock_limits:
+            self._run_with_ticker(tmp_path, is_settled=True, crash=False)
+
+        mock_limits.assert_called_once()
 
     @pytest.mark.db
     def test_unsettled_quote_skips_upsert_and_evaluation(self, tmp_path):

@@ -2070,6 +2070,19 @@ class TestResolveScopeHoldings:
         assert holdings[0]["symbol"] == T1
         assert holdings[0]["weight"] == pytest.approx(1.0)
 
+    @pytest.mark.parametrize("quoted_in, entered_in, expected", [("USD", "GBP", "USD"), ("GBp", "GBP", "GBP"), (None, "EUR", "EUR")])
+    def test_currency_is_the_quote_currency_not_the_one_the_trade_was_entered_in(self, quoted_in, entered_in, expected):
+        _seed_stock_signal(T1, 100.0, quoted_in)
+        aid = create_account("ResolveScopeCurrencyAcc", "GBP")
+        add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency=entered_in,
+                         quantity=10, unit_price=80, exchange_rate=1.0)
+
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("accounts.accounts_engine.get_rate_to_base", return_value=1.0):
+            holdings, _ = resolve_scope_holdings(f"acct:{aid}")
+
+        assert holdings[0]["currency"] == expected
+
     def test_all_scope_with_no_ghostfolio_uses_builtin_only(self):
         _seed_stock_signal(T2, 50.0, "GBP")
         _seed_asset_profile(T2, "Financials", "United Kingdom")

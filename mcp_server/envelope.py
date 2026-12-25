@@ -223,13 +223,19 @@ def envelope(
     market_state = {exchange: get_exchange_session_state(exchange) for exchange in ENVELOPE_EXCHANGES}
     age_seconds = None if as_of is None else max(0, int(time.time() - as_of))
     basis = as_of if freshness_as_of is None else freshness_as_of
+    waiting = {key: entry for key in features if (entry := freshness.pending(key))}
+    only_waiting = behind is None and basis is None and bool(waiting) and all(isinstance(line, ExpectedGap) for line in missing) and not any(map(freshness.first_run_missed, waiting))
+    if only_waiting:
+        behind = False
     if behind is None and job_id:
         behind = freshness.schedule_behind(job_id, basis)
     if behind is None:
         behind = basis is not None and time.time() - basis > stale_after_seconds and "open" in market_state.values()
     session = _session_context()
-    verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
-    pending = [entry for entry in (freshness.pending(key) for key in features) if entry]
+    if only_waiting:
+        verdict = {"status": "current", "reason": "No data yet: see pending_features.", "next_update": _next_update(job_id)}
+    else:
+        verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
     expected = [str(line) for line in missing if isinstance(line, ExpectedGap)]
     missing = [line for line in missing if not isinstance(line, ExpectedGap)]
     return sanitize_floats({
@@ -238,7 +244,7 @@ def envelope(
         "market_state": market_state,
         "session": session,
         "freshness": verdict,
-        "pending_features": pending,
+        "pending_features": list(waiting.values()),
         "base_currency": BASE_CURRENCY,
         **({"units": units} if units else {}),
         "stale": verdict["status"] == "behind",

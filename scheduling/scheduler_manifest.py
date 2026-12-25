@@ -172,13 +172,14 @@ JOB_GRAPH: dict[str, dict] = {
 # identifiers are NOT user-facing; the one display name lives in JOB_GRAPH[...]["label"].
 # This map is the single bridge from a config key to that canonical name (used by the
 # Settings Master Matrix, the diagnostics panel, etc.). Several keys may share a job
-# (CRASH_ALERTS + MOONSHOT_ALERTS → the one orchestrator).
+# (CRASH_ALERTS and MOONSHOT_ALERTS switches + the INTRADAY_SCAN schedule → the one orchestrator).
 CONFIG_KEY_TO_JOB: dict[str, str] = {
     "GHOSTFOLIO_SYNC":    "ghostfolio_sync_job",
     "QUANT_ANALYSIS":     "quant_analysis_job",
     "SENTIMENT_ENGINE":   "sentiment_scan_job",
     "CRASH_ALERTS":       "intraday_orchestrator_job",
     "MOONSHOT_ALERTS":    "intraday_orchestrator_job",
+    "INTRADAY_SCAN":      "intraday_orchestrator_job",
     "MAINTENANCE":        "maintenance_job",
     "QUANT_ENGINE":       "overnight_quant_scan_job",
     "EARNINGS_ENGINE":    "weekend_earnings_vol_scan_job",

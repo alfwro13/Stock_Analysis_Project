@@ -118,6 +118,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Google News Fetcher settings (`SCHEDULING.GFETCHER`) | interval 15/20/30/60 min; scopes `portfolio`/`watchlist`/`indexes`; tickers per run 1-50 (`GFETCHER_MAX_TICKERS_PER_RUN`); tickers per Google call 1-20 (`GFETCHER_MAX_TICKERS_PER_CALL`); daily request budget 1-10,000 (`GFETCHER_MAX_REQUESTS_PER_DAY`); minimum gap 3-60 s (`GFETCHER_MIN_DELAY_SECONDS`, `GFETCHER_MAX_DELAY_SECONDS`); articles per ticker 1-30 (`GFETCHER_MAX_PER_TICKER`); retention 1-30 days (`422`) | `POST /api/settings` |
 | Finviz News Fetcher settings (`SCHEDULING.FINVIZ_NEWS`) | `ENABLED` boolean; `FREQUENCY` `mon-fri` or `*`; `START_TIME` and `END_TIME` `HH:MM`; `INTERVAL_HOURS` one of 1, 2, 3, 4, 6 (`422`) | `POST /api/settings` |
 | Sector & Industry Performance settings (`SCHEDULING.SECTOR_PERFORMANCE`) | `ENABLED` boolean; `INTERVAL_MINUTES` one of 15, 30, 60 (`422`) | `POST /api/settings` |
+| Intraday scan windows (`SCHEDULING.INTRADAY_SCAN`, `AI_CONTAGION`, `TRAP_MONITORS`) | `START_TIME` and `END_TIME` `HH:MM` in `USER_TIMEZONE`, the end at least one hour after the start; `INTERVAL_MINUTES` 1 to 120 (`422`) | `POST /api/settings` |
 | Google News Fetcher publisher domain | 253 characters (`GFETCHER_DOMAIN_MAX_CHARS`), a host name; `policy` one of three values (`422`) | `POST /api/gfetcher/publishers`, `DELETE /api/gfetcher/publishers/{domain}` |
 
 ### Ticker format

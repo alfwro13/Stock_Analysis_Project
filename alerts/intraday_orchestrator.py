@@ -761,9 +761,9 @@ class IntradayOrchestrator:
         logger.info("Scan initiated.")
         
         # START_TIME/END_TIME are entered in the Settings UI as USER_TIMEZONE wall-clock time (matching the
-        # scheduler's own CronTrigger(timezone=user_tz)), so they must be localized before comparing to UTC now.
+        # scheduler's own trigger in that zone), so they must be localized before comparing to UTC now.
         # When absent, derive from HOME_EXCHANGE via time_engine, which already returns UTC.
-        sched_cfg = self.config.get("SCHEDULING", {}).get("CRASH_ALERTS", {})
+        sched_cfg = self.config.get("SCHEDULING", {}).get("INTRADAY_SCAN", {})
         today = datetime.now(timezone.utc).date()
 
         try:
@@ -773,7 +773,7 @@ class IntradayOrchestrator:
                 end_time = datetime.combine(today, datetime.strptime(sched_cfg["END_TIME"], "%H:%M").time(), tzinfo=user_tz).astimezone(timezone.utc).time().replace(tzinfo=None)
             else:
                 start_time, end_time = time_engine.market_window_utc()
-            now = datetime.now(timezone.utc).time().replace(tzinfo=None)
+            now = datetime.now(timezone.utc).time().replace(second=0, microsecond=0, tzinfo=None)  # a run due at the end minute starts some ms later
             if not (start_time <= now <= end_time):
                 logger.info("Outside active bounds (%s-%s UTC). Aborted.", start_time, end_time)
                 return

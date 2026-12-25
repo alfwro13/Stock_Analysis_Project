@@ -3481,3 +3481,13 @@ def test_the_live_price_stream_setting_is_saved_and_checked(client, step_up_head
         assert _config.load_config()["LIVE_PRICE_STREAM"] == "full_session"
     finally:
         client.post("/api/settings", json={"LIVE_PRICE_STREAM": original}, headers=step_up_headers)
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", ["INTRADAY_SCAN", "AI_CONTAGION", "TRAP_MONITORS"])
+@pytest.mark.parametrize("window", [
+    {"START_TIME": "21:00", "END_TIME": "09:00"}, {"START_TIME": "09:00", "END_TIME": "09:30"}, {"START_TIME": ""}, {"INTERVAL_MINUTES": 0}, {"INTERVAL_MINUTES": 121},
+])
+def test_post_settings_rejects_a_window_that_would_never_run(client, step_up_headers, key, window):
+    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+    assert resp.status_code == 422, resp.text

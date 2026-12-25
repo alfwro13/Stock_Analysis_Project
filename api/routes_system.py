@@ -18,7 +18,7 @@ from typing import Any, List, Literal, Optional
 import time_engine
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api.deps import FiniteModel, job_busy_response, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
 from ops import dependency_update
@@ -57,7 +57,7 @@ from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from alerts.analyst_engine import run_analyst_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
-from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
+from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, minutes_of_day, pip_install_command, requirements_lock_path
 from data_sources.yahoo_engine import yahoo_engine
 from curl_cffi import requests as cffi_requests
 
@@ -334,6 +334,19 @@ class FinvizNewsScheduleConfig(FiniteModel):
     INTERVAL_HOURS: Optional[Literal[1, 2, 3, 4, 6]] = None
 
 
+class WindowScheduleConfig(ScheduleItemConfig):
+    """An every-N-minutes schedule inside a daily window: one the scheduler would refuse is refused on save, or the job would silently not run."""
+    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    INTERVAL_MINUTES: Optional[int] = Field(default=None, ge=1, le=120)
+
+    @model_validator(mode="after")
+    def _ends_an_hour_after_it_starts(self):
+        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) - minutes_of_day(self.START_TIME) < 60:
+            raise ValueError("END_TIME must be at least one hour after START_TIME")
+        return self
+
+
 class SectorPerformanceScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     INTERVAL_MINUTES: Optional[Literal[15, 30, 60]] = None
@@ -354,6 +367,7 @@ class SchedulingConfig(FiniteModel):
     SENTIMENT_ENGINE: Optional[ScheduleItemConfig] = None
     CRASH_ALERTS: Optional[ScheduleItemConfig] = None
     MOONSHOT_ALERTS: Optional[ScheduleItemConfig] = None
+    INTRADAY_SCAN: Optional[WindowScheduleConfig] = None
     MAINTENANCE: Optional[ScheduleItemConfig] = None
     ACCOUNT_VALUE_SNAPSHOT: Optional[ScheduleItemConfig] = None
     FREETRADE_SYNC: Optional[ScheduleItemConfig] = None
@@ -365,11 +379,11 @@ class SchedulingConfig(FiniteModel):
     EARNINGS_ENGINE: Optional[ScheduleItemConfig] = None
     UNIVERSE_ENGINE: Optional[ScheduleItemConfig] = None
     CB_NLP_ALERT: Optional[ScheduleItemConfig] = None
-    AI_CONTAGION: Optional[ScheduleItemConfig] = None
+    AI_CONTAGION: Optional[WindowScheduleConfig] = None
     NEWS_FEED: Optional[ScheduleItemConfig] = None
     GFETCHER: Optional[GfetcherScheduleConfig] = None
     FINVIZ_NEWS: Optional[FinvizNewsScheduleConfig] = None
-    TRAP_MONITORS: Optional[ScheduleItemConfig] = None
+    TRAP_MONITORS: Optional[WindowScheduleConfig] = None
     BUBBLE_RADAR: Optional[ScheduleItemConfig] = None
     PAIRS_SPREAD_MONITOR: Optional[ScheduleItemConfig] = None
     SECTOR_RELATIVE_MOMENTUM: Optional[ScheduleItemConfig] = None

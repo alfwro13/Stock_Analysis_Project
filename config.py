@@ -75,8 +75,13 @@ SENSITIVE_KEYS: set = {"API_TOKEN", "APP_PASSWORD", "NEXTCLOUD_URL", "BOT_USERNA
 # Backward compat: scheduling keys removed in later releases; silently stripped on load.
 DEPRECATED_SCHEDULE_KEYS: set = {"UNIVERSE_FUNDAMENTALS", "ALERT_REFEREE_TRAINING", "ALERT_REFEREE_TRAINING_CONFLUENCE"}
 
-# Fields dropped from a still-valid scheduling key (a chained job has no schedule of its own).
-DEPRECATED_SCHEDULE_FIELDS: dict = {"SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}, "MACRO_ENGINE": {"TRAINING_TIME"}}
+INTRADAY_SCAN_FIELDS = ("FREQUENCY", "START_TIME", "END_TIME", "INTERVAL_MINUTES")
+
+# Fields dropped from a still-valid scheduling key (a chained job has no schedule of its own, two alerts of one job share INTRADAY_SCAN).
+DEPRECATED_SCHEDULE_FIELDS: dict = {
+    "SECTOR_RELATIVE_MOMENTUM": {"DAYS", "TIME"}, "MACRO_ENGINE": {"TRAINING_TIME"},
+    "CRASH_ALERTS": set(INTRADAY_SCAN_FIELDS), "MOONSHOT_ALERTS": set(INTRADAY_SCAN_FIELDS),
+}
 
 _LOG_ONLY_SOURCES = (
     "ghostfolio_sync_job", "freetrade_sync_job", "index_scraper_job", "fundamentals_profiler_job", "universe_routine_job", "universe_deep_sync_job",
@@ -282,25 +287,24 @@ DEFAULT_CONFIG = {
         "SENTIMENT_ENGINE": {
             "ENABLED": True,
             "FREQUENCY": "mon-fri",
-            "START_TIME": "08:00",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
+            "START_TIME": "08:00",  # USER_TIMEZONE — covers LSE open
             "END_TIME": "18:00",  # USER_TIMEZONE
             "INTERVAL_HOURS": 5,
             "MAX_NEWS_AGE_DAYS": 3
         },
         "CRASH_ALERTS": {
             "ENABLED": True,
-            "FREQUENCY": "mon-fri",
-            "START_TIME": "08:16",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
-            "END_TIME": "21:00",  # USER_TIMEZONE — covers NYSE close
-            "INTERVAL_MINUTES": 10,
             "FLASH_CRASH_THRESHOLD": 3.0
         },
         "MOONSHOT_ALERTS": {
-            "ENABLED": True,
+            "ENABLED": True
+        },
+        # The one schedule of the Crash & Moonshot Alerts job, which also checks Position Targets and ATR stops, so it has no off switch.
+        "INTRADAY_SCAN": {
             "FREQUENCY": "mon-fri",
-            "START_TIME": "08:20",  # USER_TIMEZONE — covers LSE open; set "" to derive from HOME_EXCHANGE
+            "START_TIME": "08:16",  # USER_TIMEZONE — covers LSE open
             "END_TIME": "21:00",  # USER_TIMEZONE — covers NYSE close
-            "INTERVAL_MINUTES": 58
+            "INTERVAL_MINUTES": 10
         },
         "MAINTENANCE": {
             "ENABLED": True,
@@ -1043,6 +1047,16 @@ def load_config() -> dict:
     return _read_config(signature)
 
 
+def _seed_intraday_scan(saved: dict) -> dict:
+    """The shared schedule for a config.json that still holds one per alert: the one the job ran on (Crash, or Moonshot when only that was on)."""
+    crash = saved.get("CRASH_ALERTS") or {}
+    moonshot = saved.get("MOONSHOT_ALERTS") or {}
+    source = moonshot if not crash.get("ENABLED", True) and moonshot.get("ENABLED", True) else crash
+    # "09:30"/"16:00" are old defaults, Eastern Time stored as if it were local.
+    legacy = {("START_TIME", "09:30"): "08:00", ("END_TIME", "16:00"): "21:00"}
+    return {k: legacy.get((k, source[k]), source[k]) for k in INTRADAY_SCAN_FIELDS if source.get(k) not in (None, "")}
+
+
 def _read_config(signature) -> dict:
     global _config_cache
     if not SECRETS_PATH.exists():
@@ -1057,6 +1071,9 @@ def _read_config(signature) -> dict:
             
             # Use Deep Copy so we don't mutate the global defaults dictionary
             merged_config = copy.deepcopy(DEFAULT_CONFIG)
+            saved_schedules = data.get("SCHEDULING")
+            if isinstance(saved_schedules, dict) and "INTRADAY_SCAN" not in saved_schedules:
+                saved_schedules["INTRADAY_SCAN"] = _seed_intraday_scan(saved_schedules)
             for key, val in data.items():
                 if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE", "DATA_SOURCES", "FINVIZ_INSIDER_FEED"] and isinstance(val, dict):
                     for sub_key, sub_val in val.items():
@@ -1078,13 +1095,11 @@ def _read_config(signature) -> dict:
                     merged_config[key] = val
 
             # One-time migration: "09:30"/"16:00" were ET times stored as UTC; widen to cover LSE+NYSE.
-            _ALERT_KEYS = ("SENTIMENT_ENGINE", "CRASH_ALERTS", "MOONSHOT_ALERTS")
-            for _ak in _ALERT_KEYS:
-                _blk = merged_config.get("SCHEDULING", {}).get(_ak, {})
-                if _blk.get("START_TIME") == "09:30":
-                    _blk["START_TIME"] = "08:00"
-                if _blk.get("END_TIME") == "16:00":
-                    _blk["END_TIME"] = "21:00"
+            _blk = merged_config.get("SCHEDULING", {}).get("SENTIMENT_ENGINE", {})
+            if _blk.get("START_TIME") == "09:30":
+                _blk["START_TIME"] = "08:00"
+            if _blk.get("END_TIME") == "16:00":
+                _blk["END_TIME"] = "21:00"
 
             # One-time migration: HEAD_SHOULDERS folded into the unified PATTERN_DETECTION tool
             # (see AGENTS.md's Pattern Detection registry rule). Preserves the operator's existing
