@@ -934,21 +934,19 @@ Runs daily ML inference on the scored set (`db.helpers.get_ml_inference_tickers(
 
 ## 9. Macro Economy
 
-The macro engine combines FRED API data (US M2, jobless claims, yield spreads) with UK economic indicators to train Hidden Markov Models and ensemble models for volatility prediction.
+The macro engine combines FRED API data (US M2, jobless claims, yield spreads) with UK economic indicators, and keeps the economic calendar with its release history.
 
 ### `POST /api/macro/init-pipeline`
 
 Full one-time initialisation sequence:
-1. Sync the calendar from the external feed and fill the actuals of released events
+1. Sync the calendar from the external feed, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Fetch all macro indicators from FRED and UK data sources
-3. Train the HMM regime clustering model (3 states: expansion / choppy / recession)
-4. Train the Random Forest consensus miss probability model
-5. Train the XGBoost volatility magnitude model
-6. Run inference for today's date
+3. Compute the US and UK yield threat levels and the Macro Regime label
+4. Run the Price HMM and the market stress score
 
-Training and inference share the Settings "Run Now" sequence below; the Macroeconomic Automation Schedulers (Model Training) job repeats steps 3–5 weekly (see `assets/db_schema_and_architecture.md`). Steps 3–5 persist their trained models to `models/macro_hmm.joblib`, `models/macro_rf.joblib`, and `models/macro_xgb.joblib`; `MacroAIEngine.__init__` loads them back on every subsequent instantiation (including inside `/macro/run-pipeline`, which otherwise builds a fresh instance with only the persisted models). Steps 4 and 5 train on stored calendar rows only (see `MacroAIEngine` in `assets/db_schema_and_architecture.md`): with fewer than 10 usable rows the step is skipped and its persisted model is deleted, and inference then leaves the upcoming events unscored.
+`POST /api/macro/run-pipeline` (the Settings "Run Now" button) runs the same steps.
 
-Only needs to be run once. Runs asynchronously — may take 5–15 minutes.
+Only needs to be run once. Runs asynchronously and may take several minutes.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -1007,10 +1005,10 @@ stored 4 to 10 days back (the writer stores `NULL`, never `0.0` or a Treasury-ba
 ### `POST /api/macro/run-pipeline`
 
 Standard macro update (after initialisation is complete):
-1. Sync macro calendar events and fill the actuals of released events
+1. Sync macro calendar events, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Refresh FRED and UK macro indicators
-3. Train the Macro HMM on the structural macro indicators, then retrain the Random Forest consensus miss model and the XGBoost volatility model on the stored calendar rows (the two calendar models are skipped, with the persisted model deleted, while fewer than 10 usable rows exist)
-4. Run inference: persist today's `market_regimes.ai_hmm_state`, then score the events of the next 48 hours (an event is scored only while the Random Forest model exists; the volatility warning needs the volatility model as well)
+3. Compute the US and UK yield threat levels and the Macro Regime label
+4. Run the Price HMM and the market stress score
 
 **Request body:** none  
 **Response:** standard background task response
@@ -1403,7 +1401,7 @@ Compiles an AI-consumable prompt using live Market Regime HMM data: current HMM 
 
 ### `GET /api/ai-prompt/market-sentiment/us`
 
-Compiles an AI-consumable prompt using live US market sentiment data: regime label, turbulence index, VIX, HMM macro state, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (ranked by AI surprise probability), and AI sector contagion status.
+Compiles an AI-consumable prompt using live US market sentiment data: regime label, turbulence index, VIX, CPI, yield curve, high-yield spread, M2, macro threat, 10/30-year yields, DXY, upcoming USD macro events (soonest first, with release history), and AI sector contagion status.
 
 **Query parameters**
 
@@ -1421,7 +1419,7 @@ Compiles an AI-consumable prompt using live US market sentiment data: regime lab
 
 ### `GET /api/ai-prompt/market-sentiment/uk`
 
-Compiles an AI-consumable prompt using live UK market sentiment data: regime label, turbulence, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events. The `UK vs US Comparison` mode also includes all US data for side-by-side context.
+Compiles an AI-consumable prompt using live UK market sentiment data: regime label, turbulence, FTSE volatility, UK CPI, corporate spread, M4, 10-year gilt yield, GBP/USD, macro threat, and upcoming GBP macro events (soonest first, with release history). The `UK vs US Comparison` mode also includes all US data for side-by-side context.
 
 **Query parameters**
 
@@ -2821,9 +2819,7 @@ Returns a comprehensive diagnostic snapshot of the system: universe coverage, ML
       "mtime": "2026-05-25 09:15:00",
       "size_mb": 18.4
     },
-    "feature_count": 21,
-    "macro_hmm_outputs": 850,
-    "macro_rf_outputs": 120
+    "feature_count": 21
   },
   "infra": {
     "cpu": [0.45, 0.38, 0.30],
@@ -3307,8 +3303,8 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `POST` | `/api/ml/trigger-backfill` | Build ML feature history |
 | `POST` | `/api/ml/trigger-training` | Train ML ensemble model |
 | `POST` | `/api/ml/trigger-inference` | Run daily ML predictions |
-| `POST` | `/api/macro/init-pipeline` | First-time macro AI setup |
-| `POST` | `/api/macro/run-pipeline` | Daily macro AI update |
+| `POST` | `/api/macro/init-pipeline` | First-time macro data setup |
+| `POST` | `/api/macro/run-pipeline` | Daily macro data update |
 | `POST` | `/api/trigger-treasury-auction-check` | Run the Sovereign Debt Auction Monitor now |
 | `GET` | `/api/universe/profiler-status` | Fundamentals profiler queue |
 | `GET` | `/api/universe/freetrade-enrichment-status` | Freetrade Data Enrichment queue |
@@ -3955,6 +3951,8 @@ Holdings for the requested scope are resolved via `risk.xray_engine.resolve_scop
 }
 ```
 
+A UK Treasury Bill holding has beta 0. Any other holding with no cached beta is given 1.0 and counted in `data_warnings`.
+
 Returns HTTP 400 if `scenario_id` is unknown or `custom_drop` is missing for a custom scenario.
 
 ---
@@ -3975,7 +3973,11 @@ Returns the full X-ray report JSON for the given account scope.
 | `account_id=<ghostfolio-uuid>` | One active Ghostfolio account only |
 | `account_id=acct:{id}` | One built-in Trading account only (no Ghostfolio) |
 
-Historical VaR, CVaR, Sharpe/Calmar ratio, tracking error and skewness are derived at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings — this works for any scope (Ghostfolio, built-in, or combined). They are `null` with an entry in `data_warnings` only when fewer than 30 overlapping cached trading days exist across the in-scope tickers (e.g. newly-added holdings, before the next nightly risk cache run). Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry). `fx_exposure` (`[{currency, weight}]`) is the weight by the currency each position is recorded in; `currency_look_through` (`[{currency, weight}]`, descending, adding up to 1) is the Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' countries, a fund whose stored full name says it is hedged counts fully in its hedge currency, shares and Treasury Bills keep their recorded currency, and `UNKNOWN` is capital whose currency could not be resolved. The `tooltips` object carries a `currency_look_through` text.
+`risk_metrics` carries two windows. `portfolio_beta`, `annualized_vol`, `max_drawdown`, `var_95_1d`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
+
+The figures derived from returns are computed at request time from per-ticker cached daily returns (`xray_returns_cache`), weighted by the current scope's holdings, so they work for any scope (Ghostfolio, built-in, or combined). A UK Treasury Bill is a zero return at its own weight and has beta 0. The one-year figures take each holding's last 252 returns and need 30 days shared among those, else the historical VaR, CVaR, drawdown, tracking error and skewness fields are `null` with a `data_warnings` entry (so they can be `null` while `return_days` is 30 or more); below 252 shared days of all history the annual return, Sharpe, its range, `calmar_ratio` and `history_max_drawdown` are `null` with a warning naming the ticker with the shortest history.
+
+Sector and country/continent breakdowns for built-in holdings come from `asset_profiles` as a single 100%-weight bucket per holding; an ETF or fund is decomposed from its cached sector weightings and top-10 holdings' countries. The response carries `geographic_allocation` (by continent) and `country_allocation` (`[{name, code, continent, weight}]` by country, descending; weights are fractions of invested capital and a holding with no known country is the `Unknown` entry). `fx_exposure` (`[{currency, weight}]`) is the weight by the currency each position is recorded in; `currency_look_through` (`[{currency, weight}]`, descending, adding up to 1) is the Look-through Currency Exposure: an ETF or fund is split by the currencies of its top-10 holdings' countries, a fund whose stored full name says it is hedged counts fully in its hedge currency, shares and Treasury Bills keep their recorded currency, and `UNKNOWN` is capital whose currency could not be resolved. The `tooltips` object carries a `currency_look_through` text.
 
 Any other `account_id` (a typo, a different case such as `ALL`, a malformed or non-existent or soft-deleted `acct:` id, a Ghostfolio id that is not active) returns `404` with `{"error": "Unknown account scope. ..."}`; it is never treated as `all`. The text is fixed and does not echo the id. The same check runs in `risk.xray_engine.resolve_scope_holdings()`, so every consumer of the scope convention (Portfolio Tearsheet, Portfolio Optimizer, Stress Test, Strategy Backtester, Heat Index) refuses an unknown id with that message too.
 
@@ -3991,7 +3993,7 @@ Manually triggers the X-ray risk cache pre-compute job in the background (recomp
 
 ## 21. Macro Regime & Yield Curve Allocator
 
-Synthesises live macro signals (yield curve, CPI, HY credit spread in percent, real yield, Macro HMM state) into a named economic regime label and returns the historically optimal asset class allocation for that regime. Requires the Macro Data Engine to have run at least once (`POST /api/macro/run-pipeline`). Portfolio alignment requires Ghostfolio to be configured.
+Applies fixed warning rules to macro signals (yield curve, CPI, US high-yield credit spread in percent, real yield) and returns the Macro Regime label and, where the label has one, its target asset class allocation. Requires the Macro Data Engine to have run at least once (`POST /api/macro/run-pipeline`). Portfolio alignment requires Ghostfolio to be configured.
 
 ### `GET /api/macro-regime-allocation`
 
@@ -4029,7 +4031,7 @@ Returns the full regime allocation payload. Consumed by the Portfolio X-ray pane
 }
 ```
 
-`current_allocation`, `alignment_score`, and `rebalance_deltas` are `null` when Ghostfolio is not configured; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
+`regime_label` is `Stagflation`, `Credit Stress`, `Late Cycle`, `Neutral` or `Not enough data` (rules under `macro_regimes` in `assets/db_schema_and_architecture.md`). Only `Stagflation` and `Late Cycle` have a target mix: for the other labels `ideal_allocation`, `alignment_score` and `rebalance_deltas` are `null` and `regime_ranges` is `{}`. A `key_signals` input used by the label is `null` when no recent value is stored. `current_allocation`, `alignment_score`, and `rebalance_deltas` are also `null` when portfolio data is unavailable; `portfolio_note` then contains a human-readable explanation. Returns `{"status": "no_data"}` if the macro data engine has never run.
 
 Rate limit: 30/minute.
 
@@ -4320,10 +4322,12 @@ Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan 
 
 Drift classes:
 
-- **Cash** (Treasury Bills): zero volatility. Its default drift is the `BASE_CURRENCY` risk-free rate (`universe.reverse_dcf_engine.risk_free_rate()`) as a continuous rate.
-- **Bond/Fixed Income** (default 3.5%).
+- **Cash** (Treasury Bills): zero volatility. Default 3.0%, a long-run assumption rather than today's yield.
+- **Bond/Fixed Income** (default 5.0%).
 - **UK Equity** (default 6.5%): pence- or pound-quoted shares (`GBP`, `GBp`, `GBX`), by the currency the ticker is quoted in (`accounts.accounts_engine.native_currencies()`), not the one a trade was entered in. Funds are never classed as UK Equity, because their trading currency does not say where they invest.
 - **Global Equity ETF** (default 7.0%): other equities, and any holding whose contents are unknown (every built-in ETF or mutual fund), which is marked `class_recognised: false`.
+
+The defaults are `tools.monte_carlo_engine.ASSET_CLASS_DRIFTS_PCT`. The bond and cash defaults are rounded from published assumptions for a sterling investor, whatever `BASE_CURRENCY` is; `DRIFT_SOURCES` holds the source and data date of each, which the page shows below its input.
 
 The model resets the mix to the starting weights every year and adds 12 x `monthly_contribution` at the end of each year, not raised with inflation. Withdrawals, tax and fees are not modelled.
 
@@ -4342,8 +4346,8 @@ The model resets the mix to the starting weights every year and adds 12 x `month
   "drift_overrides": {
     "Global Equity ETF": 7.0,
     "UK Equity": 6.5,
-    "Bond/Fixed Income": 3.5,
-    "Cash": 4.0
+    "Bond/Fixed Income": 5.0,
+    "Cash": 3.0
   },
   "inflation_pct": 2.5,
   "account_id": "all",
@@ -4440,6 +4444,8 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
 |---|---|---|---|
 | `account_id` | string | `"all"` | `"all"` = every configured source combined; a Ghostfolio account UUID; or `"acct:{id}"` for one built-in Trading account |
 
+The report covers all the stored history the in-scope holdings share; `return_days` is that day count. `annualized_return`, `sortino_ratio` and `calmar_ratio` (shown as Return / Worst Fall) are `null` below 252 days.
+
 **Response (sufficient cached history — ≥30 overlapping trading days):**
 
 ```json
@@ -4447,6 +4453,7 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
   "status": "success",
   "account_id": "all",
   "annualized_return": 0.084,
+  "return_days": 498,
   "metrics": {
     "risk_adjusted_ratios": {
       "sortino_ratio": 1.12, "calmar_ratio": 0.61, "omega_ratio": 1.08, "profit_factor": 1.15
@@ -4472,13 +4479,14 @@ Returns the **Portfolio Tearsheet** report for an account scope — native (non-
 }
 ```
 
-**Response (fewer than 30 overlapping cached days):**
+**Response (fewer than 30 overlapping cached days; `return_days` is `null` when no shared series exists, otherwise the number of days):**
 
 ```json
 {
   "status": "success",
   "account_id": "acct:5",
   "annualized_return": null,
+  "return_days": null,
   "metrics": null,
   "charts": null,
   "data_warnings": ["Not enough cached return history for this scope yet — need at least 30 overlapping cached trading days across the in-scope holdings."]
@@ -4539,7 +4547,7 @@ Returns the candidate-ticker checklist for an account scope: every held ticker (
 
 ### `POST /api/portfolio-optimizer/run`
 
-Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance, Max-Sharpe and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Held tickers use `xray_returns_cache`; any candidate never held (e.g. a Watchlist-only ticker) falls back to a direct parquet read (`risk.xray_engine.fetch_close_returns_from_parquet`).
+Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns suggested Min-Variance and Equal Weight weights plus an efficient-frontier curve. Two allocation modes: `unconstrained` (the API default; closed-form, weights may be negative) and `long_only` (`scipy.optimize.minimize(method="SLSQP")` with `0 ≤ w ≤ max_weight` and `Σw = 1 − cash_reserve`; the page selects this mode by default). Pure computation via `backtesting.portfolio_optimizer_engine.optimize_portfolio()` — no `cvxpy` dependency, no DB writes, no scheduled job. Each ticker's daily returns are converted to `BASE_CURRENCY` by compounding them with the dated FX move (`{currency}{BASE}=X` daily close on or before each date, at most 3 days old; never a live or 1.0 fallback). A ticker whose quote currency is unknown or whose FX history is not cached yet is left out with a named `data_warnings` entry (the missing rate history is fetched in the background; try again shortly). Tickers refreshed by the latest X-ray precompute use `xray_returns_cache`; any other candidate (e.g. a Watchlist-only or since-sold ticker) is read from its stored price history (`risk.xray_engine.fetch_close_returns_from_parquet`).
 
 **Auth:** Required (session cookie).
 
@@ -4560,7 +4568,7 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
 | `max_weight` | float in (0, 1] | `1.0` | **Weight Cap** per ticker (decimal). Used only in `long_only`; out-of-range returns 422 |
 | `min_history_days` | int in [0, 252] | `0` | **Min Days of History**: candidates with fewer days of cached history (same count as `history_days` from `GET .../candidates`) are removed before solving and named in `data_warnings` (`"Removed X (12 days) — below the 30-day Min Days of History."`). `0` disables the filter; the page sends 30 by default |
 | `cash_reserve` | float in [0, 1) | `0.0` | **Cash Reserve** held back as cash (decimal). Used only in `long_only`; out-of-range returns 422 |
-| `strategy` | string \| null | `null` | A Strategy Backtester strategy id (`GET /api/strategy-backtester/meta`). Adds that strategy's long-only target mix and buy/sell amounts through `backtesting.strategy_backtest_strategies.snapshot_target()`, the same decision rule the backtest replays; an unknown id returns 422. Weight Cap and Cash Reserve apply only to the two optimizer strategies, as in the Backtester |
+| `strategy` | string \| null | `null` | A Strategy Backtester strategy id (`GET /api/strategy-backtester/meta`). Adds that strategy's long-only target mix and buy/sell amounts through `backtesting.strategy_backtest_strategies.snapshot_target()`, the same decision rule the backtest replays; an unknown id returns 422, and so does `max_sharpe` (a strategy whose `in_optimizer` is `false`, available only in the Strategy Backtester). Weight Cap and Cash Reserve affect only the Rolling Steadiest Mix (`min_variance`), and only in `long_only` |
 
 **Response (sufficient data):**
 
@@ -4573,18 +4581,22 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
   "cash_reserve": null,
   "weights": [
     {"symbol": "VWRL.L", "name": "Vanguard FTSE All-World UCITS ETF", "current_weight": 0.62,
-     "suggested_weight_mv": 0.41, "suggested_weight_ms": 0.55, "suggested_weight_ew": 0.3333,
+     "suggested_weight_mv": 0.41, "suggested_weight_ew": 0.3333,
+     "suggested_weight_strategy": null, "trade_value": null,
+     "is_new_addition": false, "is_short": false},
+    {"symbol": "IGLT.L", "name": "iShares Core UK Gilts UCITS ETF", "current_weight": 0.38,
+     "suggested_weight_mv": 0.62, "suggested_weight_ew": 0.3333,
      "suggested_weight_strategy": null, "trade_value": null,
      "is_new_addition": false, "is_short": false},
     {"symbol": "AAPL", "name": "Apple Inc.", "current_weight": 0.0,
-     "suggested_weight_mv": -0.03, "suggested_weight_ms": 0.12, "suggested_weight_ew": 0.3333,
+     "suggested_weight_mv": -0.03, "suggested_weight_ew": 0.3333,
+     "suggested_weight_strategy": null, "trade_value": null,
      "is_new_addition": true, "is_short": true}
   ],
   "risk_free_rate": 0.045,
   "efficient_frontier": {
-    "points": [{"return": 0.041, "volatility": 0.089}, "..."],
+    "points": [{"return": 0.052, "volatility": 0.081}, "..."],
     "min_variance": {"return": 0.052, "volatility": 0.081},
-    "max_sharpe": {"return": 0.071, "volatility": 0.095},
     "equal_weight": {"return": 0.058, "volatility": 0.092},
     "current": {"return": 0.048, "volatility": 0.104}
   },
@@ -4596,11 +4608,13 @@ Runs the **Portfolio Optimizer** for a chosen candidate ticker set and returns s
 }
 ```
 
-`growth` holds one series per mix (`current`, `mv`, `ms`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns `risk_free_rate`, and `current` is normalised over the ticked tickers. It is in-sample for the optimized mixes. `null` when no weights are returned.
+`growth` holds one series per mix (`current`, `mv`, `ew` and, with a strategy, `strategy`) as the value of 100 invested at the start, compounding each day's return of the mix's constant weights over `estimation_window`; weight not invested earns `risk_free_rate`, `current` uses the rescaled current weights and is absent when none of the compared tickers is held. It is in-sample for the Steadiest Mix. `null` when no weights are returned.
 
-`strategy` is `null` unless a `strategy` was requested; otherwise `{id, label, available, reason}`. When `available`, every row carries `suggested_weight_strategy` (the strategy's target, always long-only) and `trade_value` = `(target × base − current_weight × scope value)` in `base_currency`, where `base` is the scope value of the ticked holdings (the whole scope when everything held is ticked). When the strategy has no valid mix for the selection, `available` is `false`, `reason` says why, a `data_warnings` entry is added and the per-row fields are `null`. Trade amounts exclude trading costs, stamp duty and whole-share rounding.
+`current_weight` is each compared ticker's share of the scope rescaled once so that the compared tickers add up to 100% (all `0.0` when none is held). That one vector is used for `weights[].current_weight`, `efficient_frontier.current`, the `current` growth line and `trade_value`. When the compared tickers are not about 100% of the portfolio (more than 1 percentage point away) and at least one of them is held, a `data_warnings` entry gives their share.
 
-`efficient_frontier.current` is the requesting account's actual current allocation (using each ticker's real `current_weight`, not a suggested one) plotted on the same return/volatility axes — `null` if none of the resolved candidate tickers are currently held (e.g. every included ticker is a not-yet-held Watchlist addition). If the checked candidate set excludes some of the account's real holdings, a `data_warnings` entry says so, since `current` then only reflects the included tickers, not the whole account.
+`strategy` is `null` unless a `strategy` was requested; otherwise `{id, label, available, reason}`. When `available`, every row carries `suggested_weight_strategy` (the strategy's target, always long-only) and `trade_value` = `(target − current_weight) × value of the compared holdings` in `base_currency` (the whole scope value when none of them is held). When the strategy has no valid mix for the selection, `available` is `false`, `reason` says why, a `data_warnings` entry is added and the per-row fields are `null`. Trade amounts exclude trading costs, stamp duty and whole-share rounding.
+
+`efficient_frontier` is present on every response that returns weights. `efficient_frontier.current` is the current allocation (the rescaled `current_weight` values) on the same return/volatility axes; it is `null` if none of the compared tickers is held (e.g. every included ticker is a not-yet-held Watchlist addition).
 
 **Response (fewer than 2 tickers, fewer than 30 overlapping cached days, or an infeasible Weight Cap):**
 
@@ -4616,9 +4630,9 @@ If the selected tickers share fewer than 30 overlapping trading days, the ticker
 
 **Response (scope has no holdings):** `{"status": "error", "message": "No holdings found for this scope..."}`.
 
-In `unconstrained` mode `suggested_weight_mv`/`suggested_weight_ms` are closed-form results (`w ∝ Σ⁻¹·1` and `w ∝ Σ⁻¹·(μ−rf)` respectively, each normalized to sum to 1) — no shorting/position-cap constraints, so a weight can be negative (`is_short: true`); it is never clipped. `max_weight`/`cash_reserve` are echoed as `null` and ignored, and these weights are identical to the pre-Long-Only responses.
+In `unconstrained` mode `suggested_weight_mv` is the closed-form result `w ∝ Σ⁻¹·1`, normalized to sum to 1, with no shorting/position-cap constraints, so a weight can be negative (`is_short: true`); it is never clipped. `max_weight`/`cash_reserve` are echoed as `null` and ignored. The frontier `points` use two-fund separation: the Min-Variance weights plus a multiple of the zero-sum shift `Σ⁻¹·(μ − r_mv·1)`, where `r_mv` is the Min-Variance return. There are 25 target returns from `r_mv` up to the best single ticker's return (if short positions already lift `r_mv` to or above that, up to `r_mv` plus the spread of ticker returns), or a single point when all returns are equal. The curve does not depend on the risk-free rate.
 
-In `long_only` mode Min-Variance minimises `wᵀΣw` and Max-Sharpe minimises `−(wᵀμ + c·rf − rf)/√(wᵀΣw)` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`), both with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c`. Each solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. `suggested_weight_ms` is `null` for every row (and `efficient_frontier.max_sharpe` is `null`) when no allowed mix earns more than the risk-free rate or the optimum has zero volatility — a `data_warnings` entry explains which. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow (the two-fund blend is used only in `unconstrained` mode); in `long_only` their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
+In `long_only` mode Min-Variance minimises `wᵀΣw` with SLSQP under `0 ≤ w ≤ max_weight`, `Σw = 1 − c` (c = `cash_reserve`; cash is assumed to earn `risk_free_rate`). The solution is checked for solver success, finite values and constraint residuals; a failed check is reported as unavailable, never clipped or renormalised. The frontier `points` are minimum-variance solves at up to 25 target returns between the Min-Variance mix and the highest return the bounds allow, and their `return` values include the cash contribution `c·rf`. A near-singular covariance matrix adds a warning. `is_short` is always `false`.
 
 `suggested_weight_ew` is the Equal Weight Mix, `(1 − c)/N` per ticker (`1/N` in `unconstrained`), plotted as `efficient_frontier.equal_weight`. `estimation_window` gives the first/last date and count of the overlapping daily returns used. `risk_free_rate` is read from `config.json`'s `RISK_FREE_RATE` key, the same value X-ray/Tearsheet use for their own Sharpe/Sortino/Omega calculations.
 
@@ -5760,7 +5774,7 @@ Body: any of `{"unlock_all": true}`, `{"study_all": true}`, or both — only the
 
 ## 26. Pairs Spread Monitor
 
-Statistical arbitrage / mean-reversion monitor over pairs of tickers, in either of two scopes (Portfolio + Watchlist, or the full market Universe). See `assets/pairs_spread_monitor.md` for the full algorithm, scope, and configuration reference.
+Price gaps between correlated pairs of tickers, compared with each pair's own trailing-year average, in either of two scopes (Portfolio + Watchlist, or the full market Universe). See `assets/pairs_spread_monitor.md` for the full algorithm, scope, and configuration reference.
 
 ### `GET /reports`
 
@@ -5772,7 +5786,7 @@ HTML page. Lists all currently-monitored pairs for the selected scope (correlati
 
 ### `GET /api/pairs-spread/results`
 
-Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns all rows from `pairs_spread_results` for that scope (the latest scan only), sorted by absolute z-score (most divergent first), enriched with `company_name_a`/`company_name_b` (joined at read time from `stock_signals.company_name`, `null` if unknown).
+Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns all rows from `pairs_spread_results` for that scope (the latest scan only), sorted by absolute z-score (most divergent first), enriched with `company_name_a`/`company_name_b` (joined at read time from `stock_signals.company_name`, `null` if unknown). `direction` says which share did better from the first to the last day of the window; it is `null` for a row whose text was cleared until the next scan of that scope.
 
 **Response**
 
@@ -5784,7 +5798,7 @@ Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns al
       "pair_key": "portfolio_watchlist:AAPL:MSFT", "scope": "portfolio_watchlist",
       "ticker_a": "AAPL", "ticker_b": "MSFT", "currency": "USD",
       "correlation": 0.82, "zscore": 2.41, "spread_mean": 0.0012, "spread_std": 0.031,
-      "last_spread": 0.0863, "direction": "AAPL rich vs MSFT", "scan_ts": "2026-07-15 19:10:00",
+      "last_spread": 0.0863, "direction": "AAPL has risen more than MSFT over the past year", "scan_ts": "2026-07-15 19:10:00",
       "company_name_a": "Apple Inc.", "company_name_b": "Microsoft Corporation"
     }
   ]
@@ -5801,7 +5815,7 @@ Triggers an on-demand-only full market-universe scan in the background — no sc
 
 ### `GET /api/pairs-spread/chart/{ticker_a}/{ticker_b}`
 
-Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `404` if there isn't enough overlapping price history for the pair.
+Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `direction` is the same sentence as in the results; `gap_note` says whether the gap counts as far from its average under the configured z-score threshold and that the app does not test whether gaps close. `404` if there isn't enough overlapping price history for the pair.
 
 **Response**
 
@@ -5813,7 +5827,9 @@ Recomputes aligned price history for both tickers from parquet on demand — not
     "dates": ["2025-07-15", "2025-07-16", "..."],
     "close_a": [210.5, 211.2, "..."], "close_b": [415.0, 413.8, "..."],
     "normalized_a": [100.0, 100.33, "..."], "normalized_b": [100.0, 99.71, "..."],
-    "correlation": 0.82, "zscore": 2.41
+    "correlation": 0.82, "zscore": 2.41,
+    "direction": "AAPL has risen more than MSFT over the past year",
+    "gap_note": "Today's gap is far from its average over the past year. The app does not test whether such gaps close, and many never do. It is not a sign that either share is cheap or expensive."
   }
 }
 ```
@@ -6300,7 +6316,7 @@ HTML page (Tools menu).
 
 ### `GET /api/strategy-backtester/meta`
 
-Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
+Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`, `in_optimizer` — `false` only for `max_sharpe`, which the Portfolio Optimizer does not offer), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
 
 ### `GET /api/strategy-backtester/accounts`
 
@@ -6362,11 +6378,11 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
   "dates": ["2026-01-02", "..."],
   "period": {"start": "2026-01-02", "end": "2026-10-07", "sessions": 190},
   "shared_window": {"start": "2024-10-08", "end": "2026-10-07", "sessions": 500},
-  "warnings": [], "issues": [], "issues_total": 0, "incomplete": false,
+  "warnings": ["The tested period is only 190 sessions, less than a year. CAGR, Sharpe, Sortino and Return / Worst Fall scale that short record up to a full year, so they can be far too high or too low."], "issues": [], "issues_total": 0, "incomplete": false,
   "strategies": [
     {"id": "rebalanced_ew", "label": "Rebalanced Equal Weight", "available": true,
      "summary": {"final_value": 10412.3, "total_return": 0.0412, "gross_total_return": 0.0436,
-                 "annualized_return": 0.0531, "volatility": 0.121, "sharpe_ratio": 0.07,
+                 "annualized_return": 0.0531, "volatility": 0.121, "sharpe_ratio": 0.12,
                  "costs_total": 24.1, "trade_count": 14, "turnover_per_year": 0.31, "average_exposure": 1.0,
                  "metrics": {"risk_adjusted_ratios": {}, "drawdown_analytics": {"max_drawdown": -0.081}}},
      "equity": [], "drawdown": [], "cash_fraction": [],
@@ -6380,7 +6396,7 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
 }
 ```
 
-Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count). Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
+Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count). Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
 
 ### `GET /api/strategy-backtester/runs/{run_id}/allocations`
 

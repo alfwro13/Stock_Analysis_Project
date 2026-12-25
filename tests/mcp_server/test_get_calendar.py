@@ -1,4 +1,4 @@
-"""get_calendar tool: earnings and ex-dividend dates of held and watched tickers inside the window, macro events with the model's surprise fields, window and row caps, coverage and staleness markers, read-only."""
+"""get_calendar tool: earnings and ex-dividend dates of held and watched tickers inside the window, macro events with their past results and SPY moves, window and row caps, coverage and staleness markers, read-only."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -64,12 +64,12 @@ def _signal(conn, ticker, earnings, ex_div, updated):
     )
 
 
-def _event(conn, event_id, when, name, currency="USD", forecast=None, previous=None, actual=None, miss=None, vol=0.0,
+def _event(conn, event_id, when, name, currency="USD", forecast=None, previous=None, actual=None,
            forecast_text=None, previous_text=None, impact="High"):
     conn.execute(
-        "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, previous_val, actual_val, ai_consensus_miss_prob, ai_volatility_warning, forecast_text, previous_text) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (event_id, when, currency, impact, name, forecast, previous, actual, miss, vol, forecast_text, previous_text),
+        "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, forecast_val, previous_val, actual_val, forecast_text, previous_text) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (event_id, when, currency, impact, name, forecast, previous, actual, forecast_text, previous_text),
     )
 
 
@@ -88,7 +88,7 @@ def calendar():
             _signal(conn, FAR, _day(20), _day(40), _stamp(hours=2))
             _signal(conn, UNKNOWN, "Unknown", None, _stamp(hours=2))
             _signal(conn, PAST, _day(-3), _day(-10), _stamp(hours=2))
-            _event(conn, "zz-cpi", _at(2), "CPI y/y", forecast=3.1, previous=3.0, miss=0.62, vol=1.4)
+            _event(conn, "zz-cpi", _at(2), "CPI y/y", forecast=3.1, previous=3.0)
             _event(conn, "zz-boe", _at(4, 12), "BoE Official Bank Rate", currency="GBP", forecast=4.5, previous=4.5)
             _event(conn, "zz-mpc", _at(5, 12), "MPC Vote", currency="GBP", forecast_text="7-0-2", previous_text="3-0-6")
             _event(conn, "zz-past", _at(-3), "Old release", actual=1.0)
@@ -229,29 +229,45 @@ class TestMacroEvents:
     def _fill_jobs_on_schedule(self, monkeypatch):
         _due(monkeypatch, _at(-3), macro_actuals_job=None)
 
-    def test_model_fields_are_rounded(self, mcp_client, calendar):
+    @staticmethod
+    def _past(name, currency, results, moves):
         conn = get_connection()
         try:
-            conn.execute("UPDATE macro_calendar SET ai_consensus_miss_prob = 0.6234567891, ai_volatility_warning = 1.4123456 WHERE event_id = 'zz-cpi'")
+            for n in range(max(results, moves)):
+                _event(conn, f"zz-past-{currency}-{n}", _at(-100 - n), name, currency=currency,
+                       forecast=3.0 if n < results else None, actual=(3.1 if n < 7 else 3.0 if n < 9 else 2.9) if n < results else None)
+                if n < moves:
+                    conn.execute("UPDATE macro_calendar SET post_event_spy_gap = ? WHERE event_id = ?", (0.1234567 * (n + 1), f"zz-past-{currency}-{n}"))
+            conn.execute("UPDATE macro_calendar SET is_event_passed = 1 WHERE event_id LIKE 'zz-past-%'")
             conn.commit()
         finally:
             conn.close()
-        cpi = _calendar(mcp_client)["data"]["macro_events"]["rows"][0]
-        assert (cpi["ai_consensus_miss_probability"], cpi["ai_volatility_forecast_pct"]) == (0.623, 1.41)
 
-    def test_events_in_the_window_with_the_model_fields(self, mcp_client, calendar):
+    def test_past_results_and_spy_moves_are_given_with_enough_releases(self, mcp_client, calendar):
+        self._past("CPI y/y", "USD", results=12, moves=5)
+        data = _calendar(mcp_client)["data"]["macro_events"]
+        cpi = data["rows"][0]
+        assert cpi["past_results"] == {"releases": 12, "above": 7, "in_line": 2, "below": 3}
+        assert cpi["past_spy_move"] == {"releases": 5, "median": 0.37, "min": 0.12, "max": 0.62}
+
+    def test_past_results_and_spy_moves_are_left_out_with_too_few_releases(self, mcp_client, calendar):
+        self._past("BoE Official Bank Rate", "GBP", results=11, moves=4)
+        boe = _calendar(mcp_client)["data"]["macro_events"]["rows"][1]
+        assert boe["name"] == "BoE Official Bank Rate"
+        assert "past_results" not in boe and "past_spy_move" not in boe
+
+    def test_events_in_the_window(self, mcp_client, calendar):
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]
         assert [r["name"] for r in rows] == ["CPI y/y", "BoE Official Bank Rate", "MPC Vote"]
         cpi = rows[0]
         assert (cpi["currency"], cpi["impact"], cpi["forecast"], cpi["previous"]) == ("USD", "High", 3.1, 3.0)
-        assert "actual" not in cpi
-        assert (cpi["ai_consensus_miss_probability"], cpi["ai_volatility_forecast_pct"]) == (0.62, 1.4)
+        assert "actual" not in cpi and not any(key.startswith("ai_") for key in cpi)
         assert cpi["at"].endswith("Z")
 
-    def test_medium_events_are_returned_with_their_impact_and_no_model_fields(self, mcp_client, calendar):
+    def test_medium_events_are_returned_with_their_impact(self, mcp_client, calendar):
         conn = get_connection()
         try:
-            _event(conn, "zz-ism", _at(-1, 1), "ISM Manufacturing PMI", forecast=49.5, previous=48.7, impact="Medium", vol=0.0)
+            _event(conn, "zz-ism", _at(-1, 1), "ISM Manufacturing PMI", forecast=49.5, previous=48.7, impact="Medium")
             conn.commit()
         finally:
             conn.close()
@@ -262,7 +278,6 @@ class TestMacroEvents:
             _delete_event("zz-ism")
         ism = rows["ISM Manufacturing PMI"]
         assert (ism["impact"], ism["forecast"], ism["previous"]) == ("Medium", 49.5, 48.7)
-        assert ism["ai_consensus_miss_probability"] is None and ism["ai_volatility_forecast_pct"] is None
         assert rows["CPI y/y"]["impact"] == "High"
         assert not any("ISM" in m for m in data["missing"])
         assert "Medium" in data["units"]["macro_events"]
@@ -272,10 +287,6 @@ class TestMacroEvents:
         mpc = next(r for r in rows if r["name"] == "MPC Vote")
         assert (mpc["forecast"], mpc["previous"], mpc["forecast_text"], mpc["previous_text"]) == (None, None, "7-0-2", "3-0-6")
         assert "actual_text" not in mpc and "forecast_text" not in rows[0]
-
-    def test_unscored_events_have_null_model_fields_not_the_default_zero(self, mcp_client, calendar):
-        boe = _calendar(mcp_client)["data"]["macro_events"]["rows"][1]
-        assert boe["ai_consensus_miss_probability"] is None and boe["ai_volatility_forecast_pct"] is None
 
     def test_past_and_later_events_are_left_out(self, mcp_client, calendar):
         names = {r["name"] for r in _calendar(mcp_client)["data"]["macro_events"]["rows"]}

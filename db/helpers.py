@@ -3,10 +3,11 @@ import logging
 import re
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
+from statistics import median
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import MACRO_HIGH_IMPACT, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
@@ -784,38 +785,63 @@ def get_ex_dividend_dates(tickers: List[str]) -> dict:
             conn.close()
 
 
+def _macro_release_history(conn, before: str) -> dict:
+    """{(currency, event_name): results against forecast and SPY moves of the releases before `before`, so that a listed event never counts itself}, each half only with enough events; the impact rating is ignored because the feed changes it for the same release."""
+    results: dict = {}
+    moves: dict = {}
+    for row in conn.execute(
+        "SELECT currency, event_name, forecast_val, actual_val, post_event_spy_gap FROM macro_calendar "
+        "WHERE is_event_passed = 1 AND date(event_date) >= date('now', ?) AND event_date < ?",
+        (f"-{MACRO_RELEASE_HISTORY_YEARS} years", before),
+    ):
+        key = (row["currency"], row["event_name"])
+        if row["forecast_val"] is not None and row["actual_val"] is not None:
+            results.setdefault(key, []).append(round(row["actual_val"] - row["forecast_val"], 6))
+        if row["post_event_spy_gap"] is not None:
+            moves.setdefault(key, []).append(row["post_event_spy_gap"])
+
+    history: dict = {}
+    for key, differences in results.items():
+        if len(differences) >= MACRO_RELEASE_MIN_RESULTS:
+            above, below = sum(d > 0 for d in differences), sum(d < 0 for d in differences)
+            history[key] = {"results": len(differences), "above": above, "in_line": len(differences) - above - below, "below": below}
+    for key, sizes in moves.items():
+        if len(sizes) >= MACRO_RELEASE_MIN_MOVES:
+            history.setdefault(key, {}).update(
+                {"moves": len(sizes), "move_median_pct": median(sizes), "move_min_pct": min(sizes), "move_max_pct": max(sizes)}
+            )
+    return history
+
+
+def macro_release_history_text(history: dict) -> str:
+    """One sentence per half of an event's `history`, '' when it has none."""
+    parts = []
+    if "results" in history:
+        parts.append(f"Last {MACRO_RELEASE_HISTORY_YEARS} years: above forecast {history['above']} of {history['results']} times, in line {history['in_line']}, below {history['below']}.")
+    if "moves" in history:
+        parts.append(
+            f"Largest S&P 500 (SPY) move in either direction in the 30 minutes after: median {history['move_median_pct']:.2f}%, "
+            f"range {history['move_min_pct']:.2f}% to {history['move_max_pct']:.2f}%, {history['moves']} releases."
+        )
+    return " ".join(parts)
+
+
 def get_upcoming_macro_events(start: str, end: str) -> dict:
-    """{"events": macro_calendar rows with event_date in [start, end] (UTC "%Y-%m-%d %H:%M:%S"), oldest first, "latest_event_date": newest event_date stored or None}; the feed behind the table only lists the current week."""
+    """{"events": macro_calendar rows with event_date in [start, end] (UTC "%Y-%m-%d %H:%M:%S"), oldest first, "latest_event_date": newest event_date stored or None}, each event with its `history` (_macro_release_history, {} when too few); the feed behind the table only lists the current week."""
     conn = None
     try:
         conn = get_connection()
         rows = conn.execute(
             "SELECT event_date, currency, impact, event_name, forecast_val, previous_val, actual_val, "
-            "forecast_text, previous_text, actual_text, "
-            "ai_consensus_miss_prob, ai_volatility_warning FROM macro_calendar WHERE event_date BETWEEN ? AND ? ORDER BY event_date ASC",
+            "forecast_text, previous_text, actual_text FROM macro_calendar WHERE event_date BETWEEN ? AND ? ORDER BY event_date ASC",
             (start, end),
         ).fetchall()
         latest = conn.execute("SELECT MAX(event_date) FROM macro_calendar").fetchone()[0]
-        return {"events": [dict(row) for row in rows], "latest_event_date": latest}
+        history = _macro_release_history(conn, start)
+        events = [{**dict(row), "history": history.get((row["currency"], row["event_name"]), {})} for row in rows]
+        return {"events": events, "latest_event_date": latest}
     finally:
         if conn:
-            conn.close()
-
-
-def max_todays_high_impact_volatility_warning(conn=None) -> Optional[float]:
-    """Largest ai_volatility_warning among today's (UTC date) unpassed High-impact macro events, else None."""
-    own = conn is None
-    try:
-        if own:
-            conn = get_connection()
-        row = conn.execute(
-            "SELECT MAX(ai_volatility_warning) FROM macro_calendar "
-            "WHERE date(event_date) = date('now') AND is_event_passed = 0 AND impact = ?",
-            (MACRO_HIGH_IMPACT,),
-        ).fetchone()
-        return float(row[0]) if row and row[0] is not None else None
-    finally:
-        if own and conn:
             conn.close()
 
 

@@ -166,14 +166,6 @@ def scan_model_compatibility() -> None:
             ],
         ),
         (
-            "macro_model_training_job",
-            [
-                models_dir / "macro_hmm.joblib",
-                models_dir / "macro_rf.joblib",
-                models_dir / "macro_xgb.joblib",
-            ],
-        ),
-        (
             "quant_analysis_job",
             [HISTORICAL_DIR / "market_stress_if.joblib"],
         ),

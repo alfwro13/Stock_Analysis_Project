@@ -45,33 +45,16 @@ FRESHNESS_MODEL_STALE_DAYS  = 14  # model file older than this → red
 FRESHNESS_PRICES_WARN_DAYS  = 3   # trading days (NYSE or home exchange open) since the latest bar → amber; weekends and holidays don't count
 FRESHNESS_PRICES_STALE_DAYS = 5   # trading days since the latest bar → red
 
-# ── Macro AI engine ────────────────────────────────────────────────────────────
-# Training data minimums
-MACRO_HMM_MIN_TRAIN_ROWS   = 50    # macro_indicators rows required to fit HMM
-MACRO_HIGH_IMPACT           = 'High'  # macro_calendar also stores Medium rows and the Low-rated US Unemployment Claims for display; models, alerts, defences and AI prompts read High only
-MACRO_CAL_MIN_TRAIN_ROWS   = 10    # macro_calendar rows required for RF and XGBoost
-MACRO_HMM_STATE_MAX_AGE_DAYS = 7   # oldest market_regimes.ai_hmm_state the Macro Regime classifier still uses
+# ── Macro calendar and Macro Regime label ─────────────────────────────────────
+MACRO_HIGH_IMPACT           = 'High'  # macro_calendar also stores Medium rows and the Low-rated US Unemployment Claims for display; alerts and AI prompts read High only
+MACRO_RELEASE_HISTORY_YEARS = 3     # past releases counted, and backfilled once from LSE Data
+MACRO_RELEASE_BACKFILL_END_DAYS = 30  # the backfill stops this many days back, clear of the days the calendar shows and alerts read
+MACRO_RELEASE_MIN_RESULTS   = 12    # results with both a forecast and an actual before a release type shows how often it came in above forecast
+MACRO_RELEASE_MIN_MOVES     = 5     # measured SPY moves before a release type shows their median and range
 
-# HMM architecture
-MACRO_HMM_N_STATES         = 3     # hidden states: 0=expansion, 1=choppy, 2=recession
-MACRO_HMM_N_ITER           = 100   # EM iterations for GaussianHMM.fit()
-MACRO_HMM_TRAIN_FRAC       = 0.8   # fraction of rows used to fit HMM; remainder scored for log-likelihood
-
-# Random Forest hyperparameters (consensus miss probability)
-MACRO_RF_N_ESTIMATORS      = 100
-MACRO_RF_MAX_DEPTH         = 4
-
-# XGBoost hyperparameters (volatility magnitude)
-MACRO_XGB_N_ESTIMATORS     = 100
-MACRO_XGB_MAX_DEPTH        = 4
-MACRO_XGB_LEARNING_RATE    = 0.05
-
-# Cross-validation
-MACRO_CV_N_SPLITS          = 3     # TimeSeriesSplit folds for supervised CV
-
-# Inference thresholds
-MACRO_VIX_DEFAULT          = 20.0  # VIX fallback when market_regimes has no data
-MACRO_SEVERE_VOL_THRESHOLD = 2.0   # predicted SPY gap % that triggers a warning log
+# ── Price-Action HMM ──────────────────────────────────────────────────────────
+PRICE_HMM_N_STATES          = 3     # hidden states ordered by volatility: 0=Bull, 1=Chop, 2=High Volatility
+PRICE_HMM_N_ITER            = 100   # EM iterations for GaussianHMM.fit()
 
 # ── Market Stress Isolation Forest ───────────────────────────────────────────
 IF_STRESS_N_ESTIMATORS    = 200    # trees in the market-wide IsolationForest
@@ -444,7 +427,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.318" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.323" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

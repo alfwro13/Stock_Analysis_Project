@@ -9,10 +9,11 @@
 {% block content %}
 <h1 class="mb-1">&#129513; Portfolio Optimizer</h1>
 <p class="text-muted mb-3">
-    Compares your current mix of holdings against two "textbook" alternative mixes, worked out purely from how these tickers have actually moved in the past:
-    a <abbr title="The mix of your tickers that would have bounced around the least — the smoothest, steadiest ride, even if the returns weren't the highest.">Steadiest Mix</abbr>
-    and a <abbr title="The mix of your tickers that would have given you the most return for the amount of ups-and-downs you had to put up with.">Best Reward-for-Risk Mix</abbr>,
-    plus a plain <abbr title="Every selected ticker gets the same share — a simple baseline to compare the other mixes against.">Equal Weight Mix</abbr> as a baseline.
+    Compares your current mix of holdings against two alternative mixes:
+    a <abbr title="The mix of your tickers that would have bounced around the least — the smoothest, steadiest ride, even if the returns weren't the highest.">Steadiest Mix</abbr>,
+    worked out from how these tickers have actually moved in the past,
+    and a plain <abbr title="Every selected ticker gets the same share — a simple baseline to compare the other mixes against.">Equal Weight Mix</abbr> as a baseline.
+    Neither tries to guess which ticker will return the most, because past returns are a weak guide to future ones.
     In <abbr title="No negative (bet-against) amounts, and no single ticker above your Weight Cap.">Long-Only</abbr> mode every suggestion is a mix you could actually hold.
     This is a reference point only — nothing here is a buy/sell instruction, and this app cannot place trades or rebalance anything automatically.
 </p>
@@ -62,7 +63,7 @@
                 <div class="mb-3">
                     <label for="po-strategy" class="form-label small mb-1"><abbr title="Adds a column with the target mix of one Strategy Backtester strategy, computed from the same price history, and the buy/sell amounts to reach it.">Strategy</abbr></label>
                     <select class="form-select form-select-sm" id="po-strategy">
-                        <option value="">None — compare the three standard mixes</option>
+                        <option value="">None — compare the standard mixes</option>
                     </select>
                 </div>
                 <div class="mb-3">
@@ -85,19 +86,17 @@
         <div id="po-results" class="d-none">
             <p id="po-results-meta" class="text-muted small mb-2"></p>
             <p class="text-muted small mb-2">
-                For each ticker: what you hold now, versus what the Steadiest Mix, the Best Reward-for-Risk Mix and the Equal Weight Mix would have suggested instead, each followed by the change (Δ) from what you hold now.
-                A <span class="badge bg-info">Not held yet</span> tag means it's a Watchlist ticker you ticked in — the model thinks adding it would have helped.
-                A <span class="badge bg-danger">Model says: avoid</span> tag means the maths actually wants a <em>negative</em> amount of that ticker (like betting against it) — this app has no way to act on that, so treat it purely as a signal that this holding dragged the mix down, not as an instruction.
+                For each ticker: what you hold now, versus what the Steadiest Mix and the Equal Weight Mix would hold instead, each followed by the change (Δ) from what you hold now. If you untick a holding, "What You Hold Now" is rescaled so the compared tickers add up to 100%.
+                A <span class="badge bg-info">Not held yet</span> tag means it's a Watchlist ticker you ticked in; the columns show the share each mix would give it.
+                A <span class="badge bg-danger">Negative weight</span> tag means that betting against that ticker would have made the mix steadier. It appears only in Unconstrained mode, it is not a sell signal, and this app has no way to act on it.
             </p>
             <div class="table-responsive">
                 <table class="table table-hover w-100" id="po-weights-table">
                     <thead>
                         <tr>
                             <th>Ticker</th>
-                            <th>What You Hold Now</th>
+                            <th><abbr title="Your current share of each ticker, rescaled so the tickers compared here add up to 100%.">What You Hold Now</abbr></th>
                             <th><abbr title="The steadiest possible mix of these tickers — lowest ups-and-downs historically, not necessarily the highest return.">Steadiest Mix</abbr></th>
-                            <th><abbr title="Change from what you hold now, in percentage points.">Δ</abbr></th>
-                            <th><abbr title="The mix that historically gave the most return for the amount of ups-and-downs involved.">Best Reward-for-Risk</abbr></th>
                             <th><abbr title="Change from what you hold now, in percentage points.">Δ</abbr></th>
                             <th><abbr title="Every selected ticker gets the same share — a simple baseline to compare the other mixes against.">Equal Weight Mix</abbr></th>
                             <th><abbr title="Change from what you hold now, in percentage points.">Δ</abbr></th>
@@ -128,7 +127,7 @@
                     <span class="sentiment-footer-title">How to read this chart:</span>
                     <div class="sentiment-footer-text">
                         <p class="mb-2">One line per mix: what 100 invested at the start of the period would have grown to if the mix's weights had been held constant (rebalanced every day) over the same past days the Optimizer learned from. Your Portfolio Today uses your current weights over the ticked tickers; any chosen Strategy gets its own line.</p>
-                        <p class="mb-0">The Steadiest and Best Reward-for-Risk mixes were fitted on these very days, so their lines look better than they honestly would have been on days they hadn't seen. Treat the chart as a comparison of mixes on the same history, not a forecast. The Strategy Backtester replays the rules properly, with costs and trading at the next close.</p>
+                        <p class="mb-0">The Steadiest Mix was fitted on these very days, so its line looks steadier than it honestly would have been on days it hadn't seen. Treat the chart as a comparison of mixes on the same history, not a forecast. The Strategy Backtester replays the rules properly, with costs and trading at the next close.</p>
                     </div>
                 </div>
             </div>
@@ -141,9 +140,9 @@
                 <div class="sentiment-footer">
                     <span class="sentiment-footer-title">How to read this chart:</span>
                     <div class="sentiment-footer-text">
-                        <p class="mb-2">Every dot on this chart is one possible way of mixing the tickers you selected. The further <strong>right</strong> a dot sits, the bumpier that mix's year-to-year ride has been historically; the further <strong>up</strong> a dot sits, the more it would have returned per year.</p>
+                        <p class="mb-2">Every dot on this chart is one possible way of mixing the tickers you selected. The further <strong>right</strong> a dot sits, the bumpier that mix's year-to-year ride has been historically; the further <strong>up</strong> a dot sits, the more it returned per year over the past days used here. That is not a forecast.</p>
                         <p class="mb-2">The <strong>white circle</strong> is where your actual portfolio sits today. The <strong>purple curve</strong> is every mix that gave the best possible return for its level of bumpiness — no mix below-and-right of that curve makes sense, since you could always get more return for the same bumpiness (or less bumpiness for the same return) by picking a mix that's on the curve instead. In Long-Only mode the curve only includes mixes that follow your rules (no negative amounts, nothing above the Weight Cap, the Cash Reserve held back).</p>
-                        <p class="mb-0">The <strong>green diamond</strong> is the single steadiest mix on the curve; the <strong>orange star</strong> is the mix that historically gave the best return for its bumpiness; the <strong>blue square</strong> is the Equal Weight Mix. If your white circle sits well below or to the right of the curve, it means — purely based on how these tickers moved in the past — a different mix of the exact same tickers could plausibly have done better. It is not advice to act on; it's a comparison point.</p>
+                        <p class="mb-0">The <strong>green diamond</strong> is the single steadiest mix on the curve; the <strong>blue square</strong> is the Equal Weight Mix. If your white circle sits well below or to the right of the curve, it means — purely based on how these tickers moved in the past — a different mix of the exact same tickers would have done better on those past days. It is not advice to act on; it's a comparison point.</p>
                     </div>
                 </div>
             </div>
@@ -173,7 +172,7 @@
                         <div class="sentiment-module module-default mb-0">
                             <div class="p-3">
                                 <h4 class="text-primary small fw-semibold">2. Pick Your Tickers</h4>
-                                <p class="mb-0 small text-muted lh-base">Everything you hold is ticked already. Add a Watchlist ticker if you want to see whether the model thinks it's worth considering.</p>
+                                <p class="mb-0 small text-muted lh-base">Everything you hold is ticked already. Add a Watchlist ticker if you want to see what share each mix would give it.</p>
                             </div>
                         </div>
                     </div>

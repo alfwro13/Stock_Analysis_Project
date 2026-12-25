@@ -467,7 +467,7 @@ class LseDataAdapter:
         return _csv_rows(body)
 
     def economic_calendar(self, country: str, start: str, end: str) -> Optional[list[dict]]:
-        """A country's (US or UK) releases from `start` to `end` (ISO dates): UTC `datetime`, `event`, `created_at`, and `actual` as the vendor prints it ('0.2%', '7.739M'). A release is often listed several times, earlier rows with an outdated or no actual. [] when there are none, None when the call failed."""
+        """A country's (US, UK, or GB for UK releases up to early February 2026) releases from `start` to `end` (ISO dates): UTC `datetime`, `event`, `period_hint`, `created_at`, and `consensus`, `previous` and `actual` as the vendor prints them ('0.2%', '7.739M'). A release is often listed several times, earlier rows with an outdated or no actual. [] when there are none, None when the call failed."""
         return self._reference_rows({"dataset": "economic_calendar", "country": country, "from": start, "to": end}, f"economic calendar ({country})")
 
     def bond_yields(self, symbol: str, start: str, end: str) -> Optional[list[tuple]]:

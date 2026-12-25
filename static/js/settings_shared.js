@@ -462,7 +462,6 @@ async function saveSettings(silent = false) {
                 "CALENDAR_SUNDAY_TIME": document.getElementById('MACRO_CALENDAR_SUNDAY_TIME').value,
                 "DATA_DAY": document.getElementById('MACRO_DATA_DAY').value,
                 "DATA_TIME": document.getElementById('MACRO_DATA_TIME').value,
-                "TRAINING_TIME": document.getElementById('MACRO_TRAINING_TIME').value,
                 "ACTUALS_ENABLED": document.getElementById('MACRO_ACTUALS_ENABLED').checked,
                 "ACTUALS_AM_TIME": document.getElementById('MACRO_ACTUALS_AM_TIME').value,
                 "ACTUALS_PM_TIME": document.getElementById('MACRO_ACTUALS_PM_TIME').value
@@ -723,6 +722,7 @@ async function saveSettings(silent = false) {
                     .split(/[,\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
             },
             "PAIRS_SPREAD_MONITOR_ALERTS": {
+                "ENABLED": document.getElementById('PAIRS_SPREAD_ALERTS_ENABLED').checked,
                 "COOLDOWN_MINUTES": parseFloat(document.getElementById('PAIRS_SPREAD_COOLDOWN').value),
                 "RETRIGGER_PERCENT": parseFloat(document.getElementById('PAIRS_SPREAD_RETRIGGER').value),
                 "REARM_PERCENT": parseFloat(document.getElementById('PAIRS_SPREAD_REARM').value)
@@ -869,7 +869,6 @@ async function saveSettings(silent = false) {
                     "portfolio_beta_min":      xt('XT_RISK_BETA_MIN'),
                     "portfolio_beta_max":      xt('XT_RISK_BETA_MAX'),
                     "annualized_vol_max_pct":  xt('XT_RISK_VOL_MAX'),
-                    "sharpe_ratio_min":        xt('XT_RISK_SHARPE_MIN'),
                     "max_drawdown_max_pct":    xt('XT_RISK_DD_MAX'),
                     "avg_correlation_max":     xt('XT_RISK_CORR_MAX')
                 },

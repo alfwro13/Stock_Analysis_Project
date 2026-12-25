@@ -38,6 +38,11 @@ class TestWhatsComingUp:
         section = text[text.index("4. Seasonal windows"):text.index("5. Dividends")]
         assert "Significant" in section and "hit rate" in section and "forecast" in section
 
+    def test_the_macro_section_reads_past_results_as_a_base_rate(self, mcp_client):
+        text = prompt_text(get_prompt(mcp_client, "whats_coming_up"))
+        section = text[text.index("3. Macro to watch"):text.index("4. Seasonal windows")]
+        assert "past_results" in section and "base rate" in section and "surprise probability" not in section
+
     def test_says_the_macro_calendar_covers_only_the_current_week(self, mcp_client):
         assert "only covers the current week" in prompt_text(get_prompt(mcp_client, "whats_coming_up"))
 

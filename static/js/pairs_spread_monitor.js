@@ -28,7 +28,7 @@ function _psmRenderTable(results) {
             <td class="tm-th-left">${escapeHtml(companyA)} / ${escapeHtml(companyB)}</td>
             <td class="tm-th-center">${Number(row.correlation).toFixed(2)}</td>
             <td class="tm-th-center">${z >= 0 ? '+' : ''}${z.toFixed(2)}</td>
-            <td>${escapeHtml(row.direction || '')}</td>
+            <td>${escapeHtml(row.direction || '—')}</td>
             <td class="tm-th-center">${escapeHtml(row.currency || '—')}</td>
             <td class="tm-th-right tm-th-dimmed">${escapeHtml(row.scan_ts || '')}</td>
         `;
@@ -72,9 +72,9 @@ function _psmRenderStats(chart) {
     el.innerHTML = `
         <div class="mb-2">
             <span class="badge text-bg-secondary me-2"><abbr title="Pearson correlation of daily returns over the trailing 252-day window. Ranges from -1 (always move oppositely) to +1 (always move together); 0 means no relationship. This pair only appears here because it cleared the configured threshold (default 0.7).">Correlation</abbr>: ${corr}</span>
-            <span class="badge text-bg-secondary"><abbr title="How many standard deviations today's log-spread is from its own trailing-year average. Near 0 means the pair is trading at its normal historical relationship; a magnitude of 2 or more is a statistically unusual divergence — the kind of move this monitor alerts on.">Z-Score</abbr>: ${z}</span>
+            <span class="badge text-bg-secondary"><abbr title="How many standard deviations today's log-spread is from its own trailing-year average; near 0 means the gap is close to that average. The sign says which side of that average it is on, not which share did better.">Z-Score</abbr>: ${z}</span>
         </div>
-        <p class="text-muted text-sm mb-0">Both lines are indexed to 100 at the start of the window, so you can see at a glance which ticker has done better. A correlated pair that pulls apart like this is expected to eventually converge back together — that's the mean-reversion signal this monitor is built to catch.</p>
+        <p class="text-muted text-sm mb-0">Both lines are indexed to 100 at the start of the window, dividends included. ${escapeHtml(chart.direction)}. ${escapeHtml(chart.gap_note)}</p>
     `;
 }
 

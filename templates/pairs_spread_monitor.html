@@ -9,10 +9,10 @@
 {% block content %}
 <h1 class="mb-1">&#128200; Pairs Spread Monitor</h1>
 <p class="page-subtitle mb-4">
-    Flags correlated pairs (same currency only) whose
+    Lists pairs of shares (same currency only) whose daily returns move together, and shows how far their
     <abbr title="log(close_a) - log(close_b) — a currency-unit-invariant measure of relative price divergence.">price log-spread</abbr>
-    has diverged from its own trailing-year mean by more than the configured z-score threshold — a
-    mean-reversion signal distinct from any single-ticker alert in this app.
+    is from its own trailing-year mean, furthest from it first. The app does not test whether such gaps close, and
+    many never do. It is not a sign that either share is cheap or expensive.
 </p>
 
 <div class="mb-3">
@@ -49,7 +49,7 @@
                     <th class="tm-th-muted tm-th-left">Companies</th>
                     <th class="tm-th-blue tm-th-center"><abbr title="Pearson correlation of daily returns over the trailing 252-day window.">Correlation</abbr></th>
                     <th class="tm-th-amber tm-th-center"><abbr title="How many standard deviations the current log-spread is from its trailing-year mean.">Z-Score</abbr></th>
-                    <th class="tm-th-muted tm-th-left">Direction</th>
+                    <th class="tm-th-muted tm-th-left"><abbr title="Price change from the first to the last day of the window, dividends included. The z-score compares today's gap with the year's average gap, so the two can point different ways.">Direction</abbr></th>
                     <th class="tm-th-muted tm-th-center">Currency</th>
                     <th class="tm-th-dimmed tm-th-right">Scanned</th>
                 </tr>

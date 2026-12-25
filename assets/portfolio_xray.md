@@ -2,7 +2,7 @@
 
 The Portfolio X-ray is a same-page risk diagnostics view focused on the real blind spots of a small retail trader: hidden concentration, hidden correlation between holdings, and market/sector exposure that isn't visible from the holdings table alone.
 
-It is explicitly **not** an institutional X-ray. There are no factor-model loadings, no tracking error, no benchmark attribution. It answers one ruthless question: *"Where am I secretly over-exposed, and what could hurt me that I'm not seeing?"*
+It is explicitly **not** an institutional X-ray. There are no factor-model loadings and no benchmark attribution. It answers one ruthless question: *"Where am I secretly over-exposed, and what could hurt me that I'm not seeing?"*
 
 ---
 
@@ -31,16 +31,21 @@ The report is split into four visual rows.
 
 ### Row 1 — Headline Risk Cards
 
-Six scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
+Seven scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
 
 | Card | What it measures | Colour thresholds |
 |---|---|---|
 | **Portfolio Beta** | How much the portfolio moves relative to the market. 1.4 = portfolio tends to drop ~14% when the market drops 10%. | Amber > 1.1 · Red > 1.5 |
 | **Ann. Volatility** | Annualised standard deviation of daily returns — typical magnitude of annual price swings. | — |
-| **Max Drawdown** | Worst peak-to-trough decline over the full history available in Ghostfolio. | Amber < −15% · Red < −25% |
+| **Max Drawdown** | Worst peak-to-trough decline of today's mix of holdings over the past year. Also the drawdown input of the Portfolio Heat Index. | Amber < −15% · Red < −25% |
 | **VaR 95% (1-day)** | Parametric Value at Risk: on a bad day (worst 5% of days), you could lose approximately this amount. | — |
 | **HHI Score** | Herfindahl-Hirschman Index — portfolio concentration score from 0 to 1. Below 0.15 = well diversified; above 0.25 = concentrated. | Amber > 0.15 · Red > 0.25 |
 | **Top-5 Weight** | Percentage of the portfolio held in the five largest positions. | Amber > 35% · Red > 50% |
+| **Avg Correlation** | Average measured pairwise correlation of daily returns between the holdings. | Amber > 0.5 · Red > 0.7 |
+
+### Return and Risk Cards
+
+A further set of cards appears when at least 30 days of returns are shared by the holdings: Historical VaR, CVaR, Annual Return, Sharpe Ratio, Return / Worst Fall, skewness and excess kurtosis among them. Annual Return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share (about two years), show the day count, and read `N/A` below 252 days, with a warning naming the ticker with the shortest history. The Sharpe Ratio card shows its 95% range beside the figure: a range that includes 0 means the record is too short to tell the result from luck. No X-Ray Allocation Target is set on the Sharpe Ratio, for the same reason.
 
 ### Row 2 — Allocation Overview (Donut Charts)
 
@@ -90,7 +95,6 @@ Every time the X-ray loads or the account dropdown changes, a fresh API call is 
 |---|---|
 | Holdings, weights, P&L | `GET /api/v1/portfolio/details?accounts=<scope>&range=max&withMarkets=true&withSummary=true` |
 | Sector & geographic look-through | `holdings[].assetProfile.sectors[]` and `.countries[]` |
-| Portfolio net-worth chart (for Max Drawdown) | `GET /api/v2/portfolio/performance?range=max&accounts=<scope>` |
 | Per-holding dividend yield | `GET /api/v1/portfolio/holding/{dataSource}/{symbol}` (cached by scheduler, not fetched live) |
 
 **Cash exclusion:** holdings are filtered by `assetProfile.assetClass == "CASH"` and by an explicit set of ISO 4217 currency codes. The portfolio total is derived from the sum of `valueInBaseCurrency` across included holdings — `summary.totalValueInBaseCurrency` is deliberately ignored (it is contaminated by excluded accounts in some Ghostfolio configurations).
@@ -105,10 +109,11 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 |---|---|
 | `xray_risk_cache` | Per-ticker beta vs SWDA.L and annualised volatility |
 | `xray_correlation_matrix` | Full N×N raw pairwise correlation matrix as a JSON blob; pairs with fewer than 30 shared trading days are `null` |
+| `xray_returns_cache` | Per-ticker daily returns over all stored history (about two years) |
 | `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`; the optional Portfolio/Watchlist Dividend Yield (Ghostfolio) column reads it only when `GHOSTFOLIO_ENABLED` is on) |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. The portfolio is GBP-denominated and globally diversified, making a global equity benchmark more appropriate than a US-only index.  
-**Lookback window:** 252 trading days (1 year).
+**Lookback windows:** beta, volatility, correlation, every VaR and CVaR figure, tracking error, skewness, excess kurtosis and Max Drawdown use the trailing 252 trading days (1 year); the figures built from the portfolio return series take each holding's last 252 returns and keep the days all of them share. Compound annual return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share.
 
 ---
 
@@ -117,11 +122,16 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 | Metric | Formula |
 |---|---|
 | **Beta (per asset)** | `Cov(r_asset, r_benchmark) / Var(r_benchmark)` |
-| **Portfolio Beta** | `Σ wᵢ · βᵢ` over de-cashed weights |
+| **Portfolio Beta** | `Σ wᵢ · βᵢ / Σ wᵢ` over the de-cashed holdings with a known beta; a UK Treasury Bill has beta 0 |
 | **Ann. Volatility (per asset)** | `std(daily returns) × √252` |
 | **Portfolio Volatility** | `√(wᵀ · Σ · w)` where `Σᵢⱼ = σᵢ · σⱼ · ρᵢⱼ` (daily), then annualised × √252 |
 | **VaR 95% 1-day (parametric)** | `portfolio_daily_vol × 1.6449 × portfolio_value` |
-| **Max Drawdown** | `min over t of (valueₜ / running_max(value) − 1)` from the Ghostfolio net-worth chart |
+| **Portfolio return series** | `Σ wᵢ · rᵢ` with today's weights. A UK Treasury Bill is a zero return at its own weight; a holding with no cached returns is left out and the others are scaled up |
+| **Max Drawdown** | `min over t of (valueₜ / running_max(value) − 1)` over the trailing year of the portfolio return series, with the value before the first return counting as a peak |
+| **Compound Annual Return** | `Π(1 + r)^(252 / days) − 1` over all shared days |
+| **Sharpe Ratio** | `mean(x) / std(x) × √252`, where `x = r − RISK_FREE_RATE / 252` (arithmetic mean) |
+| **Sharpe 95% range** | `S ± 1.96 × √(252 / days × (1 + S² / 504))` (Lo, 2002) |
+| **Return / Worst Fall** | `Compound Annual Return / abs(Max Drawdown)`, both over all shared days. The Calmar ratio is the same sum over 36 months |
 | **HHI** | `Σ wᵢ²` |
 
 ---
@@ -133,9 +143,9 @@ The expensive calculations — beta, annualised volatility, and the pairwise cor
 **Entry point:** `risk.xray_engine.run_xray_precompute()`
 
 The job:
-1. Reads all portfolio tickers from `portfolio.json`.
-2. Fetches 1-year daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
-3. Computes beta and annualised volatility per ticker and writes to `xray_risk_cache`.
+1. Reads all held tickers (`accounts.accounts_engine.get_combined_holdings()`), leaving out those excluded from Yahoo fetches.
+2. Reads all stored daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
+3. Writes each ticker's returns to `xray_returns_cache`, and computes beta and annualised volatility over the trailing year into `xray_risk_cache`. In the same transaction it deletes the `xray_returns_cache` rows of tickers it did not write in this run (e.g. sold tickers); readers also count a row whose `last_updated` is not the newest in the table as not cached. The benchmark is exempt from both.
 4. Computes the raw pairwise correlation matrix (`null` for pairs with fewer than 30 shared trading days) and writes it to `xray_correlation_matrix`. Average and max pairwise correlation, scope-wide and per holding, use measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. VaR and portfolio volatility need a full matrix, so unmeasured pairs count as 0 there, with that warning.
 5. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 
@@ -150,7 +160,7 @@ If the cache has not yet run, the X-ray still loads — the allocation charts an
 | File | Role |
 |---|---|
 | `risk/xray_engine.py` | All backend logic: `GhostfolioXRayClient`, `XRayRiskComputer`, `assemble_xray_report()`, centralised `XRAY_TOOLTIPS` glossary |
-| `db/schema.py` | Schema for the three X-ray cache tables (`xray_risk_cache`, `xray_correlation_matrix`, `xray_dividend_cache`) (re-exported from `db/database.py`) |
+| `db/schema.py` | Schema for the four X-ray cache tables (`xray_risk_cache`, `xray_correlation_matrix`, `xray_returns_cache`, `xray_dividend_cache`) (re-exported from `db/database.py`) |
 | `scheduling/scheduler_jobs.py` | `run_xray_risk_cache_job()` wrapper |
 | `scheduling/scheduler_engine.py` | Always-on CronTrigger registration in `reload_scheduler()` |
 | `api/routes.py` | `GET /api/xray?account_id=` (report) · `POST /api/xray/trigger` (manual trigger) |
@@ -165,4 +175,4 @@ If the cache has not yet run, the X-ray still loads — the allocation charts an
 - **New holdings added after the last cache run** will show `N/A` for beta/vol until the next scheduled run. A warning banner lists the affected tickers.
 - **Dividend data** is per-holding and fetched via Ghostfolio one call at a time, so it is cached by the scheduler rather than on page load. Accumulating funds (e.g. most Vanguard ETFs) correctly return 0.
 - **ETF look-through sub-holdings** (`assetProfile.holdings[]`) are top-10 only in Ghostfolio and are not used for concentration math. Sector and geographic look-through via `assetProfile.sectors[]` and `assetProfile.countries[]` are complete and accurate.
-- **Max drawdown** reflects the full history available in Ghostfolio (from first recorded transaction), not a fixed rolling window.
+- **Short history.** Every past-return figure describes today's mix of holdings, not what the account actually held, and is limited by the holding with the shortest history.

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from risk.performance_analytics_engine import compute_return_metrics
+from risk.xray_engine import sharpe_with_range
 from backtesting.portfolio_optimizer_engine import TRADING_DAYS
 from backtesting.strategy_backtest_strategies import (
     SCHEDULE_CADENCE,
@@ -168,7 +169,7 @@ def _turnover_per_year(executions: List[Dict], years: float) -> float:
     return sum(e["traded"] / 2.0 / e["pre_equity"] for e in executions[1:]) / years
 
 
-def _series_metrics(equity: pd.Series, rf: float) -> Dict:
+def series_metrics(equity: pd.Series, rf: float) -> Dict:
     returns = equity.pct_change().dropna()
     years = max((equity.index[-1] - equity.index[0]).days / 365.25, 1e-9)
     out: Dict = {
@@ -178,11 +179,11 @@ def _series_metrics(equity: pd.Series, rf: float) -> Dict:
     }
     if len(returns) < MIN_METRIC_SESSIONS:
         return out
-    ann_return, metrics, _ = compute_return_metrics(returns, rf)
+    ann_return, metrics, _ = compute_return_metrics(returns, rf, min_annualised=MIN_METRIC_SESSIONS)
     vol = float(returns.std() * math.sqrt(TRADING_DAYS))
     out.update({
         "annualized_return": ann_return, "volatility": vol, "metrics": metrics,
-        "sharpe_ratio": round((ann_return - rf) / vol, 3) if vol > 0 else None,
+        "sharpe_ratio": sharpe_with_range(returns, rf)[0],
     })
     return out
 
@@ -217,7 +218,7 @@ def run_backtest(
             results[strategy.id] = {"available": False, "reason": net["reason"]}
             continue
         gross = _simulate(strategy, prices, eligible, start, decisions_at, config, 0.0, close_utc)
-        summary = _series_metrics(net["equity"], rf)
+        summary = series_metrics(net["equity"], rf)
         summary["gross_total_return"] = float(gross["equity"].iloc[-1] / gross["equity"].iloc[0] - 1.0)
         summary["gross_final_value"] = float(gross["equity"].iloc[-1])
         summary["costs_total"] = sum(t["commission"] + t["spread"] + t["slippage"] for t in net["transactions"])
@@ -243,6 +244,6 @@ def run_backtest(
             config, net_rate, close_utc,
         )
         if sim["available"]:
-            benchmark = {"equity": sim["equity"], "summary": _series_metrics(sim["equity"], rf)}
+            benchmark = {"equity": sim["equity"], "summary": series_metrics(sim["equity"], rf)}
 
     return {"start_index": start, "dates": dates[start:], "strategies": results, "benchmark": benchmark}

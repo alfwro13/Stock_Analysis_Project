@@ -750,6 +750,17 @@ def test_post_settings_with_risk_orchestrator_alerts(client, step_up_headers):
 
 
 @pytest.mark.api
+def test_post_settings_with_pairs_spread_alerts_switch(client, step_up_headers):
+    """The Pairs Spread Monitor alert switch must persist and round-trip through POST /api/settings."""
+    import config as _config
+    for enabled in (True, False):
+        payload = {"NOTIFICATIONS": {"PAIRS_SPREAD_MONITOR_ALERTS": {"ENABLED": enabled}}}
+        resp = client.post("/api/settings", json=payload, headers=step_up_headers)
+        assert resp.status_code == 200, resp.text
+        assert _config.load_config()["NOTIFICATIONS"]["PAIRS_SPREAD_MONITOR_ALERTS"]["ENABLED"] is enabled
+
+
+@pytest.mark.api
 def test_post_settings_with_meta_scoring(client, step_up_headers):
     """POST /api/settings with META_SCORING (Regime-Weighted Conviction Score's regime-switched
     weight vectors and crash-veto threshold) must persist and round-trip via load_config."""
@@ -1686,7 +1697,7 @@ def test_portfolio_optimizer_run_returns_200_for_empty_scope(client):
 @pytest.mark.api
 def test_portfolio_optimizer_run_full_report(client):
     """POST /api/portfolio-optimizer/run with two held tickers plus 252 days of cached returns
-    must return closed-form Min-Variance/Max-Sharpe weights and an efficient frontier."""
+    must return closed-form Min-Variance weights and an efficient frontier."""
     import json as _json_mod
     import numpy as np
     import pandas as pd
@@ -1792,6 +1803,7 @@ def test_portfolio_optimizer_run_long_only_respects_cap(client):
 @pytest.mark.api
 @pytest.mark.parametrize("body", [
     {"mode": "short_only"},
+    {"strategy": "max_sharpe"},
     {"mode": "long_only", "max_weight": 0},
     {"mode": "long_only", "max_weight": 1.5},
     {"mode": "long_only", "cash_reserve": 1.0},
@@ -3318,7 +3330,7 @@ def test_post_settings_rejects_a_malformed_notification_routing(client, step_up_
     {"concentration_targets": {"hhi_max": 2}},
     {"concentration_targets": {"max_single_position_pct": 101}},
     {"concentration_targets": {"made_up_limit": 5}},
-    {"risk_metric_targets": {"sharpe_ratio_min": "high"}},
+    {"risk_metric_targets": {"portfolio_beta_max": "high"}},
     "all",
 ])
 def test_post_settings_rejects_malformed_xray_targets(client, step_up_headers, targets):
@@ -3334,7 +3346,7 @@ def test_post_settings_accepts_a_full_ui_shaped_xray_targets_payload(client, ste
         "country_concentration": {"United States": {"min": None, "max": 70}},
         "sector_targets": {"Technology": {"min": None, "max": 35}},
         "concentration_targets": {"max_single_position_pct": 15, "hhi_max": 0.15},
-        "risk_metric_targets": {"portfolio_beta_min": 0.6, "sharpe_ratio_min": 0.5},
+        "risk_metric_targets": {"portfolio_beta_min": 0.6},
         "income_targets": {"dividend_yield_min_pct": None},
     }}
     resp = client.post("/api/settings", json=payload, headers=step_up_headers)

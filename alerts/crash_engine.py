@@ -44,8 +44,6 @@ class CrashEngine:
         self.benchmark_changes: dict[str, float] = {}
         # Injected by the orchestrator: {peer_group: {ticker: session_change_pct}} for the tickers scanned this cycle.
         self.peer_changes: dict[str, dict[str, float]] = {}
-        # Ceiling applied AFTER beta scaling so high-beta names can't widen the AI Volatility Defense cap back out.
-        self.ai_threshold_cap: float | None = None
 
     def _fetch_live_change_pct(self, ticker: str, exchange: str | None) -> float | None:
         if exchange and not market_session_helpers.is_exchange_open(exchange):
@@ -230,9 +228,6 @@ class CrashEngine:
         # Beta-scale all thresholds (clamped to [0.5, 2.0]) so high-beta names need a bigger move and low-beta names trip earlier.
         beta = clamp_beta(asset_meta.get('beta'))
         adj_session_threshold = self.session_crash_threshold * beta
-        # Cap AFTER beta scaling so high-beta names cannot widen the AI Volatility Defense back out.
-        if self.ai_threshold_cap is not None:
-            adj_session_threshold = min(adj_session_threshold, self.ai_threshold_cap)
         adj_drop_percent      = self.drop_percent            * beta
         adj_sma_gap_percent   = self.sma_gap_percent         * beta
 

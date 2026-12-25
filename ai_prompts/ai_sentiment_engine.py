@@ -7,7 +7,7 @@ from typing import Dict, Optional
 
 from db.database import get_connection
 from constants import MACRO_HIGH_IMPACT
-from db.helpers import get_upcoming_macro_events, macro_event_value
+from db.helpers import get_upcoming_macro_events, macro_event_value, macro_release_history_text
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +124,6 @@ class AISentimentPromptEngine:
             logger.error("ai_sentiment_engine: macro_calendar (%s) query failed: %s", currency, e)
             return []
         events = [e for e in window["events"] if e["currency"] == currency and e["impact"] == MACRO_HIGH_IMPACT]
-        events.sort(key=lambda e: (e["ai_consensus_miss_prob"] is None, -(e["ai_consensus_miss_prob"] or 0.0)))
         return events[:5]
 
     def _gather_us_data(self) -> dict:
@@ -132,7 +131,7 @@ class AISentimentPromptEngine:
         with self._db() as cur:
             try:
                 cur.execute(
-                    "SELECT us_regime_label, us_turbulence, ai_hmm_state, vix_close "
+                    "SELECT us_regime_label, us_turbulence, vix_close "
                     "FROM market_regimes ORDER BY date DESC LIMIT 1"
                 )
                 row = cur.fetchone()
@@ -236,12 +235,11 @@ class AISentimentPromptEngine:
             return "  No events found in the next 7 days."
         lines = []
         for ev in events:
-            miss_prob = ev.get("ai_consensus_miss_prob")
-            miss_str = f"{miss_prob:.1%}" if miss_prob is not None else "N/A"
+            history = macro_release_history_text(ev["history"])
             lines.append(
                 f"  - {ev.get('event_name', 'Unknown')} on {ev.get('event_date', '?')}: "
-                f"forecast={macro_event_value(ev, 'forecast')}, prev={macro_event_value(ev, 'previous')}, "
-                f"surprise-prob={miss_str}"
+                f"forecast={macro_event_value(ev, 'forecast')}, prev={macro_event_value(ev, 'previous')}"
+                + (f". {history}" if history else "")
             )
         return "\n".join(lines)
 
@@ -258,7 +256,6 @@ class AISentimentPromptEngine:
         return f"""=== US MARKET DATA ===
 Regime Label: {regime.get('us_regime_label') or 'N/A'}
 Turbulence Index: {self._fmt(regime.get('us_turbulence'), 2)}
-HMM Hidden Macro State: {regime.get('ai_hmm_state') if regime.get('ai_hmm_state') is not None else 'N/A'}
 VIX (Fear Gauge): {self._fmt(regime.get('vix_close'), 2)}
 
 US Macro Threat Level: {macro.get('us_threat_level') or 'N/A'}
@@ -275,7 +272,7 @@ US M2 Money Supply (latest): {self._fmt(ind.get('us_m2'), 0)}
 
 AI Sector Contagion — Alert Fired: {contagion.get('alert_fired') or 'N/A'}, Leaders: {contagion.get('leader_count') or 'N/A'}, ETFs: {contagion.get('etf_count') or 'N/A'}, Severity: {self._fmt(contagion.get('severity_score'), 1)}
 
-Upcoming US Macro Events (next 7 days, ranked by surprise probability):
+Upcoming US Macro Events (next 7 days, soonest first):
 {events_str}"""
 
     def _build_uk_block(self, uk: dict) -> str:
@@ -298,7 +295,7 @@ UK CPI Inflation (YoY): {self._fmt(ind.get('uk_cpi_inflation'), 2, '%')}
 UK Corporate Credit Spread: {self._fmt(ind.get('uk_corporate_spread'), 2, '%')}
 UK M4 Money Supply (latest): {self._fmt(ind.get('uk_m4'), 0)}
 
-Upcoming UK Macro Events (next 7 days, ranked by surprise probability):
+Upcoming UK Macro Events (next 7 days, soonest first):
 {events_str}"""
 
     def generate_us_prompt(self, mode: str) -> str:

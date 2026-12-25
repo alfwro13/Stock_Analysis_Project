@@ -216,6 +216,12 @@ class TestRunStressTestCalculation:
         row = result["holdings"][0]
         assert row["beta"] == pytest.approx(1.0, abs=0.001)
 
+    def test_a_treasury_bill_loses_nothing_and_needs_no_beta(self):
+        result = self._run([_make_holding("TBILL-7", 10_000.0)], scenario="gfc_2008")
+        assert result["estimated_loss"] == 0 and result["holdings"][0]["beta"] == 0.0
+        assert str(result["holdings"][0]["estimated_drop_pct"]) == "0.0"
+        assert result["data_warnings"] == []
+
     def test_estimated_loss_is_sum_of_holding_losses(self):
         _seed_beta("A", 1.0)
         _seed_beta("B", 1.0)

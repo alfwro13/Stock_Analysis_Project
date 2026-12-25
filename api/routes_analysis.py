@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from api.deps import FiniteModel, job_busy_response, limiter, _error_500
 from constants import ETF_CONSTITUENTS_MAX
 
-from config import HISTORICAL_DIR
+from config import HISTORICAL_DIR, load_config
 from db.database import get_connection
 from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
@@ -321,10 +321,11 @@ def run_pairs_spread_universe(request: Request, background_tasks: BackgroundTask
 @analysis_router.get("/pairs-spread/chart/{ticker_a}/{ticker_b}")
 @limiter.limit("20/minute")
 def get_pairs_spread_chart(request: Request, ticker_a: str, ticker_b: str):
-    """Returns aligned normalized price series for both tickers plus correlation/z-score, recomputed on demand from parquet."""
+    """Returns aligned normalized price series for both tickers plus correlation, z-score, direction and the gap note, recomputed on demand from parquet."""
     try:
-        from tools.pairs_spread_engine import build_chart_series
-        data = build_chart_series(normalize_ticker(ticker_a), normalize_ticker(ticker_b))
+        from tools.pairs_spread_engine import PairsSpreadEngine, build_chart_series
+        threshold = PairsSpreadEngine(load_config()).zscore_threshold
+        data = build_chart_series(normalize_ticker(ticker_a), normalize_ticker(ticker_b), threshold)
         if data is None:
             return JSONResponse(content={"status": "error", "message": "Not enough overlapping price history for this pair."}, status_code=404)
         return JSONResponse(content={"status": "success", "chart": data})

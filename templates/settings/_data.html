@@ -503,13 +503,6 @@
                             <input type="time" id="MACRO_DATA_TIME" class="form-control" value="{{ macro_sched.DATA_TIME | default('19:00') }}">
                         </div>
                     </div>
-                    <div class="flex-gap-15 mb-15">
-                        <div class="form-group flex-1">
-                            <label for="MACRO_TRAINING_TIME"><abbr title="Weekly retraining of the macro regime and event-impact models, on the same day as the data fetch. Set it later than the data fetch, so the models train on the new data.">Weekly Model Training Time</abbr></label>
-                            <input type="time" id="MACRO_TRAINING_TIME" class="form-control" value="{{ macro_sched.TRAINING_TIME | default('20:30') }}">
-                        </div>
-                        <div class="form-group flex-1"></div>
-                    </div>
                     <div class="checkbox-group mb-10">
                         <input type="checkbox" id="MACRO_ACTUALS_ENABLED" {% if macro_sched.ACTUALS_ENABLED != false %}checked{% endif %}>
                         <label for="MACRO_ACTUALS_ENABLED"><abbr title="Between the daily calendar syncs, stores the first-print actual of events released that morning (US 08:30 ET, UK 07:00 ONS) without refetching the calendar. LSE Data, where switched on, adds the releases only it has (ISM, JOLTS, ADP, UoM, flash PMIs).">Enable Macro Actuals Fill</abbr> (Mon-Fri)</label>
@@ -530,7 +523,7 @@
                         {% if macro_sched.INITIALIZED %}
                             <button type="button" class="btn btn-primary mt-0" onclick="triggerMacroRun()">▶️ Run Now</button>
                         {% else %}
-                            <button type="button" class="btn btn-primary mt-0" onclick="triggerMacroInit()">⚙️ Initialize Macro AI Pipeline</button>
+                            <button type="button" class="btn btn-primary mt-0" onclick="triggerMacroInit()">⚙️ Initialize Macro Data</button>
                         {% endif %}
                     </div>
                 </div>

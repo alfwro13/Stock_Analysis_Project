@@ -661,8 +661,8 @@ Freed classifier heap is not returned to the OS, so a second history load in the
   set to the host's cores minus **Cores Left Free** (`CPU_RESERVED_CORES`, Settings → Core System &
   Currencies, default 1; at least one thread), and calls `os.nice(constants.CHILD_JOB_NICE)` (10), so the
   web server and database win a busy core. Every model fit (the Random Forest and XGBoost
-  classifiers, the Q10/Q90 quantile models, the market stress Isolation Forest, the per-ticker anomaly
-  models and the macro Random Forest and XGBoost models) sets `n_jobs=helpers.cpu_helpers.compute_threads()`,
+  classifiers, the Q10/Q90 quantile models, the market stress Isolation Forest and the per-ticker anomaly
+  models) sets `n_jobs=helpers.cpu_helpers.compute_threads()`,
   read live at each fit. The hyperparameter searches stay at one worker: worker processes would each copy
   the training data, while threads share one copy.
 * Its log lines (`LEVEL|logger|message`, newlines escaped by `SafeFormatter`) are read

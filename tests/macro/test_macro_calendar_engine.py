@@ -130,12 +130,12 @@ class TestFetchAndProcessCalendar:
     def test_vote_split_goes_to_the_text_columns_and_leaves_the_numbers_null(self):
         row = self._events()["MPC Vote"]
         assert row[5:8] == (None, None, None)
-        assert row[12:15] == ("7-0-2", "3-0-6", None)
+        assert row[11:14] == ("7-0-2", "3-0-6", None)
 
     def test_numeric_values_leave_the_text_columns_null(self):
         row = self._events()["CPI y/y"]
         assert row[5] == pytest.approx(3.1) and row[6] == pytest.approx(3.0)
-        assert row[12:15] == (None, None, None)
+        assert row[11:14] == (None, None, None)
 
     def test_keeps_high_and_medium_for_usd_and_gbp_only(self):
         events = self._events()
@@ -215,7 +215,6 @@ _CAL_DDL = """
         previous_val      REAL,
         actual_val        REAL,
         post_event_spy_gap REAL,
-        ai_volatility_warning REAL,
         is_event_passed   INTEGER DEFAULT 0,
         alert_dispatched  INTEGER DEFAULT 0,
         forecast_text     TEXT,
@@ -238,10 +237,10 @@ def cal_db_path(tmp_path):
 def _make_row(event_id="abc", event_date="2026-06-07 08:30:00",
               currency="USD", event_name="CPI",
               forecast=3.1, previous=3.0, actual=None,
-              spy_gap=None, ai_warn=0, is_passed=0, dispatched=0,
+              spy_gap=None, is_passed=0, dispatched=0,
               forecast_text=None, previous_text=None, actual_text=None):
     return (event_id, event_date, currency, "High", event_name,
-            forecast, previous, actual, spy_gap, ai_warn, is_passed, dispatched,
+            forecast, previous, actual, spy_gap, is_passed, dispatched,
             forecast_text, previous_text, actual_text)
 
 
@@ -383,7 +382,7 @@ class TestCorrectEasternEventTimes:
             conn.row_factory = sqlite3.Row
             return conn
         conn = sqlite3.connect(cal_db_path)
-        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         conn.commit()
         conn.close()
         with patch("macro.macro_calendar_engine.get_connection", side_effect=_conn):
@@ -398,7 +397,7 @@ class TestCorrectEasternEventTimes:
 
     def test_rows_from_the_eastern_parser_return_to_the_feed_time_with_a_new_id_and_no_gap(self, cal_db_path):
         rows = [
-            _shifted_row("2026-11-18 12:00:00", "CPI y/y", "GBP", spy_gap=0.4, ai_warn=1.5, actual=3.4),
+            _shifted_row("2026-11-18 12:00:00", "CPI y/y", "GBP", spy_gap=0.4, actual=3.4),
             _shifted_row("2026-11-06 18:30:00", "Non-Farm Employment Change", spy_gap=0.2),
             _shifted_row("2026-08-07 16:30:00", "Non-Farm Employment Change", spy_gap=0.1),
         ]
@@ -406,7 +405,7 @@ class TestCorrectEasternEventTimes:
         found = self._ids(cal_db_path)
         cpi = found["CPI y/y|2026-11-18 07:00:00"]
         assert cpi["event_id"] == generate_event_id("2026-11-18 07:00:00", "GBP", "CPI y/y")
-        assert cpi["post_event_spy_gap"] is None and cpi["ai_volatility_warning"] == pytest.approx(1.5) and cpi["actual_val"] == pytest.approx(3.4)
+        assert cpi["post_event_spy_gap"] is None and cpi["actual_val"] == pytest.approx(3.4)
         assert set(found) == {"CPI y/y|2026-11-18 07:00:00", "Non-Farm Employment Change|2026-11-06 13:30:00", "Non-Farm Employment Change|2026-08-07 12:30:00"}
 
     def test_rows_stored_before_the_eastern_parser_are_left_alone(self, cal_db_path):
@@ -426,7 +425,7 @@ class TestRemoveSyntheticSeedRows:
     def test_rows_with_a_uuid_event_id_are_deleted_and_feed_rows_are_kept(self, cal_db_path):
         feed_id = generate_event_id("2026-11-06 13:30:00", "USD", "CPI y/y")
         conn = sqlite3.connect(cal_db_path)
-        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
             _make_row(event_id=str(uuid.uuid4()), event_name="Fed Interest Rate Decision", actual=4.5),
             _make_row(event_id=str(uuid.uuid4()), event_name="BoE Official Bank Rate", actual=4.0),
             _make_row(event_id=feed_id, event_name="CPI y/y"),
@@ -463,7 +462,7 @@ class TestReconcilePastEvents:
 
     def _run(self, db_path, rows, spy_df):
         conn = sqlite3.connect(db_path)
-        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         conn.commit()
         conn.close()
         fake_yahoo = MagicMock()
@@ -531,7 +530,7 @@ class TestMarkPassedEvents:
         past = (datetime.now(timezone.utc) - timedelta(days=200)).strftime("%Y-%m-%d %H:%M:%S")
         future = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
         conn = sqlite3.connect(cal_db_path)
-        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
             _make_row(event_id="dropped", event_date=past),
             _make_row(event_id="upcoming", event_date=future),
         ])
@@ -547,7 +546,7 @@ class TestClearUnmeasuredSpyGaps:
 
     def test_only_gaps_of_exactly_zero_are_cleared(self, cal_db_path):
         conn = sqlite3.connect(cal_db_path)
-        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        conn.executemany("INSERT INTO macro_calendar VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
             _make_row(event_id="zero", spy_gap=0.0, is_passed=1),
             _make_row(event_id="measured", spy_gap=0.31, is_passed=1),
             _make_row(event_id="pending", spy_gap=None, is_passed=1),
@@ -568,12 +567,7 @@ class TestClearUnmeasuredSpyGaps:
 
 class TestMigrationRunsOnce:
 
-    def test_migrate_db_clears_the_zero_gaps_and_the_volatility_model_once(self, tmp_path, monkeypatch):
-        models = tmp_path / "models"
-        models.mkdir()
-        for name in ("macro_rf.joblib", "macro_xgb.joblib", "macro_xgb.joblib.xgboost-version"):
-            (models / name).write_text("x")
-        monkeypatch.setattr(db_schema, "MODELS_DIR", models)
+    def test_migrate_db_clears_the_zero_gaps_once(self):
         conn = get_connection()
         try:
             conn.execute("DELETE FROM data_migrations WHERE name = 'macro_calendar_unmeasured_spy_gaps_cleared'")
@@ -585,7 +579,6 @@ class TestMigrationRunsOnce:
             db_schema.migrate_db(conn, conn.cursor())
             gaps = dict(conn.execute("SELECT event_id, post_event_spy_gap FROM macro_calendar WHERE event_id LIKE 'zz_%'").fetchall())
             assert gaps == {"zz_zero": None, "zz_measured": pytest.approx(0.4)}
-            assert sorted(p.name for p in models.iterdir()) == ["macro_rf.joblib"]
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'macro_calendar_unmeasured_spy_gaps_cleared'").fetchone()[0] == 1
             conn.execute("UPDATE macro_calendar SET post_event_spy_gap = 0.0 WHERE event_id = 'zz_zero'")
             conn.commit()
@@ -594,12 +587,7 @@ class TestMigrationRunsOnce:
         finally:
             conn.close()
 
-    def test_migrate_db_removes_the_synthetic_rows_and_their_models_once(self, tmp_path, monkeypatch):
-        models = tmp_path / "models"
-        models.mkdir()
-        for name in ("macro_rf.joblib", "macro_rf.joblib.sklearn-version", "macro_xgb.joblib", "macro_xgb.joblib.xgboost-version", "macro_hmm.joblib"):
-            (models / name).write_text("x")
-        monkeypatch.setattr(db_schema, "MODELS_DIR", models)
+    def test_migrate_db_removes_the_synthetic_rows_once(self):
         feed_id = generate_event_id("2031-11-18 07:00:00", "GBP", "ZZ Seed CPI y/y")
         conn = get_connection()
         try:
@@ -610,11 +598,11 @@ class TestMigrationRunsOnce:
             db_schema.migrate_db(conn, conn.cursor())
             assert conn.execute("SELECT COUNT(*) FROM macro_calendar WHERE event_name = 'ZZ Seed Fed'").fetchone()[0] == 0
             assert conn.execute("SELECT COUNT(*) FROM macro_calendar WHERE event_id = ?", (feed_id,)).fetchone()[0] == 1
-            assert sorted(p.name for p in models.iterdir()) == ["macro_hmm.joblib"]
             assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'macro_calendar_synthetic_rows_removed'").fetchone()[0] == 1
-            (models / "macro_rf.joblib").write_text("retrained")
+            conn.execute("INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name) VALUES (?, '2031-01-01 14:00:00', 'USD', 'High', 'ZZ Seed Later')", (str(uuid.uuid4()),))
+            conn.commit()
             db_schema.migrate_db(conn, conn.cursor())
-            assert (models / "macro_rf.joblib").exists()
+            assert conn.execute("SELECT COUNT(*) FROM macro_calendar WHERE event_name = 'ZZ Seed Later'").fetchone()[0] == 1
         finally:
             conn.close()
 
@@ -645,9 +633,10 @@ class TestDailyRunFillsActuals:
                 patch.object(macro_calendar_engine, "upsert_calendar_events", side_effect=lambda _: calls.append("upsert")), \
                 patch.object(macro_calendar_engine, "mark_passed_events", side_effect=lambda: calls.append("passed")), \
                 patch.object(macro_calendar_engine, "fill_released_actuals", side_effect=lambda: calls.append("actuals")), \
+                patch.object(macro_calendar_engine, "backfill_release_history", side_effect=lambda: calls.append("backfill")), \
                 patch.object(macro_calendar_engine, "reconcile_past_events", side_effect=lambda: calls.append("reconcile")):
             update_macro_calendar()
-        assert calls == ["fetch", "upsert", "passed", "actuals", "reconcile"]
+        assert calls == ["fetch", "upsert", "passed", "actuals", "backfill", "reconcile"]
 
 
 @pytest.mark.parametrize("content, status, format_changed", [

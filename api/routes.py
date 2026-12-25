@@ -82,7 +82,6 @@ from ops.price_repair_engine import PriceRepairError, check_daily_bar, repair_da
 from curl_cffi import requests as cffi_requests
 from macro.macro_calendar_engine import update_macro_calendar
 from macro.macro_data_engine import update_macro_indicators
-from macro.macro_ai_engine import MacroAIEngine
 from visuals.ticker_charts import create_intraday_chart, intraday_market_tz, EXCHANGE_DELAYS
 from quant.quant_signals import get_candlestick_patterns
 from tools.monte_carlo_engine import DRIFT_CLASSES as _MC_DRIFT_CLASSES, run_simulation as _run_mc_simulation
@@ -693,10 +692,11 @@ def get_xray_report(request: Request, account_id: str = "all"):
 
     Combines live Ghostfolio holdings/allocations and/or built-in account holdings with
     SQLite-cached risk stats (beta, vol, correlation, VaR). The cache is populated by the
-    nightly xray_risk_cache_job scheduler job. Historical VaR/CVaR, Sharpe/Calmar ratio,
+    nightly xray_risk_cache_job scheduler job. Historical VaR/CVaR, max drawdown,
     tracking error and skewness are derived at request time from per-ticker cached daily
     returns and work for any scope (Ghostfolio, built-in, or combined) — they are omitted
-    with a data_warning only when fewer than 30 overlapping cached trading days exist yet.
+    with a data_warning when fewer than 30 overlapping cached trading days exist. Compound
+    annual return, Sharpe and Return / Worst Fall need 252.
     """
     try:
         report = assemble_xray_report(account_id)
@@ -1149,7 +1149,7 @@ async def api_monte_carlo_run(request: Request, req: MonteCarloRequest):
 @limiter.limit("10/minute")
 def api_performance_analytics_report(request: Request, account_id: str = "all"):
     """
-    Returns the Portfolio Tearsheet report JSON for the given account scope: Sortino/Calmar/
+    Returns the Portfolio Tearsheet report JSON for the given account scope: Sortino, Return / Worst Fall and
     Omega ratios, drawdown duration analytics, distribution/tail stats, win/loss stats, and
     chart data (underwater, cumulative growth vs. benchmark, monthly heatmap, histogram).
     Native computation from the same per-ticker cached returns xray_engine uses — no DB writes.
@@ -1173,8 +1173,12 @@ class PortfolioOptimizerRunRequest(FiniteModel):
     @field_validator("strategy")
     @classmethod
     def _known_strategy(cls, value):
-        if value is not None and value not in _BACKTEST_STRATEGIES:
+        if value is None:
+            return value
+        if value not in _BACKTEST_STRATEGIES:
             raise ValueError("Unknown strategy.")
+        if not _BACKTEST_STRATEGIES[value].in_optimizer:
+            raise ValueError("This strategy is available only in the Strategy Backtester.")
         return value
 
 
@@ -1205,7 +1209,7 @@ def api_portfolio_optimizer_candidates(request: Request, account_id: str = "all"
 @limiter.limit("10/minute")
 async def api_portfolio_optimizer_run(request: Request, req: PortfolioOptimizerRunRequest):
     """
-    Min-Variance / Max-Sharpe / Equal Weight suggested weights for the given account scope plus
+    Min-Variance / Equal Weight suggested weights for the given account scope plus
     any opted-in Watchlist tickers — informational only, no order execution.
     """
     try:

@@ -896,29 +896,6 @@ def run_ml_inference():
         _mark_job_done(job_label("ml_inference_job"))
         record_job_run('ml_inference_job')
 
-def run_macro_model_training_job():
-    """Retrain the macro models weekly and after a scikit-learn or XGBoost version change."""
-    _mark_job_started(job_label("macro_model_training_job"))
-    engine = None
-    try:
-        log_sched_notification("Scheduler", "Started Macroeconomic Automation Schedulers (Model Training)...")
-        from macro.macro_ai_engine import MacroAIEngine
-
-        engine = MacroAIEngine()
-        engine.train_regime_clustering()
-        engine.train_consensus_miss_probability()
-        engine.train_volatility_magnitude()
-        log_sched_notification("Success", "Macroeconomic Automation Schedulers (Model Training) completed.")
-    except Exception as e:
-        logger.error("Macroeconomic Automation Schedulers (Model Training) failed: %s", e)
-        log_sched_notification("Error", f"Macroeconomic Automation Schedulers (Model Training) failed: {e}")
-    finally:
-        if engine is not None:
-            engine.close()
-        _mark_job_done(job_label("macro_model_training_job"))
-        record_job_run("macro_model_training_job")
-
-
 def run_macro_calendar_update():
     _mark_job_started(job_label("macro_calendar_job"))
     try:
@@ -926,13 +903,6 @@ def run_macro_calendar_update():
         logger.info("Macro calendar update initiated.")
         update_macro_calendar()
         logger.info("Macro calendar update complete.")
-        from macro.macro_ai_engine import MacroAIEngine
-
-        ai_engine = MacroAIEngine()
-        try:
-            ai_engine.run_macro_inference(time_engine.now_local().strftime('%Y-%m-%d'))
-        finally:
-            ai_engine.close()
         log_sched_notification("Success", f"{job_label('macro_calendar_job')} completed successfully.")
     except Exception as e:
         logger.error("Macro Calendar Update Failed: %s", e)
@@ -1376,7 +1346,7 @@ def run_bubble_radar_job():
 
 
 def run_pairs_spread_monitor_job():
-    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST
+    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST, gap_note
     config = load_config()
     _mark_job_started(job_label("pairs_spread_monitor_job"))
     conn = None
@@ -1389,6 +1359,10 @@ def run_pairs_spread_monitor_job():
             log_sched_notification("Info", "Pairs Spread Monitor: no correlated pairs found.")
             return
 
+        if not config.get("NOTIFICATIONS", {}).get("PAIRS_SPREAD_MONITOR_ALERTS", {}).get("ENABLED", False):
+            log_sched_notification("Success", f"Pairs Spread Monitor complete — {len(results)} pair(s) monitored, alerts are off.")
+            return
+
         orch = IntradayOrchestrator()
         fired = 0
         for row in results:
@@ -1396,21 +1370,25 @@ def run_pairs_spread_monitor_job():
                 continue
 
             pair_key = row["pair_key"]
-            reason = f"PAIRS SPREAD {row['direction']}"
+            # The gate hashes this text, so it holds only the side of the average: the direction sentence can change while the gap does not.
+            reason = f"PAIRS SPREAD {'ABOVE' if row['zscore'] > 0 else 'BELOW'} AVERAGE"
             suppress = orch._evaluate_alert_gate("PairsSpreadMonitor", pair_key, abs(row["zscore"]), reason, conn)
             if suppress:
                 continue
 
+            note = gap_note(row["zscore"], engine.zscore_threshold, row["window_days"])
             feed_text = (
                 f"**{row['ticker_a']}/{row['ticker_b']}** — z-score {row['zscore']:+.2f} | "
-                f"correlation {row['correlation']:.2f} | {row['direction']}"
+                f"correlation {row['correlation']:.2f} | {row['direction']}. {note}"
             )
             msg_lines = [
                 f"📐 **PAIRS SPREAD MONITOR: {row['ticker_a']} / {row['ticker_b']}**",
                 "",
                 f"Spread z-score: {row['zscore']:+.2f} (threshold {engine.zscore_threshold:.2f})",
                 f"Correlation: {row['correlation']:.2f}",
-                row["direction"],
+                f"{row['direction']}.",
+                "",
+                note,
             ]
             notify("pairs_spread_alert", "PairsSpreadMonitor", feed_text, nextcloud_text="\n".join(msg_lines), conn=conn)
             orch.record_alert_fired("PairsSpreadMonitor", pair_key, abs(row["zscore"]), reason, conn)

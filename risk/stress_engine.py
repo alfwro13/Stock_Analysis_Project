@@ -2,6 +2,7 @@ import datetime
 import logging
 from typing import Dict, List, Optional
 
+from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from config import load_config
 from db.database import get_connection
 from risk.xray_engine import resolve_scope_holdings
@@ -155,7 +156,9 @@ def run_stress_test(
     for h in sorted(holdings, key=lambda x: x["value"], reverse=True):
         symbol = h["symbol"]
         beta_raw = beta_map.get(symbol)
-        if beta_raw is None:
+        if parse_tbill_buy_txn_id(symbol) is not None:
+            beta = 0.0
+        elif beta_raw is None:
             missing_beta.append(symbol)
             beta = 1.0
         else:
@@ -165,7 +168,7 @@ def run_stress_test(
         sector_mult = float(sector_mults.get(sector, 1.0))
 
         holding_drop = market_drop * beta * sector_mult
-        holding_drop = max(holding_drop, -0.95)
+        holding_drop = max(holding_drop, -0.95) + 0.0  # a zero beta gives -0.0
 
         monetary_loss = h["value"] * holding_drop
 

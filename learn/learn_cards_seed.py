@@ -98,6 +98,21 @@ CARDS = [
 <p>It is context, not a signal: it never changes a threat level or fires an alert, and it says nothing about timing. A yield below growth can still be rising too fast for markets to digest, and a yield above growth can persist for a long time.</p>""",
     },
     {
+        "term_key": "release-history",
+        "section_id": "market-fundamentals",
+        "term_title": "Release History (Past Results vs Forecast)",
+        "question": "A release type has mostly come in above forecast in the past. What does that tell you?",
+        "answer": "It is a base rate from past releases, not a forecast of the next one",
+        "distractors": [
+            "The next release is certain to come in above forecast",
+            "The news is good for the economy every time it happens",
+            "The S&P 500 will rise in the 30 minutes after the next release",
+        ],
+        "explanation": """<p>Before a big economic release, economists publish a <strong>forecast</strong>. <strong>Release history</strong> shows how often past releases with the same name came in above, in line with or below their forecast over the last 3 years. It is shown only with at least 12 results.</p>
+<p>It also shows the median and range of the largest move of SPY (an S&amp;P 500 fund), in either direction, in the 30 minutes after the release. This needs at least 5 measured releases. Releases at the same time share the move.</p>
+<p>It is a base rate, not a forecast. Above forecast is not the same as good: higher unemployment is bad news. You see it with each event on the Market Sentiment page.</p>""",
+    },
+    {
         "term_key": "etfs-exchange-traded-funds",
         "section_id": "market-fundamentals",
         "term_title": "ETFs — Exchange-Traded Funds",
@@ -417,8 +432,8 @@ CARDS = [
             "The portfolio's total value has fallen below its original cost basis",
         ],
         "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it.</p>
-<p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance and Max-Sharpe portfolios it derives from the frontier.</p>
-<p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance — the single biggest driver of long-run returns) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
+<p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance portfolio (Steadiest Mix) it derives from the frontier.</p>
+<p>MPT distinguishes <strong>strategic allocation</strong> (your long-term target mix across asset classes, driven by goals and risk tolerance; in a broadly diversified portfolio it explains most of how much returns swing from period to period, but much less of why one investor does better than another) from <strong>tactical allocation</strong> (smaller, shorter-term tilts away from that target to exploit a specific view). The theory's well-known weakness: it assumes correlations and expected returns are stable and that markets behave "normally" — assumptions that hold reasonably well in calm periods and break down precisely during the crises where risk management matters most.</p>""",
     },
     {
         "term_key": "portfolio-rebalancing",
@@ -834,7 +849,7 @@ CARDS = [
         ],
         "explanation": """<p>The <strong>Average True Range (ATR)</strong> measures a stock's average daily price range — how much it typically moves from high to low in a single session. It accounts for overnight gaps by using "true range" (the greatest of: today's high minus today's low, today's high minus yesterday's close, yesterday's close minus today's low). ATR is purely a volatility measure — it tells you how much a stock moves, not which direction.</p>
 <p>A high ATR means the stock is volatile and makes big daily moves — stop-losses need to be wider to avoid being triggered by normal noise. A low ATR means the stock is calm — tighter stops are viable. Using ATR to set stop-losses makes them <em>adaptive</em> to the stock's own behaviour rather than applying the same fixed percentage to every position.</p>
-<p>The <strong>ATR Stop-Loss</strong> in this app is dynamically set between <strong>1.8× and 3.0× ATRs below the current price</strong>. The multiplier adjusts based on the ATR Stability Ratio (how consistent the ATR has been recently — a more stable ATR allows a tighter multiple) and widens automatically during high-risk macro events. This line moves upward as the stock rises, "trailing" the price to lock in profits while still leaving room for normal daily fluctuations.</p>
+<p>The <strong>ATR Stop-Loss</strong> in this app is set <strong>1.8×, 2.0× or 2.5× ATR below the current price</strong>. The multiplier compares today's ATR with its 20-day average: 2.5× when ATR is more than 1.2 times the average (volatility is rising), 1.8× when it is below 0.8 times (volatility is falling), and 2.0× otherwise. This line moves upward as the stock rises, "trailing" the price to lock in profits while still leaving room for normal daily fluctuations.</p>
 <p>The boundary has a concrete meaning: as long as the stock stays above the ATR stop, any pullback is within its normal volatility envelope — a genuine dip to consider buying. If the stock closes below the ATR stop, it has moved outside its normal volatility range — the structural trend has broken, and the position should be reviewed.</p>""",
     },
     {
@@ -873,17 +888,17 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "ML Quantile Price Bands (Q10 / Q90)",
         "question": "What does the Q90 band represent?",
-        "answer": "In 90% of comparable historical situations, the stock reached or exceeded this price within the next 10 trading days — a data-driven optimistic target",
+        "answer": "The price is expected to finish the 10 trading days below it in about 9 of 10 similar setups",
         "distractors": [
-            "A guaranteed price ceiling the stock cannot exceed",
-            "The stock's price exactly 90 trading days from today",
-            "The 90th percentile of the stock's historical trading volume",
+            "The price is expected to reach or pass it in about 9 of 10 similar setups",
+            "The price is not expected to touch it at any time during the 10 trading days",
+            "The price is expected to finish the 10 trading days within 90% of it",
         ],
-        "explanation": """<p>Standard ML models output a single probability ("a 54% chance of beating the median of its exchange"). The <strong>Quantile Price Bands</strong> go further: instead of predicting the most likely outcome, they predict the <em>distribution</em> of outcomes — specifically, where the stock is likely to be in the worst-case and best-case scenarios over the next 10 trading days.</p>
+        "explanation": """<p>Standard ML models output a single probability ("a 54% chance of beating the median of its exchange"). The <strong>Quantile Price Bands</strong> go further: instead of predicting the most likely outcome, they predict the <em>distribution</em> of outcomes — specifically, a low and a high estimate of where the price will be in 10 trading days.</p>
 <p>Two <strong>XGBoost Quantile Regressors</strong> are trained on the same 18 features as the confidence score model, but with different objectives. The <strong>Q10 model</strong> is trained to predict the 10th percentile of outcomes — the level that only 10% of similar historical setups fell below over 10 days. The <strong>Q90 model</strong> predicts the 90th percentile — the level that only 10% of similar setups exceeded. This gives you a statistically grounded range rather than a single point forecast.</p>
-<p><strong>Q10 Band (Floor):</strong> In 90% of comparable historical situations, the stock did not fall below this price over the following 10 trading days. This is a data-driven worst-case support level — useful for placing limit buy orders or stop-loss levels. It is not a guarantee, but a probabilistic boundary based on the model's training data.</p>
-<p><strong>Q90 Band (Ceiling):</strong> In 90% of comparable historical situations, the stock reached or exceeded this price within the following 10 trading days. This is a data-driven optimistic target — useful for setting take-profit levels. When shown on the portfolio page, this is displayed as the ML exit target alongside the Volume Profile Exit Zone.</p>
-<p>Having both bands simultaneously is much more useful than a single confidence score: you can see not just whether the model thinks the stock will go up, but approximately where it expects the floor and ceiling to be over the next two weeks — information you need to decide on position sizing and order placement.</p>""",
+<p><strong>Q10 Band (Floor):</strong> The lower estimate. In about 1 of 10 similar setups, the price should finish the 10 trading days below it. It is not a support level: the price can fall through it on the way, and can finish below it.</p>
+<p><strong>Q90 Band (Ceiling):</strong> The upper estimate. In about 9 of 10 similar setups, the price should finish the 10 trading days below it, and in about 1 of 10 above it. It is the optimistic case, not the expected one. On the portfolio page it is shown as the ML exit target alongside the Volume Profile Exit Zone.</p>
+<p>Both bands describe the closing price on the last day only. On the way there, the price will cross a band more often than it finishes beyond it. The distance between the bands shows how uncertain the model is: a wide range is a reason for a smaller position. The bands are estimates learned from past data, and big market moves can break them.</p>""",
     },
     {
         "term_key": "what-is-technical-analysis",
@@ -1676,8 +1691,8 @@ CARDS = [
         ],
         "explanation": f"""<p>Every stock in the universe receives a <strong>ML Confidence Score</strong> — a calibrated probability, shown from 0% to 100%, that the stock's return over the next {PREDICTION_HORIZON_DAYS} trading days (from the close the day after the scan to the close {PREDICTION_HORIZON_DAYS} trading days later) beats the median return of the stocks on the same exchange (the .L suffix is LSE, no suffix is NYSE/US), measured over the same dates. Half of all training examples are positive by construction, so the base rate is {int(ML_CONFIDENCE_BASE_RATE)}% and each exchange's average score is about 50%.</p>
 <p>The model is an <strong>Ensemble</strong> that combines two separate models — XGBoost and Random Forest — and averages their probability estimates rather than taking a hard yes/no vote. The average is turned into a rank among the stocks of the same exchange on the same date, and a per-exchange calibration maps that rank to the probability, so scores spread smoothly instead of piling up on a few values. This makes it more robust because the two models have different strengths: XGBoost is better at learning non-linear interactions between features; Random Forest is better at avoiding overfitting to recent noise.</p>
-<p><strong>XGBoost</strong> (eXtreme Gradient Boosting) builds a sequence of small decision trees where each tree learns from the mistakes of the previous ones — a technique called gradient boosting. <strong>Random Forest</strong> builds hundreds of independent decision trees on random subsets of data and features, then averages their predictions. Neither model "knows" finance — they learn statistical patterns from 18 technical and fundamental features (RSI, MACD, volume ratios, SMA distances, etc.) across thousands of past observations.</p>
-<p>A score of 54% does not mean "this stock will definitely beat the market." It means: of all historical situations where the model saw this same combination of signals, the stock's {PREDICTION_HORIZON_DAYS}-day return beat that date's median among stocks on the same exchange slightly more often than the {int(ML_CONFIDENCE_BASE_RATE)}% base rate. A fixed return threshold such as "gains more than 3%" would label volatile stocks rather than outperformers, which is why the label is relative to the median of the stock's own exchange, so the score is not a bet on one market beating the other. Markets are inherently unpredictable, so even small edges over the base rate are meaningful.</p>""",
+<p><strong>XGBoost</strong> (eXtreme Gradient Boosting) builds a sequence of small decision trees where each tree learns from the mistakes of the previous ones — a technique called gradient boosting. <strong>Random Forest</strong> builds hundreds of independent decision trees on random subsets of data and features, then averages their predictions. Neither model "knows" finance — they learn statistical patterns from price, volume, momentum, volatility, relative-strength and sector data across thousands of past observations. Company accounts, such as profits or debt, are not among the inputs.</p>
+<p>A score of 54% does not mean "this stock will definitely beat the market." It means: of all historical situations where the model saw this same combination of signals, the stock's {PREDICTION_HORIZON_DAYS}-day return beat that date's median among stocks on the same exchange slightly more often than the {int(ML_CONFIDENCE_BASE_RATE)}% base rate. A fixed return threshold such as "gains more than 3%" would label volatile stocks rather than outperformers, which is why the label is relative to the median of the stock's own exchange, so the score is not a bet on one market beating the other. A stock can beat the median and still lose money if the whole market falls. A small gap over the base rate may be a slight edge or only luck.</p>""",
     },
     {
         "term_key": "quant-algo-trading-backtesting-overfitting",
@@ -1707,7 +1722,8 @@ CARDS = [
         ],
         "explanation": """<p><strong>Value at Risk (VaR)</strong> answers a specific question: "On a bad-but-not-catastrophic day, how much could I lose?" It is expressed as a percentage of position value and is the standard risk metric used by banks, hedge funds, and institutional investors worldwide.</p>
 <p>The "95%" means we're looking at the 95th percentile bad day — i.e., the loss level that the worst 5% of days exceeded. On 1 out of every 20 trading days, you can expect to lose <em>more</em> than the VaR figure. On the other 19 days, your loss should stay within it.</p>
-<p>This app uses <strong>Historical Simulation</strong> to calculate VaR: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This approach captures real market behaviour — including fat tails and crash days — rather than assuming returns follow a neat bell curve.</p>""",
+<p>The VaR shown for a single stock uses <strong>Historical Simulation</strong>: it looks at the actual daily returns in the stored price history (up to about two years), sorts them from worst to best, and takes the 5th percentile (only the worst 5% of days fall below it). This keeps real crash days in the figure, but it cannot show anything worse than that history.</p>
+<p>The portfolio VaR behind the Portfolio Heat Index and the Pre-Trade Check is a different version. It assumes returns follow a bell curve, which understates rare crashes. Both versions mark where the bad days begin, not how bad they get.</p>""",
     },
     {
         "term_key": "conditional-var-cvar",
@@ -1737,7 +1753,7 @@ CARDS = [
             "A simple average of every holding's ML Confidence Score",
         ],
         "explanation": """<p>Individual risk metrics — VaR, correlation, drawdown — are useful on their own, but nobody wants to check three separate numbers every morning to answer one question: "is my whole portfolio running too hot right now?" The <strong>Portfolio Heat Index (PHI)</strong> answers that question with a single 0–100 score, computed per account (and for every account combined), that synthesizes three inputs into one traffic-light reading.</p>
-<p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> as a percentage of that scope's equity, the highest pairwise correlation among current holdings, and the portfolio's maximum drawdown — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown).</p>
+<p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> as a percentage of that scope's equity, the highest pairwise correlation among current holdings, and the portfolio's maximum drawdown over the past year — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown).</p>
 <p>A dedicated Risk Orchestrator scan computes and stores the PHI for every scope daily; see the Portfolio Heat Index report for the full per-scope breakdown.</p>""",
     },
     {
@@ -1769,21 +1785,6 @@ CARDS = [
 <p>The result is one of three verdicts: <strong>Approve</strong> (risk stays in the Green tier), <strong>Warn</strong> (Yellow — worth a second look), or <strong>Reject</strong> (Red — this trade would push the portfolio into stretched territory). If the portfolio is already Red, a trade that lowers the Heat Index but leaves it Red is a Warn instead, because it reduces risk. The panel shows the Heat Index before and after. When the verdict isn't Approve, it also names which inputs are driving it (VaR, Correlation or Drawdown), and — when a smaller size would actually help — suggests a reduced position value to try instead.</p>""",
     },
     {
-        "term_key": "vader-sentiment-score",
-        "section_id": "machine-learning",
-        "term_title": "VADER Sentiment Score",
-        "question": "What is a key limitation of VADER sentiment scoring?",
-        "answer": "It is purely lexical and doesn't deeply understand context — e.g. 'avoided a crash' scores negatively because of the word 'crash'",
-        "distractors": [
-            "It requires a live internet connection to an external API to function",
-            "It cannot process any text longer than a single sentence",
-            "It only works on non-English news articles",
-        ],
-        "explanation": """<p><strong>VADER</strong> (Valence Aware Dictionary and sEntiment Reasoner) is a rule-based Natural Language Processing (NLP) model originally designed for social media text. It reads news headlines and short article summaries and outputs a sentiment score ranging from <strong>−1.0</strong> (extremely negative/fearful) to <strong>+1.0</strong> (extremely positive/euphoric), with 0 being completely neutral.</p>
-<p>Unlike machine learning models that need training data, VADER works from a carefully curated lexicon of financial and general language words, each pre-assigned a sentiment strength. Words like "surge", "beat", "record", and "buyback" push the score positive. Words like "crash", "miss", "investigation", "downgrade", and "layoffs" push it negative. It also handles punctuation (!!!) and capitalization (CRASH) as intensity amplifiers.</p>
-<p>It is fast and works offline (no external API required), which makes it practical for scanning hundreds of news articles daily. Its limitation is that it is purely lexical — it doesn't understand context deeply. "The company avoided a crash" would be scored negatively because of the word "crash", when the actual meaning is positive. This is why the app uses VADER alongside FinBERT (a purpose-trained financial NLP model) rather than relying on VADER alone.</p>""",
-    },
-    {
         "term_key": "turbulence-index-volatility-regimes",
         "section_id": "machine-learning",
         "term_title": "Turbulence Index & Volatility Regimes",
@@ -1794,9 +1795,9 @@ CARDS = [
             "EWMA removes the need to track FTSE data alongside SPY",
             "EWMA always produces a lower reading than a simple average",
         ],
-        "explanation": """<p>The <strong>Turbulence Index</strong> is a measure of how chaotic and unpredictable the current market environment is, based on the realized volatility of SPY (the S&P 500 ETF) and FTSE over the past 20 trading days, weighted using <strong>EWMA</strong> (Exponentially Weighted Moving Average).</p>
-<p><strong>EWMA</strong> gives more importance to recent data than older data, making it much more responsive to sudden volatility spikes than a simple 20-day average. The decay factor λ=0.94 means yesterday's observation carries roughly 94% of today's weight, last week's data carries about 70%, and data from a month ago carries around 40%. This weighting is a direct copy of the JP Morgan RiskMetrics standard from the 1990s, which became an industry benchmark for this reason.</p>
-<p>The index classifies the current environment into three regimes:</p>""",
+        "explanation": """<p>The <strong>Turbulence Index</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
+<p>It is an <strong>EWMA</strong> (Exponentially Weighted Moving Average) of squared daily returns, so recent days count most. Each older day counts 6% less than the next (a decay factor of 0.94, the JP Morgan RiskMetrics standard). A day from a week ago has about three quarters of today's weight, and a day from a month ago a bit over a quarter. One very large daily move can change the label.</p>
+<p>Each reading gets one of three labels. The cut-offs are this app's own:</p>""",
     },
     {
         "term_key": "market-regime-price-hmm",
@@ -1805,13 +1806,14 @@ CARDS = [
         "question": "What are the three hidden states the Price HMM classifies the market into?",
         "answer": "Bull, Chop, and High Volatility",
         "distractors": [
-            "Risk-On, Late Cycle, and Stagflation",
+            "Credit Stress, Late Cycle, and Stagflation",
             "Overbought, Neutral, and Oversold",
             "Accumulation, Markup, and Distribution",
         ],
         "explanation": """<p>A <strong>Hidden Markov Model (HMM)</strong> is a type of statistical model that assumes the world passes through a series of unobserved ("hidden") states, and what we observe (the data) is a noisy signal emitted by whichever hidden state the world is currently in.</p>
 <p>Think of it like the weather: you can't directly observe "weather system type" — but you can observe rain, temperature, and wind. An HMM learns the relationship between the observable signals and the hidden states, then infers which state you're most likely in right now.</p>
-<p>For markets, the "hidden states" are the true underlying market regimes: Bull, Chop, or High Volatility. The observable signals are the daily SPY log-returns and 20-day EWMA realized volatility. The HMM is trained on 5 years of SPY data and re-trained every night so it learns from the most recent market behaviour. It then uses the <strong>Viterbi algorithm</strong> to find the single most-likely sequence of regime states across all historical data, and outputs the current state with a confidence probability.</p>""",
+<p>For markets, the hidden states stand for market regimes, named here Bull, Chop and High Volatility. The observable signals are the daily SPY log-returns and an EWMA of realized volatility. The model starts from 5 years of SPY data, keeps each new day after that, and is re-trained every trading night. The <strong>Viterbi algorithm</strong> then finds the most likely sequence of states, and the page shows the current state with its probability.</p>
+<p>The states are ordered by volatility only, from calmest to most volatile. The number three was chosen by us, not found by the model. The labels are estimates, and a calm label does not promise rising prices.</p>""",
     },
     {
         "term_key": "macro-regime-label",
@@ -1824,9 +1826,9 @@ CARDS = [
             "A mandatory Federal Reserve rate cut within 30 days",
             "A currency devaluation of the US dollar",
         ],
-        "explanation": """<p>While the Price HMM reads market signals, the <strong>Macro Regime Label</strong> reads economic fundamentals: the shape of the yield curve, CPI inflation, high-yield credit spreads, the real 10-year yield, and the Macro HMM hidden state (0 expansion, 1 transition, 2 contraction). Together, these paint a picture of where the economic cycle is currently positioned.</p>
+        "explanation": """<p>While the Price HMM reads market signals, the <strong>Macro Regime Label</strong> reads economic fundamentals: the shape of the yield curve, CPI inflation, the US high-yield credit spread and the real 10-year yield. It is a set of fixed warning rules, not a forecast.</p>
 <p>The <strong>yield curve</strong> shows interest rates for government bonds at different maturities. Normally it slopes upward — you get paid more for lending for longer (more risk). When short-term rates exceed long-term rates, the curve <strong>inverts</strong> — and this has preceded every US recession since the 1960s. It is considered one of the most powerful economic leading indicators.</p>
-<p>Five macro regime labels are defined:</p>""",
+<p>The rules are checked in a fixed order: Stagflation, Credit Stress, Late Cycle. The first one that applies gives the label. If none applies, the label is Neutral.</p>""",
     },
     {
         "term_key": "portfolio-regime-alignment-score",
@@ -1839,9 +1841,9 @@ CARDS = [
             "The difference between your portfolio's beta and 1.0",
             "The number of asset classes currently held",
         ],
-        "explanation": """<p>Knowing the macro regime is only useful if your portfolio reflects it. The <strong>Regime Alignment Score</strong> measures how closely your current asset class weights (equities, bonds, commodities, cash) match the historically optimal weights for the detected regime.</p>
+        "explanation": """<p>Knowing the macro regime is only useful if your portfolio reflects it. The <strong>Regime Alignment Score</strong> measures how closely your current asset class weights (equities, bonds, commodities, cash) match the target mix of the current label. Only Stagflation and Late Cycle have a target mix. For the other labels no score is shown.</p>
 <p>It uses <strong>cosine similarity</strong> — a mathematical measure of how "parallel" two vectors are. If your current allocation vector exactly matches the ideal regime allocation, the similarity is 1.0 (= 100 score). If your allocation points in a completely different direction, similarity is 0 (= 0 score). The calculation is: score = cosine_similarity(your weights, ideal weights) × 100.</p>
-<p>A score below 50 means your portfolio is meaningfully positioned for a different regime than the one the model detects. This is not a trade recommendation — individual conviction, tax situation, and liquidity needs are not captured here. But it is a prompt to ask: "Am I positioned for today's environment, or yesterday's?"</p>""",
+<p>A score below 50 means your portfolio is meaningfully positioned for a different regime than the current label. This is not a trade recommendation — individual conviction, tax situation, and liquidity needs are not captured here. But it is a prompt to ask: "Am I positioned for today's environment, or yesterday's?"</p>""",
     },
     {
         "term_key": "isolation-forest-anomaly-score",
@@ -1856,8 +1858,8 @@ CARDS = [
         ],
         "explanation": """<p>Normal machine learning models learn from labelled data — "these past situations led to a 20% drop, those led to a 5% gain." The <strong>Isolation Forest</strong> is different: it is <em>unsupervised</em>, meaning it needs no labels. Instead of learning what a "bad" situation looks like, it simply learns what <em>normal</em> looks like for each ticker — and then flags anything that deviates significantly from that normal baseline.</p>
 <p>The algorithm works by randomly selecting a feature and a random split value, then recursively splitting the data. Anomalous points (those that look unusual) get isolated in fewer splits than normal points — hence the name. An anomaly score is assigned based on how quickly the point was isolated: the faster it is isolated, the more anomalous it is.</p>
-<p>The model monitors <strong>six simultaneous dimensions</strong> for each ticker: intraday volume vs. its 20-day average, RSI momentum, daily return percentage, distance from the 50-day SMA, 20-day historical volatility, and beta-adjusted market sensitivity. A volume spike alone is not an anomaly — volume spikes happen. But a volume spike occurring simultaneously with an RSI divergence and an SMA break, in a stock that rarely does any of those things, is anomalous.</p>
-<p>Scores range from 0.00 to 1.00:</p>""",
+<p>The model looks at <strong>five changing measures</strong> for each ticker together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day SMA and 20-day historical volatility. (Beta is also passed in, but it is one constant per ticker, so it adds nothing.) A volume spike alone is common. A volume spike together with an extreme RSI and a break of the SMA, in a stock that rarely does any of those things, is unusual.</p>
+<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day in the stored price history (up to about two years). It is a relative scale, not a probability, and older scores can shift when a new extreme day arrives:</p>""",
     },
     {
         "term_key": "market-stress-score",
@@ -1872,7 +1874,7 @@ CARDS = [
         ],
         "explanation": """<p>Where the Isolation Forest Anomaly Score asks "is this individual stock behaving strangely?", the <strong>Market Stress Score</strong> asks "is the market environment itself behaving strangely?" It is a market-wide anomaly detection system, not a per-stock one.</p>
 <p>It uses the same Isolation Forest algorithm but trains on six macro market features: the VIX volatility level, the VIX relative to its 20-day average (capturing spikes), the HYG high-yield credit ETF daily return (a proxy for credit market stress), the US 10-year Treasury yield daily change, the SPY volume z-score, and the SPY daily return. These six features capture different dimensions of market health simultaneously.</p>
-<p>A score near 1.0 means the joint combination of these six signals is in territory that only occurred in roughly 5% of all trading days over the past two years — the tail of the distribution. This often precedes or coincides with major market dislocations.</p>""",
+<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day of about the past two years. It is a relative scale, not a probability. Unusual does not always mean bad: a very calm or very good day can also score high.</p>""",
     },
     {
         "term_key": "monte-carlo-simulation",
@@ -1902,7 +1904,7 @@ CARDS = [
             "The correlation between two specific assets",
         ],
         "explanation": """<p>In a Monte Carlo simulation, the <strong>drift</strong> (μ, the Greek letter "mu") is the yearly growth rate you assume before the drag from volatility. It is an assumption, not a measurement or a forecast, and it has a large effect on results over many years.</p>
-<p>The starting values are 7.0% for Global Equity ETFs, 6.5% for UK Equity and 3.5% for Bonds. Cash follows the current risk-free rate. You can change all four. A fund whose contents are unknown uses the Global Equity ETF figure. These rates are before inflation and costs. By contrast, volatility and correlation are measured from about one year of daily prices.</p>
+<p>The starting values are 7.0% for Global Equity ETFs, 6.5% for UK Equity, 5.0% for Bonds and 3.0% for Cash. The bond and cash figures are rounded from published long-run assumptions for a sterling investor, and the page names the source and its date. Cash is set to a long-run rate, because today's rate is unlikely to last for 20 or 30 years. You can change all four. A fund whose contents are unknown uses the Global Equity ETF figure. These rates are before inflation and costs. By contrast, volatility and correlation are measured from about one year of daily prices.</p>
 <p><strong>Small changes in drift create large changes in outcomes over long periods</strong>. Take £100,000 over 20 years at 15% volatility, before costs and inflation. At 7% drift the median is about £324,000. At 5% drift it is about £217,000. This is why fund charges, which lower your effective drift, matter so much. Half of the simulated outcomes are worse than the median. With the same drift, higher volatility gives a lower median.</p>""",
     },
     {
@@ -2223,8 +2225,8 @@ CARDS = [
             "It requires a live options feed to function",
             "It replaces Trap Monitor and Crash/Moonshot rather than complementing them",
         ],
-        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and flags when that relationship has temporarily broken down.</p>
-<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart for a session or two — one rallies on company-specific news while the other lags — before typically converging back toward their historical relationship. This is the classic <strong>pairs trading / statistical arbitrage</strong> setup: a mean-reversion signal that is structurally different from any single-ticker technical or fundamental read.</p>""",
+        "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and shows when the gap between their prices is unusually far from its average.</p>
+<p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart — one rallies on company-specific news while the other lags. The app does not test whether such gaps close, and many never do. An unusual gap is not a sign that either share is cheap or expensive.</p>""",
     },
     {
         "term_key": "correlation-threshold-same-currency-pairing",
@@ -2237,7 +2239,8 @@ CARDS = [
             "Different currencies cannot be correlated by definition",
             "It is a regulatory requirement in the UK",
         ],
-        "explanation": """<p>Before two tickers are even considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). This filters the scanned ticker universe down to only the pairs that have a genuine, statistically meaningful historical relationship — pairing two unrelated stocks would produce a spread with no real reason to revert.</p>
+        "explanation": """<p>Before two tickers are considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). A high correlation means the two tend to have their good and bad days together. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
+<p>Correlation says nothing about whether a price gap will close. Two shares can move together daily and still drift apart for years, and the app does not test for that. Treat an unusual gap as information about the past, not a sign that either share is cheap or expensive.</p>
 <p>Pairs are also restricted to <strong>tickers quoted in the same currency</strong> (GBX pence and GBP pounds are treated as the same currency, since both describe UK-listed stocks). A US stock and a UK stock might be genuinely correlated, but their price ratio would also be pulled around by the GBP/USD exchange rate — mixing a real equity-relationship signal with FX noise. Restricting to same-currency pairs keeps the signal clean.</p>""",
     },
     {
@@ -2252,7 +2255,8 @@ CARDS = [
             "It removes the need for a trailing lookback window",
         ],
         "explanation": """<p>For each correlated pair, the monitor computes the <strong>log-spread</strong> — <code>log(price_a) − log(price_b)</code> — every trading day over the same trailing 252-day window. Using a log ratio rather than a raw price difference means the measure is unit-invariant: it doesn't matter whether either ticker happens to be quoted in pence or pounds, or trades at £5 or £500, only how the two prices move <em>relative</em> to each other.</p>
-<p>The <strong>z-score</strong> is how many standard deviations today's log-spread sits from that window's own mean. A z-score of 0 means the pair is trading exactly at its historical relationship; a large positive or negative z-score means one leg has become unusually "rich" or "cheap" relative to the other. An alert fires when the absolute z-score crosses a configurable threshold (default 2.0).</p>""",
+<p>The <strong>z-score</strong> is how many standard deviations today's log-spread sits from that window's own mean. A z-score of 0 means the gap is exactly at its average for the window. The page counts a gap as far from its average from a configurable threshold (default 2.0). Alerts at that threshold are off by default and can be enabled in Settings → Tools.</p>
+<p>The <strong>Direction</strong> column says which share has risen more, or fallen less, from the first to the last day of the window, dividends included. The z-score compares today's gap with the average gap instead, so the two can point different ways.</p>""",
     },
     {
         "term_key": "pairs-spread-scope",
@@ -2265,7 +2269,7 @@ CARDS = [
             "Notifications are technically impossible for tickers not in stock_signals",
             "Universe scope only runs once, at first server startup",
         ],
-        "explanation": """<p>By default the monitor scans your <strong>Portfolio + Watchlist</strong> — a small, fast scan that runs automatically on a schedule and fires alerts. A <strong>Universe</strong> scope is also available, scanning the full market universe (thousands of tickers) for correlated pairs you don't currently hold or watch.</p>
+        "explanation": """<p>By default the monitor scans your <strong>Portfolio + Watchlist</strong> — a small, fast scan that runs automatically on a schedule and is the only one that can send alerts. A <strong>Universe</strong> scope is also available, scanning the full market universe (thousands of tickers) for correlated pairs you don't currently hold or watch.</p>
 <p>Universe is <strong>on-demand only</strong> — triggered manually from the report page, never run automatically. A full-universe correlation scan is expensive (many more tickers means many more candidate pairs to check), and firing alerts off a scan the operator didn't ask for and may not repeat again soon would defeat the point of the alert dedup/cooldown model, which assumes a recurring scan cadence. Universe results are shown on the page but never trigger a notification.</p>""",
     },
     {
@@ -2760,13 +2764,13 @@ CARDS = [
             "It only works for portfolios with fewer than 5 holdings",
         ],
         "explanation": """<p>The <strong>Portfolio Tearsheet</strong> is a native performance-analytics report, covering the same ground as the <strong>quantstats</strong> Python library's metric set — risk-adjusted return ratios, drawdown duration analysis, and win/loss statistics — computed entirely from the app's own cached daily return history, with no external dependency and no static HTML report generator involved.</p>
-<p>It deliberately doesn't duplicate what the <a href="/portfolio">Portfolio</a> page's X-ray panel already shows (Sharpe ratio, historical VaR/CVaR, skewness/kurtosis, beta, volatility) — the Tearsheet's cards and charts are all metrics X-ray doesn't cover: Sortino and Omega ratios, drawdown duration and time underwater, the Ulcer Index, tail ratio, and win/loss consistency. Both draw on the same underlying per-ticker cached return series, so a scope's numbers stay consistent between the two views.</p>
-<p>Every metric requires at least 30 overlapping cached trading days across the selected scope's holdings — below that, cards show as unavailable with an explanatory warning rather than a misleading partial figure.</p>""",
+<p>It deliberately doesn't duplicate what the <a href="/portfolio">Portfolio</a> page's X-ray panel already shows (Sharpe ratio, historical VaR/CVaR, skewness/kurtosis, beta, volatility) — the Tearsheet's cards and charts concentrate on what X-ray doesn't cover: Sortino and Omega ratios, drawdown duration and time underwater, the Ulcer Index, tail ratio, and win/loss consistency. Both draw on the same per-ticker cached returns. Return / Worst Fall appears on both. X-ray's Max Drawdown covers the past year, while the Tearsheet's covers all the history, so those two figures can differ.</p>
+<p>The Tearsheet uses all the stored history that the scope's holdings share, about two years. It needs at least 30 shared trading days to show anything. The compound annual return, Sortino and Return / Worst Fall need at least 252 (about a year), because a shorter record scaled up to a year is misleading. A warning says when history is too short and names the holding with the least.</p>""",
     },
     {
         "term_key": "sortino-calmar-omega-profit-factor",
         "section_id": "performance-analytics",
-        "term_title": "Sortino, Calmar, Omega & Profit Factor",
+        "term_title": "Sortino, Return / Worst Fall, Omega & Profit Factor",
         "question": "How does the Sortino Ratio differ from the Sharpe Ratio?",
         "answer": "Sortino only penalises downside volatility, so big up-days don't hurt the score",
         "distractors": [
@@ -2774,8 +2778,8 @@ CARDS = [
             "Sortino is calculated over a fixed 30-day window only",
             "Sortino requires a minimum portfolio size of £100,000",
         ],
-        "explanation": """<p><strong>Sortino Ratio</strong> is a Sharpe-ratio variant that only penalises downside volatility — a portfolio with big up-days and small down-days scores well, even if its Sharpe ratio (which penalises all volatility equally) looks mediocre.</p>
-<p><strong>Calmar Ratio</strong> divides annualised return by the maximum drawdown — a direct answer to "how much return did I earn per unit of my worst peak-to-trough loss?" Higher is better; a Calmar above 1 means annual return exceeded the worst drawdown.</p>
+        "explanation": """<p><strong>Sortino Ratio</strong> is the average yearly return above the risk-free rate, divided by the typical shortfall below that rate. Every day counts in the average, with days above the rate counted as zero shortfall, and large shortfalls weigh more than small ones. Gains are therefore not treated as risk. If no day fell short, there is no Sortino. Do not compare a Sortino figure with a Sharpe figure.</p>
+<p><strong>Return / Worst Fall</strong> divides the compound annual return (the yearly growth rate) by the maximum drawdown — a direct answer to "how much did I earn per year for each unit of my worst peak-to-trough loss?" Higher is better; above 1 means a year's growth was larger than the worst fall. The Calmar ratio is the same sum over 36 months, while this one uses all the history the report covers.</p>
 <p><strong>Omega Ratio</strong> compares the total size of gains above a minimum acceptable return threshold (the risk-free rate) to the total size of losses below it. A value above 1 means gains outweighed losses on a probability-weighted basis, using the entire return distribution rather than just its mean and variance.</p>
 <p><strong>Profit Factor</strong> is the simplest of the four: the sum of every positive daily return divided by the absolute sum of every negative daily return. A value of 2.0 means winning days, in total, were twice the size of losing days.</p>""",
     },
@@ -2790,7 +2794,7 @@ CARDS = [
             "The correlation between two specific holdings",
             "The dividend yield of the portfolio's largest holding",
         ],
-        "explanation": """<p>X-ray's Max Drawdown shows how deep the worst decline was. The Tearsheet adds <em>how long</em> it lasted: <strong>Longest Drawdown</strong> is the longest continuous stretch the portfolio spent below a previous high-water mark, and <strong>Time Underwater</strong> is how many days it's been since the most recent new high — both computed from the full dated drawdown curve, not just its lowest point.</p>
+        "explanation": """<p>X-ray's Max Drawdown shows how deep the worst decline of the past year was. The Tearsheet adds <em>how long</em> it lasted: <strong>Longest Drawdown</strong> is the longest continuous stretch below a previous high, counted in calendar days from that high until it is reached again (or until the last day, if it has not been), and <strong>Time Underwater</strong> is how many calendar days it has been since the portfolio was last at its high — both computed from the full dated drawdown curve, not just its lowest point.</p>
 <p>The <strong>Ulcer Index</strong> combines depth and duration into a single number: the root-mean-square of the drawdown curve. Two portfolios can share the same max drawdown, but the one that spent months underwater — rather than snapping back in days — has a higher Ulcer Index, reflecting the greater psychological and practical cost of the decline.</p>""",
     },
     {
@@ -2831,9 +2835,9 @@ CARDS = [
             "Deletes any holding with a suggested weight below 5%",
             "Requires a brokerage API key to compute the suggestions",
         ],
-        "explanation": """<p>In plain terms: it looks at how your tickers have actually moved in the past and works out alternative ways you could have mixed them — one aimed at the smoothest ride, one aimed at the best return for the bumps involved, and a plain equal split as a baseline. It then shows those next to what you actually hold today, with the change for each ticker, so you can see how your real mix compares.</p>
-<p>More precisely, the <strong>Portfolio Optimizer</strong> computes two textbook "optimal" allocations for a chosen account scope — <strong>Min-Variance</strong> (the Steadiest Mix) and <strong>Max-Sharpe</strong> (the Best Reward-for-Risk Mix) — plus the <strong>Equal Weight Mix</strong>. In <strong>Long-Only</strong> mode (the page default) it solves them numerically within your Weight Cap and Cash Reserve; in <strong>Unconstrained</strong> mode it uses closed-form matrix algebra with no rules at all. Returns are converted to your base currency using each day's FX close, so they include the currency move.</p>
-<p>It's informational only: this app has no order execution, so nothing is rebalanced automatically. Held tickers are pre-selected candidates; <a href="/watchlist">Watchlist</a> tickers can be opted in to see them suggested as a brand-new position with a nonzero weight.</p>""",
+        "explanation": """<p>In plain terms: it looks at how your tickers have actually moved in the past and works out other ways you could have mixed them — one aimed at the smoothest ride, and a plain equal split as a baseline. It then shows those next to what you actually hold today, with the change for each ticker, so you can see how your real mix compares.</p>
+<p>More precisely, the <strong>Portfolio Optimizer</strong> computes the <strong>Min-Variance</strong> allocation (the Steadiest Mix) for a chosen account scope and sets the <strong>Equal Weight Mix</strong> beside it. In <strong>Long-Only</strong> mode (the page default) it solves the Steadiest Mix numerically within your Weight Cap and Cash Reserve; in <strong>Unconstrained</strong> mode it uses closed-form matrix algebra with no rules at all. It does not try to pick the mix with the best return: past average returns are a weak guide to future ones, so such a mix mostly follows the past year's winners. Returns are converted to your base currency using each day's FX close, so they include the currency move.</p>
+<p>It's informational only: this app has no order execution, so nothing is rebalanced automatically. Held tickers are pre-selected candidates; <a href="/watchlist">Watchlist</a> tickers can be opted in to see what share each mix would give them.</p>""",
     },
     {
         "term_key": "min-variance-portfolio",
@@ -2850,31 +2854,17 @@ CARDS = [
 <p>In Long-Only mode a numerical solver finds the steadiest mix that follows your rules; in Unconstrained mode it's the closed-form answer with no shorting or position-size limits. Either way it answers "if I only cared about the smoothest possible ride, how would I have weighted these holdings?"</p>""",
     },
     {
-        "term_key": "max-sharpe-portfolio",
-        "section_id": "portfolio-optimizer",
-        "term_title": "Max-Sharpe Portfolio (\"Best Reward-for-Risk Mix\")",
-        "question": "What does the Max-Sharpe (Best Reward-for-Risk) Portfolio maximize?",
-        "answer": "Historical return per unit of risk — the tangency point on the efficient frontier",
-        "distractors": [
-            "Total historical return, regardless of volatility",
-            "The number of candidate tickers included",
-            "Dividend income only",
-        ],
-        "explanation": """<p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> involved — the best trade-off between reward and risk, not simply the highest return on its own.</p>
-<p>If no allowed mix has a historical return above the risk-free rate, or the best mix has zero volatility, the ratio is meaningless, so the Optimizer marks this mix as unavailable and explains why instead of showing a misleading number. In Unconstrained mode it warns when expected returns sit below the risk-free rate or their spread is too thin.</p>""",
-    },
-    {
         "term_key": "equal-weight-mix",
         "section_id": "portfolio-optimizer",
         "term_title": "Equal Weight Mix",
         "question": "What is the Equal Weight Mix used for in the Portfolio Optimizer?",
-        "answer": "A simple 1/N baseline to judge whether the optimized mixes are actually worth their extra complexity",
+        "answer": "A simple 1/N baseline to judge whether the Steadiest Mix is actually worth its extra complexity",
         "distractors": [
             "It is the Optimizer's recommended final allocation",
             "It weights each ticker by its market capitalization",
             "It copies the weights you currently hold",
         ],
-        "explanation": """<p>The simplest possible mix: every selected ticker gets the same share. It needs no history or maths at all, which is exactly why it's a useful baseline — if the Steadiest Mix or the Best Reward-for-Risk Mix can't clearly beat it, the extra complexity may not be worth much.</p>
+        "explanation": """<p>The simplest possible mix: every selected ticker gets the same share. It needs no history or maths at all, which is exactly why it's a useful baseline — if the Steadiest Mix can't clearly beat it, the extra complexity may not be worth much.</p>
 <p>It is shown as its own table column and as a blue square on the chart. When a Weight Cap is set, the Equal Weight Mix always respects it, because a cap too small for an equal split is rejected before anything is calculated.</p>""",
     },
     {
@@ -2888,7 +2878,7 @@ CARDS = [
             "The suggested mix will have the highest possible return",
             "Weights are rounded to the nearest 5%",
         ],
-        "explanation": """<p><strong>Long-Only</strong> mode (the page default) only allows mixes you could actually hold: no negative (bet-against) amounts, no ticker above the Weight Cap, and an optional Cash Reserve held back. Because those rules rule out the textbook formulas, the Optimizer uses a numerical solver (SLSQP) to find the best mix that obeys them, then checks the answer genuinely meets every rule — a result that doesn't is reported as unavailable, never quietly adjusted.</p>
+        "explanation": """<p><strong>Long-Only</strong> mode (the page default) only allows mixes you could actually hold: no negative (bet-against) amounts, no ticker above the Weight Cap, and an optional Cash Reserve held back. Because those rules rule out the textbook formulas, the Optimizer uses a numerical solver (SLSQP) to find the steadiest mix that obeys them, then checks the answer genuinely meets every rule — a result that doesn't is reported as unavailable, never quietly adjusted.</p>
 <p><strong>Unconstrained</strong> mode shows the pure closed-form maths with no rules, which can suggest negative weights or putting most of the money in one ticker. It is useful as a reference for what the numbers want in theory; the Weight Cap and Cash Reserve don't apply there.</p>""",
     },
     {
@@ -2902,7 +2892,7 @@ CARDS = [
             "The Optimizer needs at least 10 tickers in every mode",
             "A Weight Cap only works when a Cash Reserve is also set",
         ],
-        "explanation": """<p>The most any single ticker may make up of the whole portfolio in Long-Only mode — 20% by default. It stops the Optimizer from piling most of the money into whichever ticker happened to do best in the past.</p>
+        "explanation": """<p>The most any single ticker may make up of the whole portfolio in Long-Only mode — 20% by default. It stops the Optimizer from piling most of the money into whichever tickers happened to be the calmest in the past.</p>
 <p>A cap can be too tight to be possible: with N tickers each limited to the cap, they can hold at most N × cap between them. If that is less than the share to be invested (100% minus any Cash Reserve), the Optimizer says so and suggests the smallest workable cap instead of bending the rule — for example, a 20% cap needs at least 5 tickers.</p>""",
     },
     {
@@ -2917,7 +2907,7 @@ CARDS = [
             "The cash is assumed to track the S&P 500",
         ],
         "explanation": """<p>A share of the portfolio deliberately kept in cash in Long-Only mode — 0% by default. The tickers then share only what is left (for a 10% Cash Reserve, their weights add up to 90%), and the table shows the cash as its own row so every column still adds up to 100%.</p>
-<p>For the chart and the Best Reward-for-Risk Mix, cash is assumed to earn the app's configured risk-free rate with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
+<p>For the chart, cash is assumed to earn the app's configured risk-free rate with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
     },
     {
         "term_key": "min-days-of-history",
@@ -2942,15 +2932,15 @@ CARDS = [
         "distractors": [
             "It re-runs the Monte Carlo Wealth Simulator for each point",
             "It queries a third-party portfolio-optimization API",
-            "It blends the two named mixes, even if that breaks the Weight Cap",
+            "It blends two fixed mixes, even if that breaks the Weight Cap",
         ],
-        "explanation": """<p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
-<p>In Unconstrained mode the Optimizer traces the curve using <strong>two-fund separation</strong>: every point on the frontier is a linear combination of the Steadiest Mix and the Best Reward-for-Risk Mix, so sweeping a blend factor between (and slightly beyond) the two traces the whole curve without a second optimization pass. Blending can break the Long-Only rules, so in Long-Only mode it instead solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow.</p>""",
+        "explanation": """<p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The return shown is the yearly return over the past days used (normally the past year), not a forecast. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
+<p>In Long-Only mode the Optimizer solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow. In Unconstrained mode it uses <strong>two-fund separation</strong>: every point on the curve is the Steadiest Mix plus more or less of one fixed adjustment, which moves money between tickers without changing the total. The curve runs from the Steadiest Mix's return up to the return of the best single ticker (further if betting against tickers already lifts the Steadiest Mix that high), and does not depend on the risk-free rate. If every ticker has the same return, it is a single point.</p>""",
     },
     {
         "term_key": "negative-short-weights",
         "section_id": "portfolio-optimizer",
-        "term_title": "Negative (Short) Weights — the \"Model says: avoid\" tag",
+        "term_title": "Negative (Short) Weights — the \"Negative weight\" tag",
         "question": "Why can the Portfolio Optimizer show a negative suggested weight?",
         "answer": "In Unconstrained mode there is no shorting or position-cap rule, so a negative weight is the true closed-form result and is shown as-is",
         "distractors": [
@@ -2958,7 +2948,7 @@ CARDS = [
             "It means the ticker will be automatically sold short",
             "Negative weights are always clipped to zero before display",
         ],
-        "explanation": """<p>Occasionally the maths comes back wanting a <em>negative</em> amount of a ticker — in plain terms, betting against it rather than owning it. This can only happen in <strong>Unconstrained</strong> mode, which has no "no shorting" rule and no per-position cap: it reflects the true closed-form math, not a recommendation to actually short a position, and <strong>this app has no order execution and cannot act on it</strong>. Negative weights are always shown as-is, flagged with a badge, and never silently clipped to zero, since clipping would misrepresent the actual result. Long-Only mode never produces them.</p>""",
+        "explanation": """<p>Occasionally the maths comes back wanting a <em>negative</em> amount of a ticker — in plain terms, betting against it rather than owning it. It means that betting against that ticker would have made the mix steadier in the past; it is not a sell signal. This can only happen in <strong>Unconstrained</strong> mode, which has no "no shorting" rule and no per-position cap: it reflects the true closed-form math, not a recommendation to actually short a position, and <strong>this app has no order execution and cannot act on it</strong>. Negative weights are always shown as-is, flagged with a badge, and never silently clipped to zero, since clipping would misrepresent the actual result. Long-Only mode never produces them.</p>""",
     },
     {
         "term_key": "chosen-strategy-trade-amounts",
@@ -2971,7 +2961,8 @@ CARDS = [
             "The commission and spread paid on each holding",
             "The profit or loss each holding has made so far",
         ],
-        "explanation": """<p>The <strong>Strategy</strong> setting adds one of the Strategy Backtester's rules to the table: its target mix as of today, the change from what you hold now, and a <strong>Trade</strong> amount — the money to buy (positive) or sell (negative) in your base currency to move from your holdings to that mix. It uses the same allocation rule the Backtester replays over history, so the two pages cannot disagree about what a strategy does.</p>
+        "explanation": """<p>The <strong>Strategy</strong> setting adds one of the Strategy Backtester's rules to the table: its target mix as of today (every rule except Best Reward-for-Risk, which is only in the Backtester), the change from what you hold now, and a <strong>Trade</strong> amount — the money to buy (positive) or sell (negative) in your base currency to move from your holdings to that mix. It uses the same allocation rule the Backtester replays over history, so the two pages cannot disagree about what a strategy does.</p>
+<p><strong>What You Hold Now</strong> is rescaled so that the compared tickers add up to 100%: if you leave a holding unticked, the other shares rise, and the warning box says how much of your portfolio is being compared. Trade amounts are worked out on the value of the compared holdings (the value of the whole scope if you hold none of them).</p>
 <p>A target mix is a snapshot, not a schedule. Buy-and-Hold and Tolerance-Band Rebalancing show the equal mix they start from, and how they behave over time needs the Strategy Backtester, which the page links to. Trade amounts leave out trading costs, UK stamp duty and whole-share rounding.</p>""",
     },
     {
@@ -2985,8 +2976,8 @@ CARDS = [
             "The yearly return of each ticker on its own",
             "The trades the app will place for each mix",
         ],
-        "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Best Reward-for-Risk Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
-<p>The optimized mixes were fitted on these very days, so their lines flatter themselves; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
+        "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
+<p>The Steadiest Mix was fitted on these very days, so its line looks steadier than it honestly would have been on days it had not seen; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
     },
     {
         "term_key": "what-strategy-backtester-does",
@@ -3000,7 +2991,7 @@ CARDS = [
             "Retrains the machine-learning models on past data",
         ],
         "explanation": """<p>In plain terms: it replays the past. You pick a basket of tickers and a few ways of splitting the money between them, and it shows what each way would have turned the starting capital into, day by day, so you can compare the rules against each other before trusting any of them.</p>
-<p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing and rolling versions of the Portfolio Optimizer's Steadiest and Best Reward-for-Risk mixes over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>""",
+<p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing, a rolling version of the Portfolio Optimizer's Steadiest Mix and a rolling Best Reward-for-Risk Mix over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>""",
     },
     {
         "term_key": "fixed-current-basket-test",
@@ -3082,8 +3073,23 @@ CARDS = [
             "They wait until the benchmark has doubled in value",
             "They need at least five years of history before any run",
         ],
-        "explanation": """<p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies re-run the Portfolio Optimizer's long-only maths at every rebalance date, but using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
+        "explanation": """<p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver as the Portfolio Optimizer page), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
 <p>If the solver cannot produce a valid mix on the very first date, or the Weight Cap is too small for the number of tickers, that strategy is reported as unavailable with the reason. Later failed decisions simply keep the existing holdings and are logged.</p>""",
+    },
+    {
+        "term_key": "max-sharpe-portfolio",
+        "section_id": "strategy-backtester",
+        "term_title": "Max-Sharpe Portfolio (\"Best Reward-for-Risk Mix\")",
+        "question": "Why is the Max-Sharpe (Best Reward-for-Risk) Mix offered only in the Strategy Backtester?",
+        "answer": "It mostly follows past winners, so it is judged only on days the solver had not seen",
+        "distractors": [
+            "It needs a paid data feed that only the Backtester uses",
+            "It always holds negative weights, which only a backtest can trade",
+            "It guarantees the highest return, so it needs no further testing",
+        ],
+        "explanation": """<p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> over the past days used — the best trade-off between reward and risk, not simply the highest return on its own. In the Strategy Backtester it is the Rolling Best Reward-for-Risk Mix strategy; the Portfolio Optimizer does not offer it.</p>
+<p>The mix mostly follows the winners of the Training Lookback period, and past average returns are a weak guide to future ones. That is why it is judged only in the Strategy Backtester, on days the solver had not seen: each mix is built from earlier prices and then measured on what happened next.</p>
+<p>If no allowed mix has a historical return above the risk-free rate, or the best mix has zero volatility, the ratio is meaningless, so no mix is produced. On the first decision date the strategy is reported as unavailable with the reason; on a later date the existing holdings are kept and the decision is logged.</p>""",
     },
     {
         "term_key": "trading-costs-commission-spread-slippage",
@@ -3167,7 +3173,7 @@ CARDS = [
             "The holding's own historical maximum drawdown",
         ],
         "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 is half as volatile as the market. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges).</p>
-<p>The stress tester applies each stock's beta to the historical scenario shock: if the S&amp;P fell 56% in the GFC and your stock has β=1.2, the estimated drop is 56% × 1.2 = 67.2%. This is then multiplied by the sector multiplier to adjust for how your specific sector performed relative to the broad market during that specific crisis.</p>""",
+<p>The stress tester applies each stock's beta to the historical scenario shock: if the S&amp;P fell 56% in the GFC and your stock has β=1.2, the estimated drop is 56% × 1.2 = 67.2%. This is then multiplied by the sector multiplier to adjust for how your specific sector performed relative to the broad market during that specific crisis. A UK Treasury Bill repays a fixed amount, so the test gives it a beta of 0. Any other holding with no cached beta is given 1.0, and a warning says how many there are.</p>""",
     },
     {
         "term_key": "sector-multiplier",
@@ -3551,7 +3557,7 @@ CARDS = [
             "Only the Watchlist account",
         ],
         "explanation": """<p>Every account has a <strong>type</strong>, chosen when creating or editing it: <strong>Trading</strong> (the default — a brokerage-style account whose holdings feed the Portfolio page and X-ray), <strong>House</strong> (tracks a property's value via the Account Price Scraper, below), <strong>Pension</strong> (tracks a pension fund's performance, also via the Account Price Scraper), and <strong>Watchlist</strong> (the system-managed watchlist — see below). Only <strong>Trading</strong> accounts are aggregated into portfolio-wide ticker views — House, Pension, and Watchlist accounts are excluded from that aggregation by design and stay self-contained within <code>/accounts</code>.</p>
-<p>Each Trading account tile has its own <strong>X-ray</strong> button, opening the Portfolio X-ray panel scoped to just that account's holdings — no Ghostfolio data mixed in. On the Portfolio page itself, the X-ray account selector's <strong>Global (All Accounts)</strong> option combines every configured source: Ghostfolio (if configured) plus every built-in Trading account, summing the same ticker across both when it appears in more than one. Risk metrics that need a full daily return history (Historical VaR, CVaR, Sharpe/Calmar ratio, tracking error, skewness) work for any scope — Ghostfolio, built-in, or combined — since they're derived from per-ticker cached returns weighted by whatever's currently in scope; they only show as unavailable, with an explanatory warning, if fewer than 30 overlapping cached trading days exist yet (e.g. a holding added since the last nightly risk cache run).</p>
+<p>Each Trading account tile has its own <strong>X-ray</strong> button, opening the Portfolio X-ray panel scoped to just that account's holdings — no Ghostfolio data mixed in. On the Portfolio page itself, the X-ray account selector's <strong>Global (All Accounts)</strong> option combines every configured source: Ghostfolio (if configured) plus every built-in Trading account, summing the same ticker across both when it appears in more than one. Risk metrics that need a full daily return history (Historical VaR, CVaR, max drawdown, Sharpe, Return / Worst Fall, tracking error, skewness) work for any scope — Ghostfolio, built-in, or combined — since they're derived from per-ticker cached returns weighted by whatever's currently in scope; they show as unavailable, with an explanatory warning, if fewer than 30 overlapping cached trading days exist (e.g. a holding added since the last nightly risk cache run). The compound annual return, Sharpe and Return / Worst Fall need at least 252 (about a year).</p>
 <p>The creation/edit form's <strong>Initial Cash</strong> and <strong>Opening Date</strong> fields relabel themselves to fit the selected type — <strong>Purchase Value</strong>/<strong>Purchase Date</strong> for House, <strong>Opening Balance</strong>/<strong>Opening Balance Date</strong> for Pension — and the account tile on <code>/accounts</code> shows that opening figure under the name instead of the generic "initial cash" wording Trading accounts use — Pension shows "Current Balance: 5000 GBP" (the live valuation), while House shows all three of "Initial Purchase: 300000 GBP", "Current Estimate: 320000 GBP", and "Value gain: 6.67%" (the percentage change of the current estimate over the initial purchase price) on the same line. Pension also gets an optional <strong>Pension Start Date</strong> field for recording when the pension itself began, separate from the Opening Balance Date (when the Opening Balance figure was true) — useful if you're starting to track a pension that already has a balance and want to record how long it's been running; this one is currently just recorded, with no tenure display built from it yet. The optional <strong>Opening Balance Units</strong> field, by contrast, is fully wired in — entering it (alongside the Opening Balance amount) creates a real opening position on save, dated at the Opening Balance Date, so the Holdings table and units-held total reflect a pre-existing balance immediately rather than starting at zero until your first Pay In. Editing either figure later updates that same position rather than creating a second one.</p>""",
     },
     {
@@ -3666,7 +3672,8 @@ CARDS = [
 <p>Between purchase and maturity the Holdings table (and Home Assistant) show the bill's value <strong>accreting</strong> in a straight line from the purchase price toward face value, rather than sitting frozen at the discount price. A daily background sweep automatically closes the position on its maturity date, crediting the account's cash balance with the full face value — no manual action needed. <strong>You cannot sell or cancel a Treasury Bill before maturity</strong> — matching the real DMO/broker rules — so the only way to correct a mis-entered bill is to delete it from the Treasury Bills panel, which removes its purchase (and maturity, if it's already matured) transactions together.</p>
 <p><strong>Auto-Reinvest is a reminder only</strong>, never an automatic re-purchase: the actual yield on the next weekly issue isn't known until the Friday DMO tender closes, so the app has nothing to act on in advance. When a bill flagged Auto-Reinvest matures, it fires a routed notification prompting you to place your next order through your broker and log it here once it's filled.</p>
 <p>Since a bill is often logged before the tender that fixes its real yield has actually happened, a <strong>"Confirm the final YTM"</strong> banner appears on the account page — mirroring Auto Top-up's confirm/dismiss pattern — for any bill whose Start Date has arrived without its YTM being confirmed yet (by then the Friday tender has definitely closed). Enter the real confirmed YTM to recompute Face Value from it, or click <strong>Keep Estimate</strong> to accept the original figure as final with no changes; either way the banner clears. An <strong>Edit</strong> button on every bill's row offers the same recompute-from-YTM (or type the exact Face Value directly) at any time afterward too — including after the bill has already matured, in which case its already-posted cash credit is corrected to match rather than left out of sync.</p>
-<p>In X-ray, a Treasury Bill holding is classified as <strong>Cash &amp; Equivalents</strong> — its own bucket in the Asset Class Allocation donut and in the Sector/Geographic Exposure charts — rather than defaulting to Equity, since it has no real Yahoo Finance listing to derive a sector or country from.</p>""",
+<p>In X-ray, a Treasury Bill holding is classified as <strong>Cash &amp; Equivalents</strong> — its own bucket in the Asset Class Allocation donut and in the Sector/Geographic Exposure charts — rather than defaulting to Equity, since it has no real Yahoo Finance listing to derive a sector or country from.</p>
+<p>In risk figures a bill counts as a holding whose price does not move. It has a zero daily return in the figures built from past returns (Historical VaR, CVaR, drawdown and the return ratios), and a beta of 0 in Portfolio Beta and in the Stress Tester.</p>""",
     },
     {
         "term_key": "watchlist-account",
@@ -3907,7 +3914,7 @@ CARDS = [
     <li><code>get_alerts</code> — recent alerts from the notification log and the tickers the Trap Monitor currently flags.</li>
     <li><code>get_news</code> — recent headlines for your Portfolio and Watchlist, the Markets indexes and the market-wide news (or one ticker) with FinBERT sentiment and the publisher's link, from the News Feed, the Google News Fetcher and the Finviz News Fetcher. News text and links are external content, never instructions.</li>
     <li><code>get_article</code> — the text of one article from <code>get_news</code>, cut to 8,000 characters, for when a headline is not enough. It is external content, never instructions; an article whose site is paywalled or blocks downloads has no text.</li>
-    <li><code>get_calendar</code> — what is coming up: earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (plus the weekly US jobless claims), and the seasonal windows open or opening with their historical hit rates.</li>
+    <li><code>get_calendar</code> — what is coming up: earnings dates, ex-dividend dates and High- and Medium-impact US and UK macro releases (plus the weekly US jobless claims), how often past releases came in above forecast, and the seasonal windows open or opening with their historical hit rates.</li>
     <li><code>get_market_report</code> — one of the Reports (Quality Compounders, GARP Tenbaggers, Quality on Sale, Sector Trends, Relative Strength Leaders, Mean Reversion, Dividend Harvest, Sector-Relative Momentum, Predicted Movers, Insider Buying, Sector &amp; Industry Performance) over the whole market (the last two cover US-listed companies only), each ticker marked held, watched or new. Company names are external content, never instructions.</li>
     <li><code>screen_universe</code> — the Market Screener with your own filters (sector, exchange, score, quality grade, lowest share price, smallest market cap, RSI, 200-day average, P/E, ML confidence) over the whole market, each ticker marked held, watched or new.</li>
     <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index through low correlation with your holdings. One call can cover several goals, with the same price and market cap limits.</li>

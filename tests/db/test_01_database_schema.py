@@ -1737,3 +1737,52 @@ def test_the_momentum_correction_is_skipped_only_when_there_is_no_history_table(
             db_schema._correct_momentum_history(conn, conn.cursor())
     finally:
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("data_migrations", "market_regimes", "macro_calendar", "macro_regimes", "macro_indicators")
+def test_migrate_db_removes_the_macro_model_outputs_and_relabels_once(tmp_path, monkeypatch):
+    models = tmp_path / "models"
+    models.mkdir()
+    retired = [f"macro_{kind}.joblib" for kind in ("hmm", "rf", "xgb")]
+    for name in [*retired, "macro_xgb.joblib.xgboost-version", "macro_rf.joblib.sklearn-version", "kept.joblib"]:
+        (models / name).write_text("x")
+    monkeypatch.setattr(db_schema, "MODELS_DIR", models)
+    conn = _conn()
+    try:
+        conn.execute("DELETE FROM data_migrations WHERE name = 'macro_models_removed'")
+        conn.execute("DELETE FROM macro_regimes")
+        conn.execute("DELETE FROM macro_indicators")
+        conn.execute("INSERT OR REPLACE INTO market_regimes (date, ai_hmm_state) VALUES ('2099-01-02', 2)")
+        conn.execute(
+            "INSERT INTO macro_calendar (event_id, event_date, ai_consensus_miss_prob, ai_volatility_warning) "
+            "VALUES ('zz-model', '2099-01-02 12:00:00', 0.4, 1.5)"
+        )
+        conn.execute(
+            "INSERT INTO macro_indicators (date, us_yield_curve, us_cpi_inflation, us_high_yield_spread, us_real_yield_10y) "
+            "VALUES ('2099-01-01', -0.4, 3.5, 3.0, 1.0)"
+        )
+        conn.executemany("INSERT INTO macro_regimes (date, regime_label) VALUES (?, ?)", [("2099-01-02", "Contraction"), ("2099-01-03", None)])
+        conn.commit()
+
+        db_schema.migrate_db(conn, conn.cursor())
+
+        assert conn.execute("SELECT ai_hmm_state FROM market_regimes WHERE date = '2099-01-02'").fetchone()[0] is None
+        row = conn.execute("SELECT ai_consensus_miss_prob, ai_volatility_warning FROM macro_calendar WHERE event_id = 'zz-model'").fetchone()
+        assert tuple(row) == (None, None)
+        labels = dict(conn.execute("SELECT date, regime_label FROM macro_regimes").fetchall())
+        assert labels == {"2099-01-02": "Late Cycle", "2099-01-03": None}
+        assert [p.name for p in models.iterdir()] == ["kept.joblib"]
+        assert conn.execute("SELECT COUNT(*) FROM data_migrations WHERE name = 'macro_models_removed'").fetchone()[0] == 1
+
+        conn.execute("UPDATE macro_regimes SET regime_label = 'Untouched' WHERE date = '2099-01-02'")
+        conn.execute("UPDATE market_regimes SET ai_hmm_state = 1 WHERE date = '2099-01-02'")
+        (models / "macro_rf.joblib").write_text("x")
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+
+        assert conn.execute("SELECT regime_label FROM macro_regimes WHERE date = '2099-01-02'").fetchone()[0] == "Untouched"
+        assert conn.execute("SELECT ai_hmm_state FROM market_regimes WHERE date = '2099-01-02'").fetchone()[0] == 1
+        assert (models / "macro_rf.joblib").exists()
+    finally:
+        conn.close()

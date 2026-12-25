@@ -808,7 +808,6 @@ def reload_scheduler():
         sunday_time = macro_cfg.get("CALENDAR_SUNDAY_TIME", "23:00")
         data_day = macro_cfg.get("DATA_DAY", "sat")
         data_time = macro_cfg.get("DATA_TIME", "05:00")
-        training_time = macro_cfg.get("TRAINING_TIME", "06:00")
         try:
             cal_hour, cal_minute = map(int, calendar_time.split(':'))
             sunday_hour, sunday_minute = map(int, sunday_time.split(':'))
@@ -829,14 +828,6 @@ def reload_scheduler():
                 id='macro_data_job'
             )
             logger.info("Macro Data Update scheduled for %s at %s", data_day, data_time)
-
-            training_hour, training_minute = map(int, training_time.split(':'))
-            scheduler.add_job(
-                run_macro_model_training_job,
-                CronTrigger(day_of_week=data_day, hour=training_hour, minute=training_minute, timezone=user_tz),
-                id='macro_model_training_job'
-            )
-            logger.info("Macro Model Training scheduled for %s at %s", data_day, training_time)
 
             if macro_cfg.get("ACTUALS_ENABLED", True):
                 actuals_am = macro_cfg.get("ACTUALS_AM_TIME", "09:15")
@@ -1581,7 +1572,7 @@ from scheduling.scheduler_jobs import (
     run_sentiment_scan, run_tail_risk_scan, run_overnight_quant_scan, run_weekend_earnings_scan,
     run_weekend_universe_routine, run_index_scraper, run_fundamentals_profiler,
     run_universe_deep_sync_job, run_ml_backfill, run_ml_training, run_ml_inference,
-    run_macro_calendar_update, run_macro_actuals_fill, run_central_bank_nlp_check, run_macro_data_update, run_macro_model_training_job,
+    run_macro_calendar_update, run_macro_actuals_fill, run_central_bank_nlp_check, run_macro_data_update,
     run_xray_risk_cache_job, run_risk_orchestrator_job, run_risk_orchestrator_digest_job, run_anomaly_training_job, run_universe_quant_scan, run_intraday_dip_scan,
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
@@ -1603,6 +1594,5 @@ from scheduling.scheduler_jobs import (
 _MODEL_RETRAIN_RUNNERS.update({
     "ml_training_job": run_ml_training,
     "anomaly_training_job": run_anomaly_training_job,
-    "macro_model_training_job": run_macro_model_training_job,
     "quant_analysis_job": run_update_pipeline,
 })

@@ -204,19 +204,6 @@ class TestBetaScaling:
         assert result is not None
 
 
-# ── AI Volatility Defense cap ─────────────────────────────────────────────────
-
-class TestAiThresholdCap:
-    def test_cap_overrides_beta_scaled_threshold(self):
-        # beta=2.0 would scale threshold to 6%; cap at 2% means a 3% drop still fires
-        eng = _engine(SESSION_CRASH_THRESHOLD=3.0)
-        eng.ai_threshold_cap = 2.0
-        meta = {**META_NEUTRAL, "beta": 2.0}
-        df = _make_df([100.0, 100.0, 100.0, 100.0, 100.0, 97.0])
-        result = eng.evaluate("TEST", 97.0, df, meta)
-        assert result is not None, "AI cap should override the beta-scaled threshold"
-
-
 # ── Edge cases ────────────────────────────────────────────────────────────────
 
 class TestEdgeCases:
