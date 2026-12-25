@@ -3692,4 +3692,12 @@ def test_monte_carlo_page_uses_the_base_currency(client, monkeypatch):
     html = client.get("/monte-carlo").text
     assert "Portfolio Value (USD)" in html
     assert 'currency: "USD"' in html
-    assert '"Cash":' in html
+
+
+def test_monte_carlo_page_shows_the_bond_and_cash_defaults_with_their_sources(client):
+    html = client.get("/monte-carlo").text
+    assert '"Bond/Fixed Income": 5.0' in html
+    assert '"Cash": 3.0' in html
+    for figure in ("5.1% a year for UK gilts", "2.9% a year for UK cash"):
+        assert f"Rounded from {figure} (J.P. Morgan 2027 Long-Term Capital Market Assumptions" in html
+    assert html.count("data of 30 September 2026") == 2

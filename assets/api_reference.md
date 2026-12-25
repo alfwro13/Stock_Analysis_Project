@@ -4326,10 +4326,12 @@ Runs a forward-looking Monte Carlo Wealth Simulation and returns percentile fan 
 
 Drift classes:
 
-- **Cash** (Treasury Bills): zero volatility. Its default drift is the `BASE_CURRENCY` risk-free rate (`universe.reverse_dcf_engine.risk_free_rate()`) as a continuous rate.
-- **Bond/Fixed Income** (default 3.5%).
+- **Cash** (Treasury Bills): zero volatility. Default 3.0%, a long-run assumption rather than today's yield.
+- **Bond/Fixed Income** (default 5.0%).
 - **UK Equity** (default 6.5%): pence- or pound-quoted shares (`GBP`, `GBp`, `GBX`), by the currency the ticker is quoted in (`accounts.accounts_engine.native_currencies()`), not the one a trade was entered in. Funds are never classed as UK Equity, because their trading currency does not say where they invest.
 - **Global Equity ETF** (default 7.0%): other equities, and any holding whose contents are unknown (every built-in ETF or mutual fund), which is marked `class_recognised: false`.
+
+The defaults are `tools.monte_carlo_engine.ASSET_CLASS_DRIFTS_PCT`. The bond and cash defaults are rounded from published assumptions for a sterling investor, whatever `BASE_CURRENCY` is; `DRIFT_SOURCES` holds the source and data date of each, which the page shows below its input.
 
 The model resets the mix to the starting weights every year and adds 12 x `monthly_contribution` at the end of each year, not raised with inflation. Withdrawals, tax and fees are not modelled.
 
@@ -4348,8 +4350,8 @@ The model resets the mix to the starting weights every year and adds 12 x `month
   "drift_overrides": {
     "Global Equity ETF": 7.0,
     "UK Equity": 6.5,
-    "Bond/Fixed Income": 3.5,
-    "Cash": 4.0
+    "Bond/Fixed Income": 5.0,
+    "Cash": 3.0
   },
   "inflation_pct": 2.5,
   "account_id": "all",

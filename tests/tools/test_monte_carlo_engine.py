@@ -7,7 +7,7 @@ import pytest
 from db import database as _db
 from db.database import get_connection
 from risk.xray_engine import BENCHMARK_SYMBOL, XRayScopeUnavailable
-from tools.monte_carlo_engine import _classify_asset_class, _load_corr_and_vols, default_drifts_pct, run_simulation
+from tools.monte_carlo_engine import _classify_asset_class, _load_corr_and_vols, run_simulation
 
 pytestmark = pytest.mark.restore_tables(
     "accounts", "account_transactions", "asset_profiles", "stock_signals", "treasury_bills",
@@ -180,20 +180,22 @@ class TestDrift:
                           horizon_years=20, portfolio_value=100_000.0, n_sims=100_000)
             assert result["median_final"] == pytest.approx(median, rel=0.02)
 
-    def test_cash_has_no_volatility_and_grows_at_the_risk_free_rate(self):
+    def test_cash_has_no_volatility_and_grows_at_its_long_run_default(self):
         _seed_risk({})
-        with patch("tools.monte_carlo_engine.risk_free_rate", return_value=(0.04, "config")):
-            result = _run([_holding("TBILL-1", 1.0, "CASH", "GBP")], horizon_years=1, portfolio_value=1.0)
+        result = _run([_holding("TBILL-1", 1.0, "CASH", "GBP")], horizon_years=1, portfolio_value=1.0)
         assert result["p5_final"] == pytest.approx(result["percentiles"]["p95"][-1])
-        assert result["median_final"] == pytest.approx(1.04, abs=1e-4)
+        assert result["median_final"] == pytest.approx(np.exp(0.03), abs=1e-4)
         assert result["warnings"] == []
         assert result["assumptions"][0]["drift_class"] == "Cash"
 
-    def test_the_cash_default_follows_the_base_currency(self):
-        with patch("tools.monte_carlo_engine.load_config", return_value={"BASE_CURRENCY": "USD"}), \
-             patch("tools.monte_carlo_engine.risk_free_rate", return_value=(0.05, "TNX_BASELINE")) as rate:
-            assert default_drifts_pct()["Cash"] == pytest.approx(4.88)
-        rate.assert_called_once_with("USD")
+    def test_by_default_bonds_beat_cash_over_the_long_run(self):
+        """The bond holding has the 7.8% volatility published for gilts, so its median carries a realistic drag."""
+        _seed_risk({"GILTS": 0.078})
+        args = dict(horizon_years=20, portfolio_value=100_000.0, n_sims=20_000)
+        bonds = _run([_holding("GILTS", 1.0, "FIXED_INCOME", "GBP")], **args)
+        cash = _run([_holding("TBILL-1", 1.0, "CASH", "GBP")], **args)
+        assert bonds["assumptions"][0]["drift_class"] == "Bond/Fixed Income"
+        assert bonds["median_final"] > cash["median_final"] * 1.2
 
     def test_an_unrecognised_fund_is_marked(self):
         _seed_risk({"BONDETF.L": 0.05})

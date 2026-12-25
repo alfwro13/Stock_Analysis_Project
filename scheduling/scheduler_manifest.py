@@ -126,9 +126,9 @@ JOB_GRAPH: dict[str, dict] = {
     "ha_market_status_source":       {"label": "Home Assistant Market Status Poll",              "category": "manual",      "engine": "api/routes_system.py",          "produces": ["market_pulse_cache"],                                         "consumes": ["yahoo_price_data", "finviz_data"],                                                 "non_job": True, "settings_anchor": None},
 
     # Monte Carlo Wealth Simulator — not a scheduled job; pure on-demand computation over
-    # already-cached X-ray artifacts (correlation matrix, risk cache), quote currencies and the
-    # stored risk-free rate series, no new artifact produced.
-    "monte_carlo_source":             {"label": "Monte Carlo Wealth Simulator",                   "category": "manual",      "engine": "tools/monte_carlo_engine.py",         "produces": [],                                                             "consumes": ["xray_caches", "portfolio", "stock_signals", "historical_parquet"],                                         "non_job": True, "settings_anchor": None},
+    # already-cached X-ray artifacts (correlation matrix, risk cache) and quote currencies,
+    # no new artifact produced.
+    "monte_carlo_source":             {"label": "Monte Carlo Wealth Simulator",                   "category": "manual",      "engine": "tools/monte_carlo_engine.py",         "produces": [],                                                             "consumes": ["xray_caches", "portfolio", "stock_signals"],                                         "non_job": True, "settings_anchor": None},
 
     # Portfolio Tearsheet — not a scheduled job; pure on-demand computation over the same
     # xray_returns_cache-derived return series X-ray uses, no new artifact produced.

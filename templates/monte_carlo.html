@@ -82,14 +82,18 @@
                         <input type="number" class="form-control form-control-sm" id="mc-drift-uk" min="0" max="30" step="0.5">
                     </div>
                     <div class="mb-2">
-                        <label for="mc-drift-bond" class="form-label small">Bond / Fixed Income</label>
-                        <input type="number" class="form-control form-control-sm" id="mc-drift-bond" min="0" max="30" step="0.5">
+                        <label for="mc-drift-bond" class="form-label small">
+                            <abbr title="A long-run assumption for bonds held by a sterling investor. Change it if your bonds or your base currency differ.">Bond / Fixed Income</abbr>
+                        </label>
+                        <input type="number" class="form-control form-control-sm" id="mc-drift-bond" min="0" max="30" step="0.5" aria-describedby="mc-drift-bond-source">
+                        <div class="small text-muted mt-1" id="mc-drift-bond-source">{{ bond_drift_source }}</div>
                     </div>
                     <div class="mb-3">
                         <label for="mc-drift-cash" class="form-label small">
-                            <abbr title="Used for Treasury Bills, which are simulated without volatility. Pre-filled from the current risk-free rate of your base currency.">Cash</abbr>
+                            <abbr title="Used for Treasury Bills, which are simulated without volatility. A long-run assumption for sterling cash, not today's yield.">Cash</abbr>
                         </label>
-                        <input type="number" class="form-control form-control-sm" id="mc-drift-cash" max="30" step="any">
+                        <input type="number" class="form-control form-control-sm" id="mc-drift-cash" max="30" step="any" aria-describedby="mc-drift-cash-source">
+                        <div class="small text-muted mt-1" id="mc-drift-cash-source">{{ cash_drift_source }}</div>
                     </div>
 
                     <hr class="border-secondary my-2">
