@@ -30,7 +30,7 @@
 
 Dip Radar is an **on-demand, session-scoped intraday bottom detection system**. When the market is pulling back on a stock, it answers a specific question in real time: *Is selling pressure mathematically exhausted, or is further downside likely?*
 
-The feature is distinct from the always-on Crash Engine (`alerts/crash_engine.py`), which detects that a drop has already occurred. Dip Radar detects the *end* of that drop — the capitulation point where forced sellers have been washed out and a mean-reversion rally is likely.
+The feature is distinct from the always-on Crash Engine (`alerts/crash_engine.py`), which detects that a drop has already occurred. Dip Radar looks for signs of the end of that drop — the capitulation point where forced selling may be exhausted. A move back towards the average often follows, but this frequently fails in a strong trend or on real news.
 
 | System | Question it answers | Scope |
 |--------|---------------------|-------|
@@ -49,7 +49,7 @@ The feature does not run continuously on all portfolio tickers. The user arms sp
 
 ## 2. Quantitative Approach — Why These Four Signals
 
-Catching the exact bottom of a dip is statistically impossible. The correct framing is identifying **Exhaustion Zones** — price regions where the probability of further selling is low because the *mechanical* sources of downward pressure (margin calls, stop-loss cascades, forced redemptions) have been mathematically exhausted.
+Catching the exact bottom of a dip is statistically impossible. The correct framing is identifying **Exhaustion Zones** — price regions where the *mechanical* sources of downward pressure (margin calls, stop-loss cascades, forced redemptions) may be exhausted.
 
 Four independent dimensions are measured:
 
@@ -60,13 +60,13 @@ RSI (Relative Strength Index) at 14-period on 1-minute data. An RSI below 30 on 
 Daily RSI smooths out intraday extremes. Intraday RSI captures the *speed* of the current selling wave, which is the relevant measure for timing an entry point.
 
 ### Dimension B — Bollinger Band Piercing (Lower Band, 2.5σ)
-Standard Bollinger Bands use 2σ. At that width, a closing price below the lower band is expected ~5% of the time under a normal distribution. Dip Radar uses 2.5σ, reducing expected frequency to ~1.2%. A price piercing the 2.5σ lower band on 1-minute data represents a statistically extreme dislocation — price has moved far enough that statistical reversion pressure is significant.
+Standard Bollinger Bands use 2σ. At that width, a closing price outside the bands is expected ~5% of the time under a normal distribution, about half of it below the lower band. Dip Radar uses 2.5σ, reducing the expected frequency to ~1.2% (~0.6% below the lower band). A price piercing the 2.5σ lower band on 1-minute data represents a statistically extreme dislocation — such a move is often followed by a return towards the average, but not always.
 
 ### Dimension C — VWAP Deviation (−2.5σ)
-VWAP is the intraday fair value benchmark — the weighted average price at which all volume has traded since the open. Institutional execution desks use VWAP as their baseline. A price trading 2.5σ below VWAP means the stock has deviated so far from the consensus intraday fair value that it is a mathematical outlier. Institutions buying at VWAP or better will find the current price attractive, providing a demand floor.
+VWAP is the intraday fair value benchmark — the weighted average price at which all volume has traded since the open. Institutional execution desks use VWAP as their baseline. A price trading 2.5σ below VWAP means the stock has deviated so far from the consensus intraday fair value that it is a mathematical outlier. Institutions buying at VWAP or better may find the current price attractive, which can support it.
 
 ### Dimension D — Volume Climax (Capitulation)
-The most powerful single signal. Capitulation occurs when volume on a down-candle is 3+ standard deviations above its 20-candle rolling mean. This is the quantitative fingerprint of forced selling exhaustion: all participants who *had* to sell (margin calls, stop-losses, panic redemptions) have done so simultaneously. After a volume climax, supply is temporarily exhausted and the path of least resistance is upward.
+The most powerful single signal. Capitulation occurs when volume on a down-candle is 3+ standard deviations above its 20-candle rolling mean. This is the quantitative fingerprint of forced selling exhaustion: all participants who *had* to sell (margin calls, stop-losses, panic redemptions) have done so simultaneously. After a volume climax, supply may be temporarily exhausted. A rise often follows, but not always.
 
 **The directional requirement:** The volume climax is only counted when the candle closes lower than the prior candle. A high-volume up-candle (breakout) would otherwise score this condition, which would be incorrect for bottom detection.
 
@@ -104,15 +104,15 @@ if volume > (vol_sma20 + 3 * vol_std20) and close < prior_close:
 | Score | Interpretation |
 |-------|---------------|
 | 0–39 | No meaningful exhaustion signal — selling momentum intact |
-| 40–64 | Partial signal — oversold in one or two dimensions, monitor but wait |
-| 65–79 | **Alert threshold** — multiple exhaustion conditions active, high-probability reversal zone |
-| 80–100 | **Capitulation zone** — all major conditions confirmed, volume washout likely complete |
+| 40–64 | Partial signal — oversold in two or three dimensions, monitor but wait |
+| 65–79 | **Alert threshold** — multiple exhaustion conditions active, possible reversal zone |
+| 80–100 | **Capitulation zone** — three or four conditions confirmed, including the volume climax; possible washout |
 
 **Maximum possible score: 100** (RSI < 25 = 30pts, BB pierce = 25pts, VWAP deviation = 20pts, Volume Climax = 25pts)
 
 **Alert fires at: ≥ 65**
 
-The threshold of 65 requires at least two to three conditions to be simultaneously active. A single condition alone (maximum 30 pts from RSI alone) is never sufficient to alert. This prevents single-indicator false positives, which are common in volatile markets.
+The threshold of 65 requires at least three conditions to be simultaneously active. A single condition alone (maximum 30 pts from RSI alone) is never sufficient to alert. This prevents single-indicator false positives, which are common in volatile markets.
 
 ---
 

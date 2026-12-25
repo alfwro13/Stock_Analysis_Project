@@ -698,9 +698,9 @@
                 </div>
 
                 <div class="data-card">
-                    <h3><abbr title="Keltner Channel uses EMA(21) as the centre line with ATR(14) as the band width. The Z-score measures how far the current price has deviated from the EMA in ATR units. Values between −2 and −3 indicate a mean-reversion entry opportunity during an uptrend.">Keltner Channel</abbr></h3>
+                    <h3><abbr title="Keltner Channel uses EMA(21) as the centre line with ATR(14) as the band width. The Z-score measures how far the current price has deviated from the EMA in ATR units. Values between −2 and −3 during an uptrend are often followed by a move back towards the EMA, but not always.">Keltner Channel</abbr></h3>
                     <div class="data-row">
-                        <span class="data-label"><abbr title="(Close − EMA21) / ATR(14). Negative values indicate price is below the EMA baseline; −2 to −3 is the institutional pullback entry zone during an uptrend.">KC Z-Score:</abbr></span>
+                        <span class="data-label"><abbr title="(Close − EMA21) / ATR(14). Negative values indicate price is below the EMA baseline; −2 to −3 is the pullback zone the KC Entry Signal looks for during an uptrend.">KC Z-Score:</abbr></span>
                         <span class="data-value">
                             {% if stock.kc_z_score is not none %}
                                 {% set kc_z = stock.kc_z_score %}
@@ -812,7 +812,7 @@
             </div>
             <p class="chart-explainer">
                 <strong>How to read this chart:</strong> The top panel shows the Isolation Forest anomaly score (0–1) for the last 90 trading days.
-                The score measures how statistically unusual this stock's behaviour is across six dimensions simultaneously — volume, RSI, daily return, SMA50 distance, volatility, and beta.
+                The score measures how statistically unusual this stock's behaviour is across five measures at once — volume, RSI, daily return, SMA50 distance and volatility.
                 <strong>Cyan dots</strong> indicate normal trading; <strong>red dots</strong> indicate the score has crossed the alert threshold (dotted gold line), meaning the combination of signals is rare for this specific ticker.
                 A sustained red period does not predict direction — it signals a structural regime change that often precedes a significant price move in either direction.
                 The bottom panel shows the closing price for context; look for correlation between anomaly spikes and subsequent price action.

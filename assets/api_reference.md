@@ -861,7 +861,7 @@ Sector trend analysis: average composite score and momentum broken down by GICS 
 
 ### `GET /api/reports/mean-reversion`
 
-Oversold setups: stocks with RSI below the configured maximum (default: `MR_MAX_RSI` in settings) that may be due for a bounce.
+Oversold setups: stocks with RSI below the configured maximum (default: `MR_MAX_RSI` in settings) that are oversold. A bounce may follow, but not always.
 
 ### `GET /api/reports/leaders`
 

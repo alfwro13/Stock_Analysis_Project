@@ -873,7 +873,7 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Keltner Channel Z-Score",
         "question": "What does a Keltner Channel Z-Score of -2 mean?",
-        "answer": "The current close is two ATRs below the 21-day EMA — a notable oversold pullback within the channel",
+        "answer": "The current close is two ATRs below the 21-day EMA",
         "distractors": [
             "The stock has fallen exactly 2% below its opening price today",
             "RSI has been below 30 for two consecutive trading sessions",
@@ -881,7 +881,7 @@ CARDS = [
         ],
         "explanation": """<p>A <strong>Keltner Channel</strong> is a volatility envelope drawn around a central moving average (EMA of 21 days). Unlike Bollinger Bands (which use price standard deviation), Keltner Channels use <strong>ATR</strong> (Average True Range) to set the band width. This makes them more stable in trending markets because ATR measures actual price range rather than statistical deviation of closes.</p>
 <p>The <strong>Z-Score</strong> measures how many ATRs the current close is above or below the 21-day EMA: <code>Z = (Close − EMA21) / ATR14</code>. A score of 0 means the price is exactly at its 21-day trend centre. A score of −2 means it is two ATRs below the trend — a notable oversold pullback within the channel. A score of −3 or lower is very rare and signals an extreme extension.</p>
-<p>In a healthy uptrend, price typically oscillates between Z = −1.5 and Z = +2. When Z drops to −2 or below while the stock is still above its 200-day SMA (confirming the long-term uptrend is intact), the pullback has overshot the normal range — a mean-reversion opportunity. When Z exceeds +3 alongside RSI above 75, the price is extended to the upside and a correction is likely.</p>""",
+<p>In a healthy uptrend, price typically oscillates between Z = −1.5 and Z = +2. When Z drops to −2 or below while the stock is still above its 200-day SMA (confirming the long-term uptrend is intact), the pullback has gone beyond the normal range. When Z exceeds +3 alongside RSI above 75, the price is extended to the upside. Such readings are often followed by a move back towards the average, but this frequently fails in a strong trend or when real news moved the price.</p>""",
     },
     {
         "term_key": "ml-quantile-price-bands",
@@ -1608,15 +1608,15 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🎈 Parabolic Stretch (Rubber Band)",
         "question": "What does Pattern Detection measure the Z-score of for a Parabolic Stretch?",
-        "answer": "The distance between the close and the 200-day SMA, against that distance series' own trailing mean/std",
+        "answer": "The gap between the closing price and the 200-day SMA",
         "distractors": [
             "The raw closing price against its all-time high",
             "The stock's trading volume against its 20-day average",
             "The RSI reading against a fixed value of 50",
         ],
-        "explanation": """<p>A <strong>Parabolic Stretch</strong> is a mean-reversion exhaustion signal built on the idea that a stock's price cannot stray infinitely far from its long-term average without an eventual reversion. It measures the distance between the closing price and its 200-day SMA, then takes the <strong>Z-score</strong> of that distance against the distance series' own trailing mean and standard deviation (not a Z-score of raw price). When that Z-score exceeds +3.0, the stock is statistically overbought relative to its own history and due for a pullback; when it drops below -3.0, the stock is oversold and due for a bounce.</p>
+        "explanation": """<p>A <strong>Parabolic Stretch</strong> is a mean-reversion exhaustion signal built on the idea that a price far from its long-term average often moves back towards it, though this frequently fails in a strong trend or when real news moved the price. It measures the distance between the closing price and its 200-day SMA, then takes the <strong>Z-score</strong> of that distance against the distance series' own trailing mean and standard deviation (not a Z-score of raw price). When that Z-score exceeds +3.0, the stock is statistically overbought relative to its own history; when it drops below -3.0, the stock is oversold. A pullback or bounce often follows, but not always.</p>
 <p>Unlike Volatility Squeeze or NR4/NR7, direction is known immediately from the sign of the Z-score — Pattern Detection surfaces it as FORMING while the stretch condition is still active, then CONFIRMED once the Z-score has retraced back inside a tighter confirmation threshold and price has genuinely moved back toward the mean, within a configurable lookahead window.</p>
-<p>Supporting signals: unusually high volume on the stretch day itself supports a genuine blow-off/capitulation move rather than a low-liquidity fluke, and an RSI reading already at a classic overbought/oversold extreme (70/30) on that same day reinforces the signal. The measured-move target is simply the 200-day SMA itself — the "mean" the price is expected to revert toward.</p>""",
+<p>Supporting signals: unusually high volume on the stretch day itself supports a genuine blow-off/capitulation move rather than a low-liquidity fluke, and an RSI reading already at a classic overbought/oversold extreme (70/30) on that same day reinforces the signal. The measured-move target is simply the 200-day SMA itself — the "mean" the price may move back towards.</p>""",
     },
     {
         "term_key": "bullish-bearish-divergence",
@@ -2100,15 +2100,15 @@ CARDS = [
         "term_key": "intraday-mean-reversion",
         "section_id": "dip-radar",
         "term_title": "Intraday Mean Reversion",
-        "question": "What condition does Dip Radar require before it considers a snap-back likely?",
-        "answer": "Measurable signs of selling exhaustion across multiple independent signals simultaneously, not just one",
+        "question": "What does Dip Radar need before it raises an alert?",
+        "answer": "At least three of its four exhaustion signals together",
         "distractors": [
             "A single day where RSI crosses below 50",
             "The stock must be in a long-term downtrend for over a year",
             "The company must have reported negative earnings that quarter",
         ],
-        "explanation": """<p><strong>Mean reversion</strong> is the mathematical tendency for extreme readings to revert toward their average over time. In markets, it manifests intraday when panic selling pushes a stock far below its "fair" intraday value — so far that the selling becomes self-reinforcing (triggering stop-losses, margin calls, and further panic), rather than reflecting any new fundamental information about the company.</p>
-<p>This is the principle Dip Radar is built on: when intraday prices overshoot to the downside due to mechanical/emotional selling pressure, and when that selling pressure shows measurable signs of exhaustion (extreme RSI, extreme distance from VWAP, extreme volume spike), a snap-back toward fair value becomes statistically likely. This is not a prediction that the stock will go up for days — it is a shorter-term reversion toward the session's "true" price range.</p>
+        "explanation": """<p><strong>Mean reversion</strong> is the idea that extreme readings are often followed by a move back towards their average. Intraday, it can appear when panic selling pushes a stock far below its "fair" intraday value — so far that the selling becomes self-reinforcing (triggering stop-losses, margin calls, and further panic), rather than reflecting any new fundamental information about the company. The move back frequently fails in a strong trend, or when real news has moved the price.</p>
+<p>This is the principle Dip Radar is built on: when intraday prices fall sharply due to mechanical/emotional selling pressure, and when that selling pressure shows measurable signs of exhaustion (extreme RSI, extreme distance from VWAP, extreme volume spike), a move back towards fair value often follows, though far from always. This is not a prediction that the stock will go up for days — it concerns only a shorter-term move towards the session's usual price range.</p>
 <p>The model combines four independent measurements of this exhaustion and only fires an alert when the combined evidence is compelling — reducing false positives from any single signal triggering on its own.</p>""",
     },
     {
@@ -2123,22 +2123,22 @@ CARDS = [
             "Any score above 0",
         ],
         "explanation": """<p>The <strong>Reversal Score</strong> is the composite signal output by the Dip Radar engine. Rather than a simple yes/no alert, it assigns points for each confirmed exhaustion condition — allowing you to assess how many independent signals have aligned simultaneously. More simultaneous signals = higher score = stronger evidence of exhaustion.</p>
-<p>A score of 65–80 indicates a likely short-term exhaustion zone. A score of 80–100 indicates potential full capitulation washout — the highest-probability reversal setups the system identifies. The maximum score of 100 requires all four conditions firing simultaneously, which is rare and historically produces the sharpest bounces.</p>""",
+<p>A score of 65–80 indicates a possible short-term exhaustion zone. A score of 80–100 indicates potential full capitulation washout — the strongest exhaustion reading the system gives. Even then, the price can keep falling in a strong downtrend or on real news. The maximum score of 100 requires all four conditions firing simultaneously, which is rare.</p>""",
     },
     {
         "term_key": "vwap",
         "section_id": "dip-radar",
         "term_title": "VWAP (Volume Weighted Average Price)",
         "question": "How does VWAP differ from a simple average of intraday prices?",
-        "answer": "VWAP weights each price level by how much volume traded there, pulling the value toward heavily-traded price levels",
+        "answer": "VWAP weights each price by the volume traded at it",
         "distractors": [
             "VWAP only considers the opening and closing prices of the session",
             "VWAP is recalculated only once per week",
             "VWAP ignores volume entirely and uses time-weighting instead",
         ],
         "explanation": """<p>The <strong>VWAP</strong> is the intraday "true fair value" of a stock. Unlike the simple average of intraday prices, VWAP weights each price level by how much volume traded at that level — so if 10 million shares traded between $99.80 and $100.20, and only 500,000 shares traded at $102, the VWAP will be pulled much closer to $100 than $102.</p>
-<p>Institutional traders and algorithms use VWAP as the benchmark for execution quality: "Did I buy below VWAP or above it?" If they consistently buy above VWAP, they are paying more than fair intraday value. This is why large orders often try to execute close to the VWAP level — and why price has a strong statistical tendency to oscillate around it during the day.</p>
-<p>Dip Radar anchors the VWAP from the market open (09:30 ET / 14:30 BST) and calculates a rolling 30-bar standard deviation band around it. A price trading 2.5σ below VWAP means it has deviated so far below the session's fair value that a statistical pull back is likely — particularly if the deviation is accompanied by a volume spike (capitulation) rather than just drifting lower on thin volume.</p>""",
+<p>Institutional traders and algorithms use VWAP as the benchmark for execution quality: "Did I buy below VWAP or above it?" If they consistently buy above VWAP, they are paying more than fair intraday value. This is why large orders often try to execute close to the VWAP level — and why price often moves around it during the day.</p>
+<p>Dip Radar anchors the VWAP from the market open (09:30 ET / 14:30 BST) and calculates a rolling 30-bar standard deviation band around it. A price trading 2.5σ below VWAP means it has deviated far below the session's fair value. A move back towards VWAP often follows, particularly with a volume spike (capitulation), but this frequently fails in a strong trend or on real news.</p>""",
     },
     {
         "term_key": "bollinger-bands-25-sigma",
@@ -2153,7 +2153,7 @@ CARDS = [
         ],
         "explanation": """<p><strong>Bollinger Bands</strong> are a volatility envelope drawn around a simple moving average (SMA). The upper and lower bands are plotted N standard deviations (σ) above and below the SMA, where σ is calculated from the price data over the same period. When volatility expands, the bands widen; when volatility contracts, they tighten. This means the bands automatically adapt to the stock's current behaviour.</p>
 <p>In standard daily charting, Bollinger Bands use 20 periods and 2σ. Under a normal distribution, about 95.5% of all data points fall within 2σ of the mean — so a price outside the bands is statistically unusual. On 1-minute data, the distribution is not perfectly normal, but the principle holds: a price breaching the bands signals a statistical extreme.</p>
-<p>Dip Radar deliberately uses a <strong>wider 2.5σ threshold</strong> rather than the standard 2σ, to filter out routine volatility and identify only genuinely extreme dislocations. A breach of the 2.5σ lower band on 1-minute data occurs in fewer than 1% of candles under approximately normal conditions. When it does occur, selling pressure has extended the price into statistically rare territory — a condition that historically precedes sharp mean-reversion bounces.</p>""",
+<p>Dip Radar deliberately uses a <strong>wider 2.5σ threshold</strong> rather than the standard 2σ, to filter out routine volatility and identify only genuinely extreme dislocations. A breach of the 2.5σ lower band on 1-minute data occurs in fewer than 1% of candles under approximately normal conditions. When it does occur, selling pressure has extended the price into statistically rare territory. A move back towards the average often follows, but this frequently fails in a strong trend or on real news.</p>""",
     },
     {
         "term_key": "volume-capitulation-climax-volume",
