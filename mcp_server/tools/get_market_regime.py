@@ -3,7 +3,7 @@ from typing import Any
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
-from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_turbulence_classes, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot, market_stress_snapshot
 from macro.treasury_auction_engine import feed_status as auction_feed_status
 from quant.score_analysis import crash_veto_reason
 from utils import NON_YAHOO_REGISTRY_TICKERS
@@ -16,8 +16,8 @@ _REGIME_UNITS = {
     "market_regime.label": "Market Regime (HMM on the S&P 500, SPY): Bull, Chop or High Volatility",
     "market_regime.probability": "fraction 0-1: model confidence in the label",
     "market_regime.last_change": "the latest label change in the stored daily HMM history; null when it never changed",
-    "market_regime.turbulence_class": "Normal, Volatile or Crash from the EWMA realized-volatility Turbulence Index of the S&P 500 (us) and FTSE 100 (uk); a different classifier from the HMM label",
-    "market_regime.turbulence_as_of": "YYYY-MM-DD data date of each market's turbulence class; can be a session older than the HMM label (afternoon HMM job, nightly turbulence)",
+    "market_regime.market_volatility": "Normal, Raised or Extreme: size, not direction, of recent daily moves of the S&P 500 (us) and FTSE 100 (uk); not the HMM label",
+    "market_regime.market_volatility_as_of": "YYYY-MM-DD data date of each market's level; can be a session older than the HMM label",
     "market_regime.crash_veto": "why the Crash Veto blanks every Regime-Weighted Conviction Score; omitted while it is off",
     "market_stress.score": "0-1 Isolation Forest anomaly score over VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
     "market_stress.crash_veto_threshold": "score at or above which the Crash Veto turns on (Settings, default 0.75)",
@@ -59,17 +59,17 @@ def _regime_part(missing, epochs):
     if current is None:
         missing.append(_MISSING_REGIME)
         return None
-    turbulence = latest_turbulence_classes()
+    volatility = latest_volatility_levels()
     for market, label in (("us", "US"), ("uk", "UK")):
-        if turbulence[market] is None:
-            missing.append(f"{label} turbulence class has not been computed yet")
+        if volatility[market] is None:
+            missing.append(f"{label} Market Volatility has not been computed yet")
     epoch = date_epoch(current["as_of"])
     epochs.append(epoch)
     veto = crash_veto_reason()
     return dated_part(epoch, {
         "label": current["label"], "probability": current["probability"],
-        "turbulence_class": {market: part and part["label"] for market, part in turbulence.items()},
-        "turbulence_as_of": {market: part and part["as_of"] for market, part in turbulence.items()},
+        "market_volatility": {market: part and part["label"] for market, part in volatility.items()},
+        "market_volatility_as_of": {market: part and part["as_of"] for market, part in volatility.items()},
         "last_change": hmm["last_change"],
         **({"crash_veto": veto} if veto else {}),
     }, as_of=current["as_of"])
@@ -184,7 +184,7 @@ def _pulse_part(missing, epochs):
     return {"as_of": None if oldest is None else iso_utc(oldest), "stale": any(t["stale"] for t in tiles), "tiles": tiles}
 
 
-_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK turbulence class, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed, open seasonal windows and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
+_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK Market Volatility, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed, open seasonal windows and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _REGIME_UNITS)
 
 

@@ -57,7 +57,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **Market Sentiment & Insider Tracking** — Fear & Greed, insider-buying alerts and **Analyst Action Alerts**.
 * **[Market Reports](assets/reports_page.md)** — seven cross-universe screeners, plus US-wide **Insider Activity** with cluster buys.
 * **Crash & Moonshot Alerts**, **[Dip Radar — Intraday Bottom Finder](assets/intraday_dip_radar.md)**, **[Isolation Forest Anomaly Detection](assets/anomaly_detection.md)** and the **[AI Sector Contagion Monitor](assets/ai_contagion_monitor.md)** — intraday monitoring during market hours.
-* **[Turbulence-Aware Macro Regimes](assets/market_regime.md)** and **ETF Price Predictor** — Normal/Volatile/Crash classification, and next-session ETF open estimates.
+* **[Market Volatility](assets/market_regime.md)** and **ETF Price Predictor** — Normal/Raised/Extreme level for the US and UK, and next-session ETF open estimates.
 * **Nextcloud Talk Integration** & **Unified Notification Settings** — route each job and alert to the log, the app or Nextcloud Talk.
 
 **Platform & Infrastructure**

@@ -19,7 +19,7 @@ from data_sources import lsedata, provenance, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 from constants import (
-    PRICE_HMM_N_ITER, PRICE_HMM_N_STATES, REGIME_CRASH_VOL, REGIME_VOLATILE_VOL,
+    PRICE_HMM_N_ITER, PRICE_HMM_N_STATES, REGIME_EXTREME_VOL, REGIME_RAISED_VOL,
     HMM_CACHE_MAX_ABS_LOG_RETURN, HMM_CACHE_MAX_GAP_DAYS, HMM_CACHE_MIN_ROWS, HMM_MIN_STATE_FRACTION,
     IF_STRESS_N_ESTIMATORS, IF_STRESS_CONTAMINATION, IF_STRESS_MIN_ROWS,
     IF_STRESS_VOL_WINDOW, IF_STRESS_ALERT_THRESHOLD, IF_STRESS_ALERT_DAYS,
@@ -406,11 +406,11 @@ def calculate_market_regime() -> Optional[dict]:
         # UK: 100% EWMA Realized (no robust UK implied vol feed available on Yahoo Finance)
         uk_turbulence = latest_ftse_vol
 
-        us_regime_label = 'Crash' if us_turbulence >= REGIME_CRASH_VOL else \
-                          'Volatile' if us_turbulence >= REGIME_VOLATILE_VOL else 'Normal'
+        us_regime_label = 'Extreme' if us_turbulence >= REGIME_EXTREME_VOL else \
+                          'Raised' if us_turbulence >= REGIME_RAISED_VOL else 'Normal'
 
-        uk_regime_label = 'Crash' if uk_turbulence >= REGIME_CRASH_VOL else \
-                          'Volatile' if uk_turbulence >= REGIME_VOLATILE_VOL else 'Normal'
+        uk_regime_label = 'Extreme' if uk_turbulence >= REGIME_EXTREME_VOL else \
+                          'Raised' if uk_turbulence >= REGIME_RAISED_VOL else 'Normal'
 
         conn = None
         try:
@@ -618,7 +618,7 @@ def current_hmm_regime() -> Dict[str, Any]:
             "label": row["price_hmm_label"],
             "probability": row["price_hmm_prob"],
             "as_of": row["date"],
-            # us/uk_regime_label are the EWMA-turbulence classifier's Normal/Volatile/Crash
+            # us/uk_regime_label are the Market Volatility levels, Normal/Raised/Extreme
             # labels (calculate_market_regime()) — a different taxonomy than the HMM's
             # Bull/Chop/High Volatility above, though both live on this same row/date.
             "us_regime_label": row["us_regime_label"],
@@ -648,8 +648,8 @@ def current_hmm_regime() -> Dict[str, Any]:
             conn.close()
 
 
-def latest_turbulence_classes() -> Dict[str, Optional[Dict[str, Any]]]:
-    """Newest Normal/Volatile/Crash turbulence label per market with its own date: the Price HMM job inserts the day's market_regimes row hours before the Quantamental Analysis Engine fills the labels."""
+def latest_volatility_levels() -> Dict[str, Optional[Dict[str, Any]]]:
+    """Newest Market Volatility level (Normal/Raised/Extreme) per market with its own date: an on-demand Price HMM run can add a newer market_regimes row without labels."""
     conn = None
     try:
         conn = get_connection()

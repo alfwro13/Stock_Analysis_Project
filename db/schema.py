@@ -3159,6 +3159,19 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to rename the Price-Action HMM Crash state: %s", e)
 
     try:
+        converted = 0
+        for column in ("us_regime_label", "uk_regime_label"):
+            for old, new in (("Volatile", "Raised"), ("Crash", "Extreme")):
+                cursor.execute(f"UPDATE market_regimes SET {column} = ? WHERE {column} = ?", (new, old))
+                converted += cursor.rowcount
+        conn.commit()
+        if converted:
+            logger.info("[MIGRATION] Converted %d stored Market Volatility label(s) to Raised or Extreme.", converted)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to convert the Market Volatility labels: %s", e)
+
+    try:
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS market_stress_states (
                 date  TEXT PRIMARY KEY,

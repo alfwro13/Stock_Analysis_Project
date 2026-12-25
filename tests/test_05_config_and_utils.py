@@ -768,11 +768,11 @@ def test_ml_confidence_cutoffs_are_ordered_around_the_base_rate():
 
 @pytest.mark.config
 def test_regime_thresholds_ordered():
-    """Market regime thresholds must be ordered: Volatile vol < Crash vol."""
-    from constants import REGIME_VOLATILE_VOL, REGIME_CRASH_VOL
-    assert REGIME_VOLATILE_VOL < REGIME_CRASH_VOL, (
+    """Market Volatility cut-offs must be ordered: Raised < Extreme."""
+    from constants import REGIME_RAISED_VOL, REGIME_EXTREME_VOL
+    assert REGIME_RAISED_VOL < REGIME_EXTREME_VOL, (
         f"Regime thresholds are not ordered: "
-        f"volatile={REGIME_VOLATILE_VOL}, crash={REGIME_CRASH_VOL}"
+        f"raised={REGIME_RAISED_VOL}, extreme={REGIME_EXTREME_VOL}"
     )
 
 

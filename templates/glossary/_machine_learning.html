@@ -81,16 +81,17 @@
             </div>
 
             <div class="term-box">
-                <span class="term-title">Turbulence Index &amp; Volatility Regimes</span>
-                <p>The <strong>Turbulence Index</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
+                <span class="term-title">Market Volatility</span>
+                <p><strong>Market Volatility</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
                 <p>It is an <strong>EWMA</strong> (Exponentially Weighted Moving Average) of squared daily returns, so recent days count most. Each older day counts 6% less than the next (a decay factor of 0.94, the JP Morgan RiskMetrics standard). A day from a week ago has about three quarters of today's weight, and a day from a month ago a bit over a quarter. One very large daily move can change the label.</p>
+                <p>Market Volatility is not the same as the <strong>Market Regime</strong> (Bull, Chop, High Volatility). That one is a statistical model that sorts S&amp;P 500 days into three groups. Market Volatility only compares the size of recent moves with fixed cut-offs, and it covers the UK too, so the two can disagree.</p>
                 <p>Each reading gets one of three labels. The cut-offs are this app's own:</p>
                 <ul>
                     <li><strong>Normal (below 20%):</strong> Daily moves are small to moderate.</li>
-                    <li><strong>Volatile (20% to under 35%):</strong> Daily moves are larger than usual. A position of the same size carries more risk.</li>
-                    <li><strong>Crash (35% or more):</strong> Daily moves are extreme. The label comes from the size of the moves alone, so it does not prove that prices are falling.</li>
+                    <li><strong>Raised (20% to under 35%):</strong> Daily moves are larger than usual. A position of the same size carries more risk.</li>
+                    <li><strong>Extreme (35% or more):</strong> Daily moves are very large. The label comes from the size of the moves alone, so it does not prove that prices are falling.</li>
                 </ul>
-                <div class="rule">The VIX (CBOE Volatility Index) — the "fear gauge" — is displayed alongside the Turbulence Index for context, but it is NOT part of the regime signal. The VIX measures implied volatility (what options traders expect); the Turbulence Index measures realized volatility (what actually happened). Both are useful but measure different things.</div>
+                <div class="rule">The VIX (CBOE Volatility Index) — the "fear gauge" — is displayed alongside Market Volatility for context, but it is NOT part of it. The VIX measures implied volatility (what options traders expect); Market Volatility measures realized volatility (what actually happened). Both are useful but measure different things.</div>
             </div>
 
             <div class="term-box">

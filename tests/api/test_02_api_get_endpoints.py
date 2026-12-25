@@ -1416,11 +1416,11 @@ def test_market_regime_current_null_on_fresh_db(client):
 
 @pytest.mark.api
 def test_market_regime_current_includes_us_uk_regime_labels(client):
-    """Once a row has both HMM and turbulence-classifier columns, current must expose
-    us_regime_label/uk_regime_label alongside the HMM label — a distinct Normal/Volatile/Crash
+    """Once a row has both HMM and Market Volatility columns, current must expose
+    us_regime_label/uk_regime_label alongside the HMM label — a distinct Normal/Raised/Extreme
     taxonomy from the HMM's own Bull/Chop/High Volatility label on the same row.
 
-    Seeds every turbulence-classifier column (not just the two labels) because this INSERT OR
+    Seeds every Market Volatility column (not just the two labels) because this INSERT OR
     REPLACE can make this row "the latest" market_regimes row for the whole shared-session test
     DB — regime_engine.get_latest_regime() (used by /market-sentiment) does a bare
     `SELECT * ... ORDER BY date DESC LIMIT 1` with no NULL guard on us_turbulence/uk_turbulence,
@@ -1434,7 +1434,7 @@ def test_market_regime_current_includes_us_uk_regime_labels(client):
                (date, price_hmm_state, price_hmm_label, price_hmm_prob,
                 us_regime_label, us_turbulence, uk_regime_label, uk_turbulence,
                 vix_close, spy_volatility, ftse_volatility)
-               VALUES ('2026-06-11', 0, 'Bull', 0.87, 'Normal', 14.0, 'Volatile', 24.0,
+               VALUES ('2026-06-11', 0, 'Bull', 0.87, 'Normal', 14.0, 'Raised', 24.0,
                        14.5, 14.0, 24.0)"""
         )
         conn.commit()
@@ -1446,7 +1446,7 @@ def test_market_regime_current_includes_us_uk_regime_labels(client):
     data = _json(resp)
     assert data["current"]["label"] == "Bull"
     assert data["current"]["us_regime_label"] == "Normal"
-    assert data["current"]["uk_regime_label"] == "Volatile"
+    assert data["current"]["uk_regime_label"] == "Raised"
 
 
 @pytest.mark.api

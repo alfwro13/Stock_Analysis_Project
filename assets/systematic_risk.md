@@ -104,8 +104,8 @@ CREATE TABLE IF NOT EXISTS macro_regimes (
     us_threat_level TEXT,        -- GREEN, YELLOW, or RED
     uk_yield_velocity REAL,      -- 3-day UK gilt rate of change, in basis points (FT vs FT; NULL without an FT reading 4-10 days back)
     uk_threat_level TEXT         -- GREEN, YELLOW, or RED
-    -- plus market-turbulence/regime-label columns written by calculate_market_regime()
-    -- and classify_macro_regime() — see db/schema.py for the full column set.
+    -- plus the Macro Regime columns written by classify_macro_regime()
+    -- see db/schema.py for the full column set.
 );
 
 -- Table storing individual asset profiles with the yield-sensitivity correlation

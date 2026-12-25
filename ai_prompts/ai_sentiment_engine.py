@@ -75,7 +75,7 @@ _UK_PERSONA = {
         "US equity exposure. In 3 plain-English bullets explain: "
         "(a) how GBP/USD movement at the current rate affects their USD-denominated returns "
         "when converted back to pounds — and whether the pound is likely to work for or against them; "
-        "(b) whether current US market conditions (regime, VIX, yields) favour holding or trimming "
+        "(b) whether current US market conditions (Market Volatility, VIX, yields) favour holding or trimming "
         "US exposure; "
         "(c) one concrete, practical action to consider given both the FX and the US equity picture. "
         "No jargon."
@@ -254,8 +254,8 @@ class AISentimentPromptEngine:
         days_inv = macro.get("days_inverted")
 
         return f"""=== US MARKET DATA ===
-Regime Label: {regime.get('us_regime_label') or 'N/A'}
-Turbulence Index: {self._fmt(regime.get('us_turbulence'), 2)}
+Market Volatility (Normal, Raised or Extreme): {regime.get('us_regime_label') or 'N/A'}
+Market Volatility, yearly rate: {self._fmt(regime.get('us_turbulence'), 2, '%')}
 VIX (Fear Gauge): {self._fmt(regime.get('vix_close'), 2)}
 
 US Macro Threat Level: {macro.get('us_threat_level') or 'N/A'}
@@ -282,8 +282,8 @@ Upcoming US Macro Events (next 7 days, soonest first):
         events_str = self._fmt_events(uk.get("uk_events", []))
 
         return f"""=== UK MARKET DATA ===
-Regime Label: {regime.get('uk_regime_label') or 'N/A'}
-Turbulence Index: {self._fmt(regime.get('uk_turbulence'), 2)}
+Market Volatility (Normal, Raised or Extreme): {regime.get('uk_regime_label') or 'N/A'}
+Market Volatility, yearly rate: {self._fmt(regime.get('uk_turbulence'), 2, '%')}
 FTSE Volatility: {self._fmt(regime.get('ftse_volatility'), 2, '%')}
 
 UK Macro Threat Level: {macro.get('uk_threat_level') or 'N/A'}

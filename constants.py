@@ -20,8 +20,8 @@ DIVIDEND_BOOKED_WINDOW_DAYS = 3  # calendar days either side of the dump's ex-da
 QUANT_SCAN_ALWAYS_TICKERS = ("SPY",)  # the ML benchmark and regime proxy: its file is read by features although it is no universe listing
 
 # ── Market regime classification ───────────────────────────────────────────────
-REGIME_CRASH_VOL    = 35.0  # annualised vol % at or above which regime = Crash
-REGIME_VOLATILE_VOL = 20.0  # annualised vol % at or above which regime = Volatile
+REGIME_EXTREME_VOL  = 35.0  # annualised vol % at or above which Market Volatility = Extreme
+REGIME_RAISED_VOL   = 20.0  # annualised vol % at or above which Market Volatility = Raised
 HMM_CACHE_MIN_ROWS = 252  # SPY_hmm.parquet with fewer bars is rebuilt from a full fetch
 HMM_CACHE_MAX_GAP_DAYS = 10  # calendar days between consecutive bars; the longest real closure is about 5
 HMM_CACHE_MAX_ABS_LOG_RETURN = 0.25  # a larger one-day SPY log return is a bad bar (the worst S&P 500 day on record, 19 Oct 1987, was about -0.23)

@@ -56,7 +56,7 @@ _UNITS = {
     "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. from_date and to_date: the dates most rows share; a row carries its own only when it differs. notes describes a history shorter than the window",
     "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence); a row carries its own from_date or to_date only when it differs from the section's. normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
     "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter), tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown tiers, at the start and now; phi_change is latest minus start (null before any history exists). notes describes a history shorter than the window",
-    "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK turbulence class (Normal, Volatile, Crash), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
+    "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK Market Volatility (Normal, Raised, Extreme), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
     "watchlist_and_targets": f"Watchlist (watchlist_add, watchlist_remove) and Position Target (target_set, target_clear) changes since the start of since, newest first, at most {MCP_CHANGES_LOG_MAX_ROWS} (truncated); old_*/new_* are the low (buy) and high (sell) target prices in the quote currency (GBp = pence), each omitted when unset; source is dashboard, mcp, automatic or maintenance; reason only for automatic clearing; account is the account's name or Watchlist",
     "transactions": f"Trading-account Buy, Sell and Dividend rows dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill rows included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so this is not performance (get_accounts has that)",
@@ -341,20 +341,20 @@ def _number_change(entry: dict, column: str) -> dict:
 
 def _regime(window: _Window, missing: list) -> dict:
     sources = {
-        "turbulence": ("market_regimes", "Market regime (turbulence class)"), "hmm": ("price_hmm_states", "Market Regime (HMM)"),
+        "volatility": ("market_regimes", "Market Volatility"), "hmm": ("price_hmm_states", "Market Regime (HMM)"),
         "stress": ("market_stress_states", "Market Stress"), "fear_greed": ("fear_greed_history", "Fear & Greed"),
     }
     entries = {}
     for key, (table, name) in sources.items():
         series = history_window(table, window.since)
         entries[key] = _history_notes(name, series, window, "series", missing).get("")
-    turbulence, hmm, stress, fear_greed = (entries[k] for k in sources)
+    volatility, hmm, stress, fear_greed = (entries[k] for k in sources)
     fear = None
     if fear_greed:
         fear = _number_change(fear_greed, "value") | {"from_label": bucket_fear_greed(fear_greed["first"]["value"]), "to_label": bucket_fear_greed(fear_greed["last"]["value"])}
     payload = {
         "market_regime": hmm and _label_change(hmm, "label"),
-        "turbulence_class": turbulence and {"us": _label_change(turbulence, "us_regime_label"), "uk": _label_change(turbulence, "uk_regime_label")},
+        "market_volatility": volatility and {"us": _label_change(volatility, "us_regime_label"), "uk": _label_change(volatility, "uk_regime_label")},
         "market_stress": stress and _number_change(stress, "score"),
         "fear_greed": fear,
     }

@@ -1,22 +1,22 @@
-## Market Regime
+## Market Volatility
 
-The **Market Regime Context** acts as the macro weather vane for the entire terminal. Instead of looking at individual stocks, it isolates systemic market risk.
+**Market Volatility** shows how large recent daily moves are in the US and UK markets as a whole, rather than in single stocks.
 
-### 1\. The Turbulence Index
+### 1\. The Measure
 
 `macro/regime_engine.py` measures how sharply each market has been moving lately, as an annualised percentage. It shows the size of moves, not their direction.
 
 There are two readings, one for the US (`SPY`) and one for the UK (`^FTSE`). Each is realized volatility: the exponentially weighted moving average (EWMA, λ = 0.94) of the squared daily log returns, annualised. Each older day counts 6% less than the next, so a day from a month ago has a bit over a quarter of today's weight. Both markets use the same formula, so equal readings mean equally large moves.
 
-The VIX is stored and displayed beside the index for context. It is not part of it.
+The VIX is stored and displayed beside it for context. It is not part of it.
 
 ### 2\. Classification
 
-The cut-offs are this app's own (`REGIME_VOLATILE_VOL` and `REGIME_CRASH_VOL` in `constants.py`):
+The cut-offs are this app's own (`REGIME_RAISED_VOL` and `REGIME_EXTREME_VOL` in `constants.py`):
 
-- **Normal (below 20):** small to moderate daily moves.
-- **Volatile (20 to under 35):** larger daily moves than usual.
-- **Crash (35 or more):** extreme daily moves. The label comes from the size of the moves alone and does not prove that prices are falling.
+- **Normal (below 20%):** small to moderate daily moves.
+- **Raised (20% to under 35%):** larger daily moves than usual.
+- **Extreme (35% or more):** very large daily moves. The label comes from the size of the moves alone and does not prove that prices are falling.
 
 * * *
 
@@ -51,9 +51,9 @@ US and UK sides are scored independently — there is no single blended `systemi
 
 ## 3\. Multi-Tier Classification & Operational States
 
-### Volatility Regime States (`market_regimes`)
+### Market Volatility Levels (`market_regimes`)
 
-`us_regime_label` and `uk_regime_label` hold the Normal, Volatile or Crash label described in section 2.
+`us_regime_label` and `uk_regime_label` hold the Normal, Raised or Extreme label described in section 2.
 
 ### Systemic Macro Threat Levels (`macro_regimes`)
 
@@ -80,9 +80,9 @@ If the Systemic Macro Threat escalates and a stock is highly indebted (\$D/E > 1
 
 The system maintains this context completely hands-free via the APScheduler background thread network (`scheduling/scheduler_engine.py`).
 
-1.  **Overnight Collection (Every Trading Day at 01:00):**
+1.  **Nightly Collection:**
     
-    `run_overnight_quant_scan()` triggers `calculate_market_regime()` and `calculate_systemic_macro_threat()` to download freshest underlying ticks, solve the math matrices, and run an idempotent upsert into SQLite (a failed fetch is stored as `NULL`, a rerun never erases a good value already stored for the same date, and a bar with no Close, such as a weekend-dated bar Yahoo appends, is dropped so the latest reading is always the last real session).
+    The Quantamental Analysis Engine (`run_update_pipeline()`) calls `calculate_systemic_macro_threat()` and `calculate_market_regime()` to download the latest prices, calculate the readings and upsert them into SQLite (a failed fetch is stored as `NULL`, a rerun never erases a good value already stored for the same date, and a bar with no Close, such as a weekend-dated bar Yahoo appends, is dropped so the latest reading is always the last real session).
     
 2.  **Jinja Visual Pre-Rendering:**
     
