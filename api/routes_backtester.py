@@ -74,7 +74,7 @@ def api_backtester_meta(request: Request):
         "status": "success",
         "strategies": [
             {"id": s.id, "label": s.label, "description": s.description, "steps": list(s.steps), "schedule": s.schedule,
-             "needs_current_weights": s.needs_current_weights}
+             "needs_current_weights": s.needs_current_weights, "in_optimizer": s.in_optimizer}
             for s in STRATEGIES.values()
         ],
         "cadences": list(CADENCES), "defaults": DEFAULTS, "cost_presets": COST_PRESETS,
