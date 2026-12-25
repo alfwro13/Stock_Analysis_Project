@@ -13,7 +13,7 @@ from config import DEFAULT_CONFIG
 from db.database import get_connection
 from db.schema import migrate_db
 from pages.page_helpers import get_portfolio_heat_row
-from risk.current_risk import RiskInputs, ewma_volatility, refresh_sector_volatilities
+from risk.current_risk import RiskInputs, ewma_volatility, fill_closed_days, refresh_sector_volatilities
 from risk.risk_orchestrator_engine import (
     _PreTradeScope,
     _thresholds,
@@ -108,6 +108,52 @@ def _patched_scope(holdings, total):
 
 
 # ── Recent-volatility VaR ────────────────────────────────────────────────────
+
+class TestFillClosedDays:
+    INDEX = pd.bdate_range("2025-01-06", periods=10)
+
+    def _frame(self, missing):
+        return pd.DataFrame({"A": [np.nan if i in missing else 0.01 for i in range(10)]}, index=self.INDEX)
+
+    def test_a_closed_day_inside_the_history_is_a_zero_return(self):
+        assert fill_closed_days(self._frame({3}), 5)["A"].iloc[3] == 0.0
+
+    def test_a_day_the_native_series_has_stays_missing(self):
+        # Day 2 is a closed day; days 5 and 6 are in the native series but were lost in conversion
+        frame = self._frame({2, 5, 6})
+        native = {"A": pd.Series(0.01, index=self.INDEX.delete(2)), "NOT_IN_FRAME": pd.Series(0.01, index=self.INDEX)}
+        filled = fill_closed_days(frame, 5, native)["A"]
+        assert filled.iloc[2] == 0.0
+        assert filled.iloc[[5, 6]].isna().all()
+        assert filled.iloc[[0, 1, 3, 4, 7, 8, 9]].tolist() == [0.01] * 7
+        assert (fill_closed_days(frame, 5)["A"].iloc[[2, 5, 6]] == 0.0).all()
+
+    def test_only_the_first_days_of_a_gap_up_to_the_limit_are_filled(self):
+        filled = fill_closed_days(self._frame({2, 3, 4, 5}), 2)["A"]
+        assert filled.iloc[[2, 3]].tolist() == [0.0, 0.0] and filled.iloc[[4, 5]].isna().all()
+
+    def test_days_before_the_first_and_after_the_last_return_stay_missing(self):
+        filled = fill_closed_days(self._frame({0, 1, 8, 9}), 5, {"A": pd.Series(0.01, index=self.INDEX[2:8])})["A"]
+        assert filled.iloc[[0, 1, 8, 9]].isna().all()
+
+
+class TestScopeRiskInputsFxGap:
+    def test_a_day_lost_to_an_fx_gap_is_dropped_not_counted_as_zero(self):
+        _seed_listing("FGUSD", "USD")
+        _seed_listing("FGGBP", "GBP")
+        closed = DATES[300]
+        _seed_returns({"FGUSD": _random_returns(40).drop(closed), "FGGBP": _random_returns(41)})
+        gap = DATES[350:356]  # longer than the days a rate is carried
+        fx = pd.Series(0.8, index=DATES.drop(gap))
+        holdings, _ = _book(FGUSD=1, FGGBP=1)
+        with patch("risk.xray_engine.load_daily_close", return_value=fx):
+            inputs, _ = scope_risk_inputs(holdings)
+
+        lost = DATES[351:357]  # a rate is carried for 3 calendar days (one row here); the day after the gap has no previous rate
+        assert not inputs.daily.index.isin(lost).any()
+        assert inputs.daily.loc[closed, "FGUSD"] == 0.0
+        assert inputs.daily.index.isin([DATES[350], DATES[357]]).sum() == 2
+
 
 class TestEwmaVolatility:
     def test_returns_of_one_size_give_that_size(self):

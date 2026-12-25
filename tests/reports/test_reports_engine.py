@@ -15,6 +15,7 @@ from unittest.mock import patch, MagicMock
 from constants import FUNDAMENTALS_MAX_AGE_DAYS, REPORT_QUANT_MAX_AGE_TRADING_DAYS
 from db import database
 from db.helpers import trading_day_cutoff_date
+from mcp_server.discovery import market_cap_reader, policy_floors
 from reports.reports_engine import (
     get_dividend_harvest_setups,
     get_mean_reversion_setups,
@@ -382,6 +383,57 @@ class TestScreenerMarketCap:
             conn.close()
         row = next(r for r in get_screener_rows(False) if r["ticker"] == "TSTCAP.L")
         assert (row["market_cap"], row["market_cap_currency"]) == expected
+
+
+class TestQuoteCurrency:
+    """A stored currency is served as it is; an unknown one is USD only for a ticker without a dot."""
+
+    CASES = {"TSTCUR.L": (None, None), "TSTCUR": (None, "USD"), "TSTCURGB.L": ("GBp", "GBp")}
+
+    def _seed(self):
+        conn = database.get_connection()
+        try:
+            for ticker, (stored, _) in self.CASES.items():
+                _seed_universe(conn, ticker)
+                _seed_history(conn, ticker, volume=10_000_000)
+                _seed_stock_signal(conn, ticker)
+                conn.execute(
+                    "UPDATE stock_signals SET currency = ?, market_cap = 5e9, fifty_two_week_low = 99.0, last_updated = ? WHERE ticker = ?",
+                    (stored, FRESH_DATE, ticker),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    @pytest.mark.parametrize("report", [
+        lambda: get_screener_rows(False), get_mean_reversion_setups, get_leaders_laggards,
+        lambda: get_dividend_harvest_setups(min_yield=0.0, min_score=0), get_quality_compounders, get_quality_on_sale, get_garp_tenbaggers,
+    ], ids=["screener", "mean_reversion", "leaders", "dividend_harvest", "compounders", "on_sale", "garp"])
+    def test_every_report(self, report):
+        self._seed()
+        served = {r["ticker"]: r["currency"] for r in report() if r["ticker"] in self.CASES}
+        assert served == {ticker: expected for ticker, (_, expected) in self.CASES.items()}
+
+    def test_the_screeners_market_cap_currency_follows_the_same_rule(self):
+        self._seed()
+        served = {r["ticker"]: r["market_cap_currency"] for r in get_screener_rows(False) if r["ticker"] in self.CASES}
+        assert served == {"TSTCUR.L": None, "TSTCUR": "USD", "TSTCURGB.L": "GBP"}
+
+    def test_the_liquidity_floor_takes_a_row_without_a_currency(self):
+        from db.helpers import report_liquid_tickers, report_quant_fresh_since
+        self._seed()
+        rows = [{"ticker": "TSTCUR.L", "close_price": 100.0, "currency": None}]
+        assert report_liquid_tickers(rows, report_quant_fresh_since()) == {"TSTCUR.L"}
+
+    def test_a_cap_in_an_unknown_currency_is_not_checked(self):
+        with patch("mcp_server.discovery.get_rate_to_base") as rate:
+            reader = market_cap_reader()
+            row = {"quote_type": "EQUITY", "currency": None, "close_price": 1.0, "market_cap": 5e9, "market_cap_currency": None}
+            assert reader(row) is None
+            kept, counts = policy_floors([row], reader, {"USD": 5.0}, 1000.0)
+        rate.assert_not_called()
+        assert kept == [row]
+        assert counts == {"excluded_by_min_price_usd": 0, "excluded_by_min_market_cap_m": 0, "market_cap_not_checked": 1}
 
 
 class TestScreenerVar:

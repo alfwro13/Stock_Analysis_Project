@@ -341,6 +341,7 @@ assert.equal(context.formatCurrency(1234.5, payload), '1,234.50');
 assert.equal(context.formatCurrency(1234.5, 'USD'), '$1,234.50');
 assert.equal(context.formatCurrency(12345, 'GBp'), '\u00a3123.45');
 assert.equal(context.formatCurrency(1234.5, ''), '1,234.50');
+assert.equal(context.formatCurrency(1234.5, null), '1,234.50');
 assert.equal(context.formatCurrency(null, payload), '\u2014');
 """
     _s5_2_run_node(script, _s5_2_js('utils.js'))

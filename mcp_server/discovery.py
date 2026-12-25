@@ -106,6 +106,8 @@ def market_cap_reader() -> Callable[[dict], Optional[float]]:
         if row.get("market_cap") is None:
             return None
         currency = row["market_cap_currency"]
+        if not currency:
+            return None
         if currency not in rates:
             rates[currency] = get_rate_to_base(currency, cache_only=True)
         return None if rates[currency] is None else round(row["market_cap"] * rates[currency] / 1e6, 1)

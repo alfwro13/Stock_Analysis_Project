@@ -208,6 +208,14 @@ def test_as_of_is_the_newest_quant_date_and_the_data_is_fresh(mcp_client):
     assert "stale" not in result["data"] and result["stale"] is False
 
 
+def test_a_listing_without_a_stored_currency_is_answered_and_its_cap_not_checked(mcp_client):
+    seed.seed_unknown_currency_listing()
+    data = _screen(mcp_client, min_price_usd=1, min_market_cap_m=1, limit=25)
+    row = {r["ticker"]: r for r in data["rows"]}[seed.NO_CURRENCY]
+    assert row["currency"] is None and row.get("market_cap_m") is None
+    assert data["market_cap_not_checked"] >= 1
+
+
 def test_the_screener_route_returns_the_rows_the_tool_reads(client, monkeypatch):
     monkeypatch.setattr("api.routes.load_config", lambda: {"UI_PREFERENCES": {"FREETRADE_ONLY_MODE": False}})
     assert client.get("/api/screener-data").json()["data"] == json.loads(json.dumps(get_screener_rows(False)))

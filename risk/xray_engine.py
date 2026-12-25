@@ -728,6 +728,13 @@ def _short_window_warning(shared_days: int, series_map: Dict[str, pd.Series]) ->
     )
 
 
+def _blend_weights(holdings: List[Dict], priced) -> Tuple[pd.Series, float]:
+    """(each priced holding's share of a blended return, the Treasury Bill weight): the priced holdings are scaled up over the ones left out, the bills keep their share."""
+    weights = pd.Series({h["symbol"]: h["weight"] for h in holdings if h.get("weight", 0) > 0 and h["symbol"] in priced}, dtype=float)
+    tbill_weight = sum(h["weight"] for h in holdings if parse_tbill_buy_txn_id(h["symbol"]) is not None)
+    return (weights / (weights.sum() + tbill_weight) if not weights.empty else weights), tbill_weight
+
+
 def get_scope_return_series(
     holdings: List[Dict], total_value: float, lookback: Optional[int] = LOOKBACK_DAYS
 ) -> Tuple[Optional[pd.Series], Optional[pd.Series], List[str]]:
@@ -750,14 +757,10 @@ def get_scope_return_series(
     if combined_df is None:
         return None, None, data_warnings
 
-    weights = pd.Series({
-        h["symbol"]: h["weight"] for h in holdings if h["symbol"] in combined_df.columns
-    })
-    if weights.empty or weights.sum() <= 0:
+    weights, tbill_weight = _blend_weights(holdings, combined_df.columns)
+    if weights.empty:
         return None, None, data_warnings
 
-    tbill_weight = sum(h["weight"] for h in holdings if parse_tbill_buy_txn_id(h["symbol"]) is not None)
-    weights = weights / (weights.sum() + tbill_weight)
     port_rets_series = (combined_df[weights.index] * weights).sum(axis=1)
     if tbill_weight > 0:
         port_rets_series += (1 - weights.sum()) * short_rates_on(combined_df.index)[0] / TRADING_DAYS
@@ -794,7 +797,7 @@ def scope_risk_inputs(holdings: List[Dict], candidate: Optional[str] = None, rea
     if uncached:
         warnings.append(f"No stored return history for {', '.join(uncached)}: left out of the risk figures.")
     if not matrix.empty:
-        matrix = fill_closed_days(matrix, MAX_CARRIED_CLOSE_DAYS)
+        matrix = fill_closed_days(matrix, MAX_CARRIED_CLOSE_DAYS, native)
     return RiskInputs(matrix, funds, load_sector_volatilities()), warnings
 
 
@@ -843,18 +846,22 @@ def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame, min_shar
 
 def candidate_correlations(scope: str, candidates: List[str]) -> Dict[str, Dict]:
     """Per candidate, from overlapping MULTI_DAY_WINDOW-day returns in the base currency: its correlation with the scope's weighted portfolio and with its most correlated holding, and `risk_vs_portfolio`, its sensitivity to the portfolio (under 1, a small purchase paid with new money lowers the portfolio's volatility). None (never 0.0) under MIN_MULTI_DAY_RETURNS shared returns, with no history or with no exchange rate. Reads stored price files only, never fetches. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
-    holdings, total_value = resolve_scope_holdings(scope)
+    holdings, _ = resolve_scope_holdings(scope)
     daily_needed = MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW - 1
-    portfolio, _, _ = get_scope_return_series(holdings, total_value, lookback=daily_needed)
     held_native = _cached_returns(list(risky_weights(holdings)))
     returns = fetch_close_returns_from_parquet(candidates, read_only=True, tail=daily_needed + 1)
     present = [t for t in candidates if t in returns.columns]
     converter = base_currency_converter([*held_native, *present])
-    in_base = {t: converter.returns(t, series) for t, series in {**held_native, **{t: returns[t].dropna() for t in present}}.items()}
-    if portfolio is not None:
-        in_base[_PORTFOLIO_COLUMN] = portfolio
+    native = {**held_native, **{t: returns[t].dropna() for t in present}}
+    in_base = {t: converter.returns(t, series) for t, series in native.items()}
     daily = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
-    multi_day = multi_day_returns(fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS)) if not daily.empty else daily
+    if not daily.empty:
+        daily = fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS, native)
+        weights, _ = _blend_weights(holdings, daily.columns)
+        if not weights.empty:
+            # Blended after the fill, so a day on which only some exchanges traded keeps the moves of the others.
+            daily[_PORTFOLIO_COLUMN] = daily[weights.index].mul(weights).sum(axis=1, skipna=False)
+    multi_day = multi_day_returns(daily) if not daily.empty else daily
     left = multi_day[[t for t in present if t in multi_day.columns]]
     right = multi_day[[t for t in multi_day.columns if t == _PORTFOLIO_COLUMN or t in held_native]]
     rho = overlap_correlation_matrix(left, right, MIN_MULTI_DAY_RETURNS) if not left.empty and not right.empty else None
