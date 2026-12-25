@@ -5772,7 +5772,7 @@ Body: any of `{"unlock_all": true}`, `{"study_all": true}`, or both — only the
 
 ## 26. Pairs Spread Monitor
 
-Statistical arbitrage / mean-reversion monitor over pairs of tickers, in either of two scopes (Portfolio + Watchlist, or the full market Universe). See `assets/pairs_spread_monitor.md` for the full algorithm, scope, and configuration reference.
+Price gaps between correlated pairs of tickers, compared with each pair's own trailing-year average, in either of two scopes (Portfolio + Watchlist, or the full market Universe). See `assets/pairs_spread_monitor.md` for the full algorithm, scope, and configuration reference.
 
 ### `GET /reports`
 
@@ -5784,7 +5784,7 @@ HTML page. Lists all currently-monitored pairs for the selected scope (correlati
 
 ### `GET /api/pairs-spread/results`
 
-Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns all rows from `pairs_spread_results` for that scope (the latest scan only), sorted by absolute z-score (most divergent first), enriched with `company_name_a`/`company_name_b` (joined at read time from `stock_signals.company_name`, `null` if unknown).
+Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns all rows from `pairs_spread_results` for that scope (the latest scan only), sorted by absolute z-score (most divergent first), enriched with `company_name_a`/`company_name_b` (joined at read time from `stock_signals.company_name`, `null` if unknown). `direction` says which share did better from the first to the last day of the window; it is `null` for a row whose text was cleared until the next scan of that scope.
 
 **Response**
 
@@ -5796,7 +5796,7 @@ Query params: `scope` (`portfolio_watchlist` default, or `universe`). Returns al
       "pair_key": "portfolio_watchlist:AAPL:MSFT", "scope": "portfolio_watchlist",
       "ticker_a": "AAPL", "ticker_b": "MSFT", "currency": "USD",
       "correlation": 0.82, "zscore": 2.41, "spread_mean": 0.0012, "spread_std": 0.031,
-      "last_spread": 0.0863, "direction": "AAPL rich vs MSFT", "scan_ts": "2026-07-15 19:10:00",
+      "last_spread": 0.0863, "direction": "AAPL has risen more than MSFT over the past year", "scan_ts": "2026-07-15 19:10:00",
       "company_name_a": "Apple Inc.", "company_name_b": "Microsoft Corporation"
     }
   ]
@@ -5813,7 +5813,7 @@ Triggers an on-demand-only full market-universe scan in the background — no sc
 
 ### `GET /api/pairs-spread/chart/{ticker_a}/{ticker_b}`
 
-Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `404` if there isn't enough overlapping price history for the pair.
+Recomputes aligned price history for both tickers from parquet on demand — not persisted, since it's fully derivable from the same daily-history parquet every other chart in the app already reads. Both series are also returned indexed to 100 at the start of the window, which is what the chart modal actually plots (an intuitive "which one moved" overlay, not the raw log-spread). `direction` is the same sentence as in the results; `gap_note` says whether the gap counts as wide under the configured z-score threshold and that the app does not test whether gaps close. `404` if there isn't enough overlapping price history for the pair.
 
 **Response**
 
@@ -5825,7 +5825,9 @@ Recomputes aligned price history for both tickers from parquet on demand — not
     "dates": ["2025-07-15", "2025-07-16", "..."],
     "close_a": [210.5, 211.2, "..."], "close_b": [415.0, 413.8, "..."],
     "normalized_a": [100.0, 100.33, "..."], "normalized_b": [100.0, 99.71, "..."],
-    "correlation": 0.82, "zscore": 2.41
+    "correlation": 0.82, "zscore": 2.41,
+    "direction": "AAPL has risen more than MSFT over the past year",
+    "gap_note": "This gap is wide compared with the past year. The app does not test whether such gaps close, and many never do. It is not a sign that either share is cheap or expensive."
   }
 }
 ```

@@ -1376,7 +1376,7 @@ def run_bubble_radar_job():
 
 
 def run_pairs_spread_monitor_job():
-    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST
+    from tools.pairs_spread_engine import PairsSpreadEngine, SCOPE_PORTFOLIO_WATCHLIST, gap_note
     config = load_config()
     _mark_job_started(job_label("pairs_spread_monitor_job"))
     conn = None
@@ -1389,6 +1389,10 @@ def run_pairs_spread_monitor_job():
             log_sched_notification("Info", "Pairs Spread Monitor: no correlated pairs found.")
             return
 
+        if not config.get("NOTIFICATIONS", {}).get("PAIRS_SPREAD_MONITOR_ALERTS", {}).get("ENABLED", False):
+            log_sched_notification("Success", f"Pairs Spread Monitor complete — {len(results)} pair(s) monitored, alerts are off.")
+            return
+
         orch = IntradayOrchestrator()
         fired = 0
         for row in results:
@@ -1396,21 +1400,25 @@ def run_pairs_spread_monitor_job():
                 continue
 
             pair_key = row["pair_key"]
-            reason = f"PAIRS SPREAD {row['direction']}"
+            # The gate hashes this text, so it holds only the side of the average: the direction sentence can change while the gap does not.
+            reason = f"PAIRS SPREAD {'ABOVE' if row['zscore'] > 0 else 'BELOW'} AVERAGE"
             suppress = orch._evaluate_alert_gate("PairsSpreadMonitor", pair_key, abs(row["zscore"]), reason, conn)
             if suppress:
                 continue
 
+            note = gap_note(row["zscore"], engine.zscore_threshold)
             feed_text = (
                 f"**{row['ticker_a']}/{row['ticker_b']}** — z-score {row['zscore']:+.2f} | "
-                f"correlation {row['correlation']:.2f} | {row['direction']}"
+                f"correlation {row['correlation']:.2f} | {row['direction']}. {note}"
             )
             msg_lines = [
                 f"📐 **PAIRS SPREAD MONITOR: {row['ticker_a']} / {row['ticker_b']}**",
                 "",
                 f"Spread z-score: {row['zscore']:+.2f} (threshold {engine.zscore_threshold:.2f})",
                 f"Correlation: {row['correlation']:.2f}",
-                row["direction"],
+                f"{row['direction']}.",
+                "",
+                note,
             ]
             notify("pairs_spread_alert", "PairsSpreadMonitor", feed_text, nextcloud_text="\n".join(msg_lines), conn=conn)
             orch.record_alert_fired("PairsSpreadMonitor", pair_key, abs(row["zscore"]), reason, conn)

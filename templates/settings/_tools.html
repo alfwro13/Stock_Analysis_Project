@@ -136,8 +136,8 @@
                     <abbr title="Pearson correlation of daily returns over the trailing 252-day window.">strong rolling correlation</abbr>,
                     then flags pairs whose
                     <abbr title="log(close_a) - log(close_b), a currency-unit-invariant measure of relative price divergence.">price log-spread</abbr>
-                    has diverged from its own trailing-year mean by more than the z-score threshold below —
-                    a mean-reversion signal distinct from any single-ticker alert in this app.
+                    has diverged from its own trailing-year mean by at least the z-score threshold below.
+                    The app does not test whether such gaps close, and many never do. It is not a sign that either share is cheap or expensive.
                     This schedule covers the Portfolio + Watchlist scope only — a full market
                     Universe scan is on-demand only, triggered from the page itself.
                     Results appear at the <a href="/pairs-spread" class="text-cyan">Pairs Spread Monitor report</a>.
@@ -168,9 +168,13 @@
                         <input type="number" id="PAIRS_SPREAD_CORRELATION_THRESHOLD" class="form-control" value="{{ pairs_sched.CORRELATION_THRESHOLD | default(0.7) }}" min="0" max="1" step="0.05">
                     </div>
                     <div class="form-group flex-1">
-                        <label><abbr title="Absolute log-spread z-score required to fire an alert.">Z-score threshold</abbr></label>
+                        <label><abbr title="Absolute log-spread z-score from which a gap counts as wide. When alerts are enabled, a pair at or above it is alerted.">Z-score threshold</abbr></label>
                         <input type="number" id="PAIRS_SPREAD_ZSCORE_THRESHOLD" class="form-control" value="{{ pairs_sched.ZSCORE_THRESHOLD | default(2.0) }}" min="0.5" step="0.1">
                     </div>
+                </div>
+                <div class="checkbox-group mb-10">
+                    <input type="checkbox" id="PAIRS_SPREAD_ALERTS_ENABLED" {% if pairs_cfg.ENABLED %}checked{% endif %}>
+                    <label for="PAIRS_SPREAD_ALERTS_ENABLED"><abbr title="Sends an alert when a pair reaches the z-score threshold. The scheduled scan keeps updating the report when this is off.">Enable alerts</abbr></label>
                 </div>
                 <div class="flex-gap-15 mb-10">
                     <div class="form-group flex-1">

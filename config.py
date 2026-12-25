@@ -725,7 +725,7 @@ DEFAULT_CONFIG = {
         "MARKET_STRESS_ALERTS": {
             "COOLDOWN_MINUTES": 1440
         },
-        "PAIRS_SPREAD_MONITOR_ALERTS": {"COOLDOWN_MINUTES": 120, "RETRIGGER_PERCENT": 15.0, "REARM_PERCENT": 50.0}
+        "PAIRS_SPREAD_MONITOR_ALERTS": {"ENABLED": False, "COOLDOWN_MINUTES": 120, "RETRIGGER_PERCENT": 15.0, "REARM_PERCENT": 50.0}
     },
     "NOTIFICATION_ROUTING": {
         **{source: {"log_file": True, "in_app": False, "nextcloud_talk": False} for source in _LOG_ONLY_SOURCES},

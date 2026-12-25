@@ -18,23 +18,30 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from config import DEFAULT_CONFIG
 from db import database as db
+from db.schema import migrate_db
 from utils import normalize_currency_bucket
 from tools.pairs_spread_engine import (
+    build_chart_series,
+    direction_text,
+    gap_note,
     PairsSpreadEngine,
     SCOPE_PORTFOLIO_WATCHLIST,
     SCOPE_UNIVERSE,
     compute_spread_zscore,
-    build_chart_series,
 )
 
-pytestmark = pytest.mark.restore_tables("scheduler_run_log", "stock_signals", "system_notifications")
+pytestmark = pytest.mark.restore_tables("alert_state", "pairs_spread_results", "scheduler_run_log", "stock_signals", "system_notifications")
 
 T_A = "PSM_A"
 T_B = "PSM_B"
 T_C = "PSM_C"
 T_D = "PSM_D"
 T_E = "PSM_E"
+
+
+ALERTS_ON = {"NOTIFICATIONS": {"PAIRS_SPREAD_MONITOR_ALERTS": {"ENABLED": True}}}
 
 
 def _make_df(closes: list) -> pd.DataFrame:
@@ -81,6 +88,79 @@ def _seed_currency(ticker: str, currency: str) -> None:
     conn.close()
 
 
+def _aligned(a_end: float, b_end: float, n: int = 252) -> pd.DataFrame:
+    return pd.DataFrame({"a": np.linspace(100, a_end, n), "b": np.linspace(50, b_end, n)})
+
+
+class TestDirectionText:
+    @pytest.mark.parametrize("a_end,b_end,expected", [
+        (130, 55, "AAA has risen more than BBB over the past year"),
+        (110, 65, "BBB has risen more than AAA over the past year"),
+        (90, 30, "AAA has fallen less than BBB over the past year"),
+        (120, 40, "AAA has risen and BBB has fallen over the past year"),
+        (80, 60, "BBB has risen and AAA has fallen over the past year"),
+        (100, 50, "AAA and BBB have changed by the same amount over the past year"),
+    ])
+    def test_wording_follows_the_price_changes(self, a_end, b_end, expected):
+        assert direction_text(_aligned(a_end, b_end), "AAA", "BBB") == expected
+
+    def test_short_window_is_named(self):
+        assert direction_text(_aligned(130, 55, n=90), "AAA", "BBB").endswith("over the past 90 trading days")
+
+    def test_direction_ignores_a_zscore_of_the_other_sign(self):
+        """A rose far ahead early and gave most of it back: it is still ahead, but the gap is below its average."""
+        n = 252
+        a = np.concatenate([np.linspace(100, 160, n // 2), np.linspace(160, 105, n - n // 2)])
+        result = compute_spread_zscore(T_A, T_B, _make_df(a.tolist())["Close"], _make_df([100.0] * n)["Close"])
+        assert result["zscore"] < 0
+        assert result["direction"] == f"{T_A} has risen more than {T_B} over the past year"
+
+
+class TestGapNote:
+    def test_wide_gap_carries_the_whole_text(self):
+        for z in (2.0, -3.1):
+            assert gap_note(z, 2.0) == (
+                "This gap is wide compared with the past year. The app does not test whether such gaps close, "
+                "and many never do. It is not a sign that either share is cheap or expensive."
+            )
+
+    def test_gap_below_the_threshold_is_not_called_wide(self):
+        note = gap_note(-1.999, 2.0)
+        assert "1.99 standard deviations" in note and "below the 2.00" in note
+        assert "is wide" not in note
+        assert note.endswith("It is not a sign that either share is cheap or expensive.")
+
+    def test_chart_carries_direction_and_note(self):
+        close_a, close_b = _correlated_pair()
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history",
+                   side_effect=lambda t, **_kwargs: _make_df(close_a) if t == T_A else _make_df(close_b)):
+            wide, narrow = build_chart_series(T_A, T_B, 2.0), build_chart_series(T_A, T_B, 99.0)
+        assert wide["direction"].startswith(T_A)
+        assert wide["gap_note"].startswith("This gap is wide")
+        assert "below the 99.00" in narrow["gap_note"]
+
+
+class TestStoredDirectionMigration:
+    def test_clears_old_text_and_drops_old_columns(self):
+        conn = db.get_connection()
+        try:
+            conn.execute("ALTER TABLE pairs_spread_results ADD COLUMN cheap_ticker TEXT")
+            conn.execute("ALTER TABLE pairs_spread_results ADD COLUMN rich_ticker TEXT")
+            new_text = f"{T_A} has risen more than {T_B} over the past year"
+            conn.executemany(
+                "INSERT INTO pairs_spread_results (pair_key, scope, ticker_a, ticker_b, zscore, direction, scan_ts) VALUES (?, 'universe', ?, ?, 1.5, ?, '2026-01-02')",
+                [("zz:old", T_A, T_B, f"{T_A} rich vs {T_B}"), ("zz:new", T_A, T_B, new_text)],
+            )
+            conn.commit()
+            for _ in range(2):
+                migrate_db(conn, conn.cursor())
+                rows = conn.execute("SELECT * FROM pairs_spread_results WHERE pair_key LIKE 'zz:%'").fetchall()
+                assert {r["pair_key"]: (r["zscore"], r["direction"]) for r in rows} == {"zz:old": (1.5, None), "zz:new": (1.5, new_text)}
+                assert not {"cheap_ticker", "rich_ticker"} & set(rows[0].keys())
+        finally:
+            conn.close()
+
+
 class TestNormalizeCurrency:
     def test_gbp_and_gbx_collapse(self):
         assert normalize_currency_bucket("GBP") == normalize_currency_bucket("GBp") == "GBP"
@@ -102,9 +182,7 @@ class TestComputeSpreadZscore:
 
         assert result is not None
         assert result["zscore"] > 2.0
-        assert result["direction"] == f"{T_A} rich vs {T_B}"
-        assert result["rich_ticker"] == T_A
-        assert result["cheap_ticker"] == T_B
+        assert result["direction"].startswith((f"{T_A} has risen", f"{T_A} has fallen less"))
 
     def test_negative_divergence_flips_direction(self):
         close_a, close_b = _correlated_pair(jump=-0.5)
@@ -114,9 +192,7 @@ class TestComputeSpreadZscore:
 
         assert result is not None
         assert result["zscore"] < -2.0
-        assert result["direction"] == f"{T_B} rich vs {T_A}"
-        assert result["rich_ticker"] == T_B
-        assert result["cheap_ticker"] == T_A
+        assert result["direction"].startswith((f"{T_B} has risen", f"{T_B} has fallen less"))
 
     def test_none_when_history_missing(self):
         with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=None):
@@ -255,9 +331,7 @@ class TestRunScan:
         assert row is not None
         assert row["correlation"] > 0.7
         assert row["scope"] == SCOPE_PORTFOLIO_WATCHLIST
-        assert row["cheap_ticker"] in (T_A, T_B)
-        assert row["rich_ticker"] in (T_A, T_B)
-        assert row["cheap_ticker"] != row["rich_ticker"]
+        assert row["direction"].endswith("over the past 100 trading days")
 
         # A universe scan must not clear the portfolio_watchlist scope's rows.
         with patch("tools.pairs_spread_engine.get_universe_tickers", return_value=[]):
@@ -296,7 +370,7 @@ class TestRunPairsSpreadMonitorJob:
             "ticker_a": ticker_a, "ticker_b": ticker_b,
             "currency": "USD", "correlation": correlation, "zscore": zscore,
             "spread_mean": 0.0, "spread_std": 0.1, "last_spread": zscore * 0.1,
-            "direction": f"{ticker_a} rich vs {ticker_b}",
+            "direction": f"{ticker_a} has risen more than {ticker_b} over the past year",
             "scan_ts": "2026-06-10 19:10:00",
         }
 
@@ -311,6 +385,7 @@ class TestRunPairsSpreadMonitorJob:
 
         with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 3.0)]), \
+             patch("scheduling.scheduler_jobs.load_config", return_value=ALERTS_ON), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
@@ -327,14 +402,58 @@ class TestRunPairsSpreadMonitorJob:
 
         with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan",
                    return_value=[self._row(T_A, T_B, 0.5)]), \
+             patch("scheduling.scheduler_jobs.load_config", return_value=ALERTS_ON), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
         mock_notify.assert_not_called()
 
+    @staticmethod
+    def _run_job(config, row):
+        from scheduling import scheduler_jobs
+        with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[row]) as scan, \
+             patch("scheduling.scheduler_jobs.load_config", return_value=config), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as status, \
+             patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
+            scheduler_jobs.run_pairs_spread_monitor_job()
+        return scan, status, mock_notify
+
+    @pytest.mark.parametrize("config", [
+        {},
+        {"NOTIFICATIONS": {"PAIRS_SPREAD_MONITOR_ALERTS": {"COOLDOWN_MINUTES": 120}}},
+        {"NOTIFICATIONS": {"PAIRS_SPREAD_MONITOR_ALERTS": {"ENABLED": False}}},
+    ])
+    def test_scans_without_alerting_when_alerts_are_off(self, config):
+        scan, status, mock_notify = self._run_job(config, self._row(T_A, T_B, 3.0))
+        scan.assert_called_once_with(scope=SCOPE_PORTFOLIO_WATCHLIST)
+        mock_notify.assert_not_called()
+        assert "alerts are off" in status.call_args.args[1]
+        conn = db.get_connection()
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM alert_state WHERE engine = 'PairsSpreadMonitor'").fetchone()[0] == 0
+        finally:
+            conn.close()
+
+    def test_alerts_default_to_off(self):
+        assert DEFAULT_CONFIG["NOTIFICATIONS"]["PAIRS_SPREAD_MONITOR_ALERTS"]["ENABLED"] is False
+
+    def test_alert_text_says_what_the_gap_does_not_mean(self):
+        _, _, mock_notify = self._run_job(ALERTS_ON, self._row(T_A, T_B, 3.0))
+        for text in (mock_notify.call_args.args[2], mock_notify.call_args.kwargs["nextcloud_text"]):
+            assert f"{T_A} has risen more than {T_B} over the past year." in text
+            assert gap_note(3.0, 2.0) in text
+            assert " rich" not in text
+
+    def test_new_direction_wording_does_not_repeat_the_alert(self):
+        first = self._row(T_A, T_B, 3.0)
+        assert self._run_job(ALERTS_ON, first)[2].call_count == 1
+        reworded = {**first, "direction": f"{T_A} has fallen less than {T_B} over the past year"}
+        assert self._run_job(ALERTS_ON, reworded)[2].call_count == 0
+
     def test_no_results_does_not_call_notify(self):
         from scheduling import scheduler_jobs
         with patch("tools.pairs_spread_engine.PairsSpreadEngine.run_scan", return_value=[]), \
+             patch("scheduling.scheduler_jobs.load_config", return_value=ALERTS_ON), \
              patch("scheduling.scheduler_jobs.notify", return_value=True) as mock_notify:
             scheduler_jobs.run_pairs_spread_monitor_job()
 
