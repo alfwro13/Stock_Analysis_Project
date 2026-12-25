@@ -94,7 +94,7 @@ The raw score is mapped to categorical badges in the frontend Jinja2 templates:
 
 ### 3.1 Scheduled Sentiment Scan (`update_all_sentiment`)
 
-Triggered by the scheduler (configurable interval, default 5 hours, Mon–Fri).
+Triggered by the scheduler (`SCHEDULING.SENTIMENT_ENGINE`: by default Mon–Fri, every 5 hours from 08:00 to 18:00 in `USER_TIMEZONE`). Runs are planned at `START_TIME` and then every `INTERVAL_HOURS` (1 to 24) up to `END_TIME`, minutes included. Each run starts 12 minutes after its planned time, to keep it apart from jobs planned for the same time. The default gives runs at 08:12, 13:12 and 18:12. A run that would start after midnight is left out. When the start itself is within 12 minutes of midnight, the one run is at 23:59.
 
 ```
 Ticker list (portfolio + watchlist)
@@ -145,6 +145,8 @@ When Yahoo news requests fail after HTTP 5xx retries, hit a rate limit, or encou
 **Readers bound the score's age.** Every reader shows the most recent non-NULL score, carried forward past newer rows that carry none, and accepts only a score whose `sentiment_scored_at` is within `MAX_NEWS_AGE_DAYS` (`db.helpers.sentiment_fresh_since()`), so a ticker whose headlines dry up shows no score instead of its last real one. Market Pulse, the Index detail page, the AI prompt's "FinBERT News Sentiment" line and the Crash/Moonshot alert metadata read it through `db.helpers.get_latest_sentiment_scores()`; the Portfolio/Watchlist rows, Stock Detail and the Screener apply the same rule inside their own queries. A weekend leaves Friday morning's headlines at the 3-day limit on Monday morning; raise **Max Headline Age (Days)** in Settings → NLP Market Sentiment Engine if that is too tight.
 
 ### 3.2 News Feed Article Scoring (`_score_unscoredrows` in `news/news_feed_engine.py`)
+
+The News Feed job runs on `SCHEDULING.NEWS_FEED`: by default every day, every hour from 06:00 to 21:30 in `USER_TIMEZONE`. Runs are at `START_TIME` and then every `INTERVAL_HOURS` (1 to 24) up to `END_TIME`, minutes included, so the default's last run is at 21:00.
 
 When the News Feed job (or the Stock Detail refresh, through `fetch_ticker_news`) inserts new articles, a second scoring pass runs against the `news_articles` table for any rows where `sentiment_score IS NULL`:
 

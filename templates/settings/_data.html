@@ -297,15 +297,15 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Start Time</label>
-                            <input type="time" id="NEWS_FEED_START" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.START_TIME | default('08:00') }}">
+                            <input type="time" id="NEWS_FEED_START" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.START_TIME | default('06:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="NEWS_FEED_END" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.END_TIME | default('20:00') }}">
+                            <input type="time" id="NEWS_FEED_END" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.END_TIME | default('21:30', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval (Hours)</label>
-                            <input type="number" id="NEWS_FEED_INTERVAL" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.INTERVAL_HOURS | default(4) }}" min="1">
+                            <input type="number" id="NEWS_FEED_INTERVAL" class="form-control" value="{{ config.SCHEDULING.NEWS_FEED.INTERVAL_HOURS | default(1, true) }}" min="1" max="24">
                         </div>
                     </div>
                     <div class="flex-gap-15 mb-10">

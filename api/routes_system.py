@@ -347,6 +347,19 @@ class WindowScheduleConfig(ScheduleItemConfig):
         return self
 
 
+class HourlyWindowScheduleConfig(ScheduleItemConfig):
+    """An every-N-hours schedule inside a daily window; a window that ends before it starts would never run."""
+    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    INTERVAL_HOURS: Optional[int] = Field(default=None, ge=1, le=24)
+
+    @model_validator(mode="after")
+    def _ends_after_it_starts(self):
+        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) < minutes_of_day(self.START_TIME):
+            raise ValueError("END_TIME must not be before START_TIME")
+        return self
+
+
 class SectorPerformanceScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     INTERVAL_MINUTES: Optional[Literal[15, 30, 60]] = None
@@ -364,7 +377,7 @@ class SchedulingConfig(FiniteModel):
     UNIVERSE_DEEP_SYNC: Optional[ScheduleItemConfig] = None
     GHOSTFOLIO_SYNC: Optional[ScheduleItemConfig] = None
     QUANT_ANALYSIS: Optional[ScheduleItemConfig] = None
-    SENTIMENT_ENGINE: Optional[ScheduleItemConfig] = None
+    SENTIMENT_ENGINE: Optional[HourlyWindowScheduleConfig] = None
     CRASH_ALERTS: Optional[ScheduleItemConfig] = None
     MOONSHOT_ALERTS: Optional[ScheduleItemConfig] = None
     INTRADAY_SCAN: Optional[WindowScheduleConfig] = None
@@ -380,7 +393,7 @@ class SchedulingConfig(FiniteModel):
     UNIVERSE_ENGINE: Optional[ScheduleItemConfig] = None
     CB_NLP_ALERT: Optional[ScheduleItemConfig] = None
     AI_CONTAGION: Optional[WindowScheduleConfig] = None
-    NEWS_FEED: Optional[ScheduleItemConfig] = None
+    NEWS_FEED: Optional[HourlyWindowScheduleConfig] = None
     GFETCHER: Optional[GfetcherScheduleConfig] = None
     FINVIZ_NEWS: Optional[FinvizNewsScheduleConfig] = None
     TRAP_MONITORS: Optional[WindowScheduleConfig] = None

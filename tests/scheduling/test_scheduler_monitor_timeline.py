@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from scheduling.window_trigger import WindowTrigger
+from scheduling.window_trigger import WindowTrigger, hourly_window_trigger
 
 from scheduling import scheduler_engine
 from scheduling import scheduler_monitor
@@ -484,6 +484,11 @@ def test_producer_next_end_is_null_without_a_known_duration(monkeypatch):
     (CronTrigger(hour="3,6,9,12,15,18,21", minute=0), "Daily at 03:00, 06:00, 09:00, 12:00, 15:00, 18:00, 21:00"),
     (CronTrigger(day_of_week="mon-fri", hour="7-21", minute="*/2"), "Every 2 min, 07:00–21:59, weekdays (Mon–Fri)"),
     (WindowTrigger("mon-fri", "09:23", "21:00", 20, 6, "Europe/London"), "Every 20 min, 09:26–20:46, weekdays (Mon–Fri)"),
+    (hourly_window_trigger("mon-fri", "09:00", "10:00", 5, 12, "Europe/London"), "At 09:12, weekdays (Mon–Fri)"),
+    (hourly_window_trigger("*", "06:00", "21:30", 1, 0, "Europe/London"), "Every hour, 06:00–21:00, every day"),
+    (hourly_window_trigger("mon-fri", "08:00", "18:00", 5, 12, "Europe/London"), "Every 5 hours, 08:12–18:12, weekdays (Mon–Fri)"),
+    (WindowTrigger("mon-fri", "08:20", "21:00", 58, 2, "Europe/London"), "Every 58 min, 08:20–20:54, weekdays (Mon–Fri)"),
+    (WindowTrigger("*", "09:00", "21:00", 90, 0, "Europe/London"), "Every 90 min, 09:00–21:00, every day"),
     (CronTrigger(hour="7-21", minute="5,35"), "Several times a day (7-21 h, minute 5,35), every day"),
 ])
 def test_describe_frequency_in_plain_words(trigger, expected):

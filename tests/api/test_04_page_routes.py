@@ -3733,3 +3733,99 @@ def test_monte_carlo_page_shows_the_bond_and_cash_defaults_with_their_sources(cl
     for figure in ("5.1% a year for UK gilts", "2.9% a year for UK cash"):
         assert f"Rounded from {figure} (J.P. Morgan 2027 Long-Term Capital Market Assumptions" in html
     assert html.count("data of 30 September 2026") == 2
+
+
+_MONTE_CARLO_RUN_HARNESS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const elements = {};
+const element = id => elements[id] ||= {
+    id, value: '1000', checked: false, classes: new Set(['d-none']), replaceChildren: () => {}, appendChild: () => {},
+    classList: {add: c => element(id).classes.add(c), remove: c => element(id).classes.delete(c), toggle: (c, on) => element(id).classes[on ? 'add' : 'delete'](c), contains: c => element(id).classes.has(c)},
+};
+let plotted = null, height = null;
+const result = {
+    status: 'success', horizon_years: 10, warnings: [], assumptions: [], portfolio_volatility: 0.1, probability_of_success: null,
+    percentiles: {p5: [], p25: [], p50: [], p75: [], p95: []}, percentiles_real: {p5: [], p50: [], p95: []},
+};
+const context = {
+    window: {innerWidth: 1200, innerHeight: 1000, addEventListener: () => {}, MC_DEFAULTS: {currency: 'GBP'}},
+    document: {getElementById: element, querySelector: () => ({value: '10'}), createElement: () => element('new'), addEventListener: () => {}},
+    Plotly: {newPlot: (el, traces, layout) => { plotted = el.id; height = layout.height; }},
+    fetch: async () => ({json: async () => result}),
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+context.runSimulation({preventDefault: () => {}});
+setImmediate(() => {
+    assert.ok(!element('mc-chart-outer').classes.has('d-none'));
+    assert.equal(plotted, 'mc-chart');
+    assert.equal(height, 480);
+    element('mc-chart-outer').classes.add('is-fullscreen');
+    context.runSimulation({preventDefault: () => {}});
+    setImmediate(() => assert.equal(height, 880));
+});
+"""
+
+
+def _node_or_skip():
+    import shutil
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable")
+    return node
+
+
+@pytest.mark.pages
+def test_currency_symbol_knows_three_currencies_and_prints_the_code_of_any_other():
+    import subprocess
+
+    script = r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const context = {};
+vm.createContext(context);
+vm.runInContext(require('node:fs').readFileSync(process.argv[1], 'utf8'), context);
+assert.deepEqual(['GBP', 'USD', 'EUR', 'CHF'].map(code => context.currencySymbol(code)), ['£', '$', '€', 'CHF ']);
+"""
+    js = Path(__file__).resolve().parents[2] / "static/js/utils.js"
+    result = subprocess.run([_node_or_skip(), "-e", script, str(js)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.pages
+def test_monte_carlo_chart_has_a_fullscreen_button_outside_the_plot(client):
+    html = client.get("/monte-carlo").text
+    assert re.search(r'<div id="mc-chart-outer" class="chart-wrapper mc-chart-wrapper d-none">\s*<button type="button" class="fullscreen-btn"[^>]*toggleFullscreen\(\'mc-chart-outer\'\)[^>]*>[^<]*</button>\s*<div id="mc-chart"></div>\s*</div>', html)
+    assert 0 <= html.find("/static/js/chart_fullscreen.js") < html.find("/static/js/monte_carlo.js")
+
+
+@pytest.mark.pages
+def test_a_monte_carlo_run_reveals_the_chart_wrapper():
+    import subprocess
+
+    js = Path(__file__).resolve().parents[2] / "static/js/monte_carlo.js"
+    result = subprocess.run([_node_or_skip(), "-e", _MONTE_CARLO_RUN_HARNESS, str(js)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("unset", [{}, {"START_TIME": "", "END_TIME": None, "INTERVAL_HOURS": None}])
+def test_settings_page_shows_the_default_hourly_windows_for_unset_fields(client, unset):
+    import copy
+    import config as _config
+
+    saved = copy.deepcopy(_config.load_config())
+    for key in ("SENTIMENT_ENGINE", "NEWS_FEED"):
+        block = saved["SCHEDULING"][key]
+        for field in ("START_TIME", "END_TIME", "INTERVAL_HOURS"):
+            block.pop(field, None)
+        block.update(unset)
+    with patch("pages.page_routes.load_config", return_value=saved):
+        html = client.get("/settings").text
+    for key in ("SENTIMENT_ENGINE", "NEWS_FEED"):
+        default = _config.DEFAULT_CONFIG["SCHEDULING"][key]
+        for field, suffix in (("START_TIME", "START"), ("END_TIME", "END"), ("INTERVAL_HOURS", "INTERVAL")):
+            assert re.search(rf'id="{key}_{suffix}"[^>]*value="{default[field]}"', html), f"{key}_{suffix}"

@@ -60,7 +60,7 @@ var METRIC_GROUPS = [
 
 function _baseSymbol() {
     var cur = document.getElementById("pt-content").dataset.baseCurrency;
-    return ({ GBP: "£", USD: "$", EUR: "€" })[cur] || (cur + " ");
+    return currencySymbol(cur);
 }
 
 function _fmt_base(value) {

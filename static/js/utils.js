@@ -19,6 +19,10 @@ function exactTagSearchPattern(val) {
     return '(^|\\s)' + escapeRegExp(val) + '(\\s|$)';
 }
 
+function currencySymbol(currencyCode) {
+    return { GBP: '£', USD: '$', EUR: '€' }[currencyCode] || currencyCode + ' ';
+}
+
 function formatCurrency(value, currencyCode) {
     let num = value === null || value === undefined ? NaN : parseFloat(value);
     if (isNaN(num)) return '—';

@@ -116,7 +116,10 @@
             Set your inputs and click <strong class="ms-1">Run Simulation</strong>.
         </div>
         <div id="mc-warnings" class="alert alert-warning small d-none" role="alert"></div>
-        <div id="mc-chart" class="chart-wrapper mc-chart-wrapper d-none"></div>
+        <div id="mc-chart-outer" class="chart-wrapper mc-chart-wrapper d-none">
+            <button type="button" class="fullscreen-btn" onclick="toggleFullscreen('mc-chart-outer')">&#9638; Fullscreen</button>
+            <div id="mc-chart"></div>
+        </div>
 
         <div id="mc-summary" class="d-none mt-3">
             <div class="d-flex flex-wrap gap-3">
@@ -211,5 +214,6 @@ window.MC_DEFAULTS = {
     currency: {{ base_currency | tojson }}
 };
 </script>
+<script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
 <script src="/static/js/monte_carlo.js?v={{ css_version }}"></script>
 {% endblock %}

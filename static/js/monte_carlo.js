@@ -21,6 +21,16 @@ function _mcChartHeight() {
     return window.innerWidth < 768 ? 400 : 480;
 }
 
+const _MC_CHART_OPTS = { getHeight: _mcChartHeight };
+
+function toggleFullscreen(wrapperId) {
+    ChartFullscreen.toggle(wrapperId, _MC_CHART_OPTS);
+}
+
+window.addEventListener("resize", function () {
+    ChartFullscreen.relayoutForCurrentState("mc-chart-outer", _MC_CHART_OPTS);
+});
+
 function _mcTargetBasis(data) {
     return data.target_in_todays_money ? "today's money" : "future money";
 }
@@ -132,7 +142,7 @@ function renderChart(data) {
         template: "plotly_dark",
         paper_bgcolor: "transparent",
         plot_bgcolor: "rgba(0,0,0,0)",
-        height: _mcChartHeight(),
+        height: document.getElementById("mc-chart-outer").classList.contains("is-fullscreen") ? window.innerHeight - 120 : _mcChartHeight(),
         xaxis: { title: "Year", tickmode: "linear", dtick: 5, gridcolor: "#2a2a2a", zerolinecolor: "#444" },
         yaxis: { title: window.MC_DEFAULTS.currency, tickprefix: symbol, tickformat: ",.0f", gridcolor: "#2a2a2a", zerolinecolor: "#444", automargin: true },
         title: { text: "Portfolio Wealth Projection — 1,000 Simulations", x: 0.5, xanchor: "center", font: { color: "#e0e0e0" } },
@@ -202,8 +212,7 @@ function runSimulation(e) {
             }
 
             document.getElementById("mc-placeholder").classList.add("d-none");
-            const chartEl = document.getElementById("mc-chart");
-            chartEl.classList.remove("d-none");
+            document.getElementById("mc-chart-outer").classList.remove("d-none");
             renderChart(data);
             renderWarnings(data.warnings);
             renderAssumptions(data);

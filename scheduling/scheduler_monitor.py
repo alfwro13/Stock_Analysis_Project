@@ -468,7 +468,7 @@ def describe_frequency(trigger) -> str | None:
     day = fields.get("day", "*")
     days_text, n_days = _describe_days(fields.get("day_of_week", "*"))
     if isinstance(trigger, WindowTrigger):
-        return f"E{trigger.times[1:]}, {days_text}"
+        return f"{trigger.times[0].upper()}{trigger.times[1:]}, {days_text}"
     hours = hour.split(",")
     if all(h.isdigit() for h in hours) and minute.isdigit():
         step_hours = 24 // len(hours)
