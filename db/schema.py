@@ -2475,8 +2475,13 @@ def init_db() -> None:
 
         logger.info("Database connection verified and schema is fully up-to-date.")
 
+    except StartupMigrationError:
+        logger.exception("Database migration failed; the app does not start on uncorrected data")
+        raise
     except Exception as e:
         logger.error("Failed to initialize database schema: %s", e)
+        if not _momentum_history_corrected(conn):
+            raise StartupMigrationError("The schema update failed before the 12-month momentum history was corrected") from e
     finally:
         if conn:
             conn.close()
@@ -2552,6 +2557,42 @@ def _migrate_yahoo_call_stats(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Yahoo API call tables: %s", e)
+
+
+class StartupMigrationError(RuntimeError):
+    """A failed migration that must stop the start: running on would store data the next attempt corrupts."""
+
+
+def _momentum_history_corrected(conn) -> bool:
+    try:
+        return conn.execute("SELECT 1 FROM data_migrations WHERE name = 'momentum_12_1_and_band_horizon'").fetchone() is not None
+    except Exception:
+        return False
+
+
+def _correct_momentum_history(conn, cursor) -> None:
+    """Dividing a second time corrupts the values, and rows the app writes hold the 12-1 formula already, so the marker shares the UPDATE's transaction and a failure stops the start."""
+    try:
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quant_signals'")
+        if cursor.fetchone() is None:
+            return
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'momentum_12_1_and_band_horizon'")
+        if cursor.fetchone() is not None:
+            return
+        conn.commit()
+        cursor.execute(
+            "UPDATE quant_signals SET "
+            "mom_12m_skip1m = CASE WHEN 1.0 + mom_1m > 0 AND mom_12m_skip1m / (1.0 + mom_1m) > -1.0 THEN mom_12m_skip1m / (1.0 + mom_1m) END, "
+            "price_q10 = NULL, price_q90 = NULL, quantile_scored_at = NULL "
+            "WHERE mom_12m_skip1m IS NOT NULL OR price_q10 IS NOT NULL OR price_q90 IS NOT NULL OR quantile_scored_at IS NOT NULL"
+        )
+        corrected = cursor.rowcount
+        cursor.execute("INSERT INTO data_migrations (name) VALUES ('momentum_12_1_and_band_horizon')")
+        conn.commit()
+        logger.info("[MIGRATION] Corrected the 12-month momentum of %d quant_signals row(s) and cleared their ML price bands; Global Model Training (Walk-Forward) retrains and Daily ML Inference rewrites the bands.", corrected)
+    except Exception as e:
+        conn.rollback()
+        raise StartupMigrationError("The 12-month momentum history could not be corrected") from e
 
 
 def migrate_db(conn, cursor) -> None:
@@ -4531,3 +4572,5 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to commit migration changes: %s", e)
         conn.rollback()
+
+    _correct_momentum_history(conn, cursor)

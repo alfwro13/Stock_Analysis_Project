@@ -387,7 +387,7 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
             ml_gap = ExpectedGap if short_history_tickers([ticker], ML_MIN_BARS) else str
             if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
                 missing.append(ml_gap(_MISSING_ML_CONFIDENCE + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
-            if row["price_q10"] is None or row["price_q90"] is None:
+            if (row["price_q10"] is None or row["price_q90"] is None) and not freshness.pending("ml_price_band"):
                 missing.append(ml_gap(_MISSING_ML_BAND + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
@@ -466,5 +466,5 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
             "next_earnings": next_earnings, **({"filled_from": filled} if filled else {}), **_event_summaries(ticker),
         },
         as_of=max(shown, default=None), freshness_as_of=min(known) if known else None, units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"),
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence", "ml_price_band"),
     )

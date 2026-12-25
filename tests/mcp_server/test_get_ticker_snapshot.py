@@ -799,6 +799,12 @@ class TestMissingMl:
         assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
         assert get_ticker_snapshot._MISSING_ML_CONFIDENCE not in data["missing"]
 
+    def test_a_pending_band_is_not_named_missing(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "ML Price Band"} if key == "ml_price_band" else None)
+        _update_quant(HELD, "price_q10 = NULL, price_q90 = NULL")
+        data = _snapshot(mcp_client)
+        assert get_ticker_snapshot._MISSING_ML_BAND not in data["missing"]
+
     def test_a_band_older_than_the_window_is_null_with_no_time_and_named_missing(self, mcp_client, book):
         _update_quant(HELD, "quantile_scored_at = datetime('now', '-60 days')")
         data = _snapshot(mcp_client)

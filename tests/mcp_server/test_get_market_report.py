@@ -229,6 +229,14 @@ def test_predicted_movers_rows_carry_sector_and_exchange_from_stock_signals_and_
     assert rows[seed.WATCHED]["sector"] is None and rows[seed.WATCHED]["exchange"] is None
 
 
+def test_predicted_movers_with_pending_bands_names_the_feature_and_no_missing_date(mcp_client, monkeypatch):
+    monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "ML Price Band"} if key == "ml_price_band" else None)
+    monkeypatch.setattr("mcp_server.tools.get_market_report.get_leaderboard", lambda *_args, **_kwargs: [])
+    answer = tool_data(call(mcp_client, "get_market_report", {"report": "predicted_movers"}))
+    assert answer["pending_features"] == [{"feature": "ML Price Band"}]
+    assert answer["missing"] == []
+
+
 def test_predicted_movers_losers_sort(mcp_client):
     moves = [row["predicted_move_pct"] for row in _rows(mcp_client, report="predicted_movers", sort="losers", limit=MCP_DISCOVERY_MAX_ROWS)]
     assert moves == sorted(moves)
