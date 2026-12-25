@@ -29,6 +29,7 @@ from risk.xray_engine import (
     GhostfolioXRayClient,
     native_max_drawdown,
     annualized_return,
+    sharpe_with_range,
     get_scope_return_series,
     candidate_correlations,
     overlap_correlation_matrix,
@@ -219,6 +220,12 @@ class TestNativeMaxDrawdown:
         assert isinstance(dd_series, pd.Series)
         assert len(dd_series) == 3
 
+    def test_a_fall_on_the_first_day_counts(self):
+        """Curve 1, 0.80, 0.88, 0.924, 0.90552: 20% below the start, not 2% below a later high."""
+        dd, curve = native_max_drawdown(pd.Series([-0.20, 0.10, 0.05, -0.02]))
+        assert dd == pytest.approx(-0.20)
+        assert curve.iloc[-1] == pytest.approx(0.90552 - 1)
+
     def test_monotone_rising_is_zero(self):
         rets = pd.Series([0.01, 0.02, 0.01])
         dd, _ = native_max_drawdown(rets)
@@ -227,6 +234,22 @@ class TestNativeMaxDrawdown:
     def test_single_point_is_zero(self):
         dd, _ = native_max_drawdown(pd.Series([0.05]))
         assert dd == 0.0
+
+
+class TestSharpeWithRange:
+    def test_worked_example(self):
+        rets = pd.Series([0.02, -0.01, 0.015, -0.03, 0.005, -0.01, 0.01, -0.005, 0.0, 0.012])
+        assert sharpe_with_range(rets, 0.045)[0] == pytest.approx(0.5533, abs=5e-4)
+
+    def test_one_year_at_sharpe_one_spans_about_two_either_side(self):
+        base = np.random.default_rng(1).normal(0, 0.01, 252)
+        base = (base - base.mean()) / base.std(ddof=1) * 0.01
+        sharpe, (low, high) = sharpe_with_range(pd.Series(base + 0.01 / np.sqrt(252)), 0.0)
+        assert sharpe == pytest.approx(1.0, abs=1e-3)
+        assert (low, high) == (pytest.approx(-0.96, abs=0.01), pytest.approx(2.96, abs=0.01))
+
+    def test_constant_returns_have_no_ratio(self):
+        assert sharpe_with_range(pd.Series([0.001] * 300), 0.0) == (None, None)
 
 
 class TestAnnualizedReturn:
@@ -986,11 +1009,11 @@ class TestConcentrationAndRiskTargets:
     def test_none_beta_suppressed(self):
         result = _call_recs(
             risk_metrics={"portfolio_beta": None, "annualized_vol": None,
-                          "max_drawdown": None, "sharpe_ratio": None,
+                          "max_drawdown": None,
                           "avg_pairwise_correlation": None},
             targets={"risk_metric_targets": {
                 "portfolio_beta_min": 0.6, "portfolio_beta_max": 1.4,
-                "annualized_vol_max_pct": 20.0, "sharpe_ratio_min": 0.5,
+                "annualized_vol_max_pct": 20.0,
                 "max_drawdown_max_pct": 30.0, "avg_correlation_max": 0.75,
             }},
         )
@@ -1001,7 +1024,7 @@ class TestConcentrationAndRiskTargets:
     def test_valid_beta_within_range_emitted(self):
         result = _call_recs(
             risk_metrics={"portfolio_beta": 1.0, "annualized_vol": None,
-                          "max_drawdown": None, "sharpe_ratio": None,
+                          "max_drawdown": None,
                           "avg_pairwise_correlation": None},
             targets={"risk_metric_targets": {"portfolio_beta_min": 0.6, "portfolio_beta_max": 1.4}},
         )
@@ -1766,6 +1789,44 @@ class TestGetScopeReturnSeries:
         assert port is None
         assert bench is None
 
+    BDATES = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2024-01-01", periods=400)]
+
+    def test_the_default_window_is_the_trailing_year_and_none_reads_everything(self):
+        holdings, total = _make_holdings([{"symbol": T1, "value": 10_000}])
+        _seed_returns_cache({T1: [0.001] * 400, BENCHMARK_SYMBOL: [0.001] * 400}, self.BDATES)
+        assert len(get_scope_return_series(holdings, total)[0]) == 252
+        port, bench, warnings = get_scope_return_series(holdings, total, lookback=None)
+        assert len(port) == len(bench) == 400 and warnings == []
+
+    def test_all_history_returns_a_short_window_and_names_the_shortest_history(self):
+        holdings, total = _make_holdings([{"symbol": T1, "value": 5_000}, {"symbol": T2, "value": 5_000}])
+        _seed_returns_cache({T1: [0.001] * 400, BENCHMARK_SYMBOL: [0.001] * 400}, self.BDATES)
+        _seed_returns_cache({T2: [0.001] * 10}, self.BDATES[-10:])
+        port, _, warnings = get_scope_return_series(holdings, total, lookback=None)
+        assert len(port) == 10
+        assert len(warnings) == 1 and f"only 10 days of returns; {T2} has the shortest history" in warnings[0]
+
+    def test_a_treasury_bill_is_a_zero_return_at_its_own_weight(self):
+        holdings, total = _make_holdings([{"symbol": T1, "value": 6_000}, {"symbol": "TBILL-9", "value": 4_000}])
+        _seed_returns_cache({T1: [0.01] * 40, BENCHMARK_SYMBOL: [0.002] * 40}, self.BDATES[:40])
+        port, _, _ = get_scope_return_series(holdings, total)
+        assert port.to_numpy() == pytest.approx(np.full(40, 0.006))
+
+    def test_a_holding_without_returns_is_scaled_away_but_a_treasury_bill_is_not(self):
+        holdings, total = _make_holdings([
+            {"symbol": T1, "value": 3_000}, {"symbol": T_NORETURNS, "value": 4_000}, {"symbol": "TBILL-9", "value": 3_000},
+        ])
+        _seed_returns_cache({T1: [0.01] * 40, BENCHMARK_SYMBOL: [0.002] * 40}, self.BDATES[:40])
+        port, _, _ = get_scope_return_series(holdings, total)
+        assert port.to_numpy() == pytest.approx(np.full(40, 0.005))
+
+    @pytest.mark.parametrize("others", [[], [{"symbol": T1, "value": 10_000}]])
+    def test_a_held_benchmark_fund_counts_as_a_holding(self, others):
+        holdings, total = _make_holdings([{"symbol": BENCHMARK_SYMBOL, "value": 10_000}] + others)
+        _seed_returns_cache({T1: [0.01] * 40, BENCHMARK_SYMBOL: [0.002] * 40}, self.BDATES[:40])
+        port, _, _ = get_scope_return_series(holdings, total)
+        assert port.to_numpy() == pytest.approx(np.full(40, 0.006 if others else 0.002))
+
     def test_returns_none_when_no_holdings_have_weight(self):
         port, bench, warnings = get_scope_return_series([], 0.0)
         assert port is None
@@ -2035,6 +2096,99 @@ class TestResolveScopeHoldings:
 
         assert result["risk_metrics"]["max_drawdown"] is not None
         assert result["risk_metrics"]["calmar_ratio"] is not None
+
+
+class TestReturnRatioWindows:
+    DATES = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2024-01-01", periods=400)]
+
+    def _report(self, holdings, total):
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, total)), \
+                patch("risk.xray_engine.load_config", return_value={"BASE_CURRENCY": "GBP", "RISK_FREE_RATE": 0.045}):
+            return assemble_xray_report("all")
+
+    def test_ratios_use_all_history_and_risk_figures_the_trailing_year(self):
+        """A 50% crash 300 days ago is in the ratios' worst fall, not in the one-year Max Drawdown the Heat Index reads."""
+        rets = np.random.default_rng(4).normal(0.001, 0.005, 400)
+        rets[100] = -0.5
+        _seed_returns_cache({T1: rets.tolist(), BENCHMARK_SYMBOL: rets.tolist()}, self.DATES)
+        rm = self._report(*_make_holdings([{"symbol": T1, "value": 10_000}]))["risk_metrics"]
+        series = pd.Series(rets)
+        assert rm["return_days"] == 400
+        assert rm["max_drawdown"] == pytest.approx(native_max_drawdown(series.tail(252))[0], abs=1e-4)
+        assert rm["max_drawdown"] > -0.2 and rm["history_max_drawdown"] <= -0.5
+        assert [rm["sharpe_ratio"], rm["sharpe_range"]] == list(sharpe_with_range(series, 0.045))
+        assert rm["annualized_return"] == pytest.approx(annualized_return(series), abs=1e-4)
+        assert rm["calmar_ratio"] == pytest.approx(rm["annualized_return"] / abs(rm["history_max_drawdown"]), abs=1e-3)
+
+    def test_a_recent_listing_hides_the_yearly_figures_and_keeps_the_risk_figures(self):
+        rets = np.random.default_rng(5).normal(0.001, 0.005, 400).tolist()
+        _seed_returns_cache({T1: rets, BENCHMARK_SYMBOL: rets}, self.DATES)
+        _seed_returns_cache({T2: rets[-60:]}, self.DATES[-60:])
+        report = self._report(*_make_holdings([{"symbol": T1, "value": 5_000}, {"symbol": T2, "value": 5_000}]))
+        rm = report["risk_metrics"]
+        assert rm["return_days"] == 60
+        assert [rm[k] for k in ("annualized_return", "sharpe_ratio", "sharpe_range", "calmar_ratio")] == [None] * 4
+        assert rm["historical_var_95_1d"] is not None and rm["max_drawdown"] is not None
+        assert any(T2 in w and "60 days" in w for w in report["data_warnings"])
+
+    def test_a_history_that_ended_long_ago_does_not_stretch_the_one_year_figures(self):
+        """T2 stops 200 days before the end, so only 52 days lie in both holdings' last year; the crash is older than that."""
+        rets = np.random.default_rng(7).normal(0.001, 0.005, 400)
+        rets[100] = -0.5
+        _seed_returns_cache({T1: rets.tolist(), BENCHMARK_SYMBOL: rets.tolist()}, self.DATES)
+        _seed_returns_cache({T2: rets[:200].tolist()}, self.DATES[:200])
+        rm = self._report(*_make_holdings([{"symbol": T1, "value": 5_000}, {"symbol": T2, "value": 5_000}]))["risk_metrics"]
+        assert rm["max_drawdown"] > -0.2
+        assert rm["return_days"] == 200 and rm["sharpe_ratio"] is None
+
+    def test_the_short_window_warning_names_a_holding_before_an_equally_short_benchmark(self):
+        rets = [0.001] * 100
+        _seed_returns_cache({T1: rets, BENCHMARK_SYMBOL: rets}, self.DATES[:100])
+        holdings, total = _make_holdings([{"symbol": T1, "value": 10_000}])
+        _, _, warnings = get_scope_return_series(holdings, total, lookback=None)
+        assert f"{T1} has the shortest history" in warnings[0]
+
+    def test_portfolio_beta_counts_a_treasury_bill_as_zero(self):
+        _seed_risk_cache([(T1, 1.2, 0.2, "2026-06-03")])
+        report = self._report(*_make_holdings([{"symbol": T1, "value": 5_000}, {"symbol": "TBILL-9", "value": 5_000}]))
+        assert report["risk_metrics"]["portfolio_beta"] == pytest.approx(0.6)
+
+    def test_no_beta_is_claimed_while_only_the_treasury_bill_is_known(self):
+        report = self._report(*_make_holdings([{"symbol": T_NORETURNS, "value": 5_000}, {"symbol": "TBILL-9", "value": 5_000}]))
+        assert report["risk_metrics"]["portfolio_beta"] is None
+
+
+class TestPrecomputeWindows:
+    def test_all_history_is_cached_and_beta_and_volatility_use_the_trailing_year(self):
+        """Days 1-148 swing 10 times more than the last 252; only the latter may set the volatility."""
+        rng = np.random.default_rng(6)
+        frame = pd.DataFrame(
+            {t: np.r_[rng.normal(0, 0.1, 148), rng.normal(0, 0.01, 252)] for t in (T1, BENCHMARK_SYMBOL)},
+            index=pd.bdate_range("2024-01-01", periods=400),
+        )
+        computer = XRayRiskComputer()
+        with patch.object(computer, "_fetch_returns", return_value=frame):
+            assert computer.compute_and_cache([{"symbol": T1}])
+        conn = db.get_connection()
+        vol = conn.execute("SELECT annualized_vol FROM xray_risk_cache WHERE ticker = ?", (T1,)).fetchone()[0]
+        cached = conn.execute("SELECT returns_json FROM xray_returns_cache WHERE ticker = ?", (T1,)).fetchone()[0]
+        conn.close()
+        assert vol == pytest.approx(frame[T1].tail(252).std() * np.sqrt(252))
+        assert len(json.loads(cached)) == 400
+
+    def test_a_history_that_ended_over_a_year_ago_keeps_its_beta_and_volatility(self):
+        rng = np.random.default_rng(8)
+        frame = pd.DataFrame(
+            {t: rng.normal(0, 0.01, 400) for t in (T1, BENCHMARK_SYMBOL)}, index=pd.bdate_range("2024-01-01", periods=400),
+        )
+        frame.iloc[140:, 0] = np.nan
+        computer = XRayRiskComputer()
+        with patch.object(computer, "_fetch_returns", return_value=frame):
+            assert computer.compute_and_cache([{"symbol": T1}])
+        conn = db.get_connection()
+        vol = conn.execute("SELECT annualized_vol FROM xray_risk_cache WHERE ticker = ?", (T1,)).fetchone()[0]
+        conn.close()
+        assert vol == pytest.approx(frame[T1].iloc[:140].std() * np.sqrt(252))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

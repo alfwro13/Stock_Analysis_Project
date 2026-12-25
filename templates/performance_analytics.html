@@ -9,7 +9,7 @@
 {% block content %}
 <h1 class="mb-1">&#128200; Portfolio Tearsheet</h1>
 <p class="text-muted mb-3">
-    A native performance tearsheet for your portfolio: <abbr title="Risk-adjusted return ratios that go beyond Sharpe — Sortino, Calmar, Omega, and Profit Factor.">risk-adjusted ratios</abbr>,
+    A native performance tearsheet for your portfolio: <abbr title="Risk-adjusted return ratios that go beyond Sharpe — Sortino, Return / Worst Fall, Omega, and Profit Factor.">risk-adjusted ratios</abbr>,
     <abbr title="How deep and how long your portfolio's drawdowns have run, computed from its own cached daily return history.">drawdown duration analytics</abbr>,
     and win/loss statistics — computed entirely from your own cached return history, no external report generator involved.
 </p>
@@ -24,6 +24,7 @@
 <div id="pt-warning" class="alert alert-warning d-none" role="alert"></div>
 
 <div id="pt-content">
+    <p id="pt-window" class="text-muted small mb-0"></p>
     <h5 class="mt-3">Risk-Adjusted Return Ratios</h5>
     <div class="xray-cards-row" id="pt-cards-risk_adjusted_ratios"></div>
 

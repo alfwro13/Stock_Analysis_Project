@@ -520,10 +520,11 @@ function _renderXray(data, macroData) {
     html += _card('Avg Correlation',  acv !== null && acv !== undefined ? _num(acv, 3) : 'N/A', tips.avg_correlation, acc);
     html += '</div>';
 
-    var hasExtended = rm.sharpe_ratio !== null && rm.sharpe_ratio !== undefined;
+    var hasExtended = (rm.historical_var_95_1d !== null && rm.historical_var_95_1d !== undefined) || rm.annualized_return !== null;
     if (hasExtended) {
-        var sv = rm.sharpe_ratio, sc = '';
-        if (sv !== null && sv !== undefined) sc = sv > 1 ? 'xray-val-green' : sv > 0 ? 'xray-val-amber' : 'xray-val-red';
+        var sharpe = rm.sharpe_ratio === null ? 'N/A'
+            : _num(rm.sharpe_ratio, 2) + ' (' + _num(rm.sharpe_range[0], 1) + ' to ' + _num(rm.sharpe_range[1], 1) + ')';
+        var span = rm.annualized_return === null ? '' : ' (' + rm.return_days + ' days)';
         var hvarAbs = (rm.historical_var_95_1d !== null && rm.historical_var_95_1d !== undefined)
             ? sym + rm.historical_var_95_1d.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : 'N/A';
         var cvarAbs = (rm.cvar_95_1d !== null && rm.cvar_95_1d !== undefined)
@@ -531,8 +532,9 @@ function _renderXray(data, macroData) {
         var skv = rm.skewness, skc = '';
         if (skv !== null && skv !== undefined) skc = skv < -0.5 ? 'xray-val-red' : skv < 0 ? 'xray-val-amber' : '';
         html += '<div class="xray-cards-row xray-cards-row-secondary">';
-        html += _card('Sharpe Ratio',    sv !== null && sv !== undefined ? _num(sv, 2) : 'N/A', tips.sharpe_ratio,   sc);
-        html += _card('Calmar Ratio',    rm.calmar_ratio !== null && rm.calmar_ratio !== undefined ? _num(rm.calmar_ratio, 2) : 'N/A', tips.calmar_ratio, '');
+        html += _card('Annual Return' + span, _pct(rm.annualized_return, 1),                  tips.annualized_return, '');
+        html += _card('Sharpe Ratio' + span, sharpe,                                          tips.sharpe_ratio,   '');
+        html += _card('Return / Worst Fall' + span, rm.calmar_ratio !== null && rm.calmar_ratio !== undefined ? _num(rm.calmar_ratio, 2) : 'N/A', tips.calmar_ratio, '');
         html += _card('Hist. VaR 95%',   hvarAbs,                                               tips.historical_var, '');
         html += _card('CVaR 95%',        cvarAbs,                                               tips.cvar,           '');
         html += _card('Tracking Error',  _pct(rm.tracking_error, 1),                            tips.tracking_error, '');
@@ -659,7 +661,7 @@ function _renderXray(data, macroData) {
     if (rm.cache_date) {
         html += '<div class="xray-footer">Risk metrics as of ' + rm.cache_date
             + ' &middot; benchmark: ' + rm.benchmark
-            + ' &middot; ' + _abbr('lookback: ' + rm.lookback_days + ' days', tips.benchmark)
+            + ' &middot; ' + _abbr('risk lookback: ' + rm.lookback_days + ' days', tips.benchmark)
             + ' &middot; all % = invested capital, cash excluded</div>';
     }
 

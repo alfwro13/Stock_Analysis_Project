@@ -353,7 +353,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `benchmark` (PK), `last_updated`, `dates_json`, `returns_json`, `benchmark_returns_json`.
 
 #### `xray_returns_cache`
-* **Purpose:** Per-ticker daily return series (same data already fetched for beta/vol/correlation), one row per ticker covering every ticker in the risk-cache universe (Ghostfolio + built-in Trading accounts). `assemble_xray_report` derives a weighted portfolio return series for whatever account scope was requested by combining the relevant tickers' cached series with that scope's current weights — historical VaR/CVaR, Sharpe/Calmar ratio, tracking error, and skewness/kurtosis work for any scope (Ghostfolio, built-in, or combined), not just a precomputed global one.
+* **Purpose:** Per-ticker daily return series (same data already fetched for beta/vol/correlation), one row per ticker covering every ticker in the risk-cache universe (Ghostfolio + built-in Trading accounts), holding all its stored history (about two years). Readers that need a year take the last 252 returns. `assemble_xray_report` derives a weighted portfolio return series for whatever account scope was requested by combining the relevant tickers' cached series with that scope's current weights — historical VaR/CVaR, Sharpe and Return / Worst Fall, tracking error, and skewness/kurtosis work for any scope (Ghostfolio, built-in, or combined), not just a precomputed global one.
 * **Key Columns:** `ticker`, `benchmark` (composite PK), `last_updated`, `dates_json`, `returns_json`.
 
 #### `portfolio_heat_index`

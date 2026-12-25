@@ -6,9 +6,9 @@ var METRIC_GROUPS = [
         groupKey: "risk_adjusted_ratios",
         metrics: [
             { key: "sortino_ratio", label: "Sortino Ratio", fmt: "num",
-              tip: "Like the Sharpe ratio, but only penalises downside volatility — upside swings don't count against it." },
-            { key: "calmar_ratio", label: "Calmar Ratio", fmt: "num",
-              tip: "Annualised return divided by the maximum drawdown — return earned per unit of the worst peak-to-trough loss." },
+              tip: "Average yearly return above the risk-free rate, divided by the typical shortfall below that rate, measured over all days. Upside swings don't count against it. Needs at least 252 days." },
+            { key: "calmar_ratio", label: "Return / Worst Fall", fmt: "num",
+              tip: "Compound annual return divided by the maximum drawdown, both over the days shown above. The Calmar ratio is the same sum over 36 months. Needs at least 252 days." },
             { key: "omega_ratio", label: "Omega Ratio", fmt: "num",
               tip: "Ratio of total gains to total losses relative to the risk-free rate. Above 1 means gains outweighed losses." },
             { key: "profit_factor", label: "Profit Factor", fmt: "num",
@@ -22,7 +22,7 @@ var METRIC_GROUPS = [
             { key: "max_drawdown", label: "Max Drawdown", fmt: "pct",
               tip: "The largest peak-to-trough decline in portfolio value over the cached history, computed from daily returns." },
             { key: "longest_drawdown_days", label: "Longest Drawdown", fmt: "days",
-              tip: "The longest continuous stretch the portfolio spent below a previous high." },
+              tip: "The longest continuous stretch, in calendar days, from a high until the portfolio got back to it, or until today if it has not." },
             { key: "time_underwater_days", label: "Time Underwater", fmt: "days",
               tip: "Days since the portfolio last reached a new high." },
             { key: "ulcer_index", label: "Ulcer Index", fmt: "num",
@@ -97,6 +97,7 @@ function _card(label, value, tipText) {
 }
 
 function renderPlaceholderCards() {
+    document.getElementById("pt-window").textContent = "";
     METRIC_GROUPS.forEach(function (group) {
         var container = document.getElementById(group.containerId);
         var html = "";
@@ -117,6 +118,12 @@ function renderMetricCards(metricsData) {
         });
         container.innerHTML = html;
     });
+}
+
+function renderWindow(data) {
+    var growth = data.annualized_return === null ? "not shown, because it needs at least 252 days" : _pct(data.annualized_return);
+    document.getElementById("pt-window").textContent =
+        "Based on " + data.return_days + " trading days of today's mix of holdings. Compound annual return: " + growth + ".";
 }
 
 function _showWarning(text) {
@@ -305,6 +312,7 @@ function loadReport(accountId) {
                 return;
             }
             renderMetricCards(data.metrics);
+            renderWindow(data);
             renderCharts(data.charts);
             if (data.data_warnings && data.data_warnings.length) {
                 _showWarning(data.data_warnings.join(" "));

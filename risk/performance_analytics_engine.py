@@ -9,7 +9,11 @@ import pandas as pd
 
 from config import load_config
 from risk.xray_engine import (
+    MIN_ANNUALISED_RETURNS,
+    MIN_RETURN_DAYS,
+    TRADING_DAYS,
     annualized_return,
+    excess_returns,
     get_scope_return_series,
     native_max_drawdown,
     resolve_scope_holdings,
@@ -17,30 +21,27 @@ from risk.xray_engine import (
 
 logger = logging.getLogger(__name__)
 
-TRADING_DAYS = 252
 NOT_ENOUGH_DATA_WARNING = (
-    "Not enough cached return history for this scope yet — need at least 30 overlapping "
+    f"Not enough cached return history for this scope yet — need at least {MIN_RETURN_DAYS} overlapping "
     "cached trading days across the in-scope holdings."
 )
 
 
-def _downside_deviation(returns: pd.Series) -> float:
-    downside = returns[returns < 0]
-    if downside.empty:
-        return 0.0
-    return float(downside.std() * np.sqrt(TRADING_DAYS))
+def _downside_deviation(excess: pd.Series) -> float:
+    """Annualised root mean square shortfall over ALL days (Rollinger & Hoffman): a spread of the losing days alone reads steady equal losses as no risk."""
+    return float(np.sqrt((excess.clip(upper=0.0) ** 2).mean() * TRADING_DAYS))
 
 
-def _sortino_ratio(returns: pd.Series, ann_return: float, rf: float) -> Optional[float]:
-    dd = _downside_deviation(returns)
+def _sortino_ratio(returns: pd.Series, rf: float) -> Optional[float]:
+    excess = excess_returns(returns, rf)
+    dd = _downside_deviation(excess)
     if dd == 0:
         return None
-    return round((ann_return - rf) / dd, 3)
+    return round(float(excess.mean()) * TRADING_DAYS / dd, 3)
 
 
 def _omega_ratio(returns: pd.Series, rf: float) -> Optional[float]:
-    daily_rf = rf / TRADING_DAYS
-    excess = returns - daily_rf
+    excess = excess_returns(returns, rf)
     gains = float(excess[excess > 0].sum())
     losses = float(excess[excess < 0].sum())
     if losses == 0:
@@ -71,9 +72,10 @@ def _drawdown_stats(drawdown_series: pd.Series) -> Dict:
     for i, is_under in enumerate(underwater):
         if is_under:
             if streak_start is None:
-                streak_start = idx[i]
+                streak_start = idx[max(i - 1, 0)]
             longest_days = max(longest_days, int((idx[i] - streak_start).days))
-        else:
+        elif streak_start is not None:
+            longest_days = max(longest_days, int((idx[i] - streak_start).days))
             streak_start = None
 
     at_peak = idx[drawdown_series == 0]
@@ -181,14 +183,17 @@ def _histogram_chart_data(returns: pd.Series) -> Dict:
     }
 
 
-def compute_return_metrics(returns: pd.Series, rf: float) -> Tuple[float, Dict, pd.Series]:
-    """Annualised return, the Tearsheet metric groups and the dated drawdown series for any supplied daily return series."""
-    ann_return = annualized_return(returns)
+def compute_return_metrics(
+    returns: pd.Series, rf: float, min_annualised: int = MIN_ANNUALISED_RETURNS
+) -> Tuple[Optional[float], Dict, pd.Series]:
+    """Compound annual return, the Tearsheet metric groups and the dated drawdown series for any supplied daily return series; the annual return, Sortino and Calmar are None below `min_annualised` returns."""
+    annualise = len(returns) >= min_annualised
+    ann_return = annualized_return(returns) if annualise else None
     max_dd, drawdown_series = native_max_drawdown(returns)
     metrics = {
         "risk_adjusted_ratios": {
-            "sortino_ratio": _sortino_ratio(returns, ann_return, rf),
-            "calmar_ratio": _calmar_ratio(ann_return, max_dd),
+            "sortino_ratio": _sortino_ratio(returns, rf) if annualise else None,
+            "calmar_ratio": _calmar_ratio(ann_return, max_dd) if annualise else None,
             "omega_ratio": _omega_ratio(returns, rf),
             "profit_factor": _profit_factor(returns),
         },
@@ -211,15 +216,16 @@ def assemble_performance_report(account_id: str) -> Dict:
         logger.warning("Performance report failed for account_id=%s: %s", account_id, e)
         return {"status": "error", "message": str(e)}
 
-    port_rets, bench_rets, data_warnings = get_scope_return_series(holdings, total_value)
+    port_rets, bench_rets, data_warnings = get_scope_return_series(holdings, total_value, lookback=None)
     data_warnings = list(data_warnings)
 
-    if port_rets is None:
+    if port_rets is None or len(port_rets) < MIN_RETURN_DAYS:
         data_warnings.append(NOT_ENOUGH_DATA_WARNING)
         return {
             "status": "success",
             "account_id": account_id,
             "annualized_return": None,
+            "return_days": len(port_rets) if port_rets is not None else None,
             "metrics": None,
             "charts": None,
             "data_warnings": data_warnings,
@@ -241,7 +247,8 @@ def assemble_performance_report(account_id: str) -> Dict:
     return {
         "status": "success",
         "account_id": account_id,
-        "annualized_return": round(ann_return, 4),
+        "annualized_return": round(ann_return, 4) if ann_return is not None else None,
+        "return_days": len(port_rets),
         "metrics": metrics,
         "charts": charts,
         "data_warnings": data_warnings,

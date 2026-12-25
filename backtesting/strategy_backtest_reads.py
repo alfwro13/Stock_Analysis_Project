@@ -8,6 +8,7 @@ import pandas as pd
 import time_engine
 from db.database import get_connection
 from backtesting.stable_shortlist_reads import SIGNAL_LABELS
+from backtesting.strategy_backtest_engine import series_metrics
 from backtesting.strategy_backtest_runs import (
     MAX_TRANSACTIONS_PER_STRATEGY,
     STATE_COMPLETED,
@@ -15,7 +16,8 @@ from backtesting.strategy_backtest_runs import (
     get_run_row,
     run_dir,
 )
-from risk.xray_engine import native_max_drawdown
+from risk.xray_engine import MIN_ANNUALISED_RETURNS, native_max_drawdown
+from utils import sanitize_floats
 
 
 def _basket_label(basket: dict) -> str:
@@ -57,6 +59,7 @@ def _drawdown(equity: pd.Series) -> List[float]:
 
 
 def get_run(run_id: str) -> Dict:
+    """A run's result; its ratios are derived from the stored equity series, so every saved run follows the current formulas."""
     expire_interrupted_runs()
     row = get_run_row(run_id)
     if row is None:
@@ -88,21 +91,27 @@ def get_run(run_id: str) -> Dict:
         if item["available"]:
             own = transactions[transactions["strategy"] == sid]
             entry.update({
-                "summary": item["summary"], "equity": _series(equity, sid, 2), "drawdown": _drawdown(equity[sid]),
+                "summary": {**item["summary"], **sanitize_floats(series_metrics(equity[sid], config["risk_free_rate"]))}, "equity": _series(equity, sid, 2), "drawdown": _drawdown(equity[sid]),
                 "cash_fraction": _series(equity, f"{sid}|cash", 4), "decisions": decisions.get(sid, []),
                 "transactions": own.drop(columns="strategy").head(MAX_TRANSACTIONS_PER_STRATEGY).to_dict("records"),
                 "transactions_total": int(len(own)),
             })
         strategies.append(entry)
+    warnings = summary["warnings"]
+    if summary["period"]["sessions"] <= MIN_ANNUALISED_RETURNS:
+        warnings = warnings + [
+            f"The tested period is only {summary['period']['sessions']} sessions, less than a year. CAGR, Sharpe, Sortino and Return / Worst Fall "
+            "scale that short record up to a full year, so they can be far too high or too low."
+        ]
     benchmark = None
     if summary["benchmark"] is not None:
         benchmark = {
-            "label": config["benchmark"], "summary": summary["benchmark"],
+            "label": config["benchmark"], "summary": sanitize_floats(series_metrics(equity["benchmark"], config["risk_free_rate"])),
             "equity": _series(equity, "benchmark", 2), "drawdown": _drawdown(equity["benchmark"]),
         }
     payload["result"] = {
         "dates": [d.strftime("%Y-%m-%d") for d in equity.index], "period": summary["period"],
-        "shared_window": summary["shared_window"], "warnings": summary["warnings"], "issues": summary["issues"], "issues_total": summary["issues_total"],
+        "shared_window": summary["shared_window"], "warnings": warnings, "issues": summary["issues"], "issues_total": summary["issues_total"],
         "incomplete": summary["incomplete"], "strategies": strategies, "benchmark": benchmark,
     }
     return payload

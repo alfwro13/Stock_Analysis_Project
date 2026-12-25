@@ -869,7 +869,6 @@ async function saveSettings(silent = false) {
                     "portfolio_beta_min":      xt('XT_RISK_BETA_MIN'),
                     "portfolio_beta_max":      xt('XT_RISK_BETA_MAX'),
                     "annualized_vol_max_pct":  xt('XT_RISK_VOL_MAX'),
-                    "sharpe_ratio_min":        xt('XT_RISK_SHARPE_MIN'),
                     "max_drawdown_max_pct":    xt('XT_RISK_DD_MAX'),
                     "avg_correlation_max":     xt('XT_RISK_CORR_MAX')
                 },

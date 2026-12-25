@@ -3318,7 +3318,7 @@ def test_post_settings_rejects_a_malformed_notification_routing(client, step_up_
     {"concentration_targets": {"hhi_max": 2}},
     {"concentration_targets": {"max_single_position_pct": 101}},
     {"concentration_targets": {"made_up_limit": 5}},
-    {"risk_metric_targets": {"sharpe_ratio_min": "high"}},
+    {"risk_metric_targets": {"portfolio_beta_max": "high"}},
     "all",
 ])
 def test_post_settings_rejects_malformed_xray_targets(client, step_up_headers, targets):
@@ -3334,7 +3334,7 @@ def test_post_settings_accepts_a_full_ui_shaped_xray_targets_payload(client, ste
         "country_concentration": {"United States": {"min": None, "max": 70}},
         "sector_targets": {"Technology": {"min": None, "max": 35}},
         "concentration_targets": {"max_single_position_pct": 15, "hhi_max": 0.15},
-        "risk_metric_targets": {"portfolio_beta_min": 0.6, "sharpe_ratio_min": 0.5},
+        "risk_metric_targets": {"portfolio_beta_min": 0.6},
         "income_targets": {"dividend_yield_min_pct": None},
     }}
     resp = client.post("/api/settings", json=payload, headers=step_up_headers)

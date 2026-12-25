@@ -88,22 +88,22 @@ class TestDownsideDeviation:
     def test_all_positive_returns_is_zero(self):
         assert _downside_deviation(pd.Series([0.01, 0.02, 0.03])) == 0.0
 
-    def test_mixed_returns_positive(self):
-        rets = pd.Series([0.01, -0.02, 0.03, -0.01])
-        dd = _downside_deviation(rets)
-        assert dd > 0
+    def test_steady_equal_losses_are_risk(self):
+        assert _downside_deviation(pd.Series([0.01, -0.02] * 20)) == pytest.approx(0.02 * np.sqrt(0.5 * 252))
 
 
 class TestSortinoRatio:
     def test_no_downside_returns_none(self):
         rets = pd.Series([0.01] * 40)
-        assert _sortino_ratio(rets, ann_return=0.1, rf=0.045) is None
+        assert _sortino_ratio(rets, rf=0.045) is None
 
-    def test_positive_excess_return_is_positive_sortino(self):
-        rets = pd.Series([0.01, -0.005] * 20)
-        result = _sortino_ratio(rets, ann_return=0.20, rf=0.045)
-        assert result is not None
-        assert result > 0
+    def test_published_example_of_rollinger_and_hoffman(self):
+        rets = pd.Series([0.17, 0.15, 0.23, -0.05, 0.12, 0.09, 0.13, -0.04])
+        assert _sortino_ratio(rets, rf=0.0) / np.sqrt(252) == pytest.approx(4.417, abs=1e-3)
+
+    def test_worked_example_with_a_risk_free_target(self):
+        rets = pd.Series([0.02, -0.01, 0.015, -0.03, 0.005, -0.01, 0.01, -0.005, 0.0, 0.012])
+        assert _sortino_ratio(rets, rf=0.045) == pytest.approx(0.1314 / 0.16985, abs=1e-3)
 
 
 class TestOmegaRatio:
@@ -153,6 +153,20 @@ class TestDrawdownStats:
         stats = _drawdown_stats(dd_series)
         assert stats["longest_drawdown_days"] > 0
         assert stats["ulcer_index"] > 0
+
+
+    def test_duration_counts_from_the_peak_to_the_recovery(self):
+        """Peak on Mon 6 Jan 2025, two days below it, recovered on Thu 9 Jan."""
+        rets = _dated_series([0.05, -0.02, 0.01, 0.02], start="2025-01-06")
+        stats = _drawdown_stats(native_max_drawdown(rets)[1])
+        assert stats["longest_drawdown_days"] == 3
+        assert stats["time_underwater_days"] == 0
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_longest_drawdown_is_never_shorter_than_the_current_one(self, seed):
+        rets = _dated_series(np.random.default_rng(seed).normal(-0.0005, 0.01, 90).tolist())
+        stats = _drawdown_stats(native_max_drawdown(rets)[1])
+        assert stats["longest_drawdown_days"] >= stats["time_underwater_days"]
 
 
 class TestWinLossStats:
@@ -210,9 +224,19 @@ class TestMonthlyReturnsAndHeatmap:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestComputeReturnMetrics:
-    def _returns(self):
+    def _returns(self, days=252):
         rng = np.random.default_rng(21)
-        return pd.Series(rng.normal(0.0005, 0.01, 120), index=pd.bdate_range("2026-01-05", periods=120))
+        return pd.Series(rng.normal(0.0005, 0.01, days), index=pd.bdate_range("2025-01-06", periods=days))
+
+    def test_a_record_under_a_year_is_not_annualised(self):
+        ann, metrics, _ = compute_return_metrics(self._returns(251), 0.04)
+        ratios = metrics["risk_adjusted_ratios"]
+        assert ann is None and ratios["sortino_ratio"] is None and ratios["calmar_ratio"] is None
+        assert ratios["omega_ratio"] is not None and metrics["drawdown_analytics"]["max_drawdown"] < 0
+
+    def test_the_caller_can_lower_the_annualising_floor(self):
+        ann, metrics, _ = compute_return_metrics(self._returns(60), 0.04, min_annualised=30)
+        assert ann is not None and metrics["risk_adjusted_ratios"]["sortino_ratio"] is not None
 
     def test_matches_the_individual_helpers(self):
         rets = self._returns()
@@ -220,7 +244,7 @@ class TestComputeReturnMetrics:
         assert ann == pytest.approx(annualized_return(rets))
         max_dd, curve = native_max_drawdown(rets)
         assert metrics["drawdown_analytics"]["max_drawdown"] == round(max_dd, 4)
-        assert metrics["risk_adjusted_ratios"]["sortino_ratio"] == _sortino_ratio(rets, ann, 0.04)
+        assert metrics["risk_adjusted_ratios"]["sortino_ratio"] == _sortino_ratio(rets, 0.04)
         assert metrics["risk_adjusted_ratios"]["calmar_ratio"] == _calmar_ratio(ann, max_dd)
         pd.testing.assert_series_equal(drawdown, curve)
         assert set(metrics) == {"risk_adjusted_ratios", "drawdown_analytics", "distribution_tail_stats", "win_loss_stats"}
@@ -248,6 +272,26 @@ class TestAssemblePerformanceReport:
         assert report["metrics"] is None
         assert NOT_ENOUGH_DATA_WARNING in report["data_warnings"]
 
+    @pytest.mark.parametrize("days, has_metrics", [(12, False), (60, True)])
+    def test_a_short_window_reports_its_days_and_names_the_shortest_history(self, days, has_metrics):
+        _seed_stock_signal(T1, 100.0, "GBP")
+        _seed_asset_profile(T1, "Technology", "United States")
+        aid = create_account(f"PaeShortAcc{days}", "GBP")
+        add_transaction(aid, "Buy", "2026-01-05", ticker=T1, currency="GBP",
+                         quantity=10, unit_price=80, exchange_rate=1.0)
+        dates = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2025-01-06", periods=300)]
+        rets = np.random.default_rng(3).normal(0.0004, 0.01, 300).tolist()
+        _seed_returns_cache({BENCHMARK_SYMBOL: rets}, dates)
+        _seed_returns_cache({T1: rets[-days:]}, dates[-days:])
+
+        with patch("risk.xray_engine.load_config", return_value=_builtin_config()), \
+             patch("risk.performance_analytics_engine.load_config", return_value=_builtin_config()):
+            report = assemble_performance_report(f"acct:{aid}")
+
+        assert report["return_days"] == days and report["annualized_return"] is None
+        assert (report["metrics"] is not None) is has_metrics
+        assert any(T1 in w and f"only {days} days" in w for w in report["data_warnings"])
+
     def test_empty_scope_returns_error_status(self):
         aid = create_account("PaeEmptyAcc", "GBP")
         with patch("risk.xray_engine.load_config", return_value=_builtin_config()):
@@ -273,6 +317,7 @@ class TestAssemblePerformanceReport:
 
         assert report["status"] == "success"
         assert report["annualized_return"] is not None
+        assert report["return_days"] == 252
         for group in ("risk_adjusted_ratios", "drawdown_analytics",
                       "distribution_tail_stats", "win_loss_stats"):
             assert group in report["metrics"]

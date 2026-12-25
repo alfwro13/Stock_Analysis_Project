@@ -693,10 +693,11 @@ def get_xray_report(request: Request, account_id: str = "all"):
 
     Combines live Ghostfolio holdings/allocations and/or built-in account holdings with
     SQLite-cached risk stats (beta, vol, correlation, VaR). The cache is populated by the
-    nightly xray_risk_cache_job scheduler job. Historical VaR/CVaR, Sharpe/Calmar ratio,
+    nightly xray_risk_cache_job scheduler job. Historical VaR/CVaR, max drawdown,
     tracking error and skewness are derived at request time from per-ticker cached daily
     returns and work for any scope (Ghostfolio, built-in, or combined) — they are omitted
-    with a data_warning only when fewer than 30 overlapping cached trading days exist yet.
+    with a data_warning when fewer than 30 overlapping cached trading days exist. Compound
+    annual return, Sharpe and Return / Worst Fall need 252.
     """
     try:
         report = assemble_xray_report(account_id)
@@ -1149,7 +1150,7 @@ async def api_monte_carlo_run(request: Request, req: MonteCarloRequest):
 @limiter.limit("10/minute")
 def api_performance_analytics_report(request: Request, account_id: str = "all"):
     """
-    Returns the Portfolio Tearsheet report JSON for the given account scope: Sortino/Calmar/
+    Returns the Portfolio Tearsheet report JSON for the given account scope: Sortino, Return / Worst Fall and
     Omega ratios, drawdown duration analytics, distribution/tail stats, win/loss stats, and
     chart data (underwater, cumulative growth vs. benchmark, monthly heatmap, histogram).
     Native computation from the same per-ticker cached returns xray_engine uses — no DB writes.

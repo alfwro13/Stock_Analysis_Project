@@ -4,7 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from helpers.portfolio_service import persisted_fx_reads
-from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report
+from risk.xray_engine import MIN_ANNUALISED_RETURNS, MIN_RETURN_DAYS, XRayScopeUnavailable, assemble_xray_report
 
 from ..envelope import NIGHTLY_STALE_AFTER_SECONDS, ExpectedGap, date_epoch, envelope, split_units
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
@@ -19,7 +19,8 @@ _XRAY_UNITS = {
     "weights": "fraction of the holdings' market value, cash excluded, not of cost (0.25 = 25%); ETFs are looked through for sector and geography; UK Treasury Bills count as holdings and appear as 'Cash & Equivalents' in sector, geographic and country exposure",
     "exposure_lists": f"sector_exposure, geographic_exposure, country_exposure, currency_exposure and currency_look_through list the largest {XRAY_TOP_EXPOSURES}; a last 'All others' entry carries the rest's combined weight and count, so each list adds up to 1",
     "risk.annualized_vol": "fraction (0.2 = 20% a year)",
-    "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak)",
+    "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak), over the trailing year",
+    "risk.sharpe_ratio": "yearly, on risk.return_days daily returns of today's mix; past, not a forecast. sharpe_range is its 95% range [low, high]: when it includes 0, say the record is too short to tell skill from luck",
     "risk.var_95_1d": "BASE_CURRENCY: parametric 1-day 95% Value at Risk",
     "risk.portfolio_beta": "versus risk.benchmark over the trailing year",
     "correlation": "-1 to 1, from the cached pairwise matrix",
@@ -93,8 +94,12 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
         (h for h in holdings if h["max_pairwise_correlation"] is not None),
         key=lambda h: h["max_pairwise_correlation"], reverse=True,
     )[:3]
+    days = risk["return_days"]
+    days_needed = {"max_drawdown": MIN_RETURN_DAYS, "sharpe_ratio": MIN_ANNUALISED_RETURNS}
     missing = [
-        f"risk.{key}: not available (see data_warnings)"
+        ExpectedGap(f"risk.{key}: needs {days_needed[key]} days of returns shared by all holdings, {days} exist (see data_warnings)")
+        if days and days < days_needed.get(key, 0)
+        else f"risk.{key}: not available (see data_warnings)"
         for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio")
         if risk[key] is None
     ]
@@ -122,7 +127,7 @@ def _xray_summary(report: dict) -> tuple[dict, list]:
                 {key: h[key] for key in ("symbol", "name", "weight", "value")} for h in holdings[:XRAY_TOP_POSITIONS]
             ],
         },
-        "risk": {key: risk[key] for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio", "benchmark")},
+        "risk": {key: risk[key] for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio", "sharpe_range", "return_days", "benchmark")},
         "risk_cache_date": risk["cache_date"],
         "correlation": {
             "average": risk["avg_pairwise_correlation"],

@@ -796,7 +796,6 @@ DEFAULT_CONFIG = {
             "portfolio_beta_min": 0.6,
             "portfolio_beta_max": 1.4,
             "annualized_vol_max_pct": 20.0,
-            "sharpe_ratio_min": 0.5,
             "max_drawdown_max_pct": 30.0,
             "avg_correlation_max": 0.75
         },

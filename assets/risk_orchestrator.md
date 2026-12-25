@@ -41,7 +41,7 @@ reads three existing values from its `risk_metrics`:
   alongside the pre-existing `avg_pairwise_correlation` (same off-diagonal correlation values
   already computed for the average, just also taking the max — not a second calculation pass).
 - **Max drawdown** — `max_drawdown` (already computed via `risk.xray_engine.native_max_drawdown()`
-  on the scope's blended return series), taken as an absolute percentage.
+  on the scope's blended return series over the trailing year), taken as an absolute percentage.
 
 Each input is normalized to a 0-100 sub-score via linear interpolation against its own
 configurable Yellow/Red threshold (0-50 below Yellow, 50-100 between Yellow and Red, clamped

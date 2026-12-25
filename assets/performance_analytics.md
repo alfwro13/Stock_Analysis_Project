@@ -15,7 +15,7 @@ Key functions:
 | Function | Purpose |
 |----------|---------|
 | `assemble_performance_report(account_id)` | Public entrypoint — resolves the scope's holdings, fetches the return series, computes all metrics and chart data |
-| `compute_return_metrics(returns, rf)` | Public entrypoint for any supplied daily return series — returns the annualised return, the four metric groups and the dated drawdown series. `assemble_performance_report()` calls it, and the Strategy Backtester (`backtesting/strategy_backtest_engine.py`) reuses it for each strategy's equity curve, so the Tearsheet and the Backtester always compute identical metrics |
+| `compute_return_metrics(returns, rf, min_annualised=252)` | Public entrypoint for any supplied daily return series — returns the compound annual return, the four metric groups and the dated drawdown series; the annual return, Sortino and Return / Worst Fall are `None` below `min_annualised` returns. `assemble_performance_report()` calls it, and the Strategy Backtester (`backtesting/strategy_backtest_engine.py`) uses it for each equity curve with a 30-return minimum, so both use the same formulas |
 | `_sortino_ratio`, `_calmar_ratio`, `_omega_ratio`, `_profit_factor` | Risk-adjusted return ratios |
 | `_drawdown_stats` | Longest drawdown duration, time underwater, Ulcer Index — from the full dated drawdown series |
 | `_distribution_stats` | Best/worst day, best/worst month, tail ratio |
@@ -23,25 +23,30 @@ Key functions:
 | `_monthly_returns`, `_monthly_heatmap_matrix` | Calendar-month compounded returns, reshaped into a year × month grid for the heatmap chart |
 | `_underwater_chart_data`, `_cumulative_growth_chart_data`, `_histogram_chart_data` | Chart-payload shaping |
 
-It depends on three functions in `risk/xray_engine.py`, shared with `assemble_xray_report()`:
+It depends on these functions in `risk/xray_engine.py`, shared with `assemble_xray_report()`:
 
 | Function | Purpose |
 |----------|---------|
-| `get_scope_return_series(holdings, total_value)` | Weighted daily portfolio + benchmark return series (`pd.Series`, `DatetimeIndex`) for an already-resolved scope, derived from `xray_returns_cache` — single source of truth shared by X-ray and the Tearsheet |
+| `get_scope_return_series(holdings, total_value, lookback=252)` | Weighted daily portfolio + benchmark return series (`pd.Series`, `DatetimeIndex`) for an already-resolved scope, derived from `xray_returns_cache` — single source of truth shared by X-ray and the Tearsheet. `lookback=None` reads all stored history; a UK Treasury Bill is a zero return at its own weight |
 | `annualized_return(returns)` | CAGR-style annualisation of a daily return series |
-| `native_max_drawdown(returns)` | Peak-to-trough max drawdown *and* the full dated drawdown series, derived from the return series itself — replaces a previous Ghostfolio-only performance-chart lookup that left X-ray's Calmar Ratio unavailable for portfolios using only built-in Trading accounts |
+| `native_max_drawdown(returns)` | Peak-to-trough max drawdown *and* the full dated drawdown series, derived from the return series itself and measured from the value before its first return |
+| `excess_returns(returns, rf)` | Daily returns above `rf / 252`, the series behind Sharpe, Sortino and Omega |
 
 ## Metrics
 
-All metrics require **at least 30 overlapping cached trading days** across the scope's holdings (same threshold X-ray uses for its own return-series-derived metrics). Below that, `metrics`/`charts` are `null` and `data_warnings` explains why. A holiday in one market or a late fund price does not remove the day: the holding keeps its last close for up to 5 days (`assets/portfolio_xray.md`, section 5).
+The report uses all the stored history that the scope's holdings share (about two years). It needs **at least 30 shared trading days**; below that, `metrics`/`charts` are `null` and `data_warnings` explains why. The compound annual return, Sortino and Return / Worst Fall need **at least 252**, and are `null` below that with a warning naming the ticker with the shortest history. A holiday in one market or a late fund price does not remove the day: the holding keeps its last close for up to 5 days (`assets/portfolio_xray.md`, section 5).
 
 ### Risk-Adjusted Return Ratios
 
 ```
-Sortino  = (Annualised Return − Risk-Free Rate) / Downside Deviation
-           Downside Deviation = std(daily returns < 0) × √252
+x        = daily return − RISK_FREE_RATE / 252
 
-Calmar   = Annualised Return / |Max Drawdown|
+Sortino  = mean(x) × 252 / Downside Deviation
+           Downside Deviation = √(mean(min(x, 0)²) × 252), over ALL days
+           (null when no day is below the risk-free rate)
+
+Return / Worst Fall = Compound Annual Return / |Max Drawdown|
+           (JSON key `calmar_ratio`; the Calmar ratio is the same sum over 36 months)
 
 Omega    = Σ(daily excess return above rf/252, where positive)
            / |Σ(daily excess return above rf/252, where negative)|
@@ -55,8 +60,8 @@ Risk-free rate is read from `config.json`'s `RISK_FREE_RATE` (default 4.5%) — 
 
 ```
 Max Drawdown   = min(cumprod(1 + returns) / running_max(cumprod(1 + returns)) − 1)
-Longest Drawdown (days) = longest contiguous run where drawdown < 0
-Time Underwater (days)  = days since the drawdown series last touched 0
+Longest Drawdown (days) = longest run below a high, in calendar days from that high until it is reached again (or until the last day, if it has not been)
+Time Underwater (days)  = calendar days since the drawdown series last touched 0
 Ulcer Index    = √(mean(drawdown_pct²))
 ```
 
@@ -90,8 +95,8 @@ All four are rendered client-side with Plotly (`static/js/performance_analytics.
 
 ## Relationship to X-ray and Monte Carlo
 
-- **X-ray** (`/portfolio` → X-ray panel) computes Sharpe ratio, historical VaR/CVaR, skewness/kurtosis, beta, volatility, and Calmar Ratio and Max Drawdown — all from the same `xray_returns_cache`-derived return series the Tearsheet uses. The Tearsheet does not recompute any of these; it only adds metrics X-ray doesn't have.
-- **Monte Carlo Wealth Simulator** (`/monte-carlo`) is forward-looking — it projects future wealth via correlated GBM simulation. The Tearsheet is backward-looking — it summarises historical performance. They share no calculations, but do share the account-tile picker component (`accounts.accounts_engine.list_scope_accounts_with_values()`, extracted in this change so both pages' account pickers stay in sync).
+- **X-ray** (`/portfolio` → X-ray panel) computes Sharpe Ratio, historical VaR/CVaR, skewness/kurtosis, beta, volatility, Return / Worst Fall and Max Drawdown from the same `xray_returns_cache` returns. Return / Worst Fall is on both pages and covers all shared history on both; X-ray's Max Drawdown covers the trailing year, the Tearsheet's all shared history.
+- **Monte Carlo Wealth Simulator** (`/monte-carlo`) is forward-looking — it projects future wealth via correlated GBM simulation. The Tearsheet is backward-looking — it summarises historical performance. They share no calculations, but share the account-tile picker data (`accounts.accounts_engine.list_scope_accounts_with_values()`), so both pages' account pickers stay in sync.
 
 ## Data sources
 
@@ -105,7 +110,7 @@ This feature has no database table and no scheduled job of its own — it reads 
 
 ## API
 
-`GET /api/performance-analytics/report?account_id=all|<ghostfolio-uuid>|acct:{id}` — returns `{"status": "success", "account_id": ..., "annualized_return": ..., "metrics": {...}, "charts": {...}, "data_warnings": [...]}` (`metrics`/`charts` are `null` if fewer than 30 overlapping cached days exist).
+`GET /api/performance-analytics/report?account_id=all|<ghostfolio-uuid>|acct:{id}` — returns `{"status": "success", "account_id": ..., "annualized_return": ..., "return_days": ..., "metrics": {...}, "charts": {...}, "data_warnings": [...]}` (`metrics`/`charts` are `null` if fewer than 30 overlapping cached days exist).
 
 `GET /api/performance-analytics/accounts` — account-tile list + total value for the scope picker, shared with `GET /api/monte-carlo/accounts` via `accounts.accounts_engine.list_scope_accounts_with_values()`.
 
@@ -118,5 +123,5 @@ Full schema: see `assets/api_reference.md`.
 ## Limitations
 
 - **Native math, not a quantstats wrapper.** Formulas were reimplemented from quantstats' documented methodology, not copied from its source — while they follow standard, widely-published definitions (Sortino, Calmar, Omega, Ulcer Index), a byte-for-byte numeric match against `quantstats.stats.*` output was not verified.
-- **30-day minimum applies per scope.** A newly-added holding, or a scope with sparse cached history, shows all metrics as unavailable until the next nightly risk-cache run accumulates enough overlapping days.
+- **Minimum history applies per scope.** A newly-added holding, or a scope with sparse cached history, shows metrics as unavailable (all of them below 30 shared days, the annualised ones below 252) until enough overlapping days accumulate.
 - **Benchmark-dependent chart.** The Cumulative Growth chart needs both the portfolio and benchmark (`SWDA.L`) return series aligned; if the benchmark isn't cached for the scope's tickers, that chart alone shows "no data" while metric cards still populate.

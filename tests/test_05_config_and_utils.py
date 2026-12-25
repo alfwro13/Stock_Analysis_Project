@@ -1397,7 +1397,7 @@ class TestSettingsBlockShapeValidators:
         import config
         value = {
             "country_concentration": {"Germany": {"min": None, "max": 10}},
-            "risk_metric_targets": {"sharpe_ratio_min": -0.5},
+            "risk_metric_targets": {"portfolio_beta_min": -0.5},
         }
         assert config.validate_xray_targets(value) is value
 
