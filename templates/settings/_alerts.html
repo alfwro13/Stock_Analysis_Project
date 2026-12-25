@@ -14,15 +14,15 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Start Time</label>
-                            <input type="time" id="INTRADAY_SCAN_START" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.START_TIME }}">
+                            <input type="time" id="INTRADAY_SCAN_START" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.START_TIME | default('08:16', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="INTRADAY_SCAN_END" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.END_TIME }}">
+                            <input type="time" id="INTRADAY_SCAN_END" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.END_TIME | default('21:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval (Mins)</label>
-                            <input type="number" id="INTRADAY_SCAN_MINUTES" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.INTERVAL_MINUTES }}" min="5" max="60">
+                            <input type="number" id="INTRADAY_SCAN_MINUTES" class="form-control" value="{{ config.SCHEDULING.INTRADAY_SCAN.INTERVAL_MINUTES | default(10, true) }}" min="5" max="60">
                         </div>
                     </div>
                 </div>
@@ -144,15 +144,15 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Start Time</label>
-                            <input type="time" id="AI_CONTAGION_START" class="form-control" value="{{ ac_sched.START_TIME | default('09:00') }}">
+                            <input type="time" id="AI_CONTAGION_START" class="form-control" value="{{ ac_sched.START_TIME | default('09:23', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="AI_CONTAGION_END" class="form-control" value="{{ ac_sched.END_TIME | default('21:00') }}">
+                            <input type="time" id="AI_CONTAGION_END" class="form-control" value="{{ ac_sched.END_TIME | default('21:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval (mins)</label>
-                            <input type="number" id="AI_CONTAGION_INTERVAL" class="form-control" value="{{ ac_sched.INTERVAL_MINUTES | default(15) }}" min="5" max="60">
+                            <input type="number" id="AI_CONTAGION_INTERVAL" class="form-control" value="{{ ac_sched.INTERVAL_MINUTES | default(20, true) }}" min="5" max="60">
                         </div>
                     </div>
                 </div>
@@ -242,15 +242,15 @@
                         </div>
                         <div class="form-group flex-1">
                             <label>Start Time</label>
-                            <input type="time" id="TRAP_MONITOR_START" class="form-control" value="{{ trap_sched.START_TIME | default('08:00') }}">
+                            <input type="time" id="TRAP_MONITOR_START" class="form-control" value="{{ trap_sched.START_TIME | default('08:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>End Time</label>
-                            <input type="time" id="TRAP_MONITOR_END" class="form-control" value="{{ trap_sched.END_TIME | default('21:00') }}">
+                            <input type="time" id="TRAP_MONITOR_END" class="form-control" value="{{ trap_sched.END_TIME | default('19:00', true) }}">
                         </div>
                         <div class="form-group flex-1">
                             <label>Interval (minutes)</label>
-                            <input type="number" id="TRAP_MONITOR_INTERVAL" class="form-control" value="{{ trap_sched.INTERVAL_MINUTES | default(30) }}" min="10" max="120">
+                            <input type="number" id="TRAP_MONITOR_INTERVAL" class="form-control" value="{{ trap_sched.INTERVAL_MINUTES | default(30, true) }}" min="10" max="120">
                         </div>
                     </div>
                 </div>

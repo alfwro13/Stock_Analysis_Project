@@ -103,12 +103,12 @@ class TestAfterCollector:
         import config as _config
         assert _config.DEFAULT_CONFIG["SCHEDULING"]["DATA_SOURCE_CHECK"]["TIME"] == "23:55"
 
-    def test_without_a_time_the_check_runs_after_midnight_tue_to_sat(self):
+    def test_without_a_time_the_check_runs_at_the_default_time(self):
         try:
             with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"DATA_SOURCE_CHECK": {"ENABLED": True}}}), patch("data_sources.check.unavailable", return_value=None):
                 scheduler_engine.reload_scheduler()
                 fields = {f.name: str(f) for f in scheduler_engine.scheduler.get_job("data_source_check_job").trigger.fields}
-            assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("tue-sat", "0", "15")
+            assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "23", "55")
         finally:
             scheduler_engine.reload_scheduler()
 

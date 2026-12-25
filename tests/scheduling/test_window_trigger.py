@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scheduling.window_trigger import WindowTrigger, hourly_window_trigger
+from scheduling.window_trigger import WindowTrigger, delayed_window_trigger
 
 LONDON = ZoneInfo("Europe/London")
 
@@ -64,19 +64,19 @@ def test_repr_tells_two_windows_apart():
     ("00:00", "23:59", 24, 0, ["00:00"]),
 ])
 def test_hourly_runs_keep_the_minutes_of_the_window(start, end, hours, delay, expected):
-    trigger = hourly_window_trigger("mon-fri", start, end, hours, delay, LONDON)
+    trigger = delayed_window_trigger("mon-fri", start, end, hours * 60, delay, LONDON)
     assert [f"{fire:%H:%M}" for fire in _fires(trigger, (2026, 7, 6))] == expected
 
 
 @pytest.mark.parametrize("days, saturday_runs", [("*", 3), ("mon-fri", 0)])
 def test_hourly_runs_follow_the_frequency(days, saturday_runs):
-    trigger = hourly_window_trigger(days, "08:00", "18:00", 5, 12, LONDON)
+    trigger = delayed_window_trigger(days, "08:00", "18:00", 300, 12, LONDON)
     assert len(_fires(trigger, (2026, 7, 4))) == saturday_runs
 
 
 @pytest.mark.parametrize("before, after", [((2026, 3, 28), (2026, 3, 29)), ((2026, 10, 24), (2026, 10, 25))])
 def test_hourly_runs_keep_their_local_time_across_a_clock_change(before, after):
-    trigger = hourly_window_trigger("*", "08:00", "18:00", 5, 12, LONDON)
+    trigger = delayed_window_trigger("*", "08:00", "18:00", 300, 12, LONDON)
     first, second = _fires(trigger, before), _fires(trigger, after)
     assert [f"{fire:%H:%M}" for fire in first] == [f"{fire:%H:%M}" for fire in second] == ["08:12", "13:12", "18:12"]
     assert first[0].utcoffset() != second[0].utcoffset()

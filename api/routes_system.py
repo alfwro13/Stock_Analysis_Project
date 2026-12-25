@@ -310,11 +310,21 @@ class DataSourceCheckScheduleConfig(FiniteModel):
     TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
 
 
-class GfetcherScheduleConfig(FiniteModel):
-    ENABLED: Optional[bool] = None
-    FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
+class DailyWindowConfig(FiniteModel):
+    """The daily window of an interval schedule; one that ends before it starts would never run."""
     START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
     END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+
+    @model_validator(mode="after")
+    def _ends_after_it_starts(self):
+        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) < minutes_of_day(self.START_TIME):
+            raise ValueError("END_TIME must not be before START_TIME")
+        return self
+
+
+class GfetcherScheduleConfig(DailyWindowConfig):
+    ENABLED: Optional[bool] = None
+    FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
     INTERVAL_MINUTES: Optional[Literal[15, 20, 30, 60]] = None
     SCOPES: Optional[List[Literal["portfolio", "watchlist", "indexes"]]] = Field(default=None, max_length=3)
     MAX_TICKERS_PER_RUN: Optional[int] = Field(default=None, ge=1, le=GFETCHER_MAX_TICKERS_PER_RUN)
@@ -326,38 +336,32 @@ class GfetcherScheduleConfig(FiniteModel):
     MAX_AGE_DAYS: Optional[int] = Field(default=None, ge=1, le=30)
 
 
-class FinvizNewsScheduleConfig(FiniteModel):
+class FinvizNewsScheduleConfig(DailyWindowConfig):
     ENABLED: Optional[bool] = None
     FREQUENCY: Optional[Literal["mon-fri", "*"]] = None
-    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
     INTERVAL_HOURS: Optional[Literal[1, 2, 3, 4, 6]] = None
 
 
-class WindowScheduleConfig(ScheduleItemConfig):
+class WindowScheduleConfig(DailyWindowConfig, ScheduleItemConfig):
     """An every-N-minutes schedule inside a daily window: one the scheduler would refuse is refused on save, or the job would silently not run."""
-    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
     INTERVAL_MINUTES: Optional[int] = Field(default=None, ge=1, le=120)
 
+    # Same name as the base check, so this stricter one replaces it.
     @model_validator(mode="after")
-    def _ends_an_hour_after_it_starts(self):
+    def _ends_after_it_starts(self):
         if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) - minutes_of_day(self.START_TIME) < 60:
             raise ValueError("END_TIME must be at least one hour after START_TIME")
         return self
 
 
-class HourlyWindowScheduleConfig(ScheduleItemConfig):
-    """An every-N-hours schedule inside a daily window; a window that ends before it starts would never run."""
-    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+class HourlyWindowScheduleConfig(DailyWindowConfig, ScheduleItemConfig):
+    """An every-N-hours schedule inside a daily window."""
     INTERVAL_HOURS: Optional[int] = Field(default=None, ge=1, le=24)
 
-    @model_validator(mode="after")
-    def _ends_after_it_starts(self):
-        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) < minutes_of_day(self.START_TIME):
-            raise ValueError("END_TIME must not be before START_TIME")
-        return self
+
+class MinuteWindowScheduleConfig(DailyWindowConfig, ScheduleItemConfig):
+    """An every-N-minutes schedule inside a daily window."""
+    INTERVAL_MINUTES: Optional[int] = Field(default=None, ge=1, le=1440)
 
 
 class SectorPerformanceScheduleConfig(FiniteModel):
@@ -391,7 +395,7 @@ class SchedulingConfig(FiniteModel):
     QUANT_ENGINE: Optional[ScheduleItemConfig] = None
     EARNINGS_ENGINE: Optional[ScheduleItemConfig] = None
     UNIVERSE_ENGINE: Optional[ScheduleItemConfig] = None
-    CB_NLP_ALERT: Optional[ScheduleItemConfig] = None
+    CB_NLP_ALERT: Optional[MinuteWindowScheduleConfig] = None
     AI_CONTAGION: Optional[WindowScheduleConfig] = None
     NEWS_FEED: Optional[HourlyWindowScheduleConfig] = None
     GFETCHER: Optional[GfetcherScheduleConfig] = None

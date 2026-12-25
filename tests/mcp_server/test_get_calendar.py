@@ -462,7 +462,8 @@ class TestMacroEvents:
         assert "Unemployment Rate" in fault and "Core CPI" not in fault
         assert "Core CPI m/m" in expected and "Unemployment Rate" not in expected
 
-    def test_the_missing_actual_line_says_when_the_daily_run_fills_it(self, mcp_client, calendar):
+    @pytest.mark.parametrize("actuals", [{}, {"ACTUALS_AM_TIME": "", "ACTUALS_PM_TIME": None}, {"CALENDAR_TIME": ""}])
+    def test_the_missing_actual_line_says_when_the_daily_run_fills_it(self, mcp_client, calendar, actuals):
         conn = get_connection()
         try:
             _event(conn, "zz-due", _at(-1), "Unemployment Rate")
@@ -470,10 +471,10 @@ class TestMacroEvents:
         finally:
             conn.close()
         _filled(_stamp(hours=1))
-        config = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "05:30"}}}
+        config = {"SCHEDULING": {"MACRO_ENGINE": {"ENABLED": True, "CALENDAR_TIME": "05:30", **actuals}}}
         with patch("mcp_server.tools.get_calendar.load_config", return_value=config), patch("mcp_server.tools.get_calendar.get_user_tz", return_value=ZoneInfo("Europe/London")):
             line = next(m for m in _calendar(mcp_client)["missing"] if m.startswith("The actual is not stored yet"))
-        assert f"actuals are filled by the daily {job_label('macro_calendar_job')} run at 05:30 Europe/London" in line
+        assert f"actuals are filled by the daily {job_label('macro_calendar_job')} run at {'04:00' if 'CALENDAR_TIME' in actuals else '05:30'} Europe/London" in line
         assert f"and by the {job_label('macro_actuals_job')} runs on weekdays at 09:15 and 11:00 America/New_York" in line
 
     def test_the_missing_actual_line_names_only_the_daily_run_when_the_actuals_fill_is_off(self, mcp_client, calendar):

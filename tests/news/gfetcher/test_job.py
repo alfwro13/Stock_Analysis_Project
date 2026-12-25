@@ -1,4 +1,6 @@
 """The Google News Fetcher job: the runner in scheduling.scheduler_jobs, its registration from SCHEDULING.GFETCHER, and the two API routes."""
+import copy
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -56,8 +58,8 @@ def test_the_job_is_registered_only_when_enabled():
         with patch("scheduling.scheduler_engine.load_config", return_value=ENABLED):
             scheduler_engine.reload_scheduler()
             job = scheduler_engine.scheduler.get_job("gfetcher_job")
-        fields = {f.name: str(f) for f in job.trigger.fields}
-        assert (fields["day_of_week"], fields["hour"], fields["minute"]) == ("mon-fri", "7-22", "11-59/20")
+        assert job.trigger.times == "every 20 min, 07:11–22:11"
+        assert {f.name: str(f) for f in job.trigger.fields}["day_of_week"] == "mon-fri"
         assert job.trigger.jitter == 120 and str(job.trigger.timezone)
         with patch("scheduling.scheduler_engine.load_config", return_value={"SCHEDULING": {"GFETCHER": {"ENABLED": False}}}):
             scheduler_engine.reload_scheduler()
@@ -66,8 +68,8 @@ def test_the_job_is_registered_only_when_enabled():
         scheduler_engine.reload_scheduler()
 
 
-@pytest.mark.parametrize("interval,minute,runs_per_hour", [(15, "11-59/15", 4), (20, "11-59/20", 3), (30, "11-59/30", 2), (60, "11", 1)])
-def test_every_interval_settings_offers_builds_a_valid_trigger(interval, minute, runs_per_hour):
+@pytest.mark.parametrize("interval,minutes", [(15, [11, 26, 41, 56]), (20, [11, 31, 51]), (30, [11, 41]), (60, [11])])
+def test_every_interval_settings_offers_builds_a_valid_trigger(interval, minutes):
     cfg = {"SCHEDULING": {"GFETCHER": {**ENABLED["SCHEDULING"]["GFETCHER"], "INTERVAL_MINUTES": interval}}}
     try:
         with patch("scheduling.scheduler_engine.load_config", return_value=cfg), patch("scheduling.scheduler_engine.logger") as log:
@@ -75,16 +77,14 @@ def test_every_interval_settings_offers_builds_a_valid_trigger(interval, minute,
             job = scheduler_engine.scheduler.get_job("gfetcher_job")
         assert not any("Google News Fetcher" in str(c) for c in log.error.call_args_list)
         assert job is not None
-        assert {f.name: str(f) for f in job.trigger.fields}["minute"] == minute
-        from datetime import datetime, timedelta
-        start = datetime(2026, 12, 1, 9, 0, tzinfo=job.trigger.timezone)
-        fires, t = [], start
-        while True:
-            t = job.trigger.get_next_fire_time(None, t + timedelta(seconds=1)) if fires else job.trigger.get_next_fire_time(None, t)
-            if t >= start + timedelta(hours=1):
-                break
-            fires.append(t.minute)
-        assert len(fires) == runs_per_hour and 11 <= fires[0] <= 13
+        trigger = copy.copy(job.trigger)
+        trigger.jitter = None
+        start = datetime(2026, 12, 1, 9, 0, tzinfo=trigger.timezone)
+        fires, fire = [], trigger.get_next_fire_time(None, start)
+        while fire < start + timedelta(hours=1):
+            fires.append(fire.minute)
+            fire = trigger.get_next_fire_time(fire, fire + timedelta(microseconds=1))
+        assert fires == minutes
     finally:
         scheduler_engine.reload_scheduler()
 

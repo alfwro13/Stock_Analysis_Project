@@ -11,8 +11,8 @@ It is on by default. Settings → **News & RSS** → **Google News Fetcher** swi
 | Setting (`SCHEDULING.GFETCHER`) | Default | Meaning |
 |---|---|---|
 | `ENABLED` | on | registers the job; `POST /api/gfetcher/run-now` answers `409` while it is off |
-| `FREQUENCY`, `START_TIME`, `END_TIME` | Mon-Fri, 05:00-22:00 | `USER_TIMEZONE` wall-clock window (the hours, inclusive) |
-| `INTERVAL_MINUTES` | 30 | 15, 20, 30 or 60; runs start at minute 11 of the hour and every interval after it, each moved by up to 2 minutes at random (`jitter`) so Google never sees a fixed clock |
+| `FREQUENCY`, `START_TIME`, `END_TIME` | Mon-Fri, 05:00-22:00 | `USER_TIMEZONE` wall-clock window, to the minute: the first run is planned at `START_TIME`, none after `END_TIME`; an end before the start is refused |
+| `INTERVAL_MINUTES` | 30 | 15, 20, 30 or 60; runs are planned at `START_TIME` and every interval after it up to `END_TIME`, and each starts 11 minutes later plus up to 2 minutes at random (`jitter`), so Google never sees a fixed clock (defaults: 05:11 to 22:11). A run that would start after midnight is left out, except a first run, which starts at 23:59 |
 | `SCOPES` | Portfolio, Watchlist, Indexes | which lists are fetched |
 | `MAX_TICKERS_PER_RUN` | 25 | tickers per run (1-50) |
 | `TICKERS_PER_CALL` | 10 | tickers whose news one Google request asks for (**Tickers / Call**, 1-20); Google answers each ticker separately, so fewer requests cover the same tickers |

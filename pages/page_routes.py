@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from config import load_config
+from config import DEFAULT_CONFIG, load_config
 from helpers.cpu_helpers import host_cores
 import time_engine
 from db.database import get_connection, get_watchlist_tickers
@@ -99,6 +99,7 @@ def settings_page(request: Request):
         context={
             "config": config_data,
             "scheduler_job_ids": CONFIG_KEY_TO_JOB,
+            "schedule_defaults": DEFAULT_CONFIG["SCHEDULING"],
             "scheduler_job_label": job_label,
             "scheduler_chained_from": {job_id: job_label(parent) for job_id in JOB_GRAPH if (parent := chained_parent(job_id, config_data))},
             "notification_routing": build_routing_panel(config_data),
