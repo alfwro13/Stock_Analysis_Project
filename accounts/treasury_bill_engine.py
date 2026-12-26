@@ -164,6 +164,16 @@ def _close_bill(bill: dict, close_date: str, notes: str, rolled_into_bill_id: Op
     return True
 
 
+def _same_amount(a: float, b: float) -> bool:
+    return round(a, 2) == round(b, 2)
+
+
+def _pay_out_if_due(bill_id: int) -> None:
+    bill = get_treasury_bill(bill_id)
+    if bill and bill["status"] == "Open" and bill["maturity_date"] <= datetime.now(timezone.utc).date().isoformat():
+        _close_bill(bill, bill["maturity_date"], _MATURITY_NOTE)
+
+
 def close_rolled_over_bills(account_id: int) -> int:
     """The broker pays for a rollover order out of the bill about to mature and shows the cash as already netted, so
     the old bill closes on the new order's date. Only a payout equal to the new bill's cost to the penny counts, and
@@ -180,7 +190,7 @@ def close_rolled_over_bills(account_id: int) -> int:
         old_bill = next((
             b for b in open_bills
             if b["purchase_date"][:10] < ordered < b["maturity_date"][:10] <= latest_maturity
-            and round(b["face_value"], 2) == round(new_bill["purchase_price"], 2)
+            and _same_amount(b["face_value"], new_bill["purchase_price"])
         ), None)
         if old_bill and _close_bill(old_bill, ordered, "Treasury Bill payout rolled into a new bill", new_bill["id"]):
             open_bills.remove(old_bill)
@@ -244,7 +254,8 @@ def confirm_ytm(bill_id: int, confirmed_ytm: Optional[float] = None, face_value:
     operator knows the exact redemption figure) wins over recomputing from `confirmed_ytm`; given
     neither, leaves Face Value/indicative_ytm untouched ('Keep Estimate'). If the bill has already
     matured, also corrects the posted maturity Sell's amount to match, since that transaction — not
-    this row — is what the account's cash balance actually derives from."""
+    this row — is what the account's cash balance actually derives from. A rolled-over bill whose
+    corrected amount differs from the new bill's cost was no rollover: it reopens and is matched again."""
     bill = get_treasury_bill(bill_id)
     if not bill:
         return {"error": "Treasury Bill not found."}
@@ -263,10 +274,16 @@ def confirm_ytm(bill_id: int, confirmed_ytm: Optional[float] = None, face_value:
     if not confirm_treasury_bill_ytm(bill_id, new_face_value, new_indicative_ytm):
         return {"error": "Failed to update the Treasury Bill."}
 
-    if bill["status"] == "Matured" and bill["maturity_txn_id"]:
+    new_bill = get_treasury_bill(bill["rolled_into_bill_id"]) if bill["rolled_into_bill_id"] else None
+    no_longer_matches = new_bill is not None and not _same_amount(new_face_value, new_bill["purchase_price"])
+    if no_longer_matches:
+        if not reopen_treasury_bill(bill_id):
+            return {"error": "Failed to reopen the rolled-over Treasury Bill."}
+    elif bill["status"] == "Matured" and bill["maturity_txn_id"]:
         update_transaction(bill["maturity_txn_id"], unit_price=new_face_value)
-
     close_rolled_over_bills(bill["account_id"])
+    if no_longer_matches:
+        _pay_out_if_due(bill_id)
 
     return {"face_value": round(new_face_value, 2), "indicative_ytm": new_indicative_ytm}
 
@@ -278,18 +295,10 @@ def delete_treasury_bill(bill_id: int) -> dict:
     bill = get_treasury_bill(bill_id)
     if not bill:
         return {"error": "Treasury Bill not found."}
-    reopened = next((b for b in get_treasury_bills_for_account(bill["account_id"]) if b["rolled_into_bill_id"] == bill_id), None)
-    if reopened and not reopen_treasury_bill(reopened["id"]):
-        return {"error": "Failed to reopen the Treasury Bill that was rolled into this one."}
-    delete_transaction(bill["buy_txn_id"])
-    if bill["maturity_txn_id"]:
-        delete_transaction(bill["maturity_txn_id"])
+    reopened = [b["id"] for b in get_treasury_bills_for_account(bill["account_id"]) if b["rolled_into_bill_id"] == bill_id]
     if not account_store.delete_treasury_bill(bill_id):
         return {"error": "Failed to delete the Treasury Bill record."}
     close_rolled_over_bills(bill["account_id"])
-    if reopened:
-        reopened = get_treasury_bill(reopened["id"])
-        today = datetime.now(timezone.utc).date().isoformat()
-        if reopened["status"] == "Open" and reopened["maturity_date"] <= today:
-            _close_bill(reopened, reopened["maturity_date"], _MATURITY_NOTE)
+    for reopened_id in reopened:
+        _pay_out_if_due(reopened_id)
     return {"deleted": True, "account_id": bill["account_id"]}

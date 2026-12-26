@@ -217,7 +217,7 @@ select; **Import Selected** applies the choices. Two sub-options set the scope:
   maturity date. A match is marked reconciled and nothing is changed.
 - A ledger row within 5 days of a file row that differs in any value is shown under **Needs your
   decision** with the choices **Keep mine, mark reconciled**, **Replace with Freetrade values**
-  and **Skip**. For a T-Bill, Replace books the file's bill first (new `TBILL-` ticker) and then deletes the stored one with its maturity payout; any payout already due is posted again on the corrected maturity date.
+  and **Skip**. For a T-Bill, Replace books the file's bill first (new `TBILL-` ticker) and then deletes the stored one with its maturity payout; any payout already due is posted again on the corrected maturity date, or on the newer order's date when the bill was rolled over.
 - `INTERNAL_TRANSFER` rows match the ledger's `Transfer` legs. The file reports every transfer as a
   positive amount, so the direction comes from the title: "Internal Transfer to …" is money leaving
   the account (compared as a negative amount), "Internal Transfer from …" money arriving. A transfer

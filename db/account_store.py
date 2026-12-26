@@ -1224,6 +1224,14 @@ def mark_treasury_bill_matured(bill_id: int, maturity_txn_id: int, rolled_into_b
             conn.close()
 
 
+def _reopen_bill_rows(cursor, bill_id: int, payout_txn_id: int) -> None:
+    cursor.execute("DELETE FROM account_transactions WHERE id = ?", (payout_txn_id,))
+    cursor.execute(
+        "UPDATE treasury_bills SET status = 'Open', maturity_txn_id = NULL, rolled_into_bill_id = NULL WHERE id = ?",
+        (bill_id,)
+    )
+
+
 def reopen_treasury_bill(bill_id: int) -> bool:
     """Undoes a rollover: the payout and the closed status go in one commit, so cash never counts one without the other."""
     conn = None
@@ -1236,11 +1244,7 @@ def reopen_treasury_bill(bill_id: int) -> bool:
         ).fetchone()
         if not bill:
             return False
-        cursor.execute("DELETE FROM account_transactions WHERE id = ?", (bill["maturity_txn_id"],))
-        cursor.execute(
-            "UPDATE treasury_bills SET status = 'Open', maturity_txn_id = NULL, rolled_into_bill_id = NULL WHERE id = ?",
-            (bill_id,)
-        )
+        _reopen_bill_rows(cursor, bill_id, bill["maturity_txn_id"])
         conn.commit()
         _bump_ledger_revision(bill["account_id"])
         return True
@@ -1272,14 +1276,26 @@ def update_treasury_bill_auto_reinvest(bill_id: int, auto_reinvest: bool) -> boo
 
 
 def delete_treasury_bill(bill_id: int) -> bool:
+    """Deletes the bill, its Buy and its payout, and reopens a bill rolled into it, in one commit: a bill row left without its Buy would still pay out."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        bill = cursor.execute(
+            "SELECT account_id, buy_txn_id, maturity_txn_id FROM treasury_bills WHERE id = ?", (bill_id,)
+        ).fetchone()
+        if not bill:
+            return False
+        rolled = cursor.execute("SELECT id, maturity_txn_id FROM treasury_bills WHERE rolled_into_bill_id = ?", (bill_id,)).fetchall()
+        for row in rolled:
+            _reopen_bill_rows(cursor, row["id"], row["maturity_txn_id"])
+        for txn_id in (bill["buy_txn_id"], bill["maturity_txn_id"]):
+            cursor.execute("DELETE FROM account_import_links WHERE txn_id = ?", (txn_id,))
+            cursor.execute("DELETE FROM account_transactions WHERE id = ?", (txn_id,))
         cursor.execute("DELETE FROM treasury_bills WHERE id = ?", (bill_id,))
         conn.commit()
-        _bump_ledger_revision()
-        return cursor.rowcount > 0
+        _bump_ledger_revision(bill["account_id"])
+        return True
     except Exception as e:
         logger.error("Failed to delete treasury bill %s: %s", bill_id, e)
         return False

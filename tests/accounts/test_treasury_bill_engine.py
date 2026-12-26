@@ -519,3 +519,70 @@ def test_payout_is_removed_when_the_bill_cannot_be_marked_matured():
     with patch.object(tbe, "mark_treasury_bill_matured", return_value=False):
         assert tbe.sweep_matured_bills()["matured"] == 0
     assert _cash(aid) == pytest.approx(10.0)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("old_maturity, status, cash", [(3, "Open", -982.50), (-1, "Matured", 9.0)])
+def test_editing_a_rolled_over_bill_to_another_amount_reopens_it(old_maturity, status, cash):
+    """The payout no longer equals the new bill's cost, so the bill waits for its own maturity date, or is paid on it if that has passed."""
+    aid = create_account(f"TBillRollEdit{old_maturity}", "GBP", initial_cash=1000.0)
+    old = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(old_maturity))
+    new = tbe.buy_treasury_bill(aid, _day(-4), 995.0, 992.50, _day(31))
+    assert tbe.get_treasury_bill(old["bill_id"])["rolled_into_bill_id"] == new["bill_id"]
+
+    assert "error" not in tbe.confirm_ytm(old["bill_id"], face_value=991.50)
+    bill = tbe.get_treasury_bill(old["bill_id"])
+    assert (bill["status"], bill["rolled_into_bill_id"]) == (status, None)
+    assert _cash(aid) == pytest.approx(cash)
+
+    tbe.confirm_ytm(old["bill_id"], face_value=992.50)
+    assert _cash(aid) == pytest.approx(10.0)
+
+
+@pytest.mark.db
+def test_keeping_the_amount_of_a_rolled_over_bill_keeps_the_rollover():
+    aid = create_account("TBillRollKeep", "GBP", initial_cash=1000.0)
+    old = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))
+    tbe.buy_treasury_bill(aid, _day(-2), 995.0, 992.50, _day(31))
+    before = tbe.get_treasury_bill(old["bill_id"])
+    tbe.confirm_ytm(old["bill_id"])
+    after = tbe.get_treasury_bill(old["bill_id"])
+    assert after["maturity_txn_id"] == before["maturity_txn_id"]
+    assert after["rolled_into_bill_id"] == before["rolled_into_bill_id"]
+
+
+@pytest.mark.db
+def test_a_failed_delete_leaves_the_bill_its_transactions_and_the_rollover_untouched():
+    aid = create_account("TBillDeleteFails", "GBP", initial_cash=1000.0)
+    tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))
+    new = tbe.buy_treasury_bill(aid, _day(-2), 995.0, 992.50, _day(31))
+    from db.database import get_transactions
+    bills, txns = tbe.get_treasury_bills_for_account(aid), get_transactions(aid)
+
+    def _sql(statement):
+        conn = get_connection()
+        try:
+            conn.execute(statement)
+            conn.commit()
+        finally:
+            conn.close()
+
+    _sql("CREATE TRIGGER tbill_refuse_delete BEFORE DELETE ON treasury_bills BEGIN SELECT RAISE(ABORT, 'refused'); END")
+    try:
+        assert "error" in tbe.delete_treasury_bill(new["bill_id"])
+    finally:
+        _sql("DROP TRIGGER tbill_refuse_delete")
+    assert tbe.get_treasury_bills_for_account(aid) == bills
+    assert get_transactions(aid) == txns
+
+
+@pytest.mark.db
+def test_confirming_an_overdue_bill_leaves_the_payout_and_its_reminder_to_the_sweep():
+    from unittest.mock import patch
+    aid = create_account("TBillConfirmOverdue", "GBP", initial_cash=1000.0)
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(-1), auto_reinvest=True, indicative_ytm=3.0)["bill_id"]
+    tbe.confirm_ytm(bill_id)
+    assert tbe.get_treasury_bill(bill_id)["status"] == "Open"
+    with patch.object(tbe, "notify") as mock_notify:
+        assert tbe.sweep_matured_bills()["matured"] == 1
+    mock_notify.assert_called_once()
