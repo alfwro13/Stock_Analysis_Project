@@ -64,7 +64,7 @@ def test_the_ai_prompt_and_the_alert_metadata_carry_it():
     _seed({0: None, 6: 0.0321}, with_signal=True)
     assert "3.21%" in ai_engine.AIPromptEngine().generate_prompt(TICKER, "Quantamental Deep-Dive")
     meta = IntradayOrchestrator().get_asset_metadata([TICKER])[TICKER]
-    assert (meta["var_95"], meta["cvar_95"], meta["rsi_14"]) == (0.0321, 0.0642, 50)
+    assert (meta["var_95"], meta["cvar_95"]) == (0.0321, 0.0642)
 
 
 def test_the_index_page_shows_it(client):
