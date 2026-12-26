@@ -372,6 +372,8 @@ def run_treasury_bill_maturity_sweep():
     try:
         result = sweep_matured_bills()
         message = f"UK Treasury Bill Maturity Sweep completed: {result['matured']} bill(s) closed"
+        if result['rolled_over']:
+            message += f", {result['rolled_over']} rolled into a new bill"
         message += f", {result['reminders']} reinvest reminder(s) sent." if result['reminders'] else "."
         notify("treasury_bill_maturity_status", "Success", message, level="info")
     except Exception as e:

@@ -83,7 +83,9 @@ ticker cap bounds the time one import can spend on them. The limits are
 - **`ORDER` rows titled `UK T-Bill DD/MM/YY`** → booked as a UK Treasury Bill through the T-Bill
   engine: face value is `Quantity`, the price paid is `Total Amount in Account Currency`, and the
   maturity date comes from the title. A T-Bill `SELL` row is skipped, because the UK Treasury Bill
-  Maturity Sweep posts maturity payouts.
+  Maturity Sweep posts maturity payouts. An order that costs exactly the payout of an open bill
+  maturing within the next 7 days is a rollover: the older bill closes on the new order's date and its
+  payout is credited then, so the cash balance does not dip until maturity.
 
 ## Timestamps
 
@@ -215,7 +217,7 @@ select; **Import Selected** applies the choices. Two sub-options set the scope:
   maturity date. A match is marked reconciled and nothing is changed.
 - A ledger row within 5 days of a file row that differs in any value is shown under **Needs your
   decision** with the choices **Keep mine, mark reconciled**, **Replace with Freetrade values**
-  and **Skip**. For a T-Bill, Replace books the file's bill first (new `TBILL-` ticker) and then deletes the stored one with its maturity payout; any payout already due is posted again on the corrected maturity date.
+  and **Skip**. For a T-Bill, Replace books the file's bill first (new `TBILL-` ticker) and then deletes the stored one with its maturity payout; any payout already due is posted again on the corrected maturity date, or on the newer order's date when the bill was rolled over.
 - `INTERNAL_TRANSFER` rows match the ledger's `Transfer` legs. The file reports every transfer as a
   positive amount, so the direction comes from the title: "Internal Transfer to …" is money leaving
   the account (compared as a negative amount), "Internal Transfer from …" money arriving. A transfer

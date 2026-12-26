@@ -5219,15 +5219,17 @@ Tracks zero-coupon UK Treasury bills (`accounts/treasury_bill_engine.py`) as hol
 
 `indicative_ytm` is optional (stored purely for later reference/display — the yield shown in the app at purchase time, which the operator's own message confirms is only an estimate: "we will know the yield only after tender").
 
+If the price paid equals, to the penny, the face value of an open bill in the same account that matures within 7 days after `purchase_date`, that bill is closed as rolled over on `purchase_date` (`accounts.treasury_bill_engine.close_rolled_over_bills`).
+
 **Response:** `{ "status": "success", "bill_id": 5, "txn_id": 210, "ticker": "TBILL-210" }`. Returns 422 on a validation failure (`purchase_date`/`maturity_date` not real `YYYY-MM-DD` dates, bad price/date ordering) or 400 if the account is not `Trading`.
 
 ---
 
 ### `GET /api/accounts/{id}/treasury-bills`
 
-Lists every Treasury Bill (open and matured) for the account (`accounts.treasury_bill_engine.list_treasury_bills`), each row annotated with a computed `current_value` — the bill's straight-line accreted value as of today, between the purchase price and face value. Rate limit: 60/minute.
+Lists every Treasury Bill (open and matured) for the account (`accounts.treasury_bill_engine.list_treasury_bills`), each row annotated with a computed `current_value` — an open bill's straight-line accreted value as of today, between the purchase price and face value, or the face value of a matured bill. Rate limit: 60/minute.
 
-**Response:** `{ "status": "success", "treasury_bills": [{ "id": 5, "ticker": "TBILL-210", "face_value": 501.43, "purchase_price": 500.0, "indicative_ytm": 3.72, "ytm_confirmed": 0, "purchase_date": "2026-07-09", "maturity_date": "2026-08-06", "auto_reinvest": 1, "status": "Open", "maturity_txn_id": null, "current_value": 500.34 }] }`.
+**Response:** `{ "status": "success", "treasury_bills": [{ "id": 5, "ticker": "TBILL-210", "face_value": 501.43, "purchase_price": 500.0, "indicative_ytm": 3.72, "ytm_confirmed": 0, "purchase_date": "2026-07-09", "maturity_date": "2026-08-06", "auto_reinvest": 1, "status": "Open", "maturity_txn_id": null, "rolled_into_bill_id": null, "current_value": 500.34 }] }`. `rolled_into_bill_id` is the `id` of the bill this one's payout paid for, or `null`.
 
 ---
 
@@ -5243,7 +5245,7 @@ Toggles the `auto_reinvest` flag. Rate limit: 30/minute.
 
 ### `POST /api/accounts/{id}/treasury-bills/{bill_id}/confirm-ytm`
 
-Doubles as the "Confirm the final YTM" banner action and the general **Edit** action on a Treasury Bill's valuation (`accounts.treasury_bill_engine.confirm_ytm`) — usable at any time, whether the bill is still `Open` or has already `Matured`. Given `confirmed_ytm`, recomputes `face_value` with the same formula the Buy T-Bill modal used initially (`purchase_price + purchase_price × confirmed_ytm × days/365`); given `face_value` directly (e.g. the operator knows the exact redemption figure without needing a rate), that value wins outright over recomputing from `confirmed_ytm`; given neither, leaves both untouched ("Keep Estimate", banner-only). Setting `ytm_confirmed=true` also clears the banner, so the Edit modal doubles as its resolution path. **If the bill has already matured**, the posted maturity Sell transaction's amount is corrected to match the new `face_value` too, so the account's cash balance stays consistent with the corrected figure — not just the `treasury_bills` row. Rate limit: 30/minute.
+Doubles as the "Confirm the final YTM" banner action and the general **Edit** action on a Treasury Bill's valuation (`accounts.treasury_bill_engine.confirm_ytm`) — usable at any time, whether the bill is still `Open` or has already `Matured`. Given `confirmed_ytm`, recomputes `face_value` with the same formula the Buy T-Bill modal used initially (`purchase_price + purchase_price × confirmed_ytm × days/365`); given `face_value` directly (e.g. the operator knows the exact redemption figure without needing a rate), that value wins outright over recomputing from `confirmed_ytm`; given neither, leaves both untouched ("Keep Estimate", banner-only). Setting `ytm_confirmed=true` also clears the banner, so the Edit modal doubles as its resolution path. **If the bill has already matured** and the edit does not end a rollover, the posted maturity Sell transaction's amount is corrected to match the new `face_value` too, so the account's cash balance stays consistent with the corrected figure — not just the `treasury_bills` row. On an open bill, a saved face value that equals, to the penny, the price of a newer bill ordered within 7 days before this one matures closes it as rolled over (see the buy endpoint), and one that differs from the price of the bill it was rolled into reopens it: it is matched again, otherwise paid out on its own maturity date. Rate limit: 30/minute.
 
 **Request body (enter the real rate, recompute face value):** `{ "confirmed_ytm": 3.72 }`
 
@@ -5257,7 +5259,7 @@ Doubles as the "Confirm the final YTM" banner action and the general **Edit** ac
 
 ### `DELETE /api/accounts/{id}/treasury-bills/{bill_id}`
 
-Corrects a mis-entered bill: deletes the Buy transaction (and the maturity Sell transaction too, if the bill has already matured), then the `treasury_bills` row itself. This is the only way to remove a bill — the generic transaction `PUT`/`DELETE` endpoints reject any row whose ticker starts with `TBILL-`, pointing the operator back here. Rate limit: 20/minute.
+Corrects a mis-entered bill: deletes the Buy transaction (and the maturity Sell transaction too, if the bill has already matured), then the `treasury_bills` row itself. A bill that was rolled into the deleted one reopens; if its maturity date has passed, it is paid out on that date. This is the only way to remove a bill — the generic transaction `PUT`/`DELETE` endpoints reject any row whose ticker starts with `TBILL-`, pointing the operator back here. Rate limit: 20/minute.
 
 **Response:** `{ "status": "success", "message": "Treasury Bill deleted." }`. Returns 404 if the bill doesn't belong to this account.
 
@@ -5265,7 +5267,7 @@ Corrects a mis-entered bill: deletes the Buy transaction (and the maturity Sell 
 
 ### `POST /api/accounts/treasury-bills/maturity-sweep/trigger`
 
-Manually queues the UK Treasury Bill Maturity Sweep job (`accounts.treasury_bill_engine.sweep_matured_bills`) as a background task — closes any bill whose maturity date has arrived without waiting for the daily 07:00 schedule. Mirrors `POST /api/accounts/value-snapshot/trigger`.
+Manually queues the UK Treasury Bill Maturity Sweep job (`accounts.treasury_bill_engine.sweep_matured_bills`) as a background task — closes any rolled-over bill and any bill whose maturity date has arrived without waiting for the daily 07:00 schedule. Mirrors `POST /api/accounts/value-snapshot/trigger`.
 
 Returns `{"status": "queued", "message": "..."}` immediately.
 
