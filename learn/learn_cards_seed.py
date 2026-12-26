@@ -27,9 +27,6 @@ LEVELS = [
     ("dip-radar", "Dip Radar"),
     ("bubble-radar", "Bubble Radar"),
     ("pairs-spread-monitor", "Pairs Spread Monitor"),
-    ("pillar-confluence", "Signal Pillar Confluence"),
-    ("regime-weighted-score", "Regime-Weighted Conviction Score"),
-    ("buy-recommendation", "Buy Recommendation"),
     ("predicted-movers", "Predicted Movers"),
     ("sector-relative-momentum", "Sector-Relative Momentum"),
     ("ticker-notes", "Ticker Notes"),
@@ -202,7 +199,7 @@ CARDS = [
         "explanation": """<p>An <strong>option</strong> is a contract that gives you the <em>right, but not the obligation</em> to buy or sell a specific stock at a specific price (the <strong>strike price</strong>) before a specific date (the <strong>expiry</strong>). You pay an upfront fee called the <strong>premium</strong> to own this right.</p>
 <p>There are two types:</p>
 <p>Options let traders express a view on direction with limited downside (just the premium paid), or protect an existing portfolio against a drop. They are also used to generate income (selling options to collect premiums). However, they expire worthless if your forecast is wrong — option buyers lose more often than they win, but can win big when they do.</p>
-<p><strong>Implied Volatility (IV)</strong> is the key variable in option pricing — it represents the market's expectation of how much the stock will move before expiry. High IV means expensive options; low IV means cheap options. This app's Earnings Volatility engine compares IV-implied moves to historical actual moves to find mispricing opportunities around earnings.</p>""",
+<p><strong>Implied Volatility (IV)</strong> is the key variable in option pricing — it represents the market's expectation of how much the stock will move before expiry. High IV means expensive options; low IV means cheap options. The Earnings Volatility page sets the move implied for the next report beside past earnings moves, as context and not as a signal.</p>""",
     },    {
         "term_key": "greeks",
         "section_id": "market-fundamentals",
@@ -1002,6 +999,21 @@ CARDS = [
         "explanation": """<p>Beyond the single- and multi-candle patterns in the Candlestick Anatomy section, technical analysts also look for larger shapes that form over many sessions or weeks. <strong>Reversal patterns</strong> signal an existing trend is ending: a <strong>Head and Shoulders</strong> (three peaks, the middle one highest) marks a top and completes on a break below the "neckline" joining the two troughs between the peaks; its mirror image, the <strong>Inverse Head and Shoulders</strong>, marks a bottom. A <strong>Double Top</strong> (two roughly equal peaks) or <strong>Double Bottom</strong> (two roughly equal troughs) is a simpler, more common version of the same idea — confirmed when price breaks the level between the two extremes.</p>
 <p><strong>Continuation patterns</strong> signal a pause within an ongoing trend before it resumes. A <strong>triangle</strong> forms as the trading range narrows — an <strong>ascending triangle</strong> (flat resistance, rising support) leans bullish, a <strong>descending triangle</strong> (falling resistance, flat support) leans bearish, and a <strong>symmetrical triangle</strong> (both lines converging) is directionally neutral until it breaks. A <strong>flag</strong> or <strong>pennant</strong> is a brief, tight consolidation right after a sharp move (the "pole"), usually resolving in the same direction the pole was heading. A <strong>Cup and Handle</strong> is a longer, U-shaped consolidation (the cup) followed by a shallow pullback (the handle) before a bullish breakout.</p>
 <p>Across all of these, the same two confirmation rules that apply to candlestick patterns apply here too: volume should expand on the actual breakout (confirming real participation, not a false move), and the pattern is more trustworthy at a well-established support/resistance level or after a sustained trend than in the middle of a directionless range.</p>""",
+    },
+    {
+        "term_key": "quant-score-band",
+        "section_id": "technicals",
+        "term_title": "Quant Score Band",
+        "question": "What does the band High Technical Score tell you?",
+        "answer": "Recent price and volume checks add up to 40 points or more",
+        "distractors": [
+            "The share is likely to beat the rest of the market over the next few months",
+            "The company's debt, profit and growth figures passed the quality checks",
+            "The dashboard advises buying the share for as long as the score holds",
+        ],
+        "explanation": """<p>The <strong>Quant Score</strong> is a number from −100 to +100 that the nightly scan builds by adding and taking away points for recent price and volume checks, such as moving averages, momentum and candlestick patterns. The <strong>Quant Score Band</strong> names its size: <strong>High Technical Score</strong> at 40 or more, <strong>Moderate Technical Score</strong> at 20 to 39, <strong>Low Technical Score</strong> at 0 to 19 and <strong>Negative Technical Score</strong> below 0. It shows <strong>Insufficient Data</strong> when there is too little price history.</p>
+<p>A stock scored on company figures alone has a score from 0 to 100 and its own names: <strong>Strong</strong> (70 or more), <strong>Good</strong> (50 or more), <strong>Mixed</strong> (30 or more), <strong>Weak</strong> (10 or more) or <strong>Poor Fundamentals</strong>. It shows Insufficient Data when fewer than 4 of the 6 inputs are known.</p>
+<p>The band is not a buy or sell signal. The score showed no relation to later returns in shares that trade in large amounts, so read it as a description of the recent chart.</p>""",
     },
     {
         "term_key": "what-is-fundamental-valuation",
@@ -2036,65 +2048,50 @@ CARDS = [
             "Whether results come out before or after the market closes",
         ],
         "explanation": """<p>Every quarter, publicly listed companies are required to report their financial results — revenue, profit, and key business metrics. This is called an <strong>earnings announcement</strong> or <strong>earnings release</strong>. The market compares what the company actually reported against what analysts had expected (the <strong>consensus estimate</strong>). If results beat expectations, the stock typically jumps. If they miss, it typically falls — sometimes violently.</p>
-<p>The day of an earnings announcement is the single most predictable moment of extreme price volatility in a stock's year. Options traders love earnings because the direction is uncertain but the fact that a big move is coming is near-certain. This predictable volatility creates two things: an opportunity to profit if options are mispriced, and a risk if you are holding a stock into earnings without hedging.</p>""",
+<p>The day of an earnings announcement is often the sharpest price move of a share's year. The direction is uncertain, but a larger move than usual is likely, so options cost more before a report. If you hold the share into the report, it can move a long way in one day, in either direction.</p>""",
     },
     {
         "term_key": "implied-move-atm-straddle",
         "section_id": "earnings-vol",
         "term_title": "Implied Move (ATM Straddle)",
-        "question": "What does the cost of an ATM straddle directly tell you?",
-        "answer": "How big a move the options market expects, in either direction",
+        "question": "What does the Implied Move show?",
+        "answer": "The average move, up or down, priced in for the report alone",
         "distractors": [
-            "Which way the options market expects the share price to move",
-            "How big the moves after past earnings reports have been on average",
-            "How far analysts expect the company's earnings to beat estimates",
+            "Which way the options market expects the share price to move on the day",
+            "The full price of a straddle, with the ordinary days before expiry included",
+            "The largest move the share has made after any of its last four earnings reports",
         ],
-        "explanation": """<p>Before earnings, options traders price in the expected magnitude of the price move. You can measure this expectation directly by looking at the cost of an <strong>ATM (At-The-Money) Straddle</strong> — buying both a call option and a put option at the current stock price with the nearest expiry after the earnings date.</p>
-<p>If you buy both the call and the put, you profit if the stock moves significantly in either direction — up or down doesn't matter. The cost you pay for this strategy (the combined premium of the call + put) directly tells you what the options market expects the stock to move. If the straddle costs 8% of the stock price, the market is implying the stock will move approximately ±8% around earnings.</p>
-<p>This is the <strong>Implied Move</strong>: the options market's consensus forecast of how big the earnings reaction will be, expressed as a percentage. It is symmetric — it says nothing about direction, only magnitude.</p>""",
+        "explanation": """<p>Before a report, options cost more because a large move is more likely. A <strong>straddle</strong> is one call and one put at the strike nearest the share price. It gains when the price moves far in either direction, so its price shows how big a move the options market allows for.</p>
+<p>The <strong>Implied Move</strong> is that figure for the report alone. The app takes the first expiry that covers the reaction to the report, works out from the straddle price how much movement is expected up to that date, and takes out the movement of the ordinary days, judged from the last 30 trading days. What is left is the average move, up or down, priced in for the report. It says nothing about direction.</p>
+<p>It covers the same number of trading sessions as the Past Moves: 1 when the time of day of every report is known, otherwise 2. When it cannot be worked out, the page shows a dash and says why.</p>""",
     },
     {
-        "term_key": "historical-average-move",
+        "term_key": "past-earnings-moves",
         "section_id": "earnings-vol",
-        "term_title": "Historical Average Move",
-        "question": "How is the Historical Average Move calculated?",
-        "answer": "The average size of the next-day moves after the last four earnings",
+        "term_title": "Past Moves",
+        "question": "Why are the Past Moves shown beside the Implied Move?",
+        "answer": "To judge how much a position could move, not to pick a trade",
         "distractors": [
-            "The average signed move on the days after the last four earnings",
-            "The average size of all daily price moves over the last four quarters",
-            "The average move that option prices implied for the last four earnings",
+            "To show whether the options are cheap enough to be worth buying today",
+            "To predict which way the price will go after the company reports",
+            "To work out whether the company is likely to beat the analyst estimates",
         ],
-        "explanation": """<p>The options market's implied move is forward-looking (what traders expect to happen). The <strong>Historical Average Move</strong> is backward-looking: it measures the actual absolute percentage price change the stock experienced on the day after each of its last four earnings announcements, then averages them.</p>
-<p>For example, if a stock moved +12%, −5%, +9%, and −7% on the four past earnings days, the historical average move is (12+5+9+7)/4 = 8.25%. This is the best empirical estimate of how much this specific stock actually reacts to earnings based on its own history — not what the options market thinks, but what has actually happened.</p>""",
-    },
-    {
-        "term_key": "mathematical-edge-score",
-        "section_id": "earnings-vol",
-        "term_title": "Mathematical Edge Score",
-        "question": "What does a positive Edge Score (Historical > Implied) suggest?",
-        "answer": "The options look cheap against past moves, which favours a buyer",
-        "distractors": [
-            "The options look expensive against past moves, which favours a seller",
-            "The stock is likely to rise, which favours a buyer of call options",
-            "The company is likely to beat estimates, which favours a shareholder",
-        ],
-        "explanation": """<p>The <strong>Edge Score</strong> is the difference between what actually happens (Historical Average Move) and what the options market is charging you to bet on it (Implied Move).</p>
-<p><strong>Positive edge</strong> (Historical &gt; Implied) means the options are cheap relative to history — the options market is underestimating how much the stock tends to move at earnings. This is a theoretical edge for an options buyer: you're paying less than the expected value of the move. A straddle buyer profits when the stock moves more than the premium cost — if the stock historically moves 12% but you're only paying 8% implied, history suggests this straddle is cheap.</p>
-<p><strong>Negative edge</strong> (Historical &lt; Implied) means the options are expensive — the market is overestimating the expected move. This is a theoretical edge for an options seller: you collect a premium that, based on history, exceeds the typical actual move. Option selling strategies (short straddle, iron condor) are designed to profit when the stock moves less than the implied move suggests.</p>""",
+        "explanation": """<p><strong>Past Moves</strong> shows the smallest and the largest move after the last (up to) four earnings reports, up and down alike, with the number of reports used. It is measured over the same number of sessions as the Implied Move.</p>
+<p>For example, moves of +12%, −5%, +9% and −7% are shown as 5% to 12% from 4 reports. The page sets this range beside the Implied Move so you can judge how much a position could move. It is not a signal: a few reports cannot show that options are cheap or dear.</p>""",
     },
     {
         "term_key": "post-earnings-drift",
         "section_id": "earnings-vol",
         "term_title": "Post-Earnings Drift",
-        "question": "How does Post-Earnings Drift differ from the Historical Average Move?",
-        "answer": "Drift keeps the up or down sign, not just the size of the move",
+        "question": "How does Post-Earnings Drift differ from Past Moves?",
+        "answer": "Drift keeps the up or down sign and averages the moves",
         "distractors": [
-            "Drift ignores whether each past move was up or down",
-            "Drift comes from option prices, not past share prices",
-            "Drift measures how far the price swings within the results day",
+            "Drift ignores whether each past move was up or down and shows a range",
+            "Drift comes from option prices instead of from past share prices",
+            "Drift measures how far the price swings within the results day itself",
         ],
-        "explanation": """<p>The Historical Average Move above is <strong>unsigned</strong> — it tells you how big past earnings reactions have been, but not which direction. Post-Earnings Drift is the <strong>signed</strong> (directional) version, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
-<p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). As with the Edge Score above, this is based on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>""",
+        "explanation": """<p>Past Moves give only the size of each reaction, not its direction. <strong>Post-Earnings Drift</strong> is the <strong>signed</strong> (directional) view, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
+<p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). It rests on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>""",
     },
     {
         "term_key": "intraday-mean-reversion",
@@ -2373,166 +2370,6 @@ CARDS = [
 <p>Universe is <strong>on-demand only</strong> — triggered manually from the report page, never run automatically. A full-universe correlation scan is expensive (many more tickers means many more candidate pairs to check), and firing alerts off a scan the operator didn't ask for and may not repeat again soon would defeat the point of the alert dedup/cooldown model, which assumes a recurring scan cadence. Universe results are shown on the page but never trigger a notification.</p>""",
     },
     {
-        "term_key": "what-pillar-confluence-detects",
-        "section_id": "pillar-confluence",
-        "term_title": "What Pillar Confluence Detects",
-        "question": "What does Signal Pillar Confluence actually add on top of this app's existing signal engines?",
-        "answer": "No new signal: it checks whether existing independent signals agree",
-        "distractors": [
-            "A new technical indicator that is blended into the existing signals",
-            "A weighted score that replaces the separate verdicts of the other engines",
-            "A check that all of the signals from a single engine agree with each other",
-        ],
-        "explanation": """<p>This app runs many independent signal engines — swing-pattern detection, the Trap Monitor's post-crash phase classifier, earnings-drift statistics, an ML confidence model — each looking at a ticker through a different lens. Any single one of them firing is a weak signal on its own. <strong>Signal Pillar Confluence</strong> instead asks a narrower question: within the last 5 scan days, do at least two of three independent signal <em>families</em> ("pillars") agree on direction, with none of the three disagreeing? A ticker only gets flagged when that genuine agreement exists — it adds no new signal of its own, it only checks existing ones for corroboration.</p>""",
-    },
-    {
-        "term_key": "the-three-pillars",
-        "section_id": "pillar-confluence",
-        "term_title": "The Three Pillars",
-        "question": "What happens when a pillar's own signals conflict with each other within the window (e.g. one confirmed pattern says up, another says down)?",
-        "answer": "That pillar abstains and casts no vote at all",
-        "distractors": [
-            "That pillar follows its newest signal",
-            "That pillar votes down, to stay on the cautious side",
-            "The whole ticker is dropped, whatever the other pillars say",
-        ],
-        "explanation": """<p><strong>Technical</strong> — every confirmed Pattern Detection result (any registered family — Head &amp; Shoulders, Double Top/Bottom, Flag, Triangle, Wedge, Pennant, Volatility Squeeze, NR4/NR7, Parabolic Stretch, Momentum Divergence, Candlestick Trigger, and any family added later) plus the Trap Monitor's current phase, each resolved to "up"/"down" via that engine's own existing direction convention.</p>
-<p><strong>Statistical</strong> — Earnings Volatility's historical 5-day post-earnings drift, only counted when there's a real measured mispricing edge (<code>edge_score &gt; 0</code>) — a drift reading with no edge is noise, not signal.</p>
-<p><strong>ML</strong> — the daily ML confidence score (the same Quantamental ML ensemble read elsewhere in the app) above or below 50 (the base rate: it votes up above 50 and down below 50).</p>
-<p>A pillar only casts a vote when every signal it saw in the window points the same way — if a pillar's own signals conflict with each other (e.g. one confirmed pattern says up, another says down), that pillar abstains rather than forcing a side.</p>""",
-    },
-    {
-        "term_key": "pillar-confluence-automatic-coverage",
-        "section_id": "pillar-confluence",
-        "term_title": "Automatic New-Pattern Coverage",
-        "question": "What has to change in the Pillar Confluence code when a new swing-pattern family is added to Pattern Detection?",
-        "answer": "Nothing — it's picked up automatically through the shared DETECTORS registry",
-        "distractors": [
-            "A new hardcoded entry has to be added to quant/score_analysis.py's pillar logic",
-            "Pillar Confluence has to be manually retrained on the new pattern",
-            "A new database migration is required for every new pattern family",
-        ],
-        "explanation": """<p>The Technical pillar never hardcodes a pattern list. It reads <code>patterns.pattern_detection_engine.DETECTORS</code> — the same registry <a href="/pattern-detection">Pattern Detection</a> itself is built on — and resolves each result's direction through that family's own <code>PATTERN_TYPES</code> dict at evaluation time. A new pattern family added to the registry is automatically included in Pillar Confluence with no changes needed here.</p>""",
-    },
-    {
-        "term_key": "pillar-confluence-window",
-        "section_id": "pillar-confluence",
-        "term_title": "5-Trading-Day Rolling Window",
-        "question": "Why does the Technical pillar's window get derived from quant_signals rather than from Pattern Detection's own history table?",
-        "answer": "That table skips unchanged patterns, so its dates are too sparse",
-        "distractors": [
-            "That table records calendar days, so weekends would shorten the window",
-            "That table only keeps the latest scan, so earlier dates are not available",
-            "That table is written weekly, so it cannot line up with the daily ML score",
-        ],
-        "explanation": """<p>Each pillar looks back over a ticker's last 5 <em>trading days</em> — not 5 calendar days — matching this app's scanner cadence. The Technical pillar's window is anchored to <code>quant_signals</code>' own dates (written every trading day the nightly quant scan runs) rather than to Pattern Detection's own history table, since that table deliberately skips logging a row when a pattern is unchanged from the previous scan — using its own sparse dates as the window would silently stretch it across weeks for a quiet ticker. The ML confidence score is written to the same <code>quant_signals</code> table nightly, so its window is naturally the same 5 trading days. Earnings Volatility only scans a ticker while it's within ~14 days of its next earnings date, so its own "last 5 scans" can span several calendar weeks for a ticker that isn't near-term — outside that window a ticker simply has no statistical-pillar votes, which is expected rather than a gap.</p>""",
-    },
-    {
-        "term_key": "pillar-confluence-rule",
-        "section_id": "pillar-confluence",
-        "term_title": "Confluence Rule",
-        "question": "Does a ticker with one bullish pillar and one bearish pillar ever reach confluence, regardless of the third pillar's vote?",
-        "answer": "No — genuine disagreement between pillars blocks confluence by design",
-        "distractors": [
-            "Yes, as long as the bullish pillar voted more recently",
-            "Yes, if the third pillar is Technical specifically",
-            "Only if the disagreement is between Statistical and ML, not Technical",
-        ],
-        "explanation": """<p>Bullish confluence: at least 2 of the 3 pillars vote "up" and none votes "down". Bearish confluence is the mirror case. A ticker with, say, one bullish and one bearish pillar never reaches confluence regardless of the third pillar's vote — genuine disagreement blocks the flag by design.</p>""",
-    },
-    {
-        "term_key": "what-conviction-score-measures",
-        "section_id": "regime-weighted-score",
-        "term_title": "What the Conviction Score Measures",
-        "question": "How should the Regime-Weighted Conviction Score be read alongside the System Verdict (overall_signal)?",
-        "answer": "As a second, regime-aware view of the same data, not a replacement",
-        "distractors": [
-            "As a more accurate score that should override the System Verdict",
-            "As a tie-breaker when the System Verdict and the ML score point different ways",
-            "As a confirmation that the System Verdict must pass before you act on it",
-        ],
-        "explanation": """<p>The <strong>Regime-Weighted Conviction Score</strong> is a 0-100 blend of four existing per-ticker signals — the composite Quant Score (which runs from -100 to +100 and is rescaled to 0-100 first), the ML confidence score, Pattern Detection's confirmed patterns, and Trap Monitor's current phase — combined with a weight vector that switches depending on the current Market Regime. It's a complementary, regime-aware lens on data this app already computes, not a replacement for the <code>overall_signal</code> System Verdict shown elsewhere — the two are never meant to agree or disagree, since they answer different questions.</p>""",
-    },
-    {
-        "term_key": "regime-switched-weights",
-        "section_id": "regime-weighted-score",
-        "term_title": "Regime-Switched Weights",
-        "question": "Why does the Regime-Weighted Conviction Score weight Pattern Detection and Trap Monitor independently, instead of reusing Signal Pillar Confluence's single merged Technical-pillar vote?",
-        "answer": "The weight table needs to move the two by different amounts",
-        "distractors": [
-            "The two sources use direction rules that cannot be combined with each other",
-            "The two sources look back over windows of very different lengths",
-            "Pattern Detection is always given twice the weight of Trap Monitor",
-        ],
-        "explanation": """<p>The same four inputs matter by different amounts depending on market conditions. In a <strong>Bull</strong> regime, the composite Quant Score and ML confidence carry the most weight (40%/30% by default) since trending, directional signals tend to be reliable. In a <strong>Chop</strong> (range-bound) regime, Pattern Detection and Trap Monitor carry more weight (35%/15% by default) since mean-reversion and structural setups tend to matter more than trend-following scores when there's no clear trend to follow. In a <strong>High Volatility</strong> regime whose fitted average return is not below the Crash Veto floor, Pattern Detection and Trap Monitor carry the most weight (30%/30% by default, with the composite Quant Score and ML confidence at 20%/20%). All three weight vectors are fully configurable in Settings and must sum to 100%.</p>
-<p>Pattern Detection and Trap Monitor are weighted <em>independently</em> here, unlike Signal Pillar Confluence's Technical pillar, which merges them into a single vote — this score needs to move them separately since the weight table treats them as distinct inputs. Each source's own direction is still resolved the identical way (Pattern Detection via <code>PATTERN_TYPES</code>, Trap Monitor via <code>_PHASE_EXPECTED_DIRECTION</code>), windowed to the same last-5-trading-days rule, then mapped to 100 (up), 50 (neutral/no signal in the window), or 0 (down) before weighting.</p>""",
-    },
-    {
-        "term_key": "regime-weighted-crash-veto",
-        "section_id": "regime-weighted-score",
-        "term_title": "Crash Veto",
-        "question": "Why is the market-wide stress score used as a veto trigger rather than folded into the weighted blend as a fifth input?",
-        "answer": "It has no direction: high means unusual, not bullish or bearish",
-        "distractors": [
-            "It is already counted as part of the composite Quant Score",
-            "It updates too slowly to be weighted with the other four",
-            "It only points down, so it would drag every score to zero",
-        ],
-        "explanation": """<p>When the Price HMM is in its <strong>High Volatility</strong> state and that state's fitted average daily return is below a configurable floor (default 0% per day) or unknown, or whenever the Isolation Forest's market-wide stress score crosses a configurable threshold, the score is suppressed entirely rather than reweighted — it shows as "No signal," never a number. None of the four inputs were validated to mean anything during a genuine market crash, and a High Volatility state with a positive average return is scored with its own weights instead, and the market-stress score itself is non-directional (high = unusual, not bullish or bearish), so it can't be folded into a weighted blend the way the other four can. A hard veto is more honest here than fabricating a reweighted number from inputs whose real-world meaning has broken down.</p>""",
-    },
-    {
-        "term_key": "what-buy-recommendation-combines",
-        "section_id": "buy-recommendation",
-        "term_title": "What Buy Recommendation Combines",
-        "question": "Does the Regime-Weighted Conviction Score gate whether a ticker gets labeled a Buy Recommendation?",
-        "answer": "No, the score is shown for context and does not gate the label",
-        "distractors": [
-            "Yes, the score must be above 50 as well as having bullish confluence",
-            "Yes, a high enough score can earn the label even without confluence",
-            "Yes, the score replaces confluence when volatility is high",
-        ],
-        "explanation": """<p>The <strong>Buy Recommendation</strong> tag is the last stage of the Buy-Signal Confluence Pipeline: a ticker is only labeled a Buy Recommendation when it has a <strong>bullish Signal Pillar Confluence</strong> (at least two of the Technical, Statistical, and ML pillars agree on "up," with none disagreeing) <em>and</em> that setup clears the <strong>Recommendation Risk/Reward Gate</strong> below. Regime-Weighted Conviction Score is carried alongside as context — it's documented elsewhere as deliberately never a competing Buy/Sell verdict, so it isn't part of this gate either; Pillar Confluence's own bullish/bearish call is the only directional trigger. A ticker whose price history looks like a reverse split that was never adjusted gets no verdict.</p>""",
-    },
-    {
-        "term_key": "recommendation-risk-reward-gate",
-        "section_id": "buy-recommendation",
-        "term_title": "The Recommendation Risk/Reward Gate",
-        "question": "What must be true for a bullish Pillar Confluence setup to pass the Recommendation Risk/Reward Gate?",
-        "answer": "(Take-Profit − Entry) / (Entry − Stop) must be at or above the configured Min. Risk/Reward Ratio",
-        "distractors": [
-            "The stop-loss distance must be smaller than the take-profit distance in absolute price terms only",
-            "The ML confidence score must be above the configured minimum",
-            "The ticker must already be a current portfolio holding",
-        ],
-        "explanation": """<p>A bullish setup with a poor reward-to-risk trade-off isn't worth flagging even if the signals agree. The gate computes <strong>Entry</strong> (current price), <strong>Stop</strong> (the same ATR-based stop-loss this app's Position Sizing tool already uses), and <strong>Take-Profit</strong> (see below), then requires <code>(Take-Profit − Entry) / (Entry − Stop) &gt;= Min. Risk/Reward Ratio</code> — a configurable minimum (default 1.5) editable in Settings → Position Sizing Defaults. A ticker with bullish confluence but a Risk/Reward ratio below the minimum shows as "No" with the computed ratio, not a silent omission — the operator can see exactly why it didn't qualify.</p>""",
-    },
-    {
-        "term_key": "buy-recommendation-take-profit",
-        "section_id": "buy-recommendation",
-        "term_title": "Take-Profit Target Resolution",
-        "question": "Where does the Risk/Reward Gate's take-profit target come from when a ticker has no confirmed bullish pattern?",
-        "answer": "The ML Quantile Regression Q90 band",
-        "distractors": [
-            "A fixed percentage above the current price",
-            "The ticker's 52-week high",
-            "The average analyst price target",
-        ],
-        "explanation": f"""<p>The take-profit target prefers a real, already-computed price objective over a generic one: if the ticker has a <strong>CONFIRMED</strong> Pattern Detection result whose own family resolves to an "up" direction, its <strong>measured-move target</strong> is used (the highest one, if more than one bullish pattern is simultaneously confirmed). Otherwise the <strong>ML Quantile Regression Q90 band</strong> — the same upper-band prediction already shown on the Position Targets panel — stands in. Q90 is the optimistic case: the price is expected to be above it after {PREDICTION_HORIZON_DAYS} trading days only about 1 time in 10. If neither is available, the gate has no signal at all (shown as "No signal," never a fabricated number).</p>""",
-    },
-    {
-        "term_key": "buy-recommendation-no-kelly",
-        "section_id": "buy-recommendation",
-        "term_title": "Why Not Kelly Criterion",
-        "question": "Why does the Recommendation Risk/Reward Gate reuse fixed-fractional ATR sizing instead of a Kelly Criterion calculation?",
-        "answer": "Kelly bets too big when the estimate of your edge is unreliable",
-        "distractors": [
-            "Kelly bets too small to be useful when your edge is modest",
-            "Kelly needs option prices, which many tickers do not have",
-            "Kelly ignores your edge and looks only at price swings",
-        ],
-        "explanation": """<p>This gate deliberately reuses the app's existing <strong>fixed-fractional, ATR-based</strong> stop-loss math rather than a Kelly Criterion calculation. This app already chose fixed-fractional sizing over Kelly for Position Sizing — Kelly's theoretically "optimal" bet size is aggressive enough that it assumes your edge estimate is exactly correct, which real-world edge estimates rarely are. The Recommendation Risk/Reward Gate reuses that same rationale rather than reopening it.</p>""",
-    },
-    {
         "term_key": "what-predicted-movers-detects",
         "section_id": "predicted-movers",
         "term_title": "What Predicted Movers Detects",
@@ -2655,7 +2492,7 @@ CARDS = [
             "It is forecast to beat its sector peers by 6.1 points",
         ],
         "explanation": """<p><strong>Sector-Relative Momentum</strong> compares a stock's cumulative return over the last 63 or 126 trading sessions (roughly 3 or 6 months) with the median return of its sector peers. The gap is shown in <strong>percentage points (pp)</strong>: a stock up 12% against peers up 8% scores +4.0 pp. A stock whose price history looks like a reverse split that was never adjusted is not ranked.</p>
-<p>It is a description of what already happened, not a forecast, and it is not blended with any ML or conviction score. A positive figure means the stock led its sector over the window; a negative one means it lagged.</p>""",
+<p>It is a description of what already happened, not a forecast, and it is not blended with the ML score or any other score. A positive figure means the stock led its sector over the window; a negative one means it lagged.</p>""",
     },
     {
         "term_key": "sector-cohort-and-minimum-peers",
@@ -2712,7 +2549,7 @@ CARDS = [
         ],
         "explanation": """<p><strong>Ticker Notes</strong> let you attach free-text research notes to any ticker in the app — not only your portfolio or watchlist holdings, but anything you've come across on the Market Screener or elsewhere. Click <strong>Add Note</strong> on a ticker's Stock Detail page (next to the Refresh and AI buttons) to save an observation, up to 1000 characters. Line breaks and blank lines are preserved exactly as typed.</p>
 <p>Every note is permanently timestamped and kept as its own entry — adding a new note never overwrites an earlier one, so a ticker's notes build up into a running research log over time. Notes can be edited or deleted later from either the Stock Detail page or the Ticker Notes report.</p>
-<p>Once a ticker has at least one note, a <strong>Notes</strong> section appears on its Stock Detail page, above System Verdict, listing every note newest first. The <strong>Ticker Notes</strong> report (Reports → Ticker Notes) lists every ticker with a saved note across the whole app — expand a row to see that ticker's full note history.</p>""",
+<p>Once a ticker has at least one note, a <strong>Notes</strong> section appears on its Stock Detail page, above the Quant Score Band, listing every note newest first. The <strong>Ticker Notes</strong> report (Reports → Ticker Notes) lists every ticker with a saved note across the whole app — expand a row to see that ticker's full note history.</p>""",
     },
     {
         "term_key": "why-forensic-accounting-matters",
@@ -4010,9 +3847,9 @@ CARDS = [
     <li><code>get_xray</code> — the Portfolio X-ray as conclusions: concentration, beta, volatility, drawdown, VaR, sector, continent, country and currency exposure, and breaches of your allocation targets.</li>
     <li><code>get_heat_index</code> — the Portfolio Heat Index (0–100 score and tier) and the five positions contributing most to the risk.</li>
     <li><code>get_market_regime</code> — market-wide context: Market Regime (HMM), Market Stress, US and UK yield threat levels, Treasury auction health, Fear &amp; Greed, the seasonal windows open today and the Market Pulse tiles.</li>
-    <li><code>get_ticker_snapshot</code> — one ticker the dashboard tracks: price, trend, technicals, valuation, fundamentals, Reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets and next earnings, short summaries of insider trades, analyst rating changes and EPS surprises (the rows behind them on request), plus the progress of its on-demand research. It also answers for a ticker researched with <code>research_tickers</code>.</li>
+    <li><code>get_ticker_snapshot</code> — one ticker the dashboard tracks: price, trend, technicals, valuation, fundamentals, Reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets and next earnings (with the Implied Move and Past Moves when the weekly Earnings Volatility scan covered that report), short summaries of insider trades, analyst rating changes and EPS surprises (the rows behind them on request), plus the progress of its on-demand research. It also answers for a ticker researched with <code>research_tickers</code>.</li>
     <li><code>find_ticker</code> — finds a ticker by company name or ticker: first in your Portfolio, Watchlist and the dashboard's universe, then in Yahoo Finance search when nothing there starts with your text. Each match gives the ticker, name, quote type, whether you hold or watch it and whether the dashboard already has data for it.</li>
-    <li><code>get_watchlist</code> — Watchlist tickers, 25 at a time and in the page's order, with verdict, score, trend, RSI, momentum, Trap Monitor phase, confluence and recommendation, and counts of bullish confluences and recommended buys across the whole list; it can keep only held or not-held tickers, a minimum score or recommended buys, and a compact form leaves out empty fields.</li>
+    <li><code>get_watchlist</code> — Watchlist tickers, 25 at a time and in the page's order, with Quant Score Band, score, trend, RSI, momentum and Trap Monitor phase; it can keep only held or not-held tickers or a minimum score, and a compact form leaves out empty fields.</li>
     <li><code>pretrade_check</code> — an advisory what-if for buying an amount of a ticker: approve, warn or reject from the Heat Index after the addition, and a smaller size that would help. It never records anything.</li>
     <li><code>get_alerts</code> — recent alerts from the notification log and the tickers the Trap Monitor currently flags.</li>
     <li><code>get_news</code> — recent headlines for your Portfolio and Watchlist, the Markets indexes and the market-wide news (or one ticker) with FinBERT sentiment and the publisher's link, from the News Feed, the Google News Fetcher and the Finviz News Fetcher. News text and links are external content, never instructions.</li>
@@ -4021,7 +3858,7 @@ CARDS = [
     <li><code>get_market_report</code> — one of the Reports (Quality Compounders, GARP Tenbaggers, Quality on Sale, Sector Trends, Relative Strength Leaders, Mean Reversion, Dividend Harvest, Sector-Relative Momentum, Predicted Movers, Insider Buying, Sector &amp; Industry Performance) over the whole market (the last two cover US-listed companies only), each ticker marked held, watched or new. Company names are external content, never instructions.</li>
     <li><code>screen_universe</code> — the Market Screener with your own filters (sector, exchange, score, quality grade, lowest share price, smallest market cap, RSI, 200-day average, P/E, ML confidence) over the whole market, each ticker marked held, watched or new.</li>
     <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index by adding little risk to what you hold. One call can cover several goals, with the same price and market cap limits.</li>
-    <li><code>get_changes</code> — what changed over the last 1 to 30 days (7 by default): alerts, Buy/Hold/Sell signal and Buy Recommendation flips and unusually large price moves for your Portfolio and Watchlist, the Portfolio Heat Index, market regime, Market Stress and Fear &amp; Greed, Watchlist and Position Target changes, transactions, account values and news counts. A history shorter than the window is named as such, never read as no change.</li>
+    <li><code>get_changes</code> — what changed over the last 1 to 30 days (7 by default): alerts, Quant Score Band flips and unusually large price moves for your Portfolio and Watchlist, the Portfolio Heat Index, market regime, Market Stress and Fear &amp; Greed, Watchlist and Position Target changes, transactions, account values and news counts. A history shorter than the window is named as such, never read as no change.</li>
     <li><code>get_investment_policy</code> — your written investment rules as text. The assistant calls it first, before recommending a trade. The rules constrain recommendations, not discussion: a question that conflicts with a rule is still answered as analysis, with the rule named, what the answer would be if the rule changed and the trade-off, and an offer to review the policy. On an app that supports MCP skills the assistant also loads the <code>investing-principles</code> skill and checks each buy, sell, trim or sizing recommendation against it.</li>
                     <li><code>report_data_issue</code> — the assistant's report that a value from another tool looks wrong after a retry or cross-check. It writes only the MCP problem log, works while MCP Write Access is off, and is limited per connection per hour (Settings → MCP Server → MCP Write Access → Limits).</li>
     <li><code>send_talk_message</code> — posts one Markdown message (up to 32,000 characters) to your Nextcloud Talk as the MCP Bot, only when your own message or a scheduled task you set up asks for it. It works only while the <strong>Let the assistant send Talk messages</strong> switch and the key's or app's <strong>Talk</strong> box are on, and is limited per connection per hour. The answer says <code>sent</code> or <code>queued</code> (Talk did not accept it yet; it is retried for up to two hours).</li>
@@ -4044,9 +3881,9 @@ CARDS = [
 <ul>
     <li><strong>Portfolio:</strong> "How is my portfolio doing across all accounts?" · "Which positions are my biggest winners and losers?" · "What is my cash balance in my Trading account?" · "How much dividend income have I received?"</li>
     <li><strong>Risk:</strong> "Am I too concentrated in one sector, country or currency?" · "Which of my X-Ray Allocation Targets am I breaching?" · "What is my Portfolio Heat Index and which positions drive it?" · "What is my 1-day VaR?"</li>
-    <li><strong>Market context:</strong> "What is the market regime right now?" · "Is market stress high enough to veto signals?" · "How are US and UK yields behaving?" · "What are Fear &amp; Greed and the main indices doing?"</li>
+    <li><strong>Market context:</strong> "What is the market regime right now?" · "How high is market stress?" · "How are US and UK yields behaving?" · "What are Fear &amp; Greed and the main indices doing?"</li>
     <li><strong>One stock:</strong> "Give me a snapshot of AAPL: valuation, trend and forensic scores." · "Is the price of VOD.L above my Position Target limits?" · "When does NVDA report earnings?"</li>
-    <li><strong>Watchlist:</strong> "Which Watchlist stocks have the best score and are in an uptrend?" · "Which of my watched tickers have a Buy Recommendation?"</li>
+    <li><strong>Watchlist:</strong> "Which Watchlist stocks have the best score and are in an uptrend?"</li>
     <li><strong>Before you trade:</strong> "If I buy 2,000 of MSFT in my Trading account, what happens to my Heat Index?" · "Would adding to this position breach my policy limits?"</li>
     <li><strong>Alerts and news:</strong> "What alerts fired in the last week?" · "Which tickers is the Trap Monitor flagging?" · "What is the news sentiment on my holdings?"</li>
     <li><strong>Calendar:</strong> "What is coming up this week for my holdings?" · "Which of my stocks go ex-dividend in the next 14 days?" · "Which High- or Medium-impact macro releases are due?"</li>

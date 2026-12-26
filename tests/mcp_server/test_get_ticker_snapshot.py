@@ -9,7 +9,7 @@ import pytest
 from data_sources.types import Fetched
 from db import mcp_write_log as log
 from db import data_source_stores as stores
-from constants import MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS
+from constants import IMPLIED_MOVE_REASONS, MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS
 from db.helpers import sentiment_max_age_days
 from mcp_server import caller, research
 from mcp_server.envelope import iso_utc
@@ -22,7 +22,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "asset_profiles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "asset_profiles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters", "earnings_volatility")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -645,6 +645,25 @@ class TestStaleAndMissingData:
         assert f"No source has a current earnings date for this ticker: the last one stored ({_day(30)}) is in the past" in data["missing"]
         assert data["data"]["next_earnings"]["date"] is None
         assert data["incomplete"] is True
+
+    @pytest.mark.parametrize("implied, reason", [(7.16, None), (None, "no_extra_move")])
+    def test_the_stored_earnings_moves_come_with_the_next_report(self, mcp_client, book, implied, reason):
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, implied_move_reason, past_move_min_pct, past_move_max_pct, "
+                "past_move_count, move_sessions, last_updated) VALUES (?, ?, ?, ?, 2.5, 9.0, 4, 1, '2026-01-02 06:00:00')",
+                (HELD, _day(-20), implied, reason),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        moves = _snapshot(mcp_client)["data"]["next_earnings"]["moves"]
+        only = {"implied_pct": implied} if implied is not None else {"implied_reason": IMPLIED_MOVE_REASONS[reason]}
+        assert moves == {"as_of": "2026-01-02T06:00:00Z", "past_min_pct": 2.5, "past_max_pct": 9.0, "past_reports": 4, "sessions": 1, **only}
+
+    def test_no_scan_of_this_report_gives_no_moves(self, mcp_client, book):
+        assert "moves" not in _snapshot(mcp_client)["data"]["next_earnings"]
 
     @pytest.mark.parametrize("offset, flag, marked", [(-20, 1, True), (-20, 0, False), (-20, None, False), (30, 1, False)])
     def test_an_upcoming_date_yahoo_estimates_is_marked(self, mcp_client, book, offset, flag, marked):

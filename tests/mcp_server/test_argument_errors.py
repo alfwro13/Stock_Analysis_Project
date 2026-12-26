@@ -20,7 +20,7 @@ SECRET = "SECRET-ARG-VALUE"
         ("find_ticker", {"query": ""}, "Invalid arguments: query must be text of 1 to 100 characters."),
         ("pretrade_check", {"ticker": "KO", "side": "buy", "amount": -1}, "Invalid arguments: amount must be a number above 0 and at most 1000000000000."),
         ("research_tickers", {"tickers": [SECRET * 10]}, "Invalid arguments: tickers must be a list of 1 to 10 items, each text of at most 64 characters."),
-        ("get_watchlist", {"only_buy_recommended": SECRET}, "Invalid arguments: only_buy_recommended must be true or false."),
+        ("get_watchlist", {"compact": SECRET}, "Invalid arguments: compact must be true or false."),
     ],
 )
 def test_rejected_arguments_get_per_field_text(mcp_client, tool, arguments, expected):

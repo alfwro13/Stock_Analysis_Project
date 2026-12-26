@@ -2,7 +2,7 @@
 
 Synthesizes three independent risk signals — VaR, correlation, and drawdown —
 into a single 0-100 Portfolio Heat Index (PHI) per account scope, plus a per-ticker Risk
-Contribution tier. Mirrors `quant/quant_signals.py`'s composite "System Verdict" score, but risk-
+Contribution tier. Mirrors `quant/quant_signals.py`'s composite Quant Score, but risk-
 focused and portfolio-scoped rather than per-ticker-technicals-scoped.
 
 Page routes: `GET /portfolio-heat-index` (Reports hub), plus compact widgets on `/portfolio`
@@ -102,7 +102,7 @@ limit. The score itself is not altered.
 **Step-down delay.** `raw_tier` is this scan's own colour; `tier` is the colour shown. A hotter colour
 shows at once. A cooler one shows only after 3 scan days in a row below the colour held, and it is then
 the hottest of those three. A second scan on the same day replaces that day's reading; a day with no
-score does not count. The report page, widgets, "Risk Paused" badge and Daily Rollup use `tier`; the
+score does not count. The report page, widgets, Red notice and Daily Rollup use `tier`; the
 PHI Critical alert uses `raw_tier`.
 
 **Method version.** Every row carries `method_version` (`constants.HEAT_INDEX_METHOD_VERSION`). Every
@@ -116,7 +116,7 @@ price history, or under half of the weight measured) must not be scored: `comput
 then stores `phi_score`, `tier` and `raw_tier` as `NULL`, the tier of each missing input as `NULL`,
 and starts `breakdown_json` with "Score unavailable: ... could not be computed". The scan still stores
 the row, so the page can say which input is missing. A `NULL` tier never raises a PHI Critical or
-Correlation Spike alert and never shows the "Risk Paused" badge; the widgets, the report page and the
+Correlation Spike alert and never shows the Red notice; the widgets, the report page and the
 Daily Rollup show "unavailable". The Risk Orchestrator Scan notification counts such scopes
 separately. `_phi_and_tier()` is the one weighted-sum-and-tier function, shared with the pre-trade
 check and its reduced-size search (§6), so a suggested size is tiered on the same 2-dp rounded score
@@ -153,13 +153,13 @@ day in `portfolio_heat_index_history` (the step-down delay of §2 reads it).
 per-ticker table (highest `risk_score` first, then ticker); `GET /api/risk-orchestrator/status`
 and the MCP Server's `get_heat_index` tool both read through it.
 
-## 4. Visual-only "circuit breaker"
+## 4. Red notice
 
 When the `"all"`-scope PHI is Red, `pages.page_helpers.get_all_scope_heat_tier()` drives a
-presentational-only warning badge ("RISK PAUSED") next to any BUY-flavored `overall_signal`
-on the Portfolio, Watchlist, and Stock Detail pages. This is deliberately **not** a blocking
-mechanism — the app has no trade execution to block, so "halting new buys" is a visibility
-change only, not a gate on Position Sizing.
+presentational-only notice on the Watchlist and Stock Detail pages
+(`templates/partials/_heat_index_red_notice.html`): the Heat Index is Red, run the pre-trade check
+before adding a position. This is deliberately **not** a blocking mechanism: the app has no trade
+execution to block, and nothing is gated on Position Sizing.
 
 ## 5. Settings
 
@@ -195,7 +195,7 @@ sub-metric in the order VaR, Correlation, Drawdown (the first YELLOW one if noth
 search (`risk.risk_orchestrator_engine._suggest_reduced_value()`, ≤6 iterations) finds the largest
 smaller `value` that resolves to a better tier, returned as `suggested_reduced_value` — `null` when
 no smaller size helps (e.g. the breach is driven by `Drawdown`, which doesn't move with this
-position's size). **No verdict from missing inputs.** `_sub_score(None)` is 0, so a VaR, correlation or drawdown input that could not be computed would read as zero risk and give `approve`. In that case `evaluate_pretrade_check()` returns `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` as `null`, the tier of each missing input as `null`, and `unavailable_inputs` naming the missing ones (`data_warnings` still says why). The route passes this on and logs the row with verdict `unavailable`; the Stock Detail panel shows "No verdict" with the missing inputs as its reason; the MCP tool reads the same fields. Like the PHI Red badge, the verdict is **advisory only**: this app has no trade
+position's size). **No verdict from missing inputs.** `_sub_score(None)` is 0, so a VaR, correlation or drawdown input that could not be computed would read as zero risk and give `approve`. In that case `evaluate_pretrade_check()` returns `verdict`, `tier`, `phi_score`, `breached_constraint` and `suggested_reduced_value` as `null`, the tier of each missing input as `null`, and `unavailable_inputs` naming the missing ones (`data_warnings` still says why). The route passes this on and logs the row with verdict `unavailable`; the Stock Detail panel shows "No verdict" with the missing inputs as its reason; the MCP tool reads the same fields. Like the PHI Red notice, the verdict is **advisory only**: this app has no trade
 execution to actually block a purchase.
 
 **Second caller.** The MCP Server's `pretrade_check` tool calls `evaluate_pretrade_check(..., read_only=True)` directly and never logs: the log write lives in the route, not the engine. `read_only` stops the price-history loader from fetching or queueing a refresh for a ticker with no parquet on disk (it is then named as having no stored return history); the route keeps the default `read_only=False`. The result also carries `risk_cache_date`, the date of the X-ray risk cache the baseline report read.

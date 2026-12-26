@@ -61,7 +61,7 @@
         if (val == null) return '#888';
         return val < 25 ? '#ff4d4d' : val < 35 ? '#ffaa00' : val > 70 ? '#00ccff' : '#aaa';
     }
-    // The server sends the alert level: 0.75, or the Crash Veto threshold when that is lower.
+    // Overwritten by the alert level the server sends.
     var STRESS_ELEVATED = 0.50;
     var _stressAlertLevel = 0.75;
     var _regimeIsCurrent = true;
@@ -338,8 +338,6 @@
         document.getElementById('sit-severity-label').textContent    = SEV_LABELS[sev];
         document.getElementById('sit-title').textContent             = title;
         document.getElementById('sit-narrative').textContent         = narrative;
-        document.getElementById('sit-veto').classList.toggle('d-none', !_state.crashVeto);
-        document.getElementById('sit-veto-reason').textContent       = _state.crashVeto || '';
 
         var watchHtml = '<strong style="color:#666;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;">Watch for:</strong><ul style="margin:6px 0 0 0;padding-left:18px;">';
         watch.forEach(function (w) { watchHtml += '<li style="margin-bottom:4px;">' + w + '</li>'; });
@@ -529,7 +527,6 @@
             .then(function (r) { return r.json(); })
             .then(function (data) {
                 if (data && data.status === 'success') {
-                    _state.crashVeto = data.crash_veto;
                     _stressAlertLevel = data.alert_level;
                     _regimeIsCurrent = data.regime_is_current;
                 }

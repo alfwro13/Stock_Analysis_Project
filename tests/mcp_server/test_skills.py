@@ -315,7 +315,7 @@ class TestPlaybookTextAlignment:
     def test_deploy_cash_and_what_to_buy_share_the_watchlist_research_and_dip_radar_steps(self, mcp_client):
         steps = prompt_text(get_prompt(mcp_client, "deploy_cash", {"amount": "100"}))
         skill = (skills.SKILLS_DIR / "what-to-buy" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in ("only_buy_recommended", "research_tickers", "Dip Radar"):
+        for needle in ("split_suspect", "research_tickers", "Dip Radar"):
             assert needle in steps and needle in skill, needle
 
     def test_clean_up_targets_says_a_compact_row_without_targets_has_none(self, mcp_client):

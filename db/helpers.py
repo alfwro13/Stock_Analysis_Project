@@ -519,7 +519,7 @@ def equity_alert_tickers(enable_portfolio: bool, enable_watchlist: bool) -> list
 
 
 def get_alert_signal_rows(tickers: list) -> dict:
-    """stock_signals name, currency, System Verdict, score, ATR stop and price per ticker."""
+    """stock_signals name, currency, Quant Score Band, score, ATR stop and price per ticker."""
     if not tickers:
         return {}
     conn = None
@@ -772,6 +772,23 @@ CURRENT_EARNINGS_VOL_SQL = "ev.next_earnings_date = s.next_earnings_date AND ev.
 def earnings_vol_cutoff() -> str:
     """Local date (YYYY-MM-DD) that CURRENT_EARNINGS_VOL_SQL binds as its parameter."""
     return now_local().strftime('%Y-%m-%d')
+
+
+def get_earnings_moves(ticker: str) -> Optional[dict]:
+    """The stored Earnings Volatility row of the ticker's upcoming report: implied move, its reason when NULL, and the range of past moves; None when the last scan holds none for that report."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            f"""SELECT ev.implied_move_pct, ev.implied_move_reason, ev.past_move_min_pct, ev.past_move_max_pct, ev.past_move_count, ev.move_sessions, ev.last_updated
+                FROM earnings_volatility ev JOIN stock_signals s ON s.ticker = ev.ticker
+                WHERE ev.ticker = ? AND {CURRENT_EARNINGS_VOL_SQL}""",
+            (ticker, earnings_vol_cutoff()),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
 
 
 def get_ex_dividend_dates(tickers: List[str]) -> dict:

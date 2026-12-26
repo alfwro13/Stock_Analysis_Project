@@ -1,6 +1,6 @@
 # 📈 Score History & Forward Returns
 
-The Score History page is a lightweight **signal quality tracker** — not a backtest. It answers one practical question: *"When my scoring engine rated a stock STRONG BUY, did it actually go up over the next 3, 6, and 12 months?"*
+The Score History page is a lightweight **signal quality tracker** — not a backtest. It answers one practical question: *"After my scoring engine put a stock in a given Quant Score Band, what did its price do over the next 3, 6, and 12 months?"*
 
 It is explicitly **not** a traditional backtest. A backtest requires defined entry **and** exit rules. This scoring system is a screener — it flags candidates for a human to evaluate. There is no mechanical exit rule, and with 2–3 trades per month, a sample size large enough for statistically reliable conclusions takes at least a year to accumulate. The page is honest about this: all forward-return cells show "pending" until enough time has passed for each horizon to resolve.
 
@@ -52,10 +52,10 @@ Below the tracking date, three horizon chips show when each return window become
 - ✓ **green** — enough time has passed; returns for this horizon are being computed
 - ⏳ **amber** — target date has not been reached yet; returns are pending
 
-### Signal Performance Summary
+### Quant Score Band Performance Summary
 
-A table grouped by signal bucket (STRONG BUY → TOXIC / AVOID). Each row shows:
-- **Events** — total number of scoring instances at that signal level
+A table grouped by Quant Score Band (HIGH TECHNICAL SCORE → NEGATIVE TECHNICAL SCORE). The band names the size of the score and is not a buy or sell signal. Fundamentals-only bands have no row here. Each row shows:
+- **Events** — total number of scoring instances in that band
 - **Avg 3M / 6M / 12M Return** — mean percentage return across all events with a resolved forward price
 - **(n=X)** — how many events contributed to the average (events still within the window are excluded)
 - Cells show "— pending" until the horizon resolves, with a tooltip showing the date it will become available
@@ -64,7 +64,7 @@ A table grouped by signal bucket (STRONG BUY → TOXIC / AVOID). Each row shows:
 
 ### Score Events Table
 
-One row per scoring instance, showing: **Ticker · Date · Score · Signal · Entry Price · 3M Return · 6M Return · 12M Return**.
+One row per scoring instance, showing: **Ticker · Date · Score · Quant Score Band · Entry Price · 3M Return · 6M Return · 12M Return**.
 
 - **Green** / **red** percentages for resolved returns
 - **—** (grey dash) for pending returns, with a tooltip showing the expected resolution date
@@ -84,7 +84,7 @@ Every time `quant/quant_signals.py` completes scoring a ticker (as part of the d
 | `ticker` | TEXT | Asset ticker symbol |
 | `date` | TEXT | Last trading day in the parquet data (not wall-clock today — so a Friday scan run on Saturday is stamped Friday) |
 | `score` | INTEGER | Final clamped score −100 to +100 |
-| `signal` | TEXT | Human label (STRONG BUY, BULLISH / HOLD, etc.) |
+| `signal` | TEXT | Quant Score Band (HIGH, MODERATE, LOW or NEGATIVE TECHNICAL SCORE) |
 | `close_price` | REAL | Entry price on the scoring date |
 
 Primary key is `(ticker, date)` — re-running the scan on the same day upserts (refreshes) rather than duplicating.
@@ -111,7 +111,7 @@ return_Nm = (close_price_at_T+N − close_price_at_entry) / close_price_at_entry
 - **T+180 days** → 6M return (window: T+177 to T+187)
 - **T+365 days** → 12M return (window: T+362 to T+372)
 
-Returns are **price-only** (no dividends). This is a deliberate simplification — the purpose is to evaluate the score's directional signal quality, not to track total portfolio return.
+Returns are **price-only** (no dividends). This is a deliberate simplification — the purpose is to see whether the score relates to later returns, not to track total portfolio return.
 
 The forward return is computed relative to **the price at the time of scoring**, not your actual purchase price. A ticker may have been scored while you didn't own it.
 

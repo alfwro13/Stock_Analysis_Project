@@ -239,8 +239,8 @@ def test_load_config_keeps_a_saved_sentiment_window_and_seeds_the_intraday_scan(
 
 @pytest.mark.config
 def test_load_config_fills_missing_xray_and_file_logging_sub_keys_from_defaults(tmp_path):
-    """load_config() must 2-level-merge XRAY_TARGETS, REGIME_TARGETS, FILE_LOGGING,
-    REPORTS_DEFAULTS, and META_SCORING so that a partial stored value does not silently discard
+    """load_config() must 2-level-merge XRAY_TARGETS, REGIME_TARGETS, FILE_LOGGING
+    and REPORTS_DEFAULTS so that a partial stored value does not silently discard
     unmentioned defaults (regression guard for the fix that added these keys to the merge list)."""
     import config as _config
     original_path = _config.SECRETS_PATH
@@ -249,7 +249,6 @@ def test_load_config_fills_missing_xray_and_file_logging_sub_keys_from_defaults(
         "FILE_LOGGING": {"ENABLED": True},
         "REPORTS_DEFAULTS": {"MR_MAX_RSI": 25},
         "XRAY_TARGETS": {"concentration_targets": {"max_single_position_pct": 20.0}},
-        "META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.9}},
     }))
     try:
         _config.SECRETS_PATH = partial_path
@@ -264,10 +263,6 @@ def test_load_config_fills_missing_xray_and_file_logging_sub_keys_from_defaults(
         xt = result["XRAY_TARGETS"]
         assert xt["concentration_targets"]["max_single_position_pct"] == 20.0
         assert "sector_targets" in xt, "Default XRAY_TARGETS.sector_targets must be preserved"
-        ms = result["META_SCORING"]
-        assert ms["CRASH_VETO"]["MARKET_STRESS_THRESHOLD"] == 0.9
-        assert "REGIME_WEIGHTS" in ms, "Default META_SCORING.REGIME_WEIGHTS must be preserved"
-        assert "Bull" in ms["REGIME_WEIGHTS"] and "Chop" in ms["REGIME_WEIGHTS"]
     finally:
         _config.SECRETS_PATH = original_path
 
@@ -292,6 +287,77 @@ def test_load_config_drops_retired_regime_labels_and_the_macro_training_time(tmp
     assert result["REGIME_TARGETS"]["Late Cycle"] == late_cycle
     assert "TRAINING_TIME" not in result["SCHEDULING"]["MACRO_ENGINE"]
     assert result["SCHEDULING"]["MACRO_ENGINE"]["DATA_TIME"] == "05:00"
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("odd", [
+    {"UI_PREFERENCES": {"PORTFOLIO_COLUMN_ORDER": [{"a": 1}], "PORTFOLIO_VIEWS": [{"filter": {"conditions": [{"key": ["x"]}]}}]}},
+    {"UI_PREFERENCES": {"PORTFOLIO_VIEWS": 5, "WATCHLIST_VIEWS": True}},
+    {"UI_PREFERENCES": None},
+    {"UI_PREFERENCES": []},
+    {"POSITION_SIZING": None},
+    {"POSITION_SIZING": [1]},
+])
+def test_load_config_keeps_the_saved_config_when_a_retired_setting_holds_an_odd_value(tmp_path, odd):
+    import config as _config
+
+    saved = tmp_path / "odd.json"
+    saved.write_text(json.dumps({"HOME_EXCHANGE": "NYSE", **odd}))
+
+    with patch.object(_config, "SECRETS_PATH", saved):
+        assert _config.load_config()["HOME_EXCHANGE"] == "NYSE"
+
+
+def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
+    import config as _config
+
+    retired = ["pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score"]
+    kept = ["ticker", "price"]
+    preferences = {}
+    for page in ("PORTFOLIO", "WATCHLIST"):
+        for name in ("COLUMN_ORDER", "HIDDEN_CORE_COLUMNS", "SHOWN_OPTIONAL_COLUMNS"):
+            preferences[f"{page}_{name}"] = kept + retired
+        conditions = [{"key": key, "operator": "gt", "value": 1} for key in retired + kept]
+        preferences[f"{page}_VIEWS"] = [{
+            "name": "Mine", "columns": retired + kept, "column_order": kept + retired,
+            "filter": {"match": "all", "conditions": conditions},
+        }]
+    saved = tmp_path / "retired.json"
+    saved.write_text(json.dumps({
+        "META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.9}},
+        "POSITION_SIZING": {"RISK_PCT": 2.0, "MIN_RISK_REWARD": 1.8},
+        "UI_PREFERENCES": preferences,
+    }))
+
+    with patch.object(_config, "SECRETS_PATH", saved):
+        result = _config.load_config()
+
+    assert "META_SCORING" not in result
+    assert "MIN_RISK_REWARD" not in result["POSITION_SIZING"]
+    assert result["POSITION_SIZING"]["RISK_PCT"] == 2.0
+    ui = result["UI_PREFERENCES"]
+    for page in ("PORTFOLIO", "WATCHLIST"):
+        for name in ("COLUMN_ORDER", "HIDDEN_CORE_COLUMNS", "SHOWN_OPTIONAL_COLUMNS"):
+            stored = ui[f"{page}_{name}"]
+            assert not set(stored) & set(retired)
+            assert set(kept) <= set(stored)
+        [view] = ui[f"{page}_VIEWS"]
+        assert (view["columns"], view["column_order"]) == (kept, kept)
+        assert [c["key"] for c in view["filter"]["conditions"]] == kept
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("saved, expected", [
+    ("Strong Buy", "HIGH TECHNICAL SCORE"), ("NEUTRAL", "LOW TECHNICAL SCORE"), ("toxic / avoid", "NEGATIVE TECHNICAL SCORE"), ("buy", "buy"),
+])
+def test_load_config_renames_the_score_labels_in_saved_filters(tmp_path, saved, expected):
+    import config as _config
+    conditions = [{"key": "signal", "operator": "eq", "value": saved}, {"key": "company_name", "operator": "contains", "value": saved}]
+    path = tmp_path / "filters.json"
+    path.write_text(json.dumps({"UI_PREFERENCES": {"PORTFOLIO_VIEWS": [{"name": "Mine", "filter": {"logic": "AND", "conditions": conditions}}]}}))
+    with patch.object(_config, "SECRETS_PATH", path):
+        [view] = _config.load_config()["UI_PREFERENCES"]["PORTFOLIO_VIEWS"]
+    assert [c["value"] for c in view["filter"]["conditions"]] == [expected, saved]
 
 
 @pytest.mark.config
@@ -826,13 +892,14 @@ def test_regime_thresholds_ordered():
 
 
 @pytest.mark.config
-def test_score_boundaries_are_strictly_ordered():
-    """Score label boundaries must be strictly descending: STRONG_BUY > BULLISH > NEUTRAL > BEARISH > STRONG_SELL."""
-    from constants import SCORE_STRONG_BUY, SCORE_BULLISH, SCORE_NEUTRAL, SCORE_BEARISH, SCORE_STRONG_SELL
-    assert SCORE_STRONG_BUY > SCORE_BULLISH > SCORE_NEUTRAL > SCORE_BEARISH > SCORE_STRONG_SELL, (
-        f"Score boundaries out of order: {SCORE_STRONG_BUY}, {SCORE_BULLISH}, "
-        f"{SCORE_NEUTRAL}, {SCORE_BEARISH}, {SCORE_STRONG_SELL}"
-    )
+@pytest.mark.parametrize("name, ending", [("QUANT_SCORE_BANDS", "TECHNICAL SCORE"), ("FUNDAMENTAL_SCORE_BANDS", "FUNDAMENTALS")])
+def test_score_bands_run_from_best_to_worst_and_cover_every_score(name, ending):
+    import constants
+
+    bounds, labels = zip(*getattr(constants, name))
+    assert list(bounds) == sorted(set(bounds), reverse=True)
+    assert bounds[-1] == float("-inf")
+    assert all(label.endswith(ending) for label in labels)
 
 
 @pytest.mark.config
@@ -1482,25 +1549,6 @@ class TestSettingsBlockShapeValidators:
         import config
         with pytest.raises(ValueError):
             config.validate_xray_targets({"sector_targets": {"Technology": {"max": float("inf")}}})
-
-    def test_meta_scoring_accepts_the_default_block(self):
-        import config
-        assert config.validate_meta_scoring(config.DEFAULT_CONFIG["META_SCORING"])
-
-    def test_meta_scoring_accepts_high_volatility_weights_and_a_negative_floor(self):
-        import config
-        block = {
-            "REGIME_WEIGHTS": {"High Volatility": {"composite_score": 0.2, "ml_confidence": 0.2, "pattern": 0.3, "trap": 0.3}},
-            "CRASH_VETO": {"HMM_MEAN_RETURN_FLOOR": -0.25},
-        }
-        assert config.validate_meta_scoring(block) == block
-        with pytest.raises(ValueError):
-            config.validate_meta_scoring({"CRASH_VETO": {"HMM_MEAN_RETURN_FLOOR": 50}})
-
-    def test_meta_scoring_rejects_nan(self):
-        import config
-        with pytest.raises(ValueError):
-            config.validate_meta_scoring({"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": float("nan")}})
 
     def test_every_default_xray_target_passes_its_own_validator(self):
         import config
@@ -2263,7 +2311,6 @@ class TestDefaultConfig:
         defaults = config.DEFAULT_CONFIG
         assert validate_routing_map(defaults["NOTIFICATION_ROUTING"])
         assert config.validate_xray_targets(defaults["XRAY_TARGETS"])
-        assert config.validate_meta_scoring(defaults["META_SCORING"])
         SettingsConfig.model_validate({key: defaults[key] for key in ("SCHEDULING", "NOTIFICATIONS", "NOTIFICATION_ROUTING", "UI_PREFERENCES")})
         # SYSTEM_CHECK and MARKET_STRESS_ALERTS have no Settings panel, so the save models do not carry them.
         assert set(defaults["SCHEDULING"]) - {"SYSTEM_CHECK"} <= set(SchedulingConfig.model_fields)

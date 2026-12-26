@@ -78,7 +78,7 @@ class TestComputeFundamentalScoreBasic:
     def test_empty_info_returns_zero_score(self):
         score, signal, _ = _compute_fundamental_score({})
         assert score == 0
-        assert signal == "STRONG SELL"
+        assert signal == "INSUFFICIENT DATA"
 
     def test_score_clamped_to_100(self):
         """All metrics at exceptional tier should not exceed 100."""
@@ -130,36 +130,17 @@ class TestRoeScoring:
 
 
 class TestSignalBuckets:
-    def test_signal_strong_buy_above_70(self):
-        # ROE>30%(+20) + margin>25%(+20) + D/E<20%(+20) + rev_growth>20%(+15) = 75
-        info = {"returnOnEquity": 0.35, "profitMargins": 0.30, "debtToEquity": 10, "revenueGrowth": 0.25}
-        _, signal, _ = _compute_fundamental_score(info)
-        assert signal == "STRONG BUY"
-
-    def test_signal_bullish_hold_50_to_69(self):
-        # 15 + 15 + 20 = 50
-        info = {"returnOnEquity": 0.25, "profitMargins": 0.20, "debtToEquity": 10}
-        _, signal, _ = _compute_fundamental_score(info)
-        assert signal == "BULLISH / HOLD"
-
-    def test_signal_neutral_30_to_49(self):
-        # ROE>5%(+5) + margin>10%(+10) + rev_growth>5%(+5) + D/E<100%(+10) = 30
-        info = {"returnOnEquity": 0.08, "profitMargins": 0.12, "revenueGrowth": 0.07, "debtToEquity": 80}
-        _, signal, _ = _compute_fundamental_score(info)
-        assert signal == "NEUTRAL"
-
-    def test_signal_bearish_caution_10_to_29(self):
-        info = {"returnOnEquity": 0.08}  # score = 5 → 0 after clamp? No, 5 → BEARISH?
-        # Only ROE, gives 5 → actually BEARISH? Let's check: score 5 → 5 >= 10? No. score >= 10 needed.
-        # Let me use 10 exactly: ROE > 15% = 10
-        info = {"returnOnEquity": 0.17}  # +10
-        _, signal, _ = _compute_fundamental_score(info)
-        assert signal == "BEARISH / CAUTION"
-
-    def test_strong_sell_below_10(self):
-        info = {"returnOnEquity": 0.08}  # +5, score=5 → < 10
-        _, signal, _ = _compute_fundamental_score(info)
-        assert signal == "STRONG SELL"
+    @pytest.mark.parametrize("roe, margin, debt, growth, ratio, pe, score, band", [
+        (0.35, 0.30, 10, 0.25, None, None, 75, "STRONG FUNDAMENTALS"),
+        (0.25, 0.20, 10, None, None, 40, 50, "GOOD FUNDAMENTALS"),
+        (0.08, 0.12, 80, 0.07, None, None, 30, "MIXED FUNDAMENTALS"),
+        (0.17, 0.07, 300, None, None, 40, 10, "WEAK FUNDAMENTALS"),
+        (0.08, 0.02, 300, None, None, 40, 0, "POOR FUNDAMENTALS"),
+        (0.35, 0.30, 10, None, None, None, 60, "INSUFFICIENT DATA"),
+    ])
+    def test_band_by_score_and_number_of_inputs(self, roe, margin, debt, growth, ratio, pe, score, band):
+        info = {"returnOnEquity": roe, "profitMargins": margin, "debtToEquity": debt, "revenueGrowth": growth, "currentRatio": ratio, "trailingPE": pe}
+        assert _compute_fundamental_score(info)[:2] == (score, band)
 
 
 class TestBreakdownHtml:

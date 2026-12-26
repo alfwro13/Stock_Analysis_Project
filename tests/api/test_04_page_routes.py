@@ -852,21 +852,21 @@ def _seed_earnings_vol_cases():
     from db import database as _db
 
     cases = {
-        "ZZEVOK": ("2026-07-25", "2026-07-25", 1.5, 4.0),
-        "ZZEVPAST": ("2026-07-10", "2026-07-10", 2.5, 5.0),
-        "ZZEVMOVED": ("2026-07-25", "2026-08-05", 3.5, 6.0),
+        "ZZEVOK": ("2026-07-25", "2026-07-25", 4.0),
+        "ZZEVPAST": ("2026-07-10", "2026-07-10", 5.0),
+        "ZZEVMOVED": ("2026-07-25", "2026-08-05", 6.0),
     }
     conn = _db.get_connection()
     try:
-        for ticker, (ev_date, sig_date, edge, implied) in cases.items():
+        for ticker, (ev_date, sig_date, implied) in cases.items():
             conn.execute(
                 "INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type, next_earnings_date) VALUES (?, 10.0, 'USD', 'EQUITY', ?)",
                 (ticker, sig_date),
             )
             conn.execute(
-                "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, historical_avg_move_pct, edge_score, options_volume, last_updated) "
-                "VALUES (?, ?, ?, 3.0, ?, 100, '2026-07-19')",
-                (ticker, ev_date, implied, edge),
+                "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, past_move_min_pct, past_move_max_pct, past_move_count, move_sessions, options_volume, last_updated) "
+                "VALUES (?, ?, ?, 2.5, 7.25, 3, 2, 100, '2026-07-19')",
+                (ticker, ev_date, implied),
             )
         conn.commit()
     finally:
@@ -889,7 +889,7 @@ def _delete_earnings_vol_cases(tickers):
 
 @pytest.mark.pages
 def test_signal_rows_blank_earnings_vol_when_past_or_date_moved():
-    """Earnings Edge Score / Implied Move % stay populated only for a future date matching stock_signals; the row itself is always returned."""
+    """Implied Move % stays populated only for a future date matching stock_signals; the row itself is always returned."""
     from pages.page_data_signal_rows import fetch_watchlist_signal_rows
 
     tickers = _seed_earnings_vol_cases()
@@ -898,9 +898,8 @@ def test_signal_rows_blank_earnings_vol_when_past_or_date_moved():
             rows, _ = fetch_watchlist_signal_rows("SPY", tickers)
         by_ticker = {r["ticker"]: r for r in rows}
         assert set(by_ticker) == set(tickers)
-        assert (by_ticker["ZZEVOK"]["earnings_edge_score"], by_ticker["ZZEVOK"]["earnings_implied_move"]) == (1.5, 4.0)
+        assert by_ticker["ZZEVOK"]["earnings_implied_move"] == 4.0
         for ticker in ("ZZEVPAST", "ZZEVMOVED"):
-            assert by_ticker[ticker]["earnings_edge_score"] is None
             assert by_ticker[ticker]["earnings_implied_move"] is None
     finally:
         _delete_earnings_vol_cases(tickers)
@@ -917,6 +916,10 @@ def test_earnings_volatility_page_lists_only_current_rows(client):
         assert "/stock/ZZEVOK" in resp.text
         assert "/stock/ZZEVPAST" not in resp.text
         assert "/stock/ZZEVMOVED" not in resp.text
+        for heading in ("Implied Move", "Past Moves", "Open Interest"):
+            assert f">{heading}</abbr></th>" in resp.text
+        assert "Edge Score" not in resp.text
+        assert "4.00%" in resp.text and "2.50% &ndash; 7.25%" in resp.text
     finally:
         _delete_earnings_vol_cases(tickers)
 
@@ -2216,7 +2219,7 @@ def test_watchlist_page_renders_new_optional_columns_for_seeded_ticker(client):
 @pytest.mark.parametrize("ghostfolio", [True, False])
 def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(client, ghostfolio):
     """The stage-2 deferred columns (X-ray beta/annualised vol/dividend yield, Earnings
-    Volatility edge score/implied move) render correctly for a ticker with rows in all three
+    Volatility implied move) render correctly for a ticker with rows in all three
     backing tables, using the fixed X-ray benchmark (xray_engine.BENCHMARK_SYMBOL)."""
     from db import database as _db
     from db.account_store import get_watchlist_account, add_watchlist_item
@@ -2239,8 +2242,8 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
             "VALUES ('ZZXRAYVOL', 'YAHOO', '2026-07-19', 0.0345, 12.0)"
         )
         conn.execute(
-            "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, historical_avg_move_pct, edge_score, options_volume, last_updated) "
-            "VALUES ('ZZXRAYVOL', '2026-07-25', 4.23, 6.10, 1.87, 500, '2026-07-19')"
+            "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_pct, options_volume, last_updated) "
+            "VALUES ('ZZXRAYVOL', '2026-07-25', 4.23, 500, '2026-07-19')"
         )
         conn.commit()
     finally:
@@ -2249,7 +2252,7 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
     wl = get_watchlist_account()
     add_watchlist_item(wl["id"], "ZZXRAYVOL", currency="USD", quote_type="EQUITY")
 
-    keys = ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_edge_score", "earnings_implied_move")
+    keys = ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_implied_move")
     config = _watchlist_config(keys, GHOSTFOLIO_ENABLED=ghostfolio)
     try:
         with patch("pages.page_data_signal_rows.earnings_vol_cutoff", return_value="2026-07-19"), \
@@ -2259,14 +2262,13 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
             resp = client.get("/watchlist")
         assert resp.status_code == 200
         body = resp.text
-        for key in ("xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move"):
+        for key in ("xray_beta", "xray_annualized_vol", "earnings_implied_move"):
             assert f'data-col-key="{key}"' in body
         assert ('data-col-key="xray_dividend_yield"' in body) is ghostfolio
         row_html = body[body.index('data-ticker="ZZXRAYVOL"'):].split('</tr>')[0]
         assert "1.23" in row_html       # beta, ratio2
         assert "25.60%" in row_html     # annualized_vol, fraction -> pct_from_fraction
         assert ("3.45%" in row_html) is ghostfolio  # Ghostfolio fraction -> pct_from_fraction; the cache is not read without Ghostfolio
-        assert "1.87" in row_html       # earnings edge score, ratio2
         assert "4.2%" in row_html       # implied move, pct_raw
     finally:
         conn = _db.get_connection()
@@ -2388,7 +2390,7 @@ def test_watchlist_filters_only_show_present_values(client):
             INSERT OR REPLACE INTO stock_signals (
                 ticker, current_price, currency, quote_type, composite_score, overall_signal, sector
             ) VALUES (
-                'ZZFILTERONLY', 50.0, 'USD', 'EQUITY', 65, 'NEUTRAL', 'Utilities'
+                'ZZFILTERONLY', 50.0, 'USD', 'EQUITY', 65, 'HIGH TECHNICAL SCORE', 'Utilities'
             )
         """)
         conn.commit()
@@ -2402,14 +2404,14 @@ def test_watchlist_filters_only_show_present_values(client):
         resp = client.get("/watchlist")
         assert resp.status_code == 200
         body = resp.text
-        assert '<option value="NEUTRAL">Neutral</option>' in body
+        assert '<option value="HIGH TECHNICAL SCORE">High technical score</option>' in body
         assert '<option value="60">60' in body
         assert '<option value="Utilities">Utilities</option>' in body
         # This ticker has no fundamentals set, so it can't qualify for any report-screen tag —
         # if it's the only watchlist row, that option must not render.
         assert 'value="Quality Compounder"' not in body
-        assert 'value="STRONG BUY"' not in body
-        assert 'value="BEARISH / CAUTION"' not in body
+        assert 'value="LOW TECHNICAL SCORE"' not in body
+        assert 'value="STRONG FUNDAMENTALS"' not in body
     finally:
         conn = _db.get_connection()
         try:
@@ -3575,39 +3577,64 @@ vm.runInContext(fs.readFileSync(0, 'utf8'), context);
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.pages
-@pytest.mark.parametrize("url", ["/portfolio", "/watchlist", "/stock/ZZREUSE"])
-def test_page_buy_recommendations_reuse_existing_scores(client, url):
-    from db import database
+_RETIRED_PAGE_TEXT = (
+    "STRONG BUY", "BULLISH / HOLD", "BEARISH / CAUTION", "STRONG SELL", "TOXIC / AVOID", "System Verdict", "AI Buy", "AI Disconnect", "⚠️ Divergence",
+    "RISK PAUSED", "Pillar Confluence", "Buy Recommendation", "Regime-Weighted", "Edge Score",
+)
 
-    confluence = {"ZZREUSE": {"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "confluence": True, "direction": "bullish"}}
-    regime = {"ZZREUSE": {"score": 80, "regime": "Bull", "components": {}}}
-    conn = None
-    try:
-        conn = database.get_connection()
-        conn.execute("INSERT INTO stock_signals (ticker, current_price, currency, quote_type) VALUES ('ZZREUSE', 50, 'GBP', 'EQUITY')")
-        conn.commit()
-    finally:
-        if conn:
-            conn.close()
-    try:
-        with patch("quant.score_analysis.evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
-             patch("quant.score_analysis.compute_regime_weighted_score_batch", return_value=regime) as scores, \
-             patch("risk.position_sizing.passes_risk_reward_gate_batch", return_value={}), \
-             patch("helpers.cache_refresh_helpers.request_cache_refresh"):
-            response = client.get(url)
-        assert response.status_code == 200
-        assert pillars.call_count == 1
-        assert scores.call_count == 1
-    finally:
-        conn = None
+
+@pytest.fixture
+def held_and_watched_tickers():
+    """One held and one watched ticker per case that used to carry a tag: a high score the ML model ranks low, and a low score it ranks high."""
+    from db import database as _db
+    from db.account_store import get_watchlist_account, add_watchlist_item
+
+    cases = {"ZZBANDH1": (80, 30.0, "HIGH TECHNICAL SCORE"), "ZZBANDH2": (10, 70.0, "LOW TECHNICAL SCORE"),
+             "ZZBANDW1": (80, 30.0, "HIGH TECHNICAL SCORE"), "ZZBANDW2": (10, 70.0, "LOW TECHNICAL SCORE")}
+    account = _db.create_account("Band Test", "GBP")
+    watchlist = get_watchlist_account()
+    for ticker, (score, confidence, band) in cases.items():
+        conn = _db.get_connection()
         try:
-            conn = database.get_connection()
-            conn.execute("DELETE FROM stock_signals WHERE ticker = 'ZZREUSE'")
+            conn.execute(
+                "INSERT INTO stock_signals (ticker, current_price, currency, quote_type, composite_score, overall_signal) VALUES (?, 50, 'GBP', 'EQUITY', ?, ?)",
+                (ticker, score, band),
+            )
+            conn.execute(
+                "INSERT INTO quant_signals (ticker, date, ml_confidence_score, ml_scored_at) VALUES (?, date('now'), ?, datetime('now'))",
+                (ticker, confidence),
+            )
             conn.commit()
         finally:
-            if conn:
-                conn.close()
+            conn.close()
+        if ticker.startswith("ZZBANDH"):
+            _db.add_transaction(account, "Buy", "2026-01-05", ticker=ticker, currency="GBP", quantity=1, unit_price=50)
+        else:
+            add_watchlist_item(watchlist["id"], ticker, currency="GBP", quote_type="EQUITY")
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables(
+    "accounts", "account_transactions", "watchlist_items", "watchlist_target_changes", "stock_signals", "quant_signals", "asset_profiles", "system_notifications",
+    "account_benchmark_tickers", "account_performance_cache", "account_price_history", "earnings_volatility", "etf_predictor_configs", "macro_calendar",
+    "data_source_call_log", "data_source_call_stats",
+)
+@pytest.mark.parametrize("url, ticker, shows_notice", [
+    ("/portfolio", "ZZBANDH1", False), ("/watchlist", "ZZBANDW1", True), ("/stock/ZZBANDH1", "ZZBANDH1", True), ("/stock/ZZBANDW2", "ZZBANDW2", True),
+])
+@pytest.mark.parametrize("tier", ["RED", "YELLOW"])
+def test_score_bands_without_retired_labels_and_the_red_heat_index_notice(client, held_and_watched_tickers, url, ticker, shows_notice, tier):
+    with patch("pages.page_routes_portfolio.get_all_scope_heat_tier", return_value=tier, create=True), \
+         patch("pages.page_routes_stock.get_all_scope_heat_tier", return_value=tier), \
+         patch("helpers.cache_refresh_helpers.request_cache_refresh"):
+        response = client.get(url)
+
+    assert response.status_code == 200
+    assert ticker in response.text
+    assert "TECHNICAL SCORE" in response.text
+    for text in _RETIRED_PAGE_TEXT:
+        assert text not in response.text, text
+    assert ("is Red: your portfolio's risk is high" in response.text) is (shows_notice and tier == "RED")
 
 
 def test_watchlist_fx_details_are_in_centered_modal(client):

@@ -238,14 +238,13 @@ DEFAULT_CONFIG = {
         "FONT_SIZE_SECONDARY": 13,
         "FONT_SIZE_METRIC": 22,
         "FONT_SIZE_HERO": 40,
-        "WATCHLIST_COLUMN_ORDER": ["ticker", "company_name", "price", "daily_change", "target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "piotroski", "altman_z", "beneish_m", "low_target", "high_target", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "quality_grade", "pillar_confluence", "regime_weighted_score", "buy_recommendation", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "vp_exit_zone", "xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"],
-        "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "pillar_confluence", "regime_weighted_score", "buy_recommendation", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_edge_score", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
+        "WATCHLIST_COLUMN_ORDER": ["ticker", "company_name", "price", "daily_change", "target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "piotroski", "altman_z", "beneish_m", "low_target", "high_target", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "quality_grade", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "vp_exit_zone", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"],
+        "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
     },
     "POSITION_SIZING": {
         "ACCOUNT_VALUE": 500,
         "RISK_PCT": 1.0,
-        "STOP_MULTIPLE": 2.0,
-        "MIN_RISK_REWARD": 1.5
+        "STOP_MULTIPLE": 2.0
     },
     "FREETRADE_MAPPINGS": {
         "US_MICS": ["XNAS", "XNYS", "ARCX", "BATS", "PINK"],
@@ -818,17 +817,6 @@ DEFAULT_CONFIG = {
         "DAYS_TO_KEEP": 10,
         "ARCHIVE": True,
         "LOG_DIR": "logs"
-    },
-    "META_SCORING": {
-        "REGIME_WEIGHTS": {
-            "Bull": {"composite_score": 0.40, "ml_confidence": 0.30, "pattern": 0.20, "trap": 0.10},
-            "Chop": {"composite_score": 0.25, "ml_confidence": 0.25, "pattern": 0.35, "trap": 0.15},
-            "High Volatility": {"composite_score": 0.20, "ml_confidence": 0.20, "pattern": 0.30, "trap": 0.30}
-        },
-        "CRASH_VETO": {
-            "MARKET_STRESS_THRESHOLD": 0.75,
-            "HMM_MEAN_RETURN_FLOOR": 0.0
-        }
     }
 }
 
@@ -880,26 +868,6 @@ def validate_xray_targets(value) -> dict:
                 else:
                     low = high = None
                 _check_number(f"XRAY_TARGETS.{section}.{key}", number, low, high, nullable=True)
-    return value
-
-
-_META_SCORING_LEAF_BOUNDS = {"HMM_MEAN_RETURN_FLOOR": (-10, 10)}
-
-
-def validate_meta_scoring(value) -> dict:
-    """Shape check for the Settings META_SCORING block: only DEFAULT_CONFIG's keys, every leaf a 0-1 number (the HMM mean-return floor, in % per day, may be negative)."""
-    def walk(node, defaults, path):
-        if not isinstance(node, dict):
-            raise ValueError(f"{path} must be an object")
-        for key, item in node.items():
-            if key not in defaults:
-                raise ValueError(f"Unknown {path} key: {str(key)[:64]!r}")
-            if isinstance(defaults[key], dict):
-                walk(item, defaults[key], f"{path}.{key}")
-            else:
-                low, high = _META_SCORING_LEAF_BOUNDS.get(key, (0, 1))
-                _check_number(f"{path}.{key}", item, low, high)
-    walk(value, DEFAULT_CONFIG["META_SCORING"], "META_SCORING")
     return value
 
 
@@ -1057,6 +1025,55 @@ def _seed_intraday_scan(saved: dict) -> dict:
     return {k: legacy.get((k, source[k]), source[k]) for k in INTRADAY_SCAN_FIELDS if source.get(k) not in (None, "")}
 
 
+_RETIRED_COLUMN_KEYS = {"pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score"}
+
+
+_RENAMED_SCORE_LABELS = {  # a saved view filter compares its text with the label in the table
+    "strong buy": "HIGH TECHNICAL SCORE", "bullish / hold": "MODERATE TECHNICAL SCORE", "neutral": "LOW TECHNICAL SCORE",
+    "bearish / caution": "NEGATIVE TECHNICAL SCORE", "strong sell": "NEGATIVE TECHNICAL SCORE", "toxic / avoid": "NEGATIVE TECHNICAL SCORE",
+}
+
+
+def _drop_retired_settings(config: dict) -> None:
+    """Removes settings and table column keys nothing reads and renames the score labels in saved filters, so the next save does not write the old ones back."""
+    config.pop("META_SCORING", None)
+    # Any saved value can have any type: a raise here would replace the whole saved config with the defaults.
+    sizing = config.get("POSITION_SIZING")
+    if isinstance(sizing, dict):
+        sizing.pop("MIN_RISK_REWARD", None)
+
+    def retired(key):
+        return isinstance(key, str) and key in _RETIRED_COLUMN_KEYS
+
+    def kept(keys):
+        return [key for key in keys if not retired(key)] if isinstance(keys, list) else keys
+
+    preferences = config.get("UI_PREFERENCES")
+    if not isinstance(preferences, dict):
+        return
+    for page in ("PORTFOLIO", "WATCHLIST"):
+        for name in (f"{page}_COLUMN_ORDER", f"{page}_HIDDEN_CORE_COLUMNS", f"{page}_SHOWN_OPTIONAL_COLUMNS"):
+            if name in preferences:
+                preferences[name] = kept(preferences[name])
+        views = preferences.get(f"{page}_VIEWS")
+        for view in views if isinstance(views, list) else []:
+            if not isinstance(view, dict):
+                continue
+            for name in ("columns", "column_order"):
+                if name in view:
+                    view[name] = kept(view[name])
+            saved_filter = view.get("filter")
+            if isinstance(saved_filter, dict) and isinstance(saved_filter.get("conditions"), list):
+                saved_filter["conditions"] = [
+                    condition for condition in saved_filter["conditions"]
+                    if not isinstance(condition, dict) or not retired(condition.get("key"))
+                ]
+                for condition in saved_filter["conditions"]:
+                    if isinstance(condition, dict) and condition.get("key") == "signal":
+                        value = condition.get("value")
+                        condition["value"] = _RENAMED_SCORE_LABELS.get(str(value).strip().lower(), value)
+
+
 def _fill_blank_times(config: dict) -> dict:
     """Gives an empty time its default, so every reader and the Settings page see the time the job runs at."""
     for section in ("SCHEDULING", "NOTIFICATIONS"):
@@ -1088,7 +1105,7 @@ def _read_config(signature) -> dict:
             if isinstance(saved_schedules, dict) and "INTRADAY_SCAN" not in saved_schedules:
                 saved_schedules["INTRADAY_SCAN"] = _seed_intraday_scan(saved_schedules)
             for key, val in data.items():
-                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "META_SCORING", "PERFORMANCE", "DATA_SOURCES", "FINVIZ_INSIDER_FEED"] and isinstance(val, dict):
+                if key in ["NOTIFICATIONS", "SCHEDULING", "GHOSTFOLIO_ACCOUNTS", "UI_PREFERENCES", "FREETRADE_MAPPINGS", "POSITION_SIZING", "XRAY_TARGETS", "REGIME_TARGETS", "FILE_LOGGING", "REPORTS_DEFAULTS", "NOTIFICATION_ROUTING", "PERFORMANCE", "DATA_SOURCES", "FINVIZ_INSIDER_FEED"] and isinstance(val, dict):
                     for sub_key, sub_val in val.items():
                         # Silently drop keys removed in later releases (backward compat).
                         if key == "SCHEDULING" and sub_key in DEPRECATED_SCHEDULE_KEYS:
@@ -1142,6 +1159,7 @@ def _read_config(signature) -> dict:
                 if not legacy_master:
                     merged_config["MCP_REMOTE_ENABLED"] = False
 
+            _drop_retired_settings(merged_config)
             _fill_blank_times(merged_config)
 
             performance = merged_config["PERFORMANCE"]

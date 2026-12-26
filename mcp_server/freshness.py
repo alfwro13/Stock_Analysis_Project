@@ -19,7 +19,6 @@ FEATURES = {
     "ml_price_band": {"label": "ML Price Band", "since": "momentum_12_1_and_band_horizon", "job": "ml_inference_job"},
     "base_currency_risk": {"label": "Risk figures in the base currency", "since": LIVE_SINCE_PREFIX + "base_currency_risk", "job": "xray_risk_cache_job"},
     "heat_index_method": {"label": "Heat Index by recent volatility", "since": LIVE_SINCE_PREFIX + "heat_index_method", "job": "risk_orchestrator_job"},
-    "buy_recommendation_history": {"label": "Buy Recommendation history", "since": LIVE_SINCE_PREFIX + "buy_recommendation_history", "job": "ml_inference_job"},
     "seasonal_windows": {"label": "Seasonal Windows", "since": LIVE_SINCE_PREFIX + "seasonal_windows", "job": "seasonality_job"},
 }
 

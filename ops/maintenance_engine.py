@@ -185,7 +185,7 @@ class MaintenanceEngine:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=CHANGE_HISTORY_RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
             deleted = db_change_history.prune_older_than(cutoff)
             self.metrics["change_history_deleted"] = sum(deleted.values())
-            logger.info("Removed %d old Heat Index history, Buy Recommendation history and Watchlist/Target change rows", self.metrics["change_history_deleted"])
+            logger.info("Removed %d old Heat Index history, recommendation history and Watchlist/Target change rows", self.metrics["change_history_deleted"])
         except Exception as e:
             logger.error("Error pruning the change history tables: %s", e)
 

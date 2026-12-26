@@ -37,7 +37,7 @@ _HOLDING_UNITS = {
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; omitted outside those windows and always for LSE",
     "extended_hours_as_of": "UTC time of the extended-hours tick itself, not the fetch time; omitted without one",
     "implied_fcf_cagr/expectation_gap/dcf_verdict/dcf_long_term_verdict": REVERSE_DCF_COLUMNS_UNITS,
-    "overall_signal/composite_score": f"System Verdict and its {COMPOSITE_SCORE_UNITS}",
+    "overall_signal/composite_score": f"Quant Score Band and its {COMPOSITE_SCORE_UNITS}",
     "position_targets": "low_limit (buy) and high_limit (sell) Position Target prices in market_price_currency (GBp = pence); each limit and the whole key omitted when unset; change_position_target sets or clears them",
     "priced_at_cost": "present (true) only when no usable price or FX rate exists; market_value, gain_value, gain_pct and allocation_pct are then left out",
     "market_price_as_of": "UTC time the price was made (fetch time if unknown); left out for Treasury Bills, Pension and unpriced tickers",

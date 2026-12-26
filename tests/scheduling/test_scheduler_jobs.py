@@ -43,31 +43,18 @@ class TestRunMlInferenceWiresPredictedMovers:
         mock_log.assert_called_once_with()
         assert call_order == ["backfill", "log"]
 
-    def test_snapshots_the_buy_recommendations_last_and_survives_its_failure(self):
-        order = []
+    def test_logs_predicted_movers_and_reports_success(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
-             patch("ml.predicted_movers_engine.log_predictions", side_effect=lambda: order.append("log") or 0), \
-             patch("quant.score_analysis.snapshot_buy_recommendations", side_effect=lambda: order.append("snapshot") or 4) as snapshot, \
+             patch("ml.predicted_movers_engine.log_predictions", return_value=0) as log_predictions, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
-        snapshot.assert_called_once_with()
-        assert order == ["log", "snapshot"]
+        log_predictions.assert_called_once_with()
         assert notify.call_args_list[-1].args[0] == "Success"
-
-        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
-             patch("scheduling.scheduler_jobs.DataEngine") as engine_cls, \
-             patch("quant.score_analysis.snapshot_buy_recommendations", side_effect=RuntimeError("secret detail")), \
-             patch("scheduling.scheduler_jobs.log_sched_notification") as notify, \
-             patch("scheduling.scheduler_jobs.logger") as log:
-            engine_cls.return_value.get_all_tickers.return_value = []
-            scheduler_jobs.run_ml_inference()
-        assert notify.call_args_list[-1].args[0] == "Success"
-        log.error.assert_called_once_with("Buy Recommendation history snapshot failed: %s", "RuntimeError")
 
     def test_skips_predicted_movers_when_no_tickers(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
@@ -211,7 +198,6 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
-             patch("quant.score_analysis.snapshot_buy_recommendations", return_value=0), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         score.assert_called_once_with(["AAPL"])

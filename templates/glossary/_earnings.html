@@ -3,7 +3,7 @@
         <button class="accordion-button collapsed" type="button"
                 data-bs-toggle="collapse" data-bs-target="#collapse-earnings-vol"
                 aria-expanded="false" aria-controls="collapse-earnings-vol">
-            📅 Earnings Volatility &amp; Options Mispricing
+            📅 Earnings Volatility
         </button>
     </h2>
     <div id="collapse-earnings-vol" class="accordion-collapse collapse">
@@ -12,34 +12,27 @@
             <div class="term-box">
                 <span class="term-title">What Happens at Earnings</span>
                 <p>Every quarter, publicly listed companies are required to report their financial results — revenue, profit, and key business metrics. This is called an <strong>earnings announcement</strong> or <strong>earnings release</strong>. The market compares what the company actually reported against what analysts had expected (the <strong>consensus estimate</strong>). If results beat expectations, the stock typically jumps. If they miss, it typically falls — sometimes violently.</p>
-                <p>The day of an earnings announcement is the single most predictable moment of extreme price volatility in a stock's year. Options traders love earnings because the direction is uncertain but the fact that a big move is coming is near-certain. This predictable volatility creates two things: an opportunity to profit if options are mispriced, and a risk if you are holding a stock into earnings without hedging.</p>
+                <p>The day of an earnings announcement is often the sharpest price move of a share's year. The direction is uncertain, but a larger move than usual is likely, so options cost more before a report. If you hold the share into the report, it can move a long way in one day, in either direction.</p>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Implied Move (ATM Straddle)</span>
-                <p>Before earnings, options traders price in the expected magnitude of the price move. You can measure this expectation directly by looking at the cost of an <strong>ATM (At-The-Money) Straddle</strong> — buying both a call option and a put option at the current stock price with the nearest expiry after the earnings date.</p>
-                <p>If you buy both the call and the put, you profit if the stock moves significantly in either direction — up or down doesn't matter. The cost you pay for this strategy (the combined premium of the call + put) directly tells you what the options market expects the stock to move. If the straddle costs 8% of the stock price, the market is implying the stock will move approximately ±8% around earnings.</p>
-                <p>This is the <strong>Implied Move</strong>: the options market's consensus forecast of how big the earnings reaction will be, expressed as a percentage. It is symmetric — it says nothing about direction, only magnitude.</p>
+                <p>Before a report, options cost more because a large move is more likely. A <strong>straddle</strong> is one call and one put at the strike nearest the share price. It gains when the price moves far in either direction, so its price shows how big a move the options market allows for.</p>
+                <p>The <strong>Implied Move</strong> is that figure for the report alone. The app takes the first expiry that covers the reaction to the report, works out from the straddle price how much movement is expected up to that date, and takes out the movement of the ordinary days, judged from the last 30 trading days. What is left is the average move, up or down, priced in for the report. It says nothing about direction.</p>
+                <p>It covers the same number of trading sessions as the Past Moves: 1 when the time of day of every report is known, otherwise 2. When it cannot be worked out, the page shows a dash and says why.</p>
             </div>
 
             <div class="term-box">
-                <span class="term-title">Historical Average Move</span>
-                <p>The options market's implied move is forward-looking (what traders expect to happen). The <strong>Historical Average Move</strong> is backward-looking: it measures the actual absolute percentage price change the stock experienced on the day after each of its last four earnings announcements, then averages them.</p>
-                <p>For example, if a stock moved +12%, −5%, +9%, and −7% on the four past earnings days, the historical average move is (12+5+9+7)/4 = 8.25%. This is the best empirical estimate of how much this specific stock actually reacts to earnings based on its own history — not what the options market thinks, but what has actually happened.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Mathematical Edge Score</span>
-                <p>The <strong>Edge Score</strong> is the difference between what actually happens (Historical Average Move) and what the options market is charging you to bet on it (Implied Move).</p>
-                <p><strong>Positive edge</strong> (Historical &gt; Implied) means the options are cheap relative to history — the options market is underestimating how much the stock tends to move at earnings. This is a theoretical edge for an options buyer: you're paying less than the expected value of the move. A straddle buyer profits when the stock moves more than the premium cost — if the stock historically moves 12% but you're only paying 8% implied, history suggests this straddle is cheap.</p>
-                <p><strong>Negative edge</strong> (Historical &lt; Implied) means the options are expensive — the market is overestimating the expected move. This is a theoretical edge for an options seller: you collect a premium that, based on history, exceeds the typical actual move. Option selling strategies (short straddle, iron condor) are designed to profit when the stock moves less than the implied move suggests.</p>
-                <div class="rule">IMPORTANT CAVEAT: Historical average moves use only 4 past observations — a very small sample. A single outlier earnings reaction (say, a +40% move on an acquisition rumour) can distort the historical average significantly. Always treat edge scores as a starting point for further research, not a mechanical signal to trade on.</div>
+                <span class="term-title">Past Moves</span>
+                <p><strong>Past Moves</strong> shows the smallest and the largest move after the last (up to) four earnings reports, up and down alike, with the number of reports used. It is measured over the same number of sessions as the Implied Move.</p>
+                <p>For example, moves of +12%, −5%, +9% and −7% are shown as 5% to 12% from 4 reports. The page sets this range beside the Implied Move so you can judge how much a position could move. It is not a signal: a few reports cannot show that options are cheap or dear.</p>
+                <div class="rule">Four reports are a very small sample. The next report can move further than any of them.</div>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Post-Earnings Drift</span>
-                <p>The Historical Average Move above is <strong>unsigned</strong> — it tells you how big past earnings reactions have been, but not which direction. Post-Earnings Drift is the <strong>signed</strong> (directional) version, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
-                <p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). As with the Edge Score above, this is based on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>
+                <p>Past Moves give only the size of each reaction, not its direction. <strong>Post-Earnings Drift</strong> is the <strong>signed</strong> (directional) view, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
+                <p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). It rests on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>
             </div>
 
         </div>

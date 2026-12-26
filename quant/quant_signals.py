@@ -24,7 +24,7 @@ from constants import (
     DAILY_BAR_COLUMNS, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
     COMPOSITE_SCORE_MAX,
-    SCORE_STRONG_BUY, SCORE_BULLISH, SCORE_NEUTRAL, SCORE_BEARISH, SCORE_STRONG_SELL,
+    INSUFFICIENT_DATA, QUANT_SCORE_BANDS,
 )
 
 logger = logging.getLogger(__name__)
@@ -674,13 +674,9 @@ class QuantEngine:
             score = max(-COMPOSITE_SCORE_MAX, min(score, COMPOSITE_SCORE_MAX))
             _has_tech = df is not None and len(df) >= 21
             if not _has_tech:
-                signal = "INSUFFICIENT DATA"
-            elif score >= SCORE_STRONG_BUY:  signal = "STRONG BUY"
-            elif score >= SCORE_BULLISH:     signal = "BULLISH / HOLD"
-            elif score >= SCORE_NEUTRAL:     signal = "NEUTRAL"
-            elif score >= SCORE_BEARISH:     signal = "BEARISH / CAUTION"
-            elif score >= SCORE_STRONG_SELL: signal = "STRONG SELL"
-            else:                            signal = "TOXIC / AVOID"
+                signal = INSUFFICIENT_DATA
+            else:
+                signal = next(band for lowest, band in QUANT_SCORE_BANDS if score >= lowest)
 
             notes_html = "<strong>Algorithmic Breakdown:</strong><br><ul class='algo-breakdown-list'>"
             for item in breakdown:

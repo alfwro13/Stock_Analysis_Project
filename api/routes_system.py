@@ -27,7 +27,7 @@ from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs
 from config import (
     BASE_DIR, DATA_DIR, DB_PATH, FUNDAMENTALS_DIR, HISTORICAL_DIR,
     INTRADAY_DIR, PORTFOLIO_PATH, WATCHLIST_PATH, load_config,
-    mcp_public_host_overlaps_allowed_hosts, merged_settings, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources, validate_finviz_insider_feed,
+    mcp_public_host_overlaps_allowed_hosts, merged_settings, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_data_sources, validate_finviz_insider_feed,
     validate_xray_targets,
 )
 from constants import (
@@ -133,7 +133,6 @@ class PositionSizingConfig(FiniteModel):
     ACCOUNT_VALUE: Optional[float] = None
     RISK_PCT: Optional[float] = None
     STOP_MULTIPLE: Optional[float] = None
-    MIN_RISK_REWARD: Optional[float] = None
 
 # An empty time is stored as the default of that schedule.
 TimeOfDay = Annotated[Optional[str], Field(pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9])?$")]
@@ -559,16 +558,14 @@ class SettingsConfig(FiniteModel):
     NOTIFICATIONS: Optional[NotificationsConfig] = None
     NOTIFICATION_ROUTING: Optional[dict] = None
     XRAY_TARGETS: Optional[dict] = None
-    META_SCORING: Optional[dict] = None
     DATA_SOURCES: Optional[dict] = None
     FINVIZ_INSIDER_FEED: Optional[dict] = None
     LIVE_PRICE_STREAM: Optional[Literal[LIVE_PRICE_STREAM_MODES]] = None
     FILE_LOGGING: Optional[FileLoggingConfig] = None
 
-    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "META_SCORING", "DATA_SOURCES", "FINVIZ_INSIDER_FEED")(reject_non_finite)
+    _finite_free_form = field_validator("NOTIFICATION_ROUTING", "XRAY_TARGETS", "DATA_SOURCES", "FINVIZ_INSIDER_FEED")(reject_non_finite)
     _routing_shape = field_validator("NOTIFICATION_ROUTING")(validate_routing_map)
     _xray_shape = field_validator("XRAY_TARGETS")(validate_xray_targets)
-    _meta_scoring_shape = field_validator("META_SCORING")(validate_meta_scoring)
     _data_sources_shape = field_validator("DATA_SOURCES")(validate_data_sources)
     _finviz_insider_feed_shape = field_validator("FINVIZ_INSIDER_FEED")(validate_finviz_insider_feed)
     _mcp_public_host = field_validator("MCP_PUBLIC_HOST")(validate_mcp_public_host)

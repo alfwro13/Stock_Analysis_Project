@@ -37,7 +37,7 @@ _SIGNAL_COLUMNS = """
                    ap.industry, mu.index_membership,
                    xrisk.beta AS xray_beta, xrisk.annualized_vol AS xray_annualized_vol,
                    {xray_dividend_yield_sql},
-                   ev.edge_score AS earnings_edge_score, ev.implied_move_pct AS earnings_implied_move,
+                   ev.implied_move_pct AS earnings_implied_move,
                    trap.phase as trap_phase,
                    (SELECT flag FROM bubble_radar_metrics
                     WHERE ticker = s.ticker ORDER BY scan_date DESC LIMIT 1) AS bubble_flag,

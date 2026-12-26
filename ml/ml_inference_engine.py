@@ -206,8 +206,8 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
                 WHERE ticker = ? AND date = ?
             """, update_payloads)
             # stock_signals.ml_confidence mirrors the same value onto the one-row-per-ticker
-            # snapshot table so consumers that already join off stock_signals (e.g. the Regime-
-            # Weighted Conviction Score) don't need a second quant_signals subselect for it.
+            # snapshot table so consumers that already join off stock_signals don't need a second
+            # quant_signals subselect for it.
             cursor.executemany("""
                 UPDATE stock_signals
                 SET ml_confidence = ?

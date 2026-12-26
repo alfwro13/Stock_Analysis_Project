@@ -92,13 +92,13 @@ Five columns that need their own JOIN:
   (label "Dividend Yield (Ghostfolio)") is offered and the cache read only when `GHOSTFOLIO_ENABLED`
   is on; otherwise the picker and tables leave it out and `_select_signal_rows` selects
   `NULL AS xray_dividend_yield` (MCP `get_watchlist` rows carry null too).
-- `earnings_edge_score` / `earnings_implied_move` — from `earnings_volatility`,
-  a plain `ticker`-keyed JOIN. Both are **sparse by design**: the weekly scan
+- `earnings_implied_move` — from `earnings_volatility`,
+  a plain `ticker`-keyed JOIN. It is **sparse by design**: the weekly scan
   (`risk/earnings_vol_engine.py`, Saturday 10:00) only writes a row for tickers with
   earnings within ~14 days, so most rows are NULL most of the time.
   A stored row only counts while its `next_earnings_date` equals `stock_signals.next_earnings_date`
-  and is today (local date) or later (`db.helpers.CURRENT_EARNINGS_VOL_SQL`); otherwise both
-  columns are NULL.
+  and is today (local date) or later (`db.helpers.CURRENT_EARNINGS_VOL_SQL`); otherwise it
+  is NULL.
 
 ### Reverse DCF columns
 

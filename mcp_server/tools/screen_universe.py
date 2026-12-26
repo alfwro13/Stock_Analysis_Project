@@ -4,6 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS
+from db.helpers import get_split_suspect_tickers
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows
@@ -31,7 +32,7 @@ _UNITS = {
     "market_cap_m": MARKET_CAP_UNITS,
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price/sma_200": QUOTE_PRICE_UNITS,
-    "composite_score": f"{COMPOSITE_SCORE_UNITS}; overall_signal is its System Verdict",
+    "composite_score": f"{COMPOSITE_SCORE_UNITS}; overall_signal is its Quant Score Band",
     "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged), from ROE, debt_to_equity and P/E or PEG; min_quality_grade B returns A and B; none for ETFs, funds and tickers with no ROE, debt or valuation",
     "rsi_14": "0-100",
     "week52_pct": "fraction: place in the 52-week range, 0 at the low, 1 at the high",
@@ -49,6 +50,7 @@ _UNITS = {
     "expectation_gap": EXPECTATION_GAP_UNITS,
     "dcf_verdict": DCF_VERDICT_UNITS,
     "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; only for negative or unusable free cash flow",
+    "split_suspect": "true when the stored prices look like they miss a share split, so the price, averages, scores and ML confidence can be wrong; else left out",
     "price_date": "date of the row's price and technicals, only on a row older than as_of",
     "as_of": "date of the newest price/technical row behind the screen (nightly Quant Scan); fundamentals refresh weekly",
 }
@@ -162,8 +164,9 @@ def screen_universe(
     matched, floor_counts = policy_floors(matched, market_cap_m, {"USD": min_price_usd, "GBP": min_price_gbp, "EUR": min_price_eur}, min_market_cap_m)
     matched.sort(key=_sort_key(sort_by))
     paged = page(matched, limit)
+    split_suspects = get_split_suspect_tickers(row["ticker"] for row in paged["rows"])
     paged["rows"] = [
-        {**identity(row), **without_null_keys(rounded_discovery_row({**{field: row.get(field) for field in _FIELDS}, "market_cap_m": market_cap_m(row)}), OMITTED_WHEN_NULL), **({"price_date": row["date"]} if row.get("date") != newest else {})}
+        {**identity(row), **without_null_keys(rounded_discovery_row({**{field: row.get(field) for field in _FIELDS}, "market_cap_m": market_cap_m(row)}), OMITTED_WHEN_NULL), **({"price_date": row["date"]} if row.get("date") != newest else {}), **({"split_suspect": True} if row["ticker"] in split_suspects else {})}
         for row in paged["rows"]
     ]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]

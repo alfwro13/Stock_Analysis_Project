@@ -68,43 +68,6 @@
             </span>
         </div>
         {% endif %}
-        {% if pillar_confluence %}
-        <div class="data-row">
-            <span class="data-label"><abbr title="At least two of the Technical, Statistical, and ML signal pillars agree on direction within the last 5 scans, with none disagreeing.">Pillar Confluence:</abbr></span>
-            <span class="data-value">
-                {% if pillar_confluence.confluence %}
-                    <span class="{{ 'metric-excellent' if pillar_confluence.direction == 'bullish' else 'metric-poor' }}">
-                        {{ pillar_confluence.direction | capitalize }}
-                        ({{ (pillar_confluence.bullish_pillars if pillar_confluence.direction == 'bullish' else pillar_confluence.bearish_pillars) | join(', ') | capitalize }})
-                    </span>
-                {% else %}
-                    <span class="metric-neutral">None</span>
-                {% endif %}
-            </span>
-        </div>
-        {% endif %}
-        <div class="data-row">
-            <span class="data-label"><abbr title="A 0-100 blend of the Quant Score, ML confidence, and Pattern Detection/Trap Monitor direction, weighted differently depending on the current Market Regime. Suppressed entirely during a Crash regime or elevated market stress — a complementary, regime-aware lens on the same data, not a replacement for the System Verdict above.">Regime-Weighted Conviction Score:</abbr></span>
-            <span class="data-value">
-                {% if regime_weighted_score %}
-                    {{ regime_weighted_score.score }}/100 <span class="metric-neutral">({{ regime_weighted_score.regime }} regime)</span>
-                {% else %}
-                    <span class="metric-neutral">No signal</span>
-                {% endif %}
-            </span>
-        </div>
-        <div class="data-row">
-            <span class="data-label"><abbr title="Bullish Pillar Confluence that also clears the Recommendation Risk/Reward Gate (reward:risk from the ATR-based stop-loss vs. a measured-move pattern target or the ML Quantile Regression Q90 band). No Kelly Criterion — this app deliberately uses fixed-fractional ATR sizing instead.">Buy Recommendation:</abbr></span>
-            <span class="data-value">
-                {% if buy_recommendation and buy_recommendation.recommended %}
-                    <span class="metric-excellent">🎯 Yes (R:R {{ buy_recommendation.risk_reward.risk_reward }}:1)</span>
-                {% elif buy_recommendation %}
-                    <span class="metric-neutral">No — R:R {{ buy_recommendation.risk_reward.risk_reward }}:1 below minimum {{ buy_recommendation.risk_reward.min_risk_reward }}:1</span>
-                {% else %}
-                    <span class="metric-neutral">No signal</span>
-                {% endif %}
-            </span>
-        </div>
     </div>
 
     <div class="data-card">

@@ -34,25 +34,13 @@ def portfolio_account_options(config_data):
 
 
 def load_signal_enrichments(tickers):
-    from quant.score_analysis import (
-        compute_regime_weighted_score_batch,
-        evaluate_buy_recommendation_batch,
-        evaluate_pillar_confluence_batch,
-    )
     from quant.sector_relative_momentum_engine import get_column_values as get_sector_momentum_values
     from backtesting.stable_shortlist_reads import get_column_values as get_shortlist_values
     from universe.reverse_dcf_engine import get_column_values as get_reverse_dcf_values
 
     with measure_request_stage("enrichment"):
-        confluence = evaluate_pillar_confluence_batch(tickers)
-        regime_score = compute_regime_weighted_score_batch(tickers)
         return {
             "pattern_tags": get_pattern_tags_by_ticker(tickers),
-            "confluence": confluence,
-            "regime_score": regime_score,
-            "buy_recommendation": evaluate_buy_recommendation_batch(
-                tickers, confluence_by_ticker=confluence, regime_score_by_ticker=regime_score,
-            ),
             "sector_momentum": get_sector_momentum_values(sorted(tickers)),
             "shortlist": get_shortlist_values(sorted(tickers)),
             "reverse_dcf": get_reverse_dcf_values(sorted(tickers)),
@@ -67,8 +55,6 @@ def liquid_ticker_set(db_rows, ticker_set):
 
 
 def enrich_signal_row(row_dict, enrichments):
-    from quant.score_analysis import buy_recommendation_label, pillar_confluence_label
-
     ticker = row_dict['ticker']
     # Mutual funds often have no shortName from yfinance; the query already fell back through asset_profiles → market_universe
     row_dict['company_name'] = (
@@ -80,12 +66,6 @@ def enrich_signal_row(row_dict, enrichments):
     row_dict['pattern_detections'] = enrichments["pattern_tags"].get(ticker, [])
     row_dict['report_liquid'] = ticker in enrichments["report_liquid"]
     row_dict.update(compute_badge_tags(row_dict))
-    row_dict['pillar_confluence_result'] = enrichments["confluence"].get(ticker)
-    row_dict['pillar_confluence'] = pillar_confluence_label(row_dict['pillar_confluence_result'])
-    row_dict['regime_weighted_result'] = enrichments["regime_score"].get(ticker)
-    row_dict['regime_weighted_score'] = (row_dict['regime_weighted_result'] or {}).get('score')
-    row_dict['buy_recommendation_result'] = enrichments["buy_recommendation"].get(ticker)
-    row_dict['buy_recommendation'] = buy_recommendation_label(row_dict['buy_recommendation_result'])
     row_dict.update(enrichments["sector_momentum"].get(ticker, {}))
     row_dict.update(enrichments["shortlist"].get(ticker, {}))
     row_dict.update(enrichments["reverse_dcf"].get(ticker, {}))

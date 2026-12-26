@@ -35,10 +35,10 @@ logger = logging.getLogger(__name__)
 
 DaysArg = Annotated[int, Field(ge=1, le=MCP_CHANGES_MAX_DAYS)]
 SectionName = Literal[
-    "alerts", "signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news",
+    "alerts", "signal_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news",
 ]
 SectionsArg = Annotated[Optional[list[SectionName]], Field(
-    min_length=1, max_length=10, description="only these parts, for a much shorter answer (left out: all ten); a part not asked for is absent, which says nothing about whether it changed",
+    min_length=1, max_length=9, description="only these parts, for a much shorter answer (left out: all nine); a part not asked for is absent, which says nothing about whether it changed",
 )]
 
 _STORED_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -52,8 +52,7 @@ _UNITS = {
     "days/since/through": f"look-back window, 1 to {MCP_CHANGES_MAX_DAYS} days: since is the local date (home exchange calendar) that many days before through (today). Each part compares the latest stored value with the value at or before since; a history that starts later uses its earliest row in the window (missing says where it starts); under 2 stored points the change is null. Histories start the first night the dashboard recorded them",
     "null": "unavailable or not comparable, never zero or unchanged; a null change always has a line in missing",
     "alerts": f"alerts raised since the start of since, total and counts cover every type over the window; rows list only {', '.join(MCP_CHANGES_ALERT_ROW_TYPES)} alerts, the newest {MCP_CHANGES_ALERT_MAX_ROWS} (id, UTC time, type, text cut to {MCP_CHANGES_ALERT_TEXT_MAX_CHARS} characters; get_alerts has the full text), truncated says more of those matched; other types are counted only (get_alerts has their rows); registered alert families only, without the MCP Write Access notices of changes made over MCP (watchlist_and_targets lists those changes; get_alerts has detail)",
-    "signal_flips": f"Portfolio and Watchlist tickers whose Buy/Hold/Sell signal differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose signal held. from_date and to_date: earliest start and latest end among the compared tickers; a row carries its own from_date or to_date only when it differs",
-    "buy_recommendation_flips": f"Portfolio and Watchlist tickers whose Buy Recommendation (recommended) differs between the start and the latest daily snapshot, with rr_ratio (reward-to-risk, null when unavailable) and Pillar Confluence direction at both ends; confluence_changes lists changed confluence_direction (null direction = no confluence, not missing data), reversals between two directions first, at most {MCP_CHANGES_FLIPS_MAX_ROWS}; confluence_total and confluence_pairs ('from->to': count, none = no confluence) cover every change, confluence_truncated says more changed. from_date and to_date: the dates most rows share; a row carries its own only when it differs. notes describes a history shorter than the window",
+    "signal_flips": f"Portfolio and Watchlist tickers whose Quant Score Band differs between the start and the latest score (score_history, integer scores): flips are the {MCP_CHANGES_FLIPS_MAX_ROWS} with the largest score change, flips_total and flip_pairs ('from->to': count) cover every flip, flips_truncated says more flipped; score_moves are the {MCP_CHANGES_TOP_MOVERS} largest score changes among tickers whose band held. from_date and to_date: earliest start and latest end among the compared tickers; a row carries its own from_date or to_date only when it differs",
     "big_moves": f"move_pct: percent change in the stored daily close from the last close at or before since (from_date) to the latest (to_date), in the ticker's quote currency (GBp = pence); a row carries its own from_date or to_date only when it differs from the section's. normal_move_pct: hist_vol_20 (annualised standard deviation of daily log returns over 20 sessions) / sqrt({_TRADING_DAYS_PER_YEAR}) x sqrt(sessions between the closes), in percent. sigma = move_pct / normal_move_pct (signed); big when |sigma| >= {MCP_CHANGES_BIG_MOVE_SIGMA:g}. rows holds every big mover, top_movers the {MCP_CHANGES_TOP_MOVERS} largest |move_pct| among the rest; no hist_vol_20 means null sigma, never big. Held and watched tickers only; Treasury Bills and Pension tickers are skipped (no price history)",
     "heat_index": "per scope ('all' and each Trading account): phi_score is the 0-100 Portfolio Heat Index (higher is hotter), tier GREEN, YELLOW or RED, with the VaR, correlation and drawdown tiers, at the start and now; phi_change is latest minus start (null before any history exists). notes describes a history shorter than the window",
     "regime": "start and latest Market Regime (HMM: Bull, Chop, High Volatility), US and UK Market Volatility (Normal, Raised, Extreme), Market Stress score (0-1, higher is more abnormal; no label) and Fear & Greed (0-100 with its bucket); changed is true when the label differs, change is latest minus start",
@@ -61,12 +60,12 @@ _UNITS = {
     "transactions": f"Trading-account Buy, Sell and Dividend rows dated on or after since, newest first, at most {MCP_ALERTS_MAX_ROWS} (truncated), as stored: unit_price per share in currency (in pence when price_in_pence is true), fee in currency, quantity in shares; Treasury Bill rows included",
     "account_values": "per Trading account: total_value (cash plus holdings, base currency) from the nightly snapshot at the start and latest, change and change_pct; deposits and withdrawals are not removed, so this is not performance (get_accounts has that)",
     "news": f"stored articles of all feeds published since the start of since, counted per Portfolio and Watchlist ticker; the {MCP_CHANGES_NEWS_TICKERS} busiest listed with newest_at (UTC); no headlines (get_news has them). Articles are kept for the news age setting (7 days by default), so a longer window is partly covered (missing says how many days)",
-    "note": "present only when a row cap hides rows in alerts, signal_flips, buy_recommendation_flips, watchlist_and_targets or transactions: how many are shown and what counts or lists the rest, if anything does",
+    "note": "present only when a row cap hides rows in alerts, signal_flips, watchlist_and_targets or transactions: how many are shown and what counts or lists the rest, if anything does",
     "as_of": "newest data date behind the snapshot parts; each part has its own as_of. Event parts (alerts, watchlist_and_targets, transactions, news) carry their newest row's time",
 }
 
 _LABELS = {
-    "alerts": "Alerts", "signal_flips": "Signal history", "buy_recommendation_flips": "Buy Recommendation history", "big_moves": "Price moves",
+    "alerts": "Alerts", "signal_flips": "Signal history", "big_moves": "Price moves",
     "heat_index": "Portfolio Heat Index history", "regime": "Market regime history", "watchlist_and_targets": "Watchlist and Position Target change log",
     "transactions": "Account transactions", "account_values": "Account value history", "news": "News counts",
 }
@@ -210,35 +209,6 @@ def _signal_flips(window: _Window, missing: list) -> dict:
     if payload["flips_truncated"]:
         payload["note"] = f"Showing {MCP_CHANGES_FLIPS_MAX_ROWS} of {len(flips)} flips, the largest score changes; flip_pairs counts them all"
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)
-
-
-def _buy_recommendation_flips(window: _Window, missing: list) -> dict:
-    series = history_window("buy_recommendation_history", window.since, window.tickers)
-    notes: list[str] = []
-    comparable = _history_notes("Buy Recommendation", series, window, "tickers", notes) if series or not pending("buy_recommendation_history") else {}
-    flips, confluence = [], []
-    for ticker, entry in sorted(comparable.items()):
-        first, last = entry["first"], entry["last"]
-        dates = {"from_date": first["date"], "to_date": last["date"]}
-        if bool(first["recommended"]) != bool(last["recommended"]):
-            flips.append({
-                "ticker": ticker, "from_recommended": bool(first["recommended"]), "to_recommended": bool(last["recommended"]),
-                "from_rr_ratio": first["rr_ratio"], "to_rr_ratio": last["rr_ratio"],
-                "from_confluence_direction": first["confluence_direction"], "to_confluence_direction": last["confluence_direction"], **dates,
-            })
-        if first["confluence_direction"] != last["confluence_direction"]:
-            confluence.append({"ticker": ticker, "from_direction": first["confluence_direction"], "to_direction": last["confluence_direction"], **dates})
-    last_date = max((v["last"]["date"] for v in series.values()), default=None)
-    confluence.sort(key=lambda c: (c["from_direction"] is None or c["to_direction"] is None, c["ticker"]))
-    pairs, truncated = _pair_counts(confluence, "from_direction", "to_direction"), len(confluence) > MCP_CHANGES_FLIPS_MAX_ROWS
-    shown = confluence[:MCP_CHANGES_FLIPS_MAX_ROWS]
-    payload = {
-        "tickers_compared": len(comparable), **_share_dates(flips + shown), "flips": flips, "confluence_total": len(confluence), "confluence_pairs": pairs,
-        "confluence_changes": shown, "confluence_truncated": truncated, "notes": notes,
-    }
-    if payload["confluence_truncated"]:
-        payload["note"] = f"Showing {MCP_CHANGES_FLIPS_MAX_ROWS} of {len(confluence)} confluence changes, reversals first; confluence_pairs counts them all"
-    return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date, job_id="ml_inference_job")
 
 
 def _mover_row(ticker: str, close: pd.Series, since: pd.Timestamp, vol: Optional[float], currency: Optional[str], late: list) -> Optional[dict]:
@@ -446,12 +416,12 @@ def _news(window: _Window, missing: list) -> dict:
 
 
 _PARTS: dict[str, Callable] = {
-    "alerts": _alerts, "signal_flips": _signal_flips, "buy_recommendation_flips": _buy_recommendation_flips, "big_moves": _big_moves,
+    "alerts": _alerts, "signal_flips": _signal_flips, "big_moves": _big_moves,
     "heat_index": _heat_index, "regime": _regime, "watchlist_and_targets": _change_log, "transactions": _transactions,
     "account_values": _account_values, "news": _news,
 }
-_PART_FEATURES = {"heat_index": "heat_index_method", "buy_recommendation_flips": "buy_recommendation_history"}
-_SNAPSHOT_PARTS = ("signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "account_values")
+_PART_FEATURES = {"heat_index": "heat_index_method"}
+_SNAPSHOT_PARTS = ("signal_flips", "big_moves", "heat_index", "regime", "account_values")
 
 
 def _as_of_epoch(as_of: Optional[str]) -> Optional[float]:
@@ -462,7 +432,7 @@ def _as_of_epoch(as_of: Optional[str]) -> Optional[float]:
     return datetime.strptime(as_of, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
-_DESCRIPTION_TEXT = "What changed over the last `days` days (default 7, at most 30): alerts raised, Buy/Hold/Sell signal flips and Buy Recommendation flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing (in expected when a ticker is new), except the Heat Index and Buy Recommendation histories, which are new: listed in pending_features until their job first runs, then described in that part's notes while they are still shorter than the window. Reading only, from the dashboard's stored history."
+_DESCRIPTION_TEXT = "What changed over the last `days` days (default 7, at most 30): alerts raised, Quant Score Band flips and big price moves (relative to each ticker's own volatility) for Portfolio and Watchlist tickers, Portfolio Heat Index, market regime, Market Stress and Fear & Greed, Watchlist and Position Target changes, Buy/Sell/Dividend transactions, account value and news counts. Each part compares the latest stored value with the value at the start of the window; a history that is shorter than the window is named in missing (in expected when a ticker is new), except the Heat Index history, which is new: listed in pending_features until its job first runs, then described in that part's notes while it is still shorter than the window. Reading only, from the dashboard's stored history."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 

@@ -13,6 +13,7 @@ Covers:
 """
 
 import sys
+import re
 import sqlite3
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
+
+from constants import IMPLIED_MOVE_REASONS
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -84,10 +87,10 @@ def _seed_options_row(ticker: str, last_updated: str, next_earnings_date: str | 
     conn = db.get_connection()
     conn.execute(
         """INSERT OR REPLACE INTO earnings_volatility
-           (ticker, next_earnings_date, implied_move_pct, historical_avg_move_pct,
-            edge_score, options_volume, last_updated)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (ticker, next_earnings_date, 5.0, 7.5, 2.5, 1000, last_updated),
+           (ticker, next_earnings_date, implied_move_pct, past_move_min_pct, past_move_max_pct,
+            past_move_count, move_sessions, options_volume, last_updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (ticker, next_earnings_date, 5.0, 2.5, 7.5, 4, 2, 1000, last_updated),
     )
     conn.commit()
     conn.close()
@@ -101,7 +104,7 @@ def _seed_core_stock(ticker: str):
         """INSERT OR REPLACE INTO stock_signals
            (ticker, company_name, sector, current_price, composite_score,
             overall_signal, currency, educational_notes)
-           VALUES (?, 'Core Test Co', 'Technology', 100.0, 60, 'STRONG BUY', 'USD',
+           VALUES (?, 'Core Test Co', 'Technology', 100.0, 60, 'HIGH TECHNICAL SCORE', 'USD',
                    '<p>Test <b>notes</b>.</p>')""",
         (ticker,),
     )
@@ -382,13 +385,13 @@ class TestSectorPeerOverlap:
 
 class TestOptionsStaleness:
     def test_fresh_data_no_staleness_warning(self):
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         _seed_options_row(OPT_TICKER + "_FRESH", ts)
         result = ENGINE._get_options_volatility(OPT_TICKER + "_FRESH")
         assert "stale" not in result.lower()
 
     def test_stale_data_warns(self):
-        old_ts = (datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S")
+        old_ts = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S")
         _seed_options_row(OPT_TICKER + "_STALE", old_ts)
         result = ENGINE._get_options_volatility(OPT_TICKER + "_STALE")
         assert "stale" in result.lower() or "days ago" in result.lower(), (
@@ -399,41 +402,31 @@ class TestOptionsStaleness:
         result = ENGINE._get_options_volatility("TICKER_THAT_DOES_NOT_EXIST_XYZ")
         assert "no earnings volatility" in result.lower() or "no " in result.lower()
 
-    def test_edge_score_positive_underpriced_verdict(self):
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        _seed_options_row(OPT_TICKER + "_UNDER", ts)
-        result = ENGINE._get_options_volatility(OPT_TICKER + "_UNDER")
-        assert "UNDERPRICED" in result
+    def test_implied_and_past_moves_are_given_without_a_verdict(self):
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        _seed_options_row(OPT_TICKER + "_MOVES", ts)
+        result = ENGINE._get_options_volatility(OPT_TICKER + "_MOVES")
+        assert "5.00% over 2 sessions" in result
+        assert "2.50% to 7.50% over 2 sessions, last 4 report(s)" in result
+        assert not re.search("UNDERPRICED|OVERPRICED|fairly priced|Edge", result)
 
-    def test_null_edge_score_is_reported_unavailable_not_fairly_priced(self):
+    def test_a_missing_implied_move_gives_its_reason(self):
         from db import database as db
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ticker = OPT_TICKER + "_NOMOVE"
         conn = db.get_connection()
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, last_updated) VALUES (?, ?, ?)",
-                (OPT_TICKER + "_NOEDGE", _day(30), ts),
+                "INSERT OR REPLACE INTO earnings_volatility (ticker, next_earnings_date, implied_move_reason, last_updated) VALUES (?, ?, 'no_quote', ?)",
+                (ticker, _day(30), datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
             )
             conn.commit()
+            result = ENGINE._get_options_volatility(ticker)
         finally:
+            conn.execute("DELETE FROM earnings_volatility WHERE ticker = ?", (ticker,))
+            conn.commit()
             conn.close()
-        try:
-            result = ENGINE._get_options_volatility(OPT_TICKER + "_NOEDGE")
-        finally:
-            conn = db.get_connection()
-            try:
-                conn.execute("DELETE FROM earnings_volatility WHERE ticker = ?", (OPT_TICKER + "_NOEDGE",))
-                conn.commit()
-            finally:
-                conn.close()
-        assert "Edge unavailable" in result
-        assert "fairly priced" not in result
-
-    def test_last_updated_present_in_output(self):
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        _seed_options_row(OPT_TICKER + "_TS", ts)
-        result = ENGINE._get_options_volatility(OPT_TICKER + "_TS")
-        assert "Data as of" in result or "last updated" in result.lower() or ts[:10] in result
+        assert f"not available ({IMPLIED_MOVE_REASONS['no_quote']})" in result
+        assert "Past Moves (size, either direction): not available" in result
 
 
 class TestPastEarningsDate:
@@ -452,7 +445,7 @@ class TestPastEarningsDate:
         result = self._block(-10)
         assert "Next Earnings: N/A\n" in result
         assert f"[These figures were computed ahead of the report on {_day(-10)}, which has passed.]\n" in result
-        assert "Isolated Implied Move (ATM straddle): 5.00%" in result
+        assert "either direction): 5.00% over 2 sessions" in result
 
     def test_options_block_without_a_date_has_no_passed_note(self):
         result = self._block(None)

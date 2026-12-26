@@ -8,9 +8,9 @@ Stock Detail's **Refresh** button offers **Refresh Values** and **Repair Data**.
 
 ### 1. The Relational Database (`data/analysis.db`)
 This SQLite database stores all structured, queryable data:
-* **System Verdicts & Scores:** The composite scores (−100 to +100) and "STRONG BUY" / "BEARISH" signals.
+* **Scores & Quant Score Bands:** The composite scores (−100 to +100) and their bands (for example "HIGH TECHNICAL SCORE").
 * **Algorithmic Breakdown:** The text-based explanations of why an asset received its score.
-* **Setup Tags:** The UI badges (e.g., `🔥 VCP Breakout`, `🐂 Bullish Engulfing`, `🤖 AI Buy`).
+* **Setup Tags:** The UI badges (e.g., `🔥 VCP Breakout`, `🐂 Bullish Engulfing`).
 * **Fundamental Data:** P/E ratios, Debt-to-Equity, Sector classifications.
 * **Risk Metrics:** Value at Risk (VaR), CVaR, and Machine Learning Confidence Scores.
 
@@ -27,7 +27,7 @@ These highly compressed files store raw time-series data:
 If you delete or reset `analysis.db` (e.g., using `clean_db.py` or manually deleting the file), you will observe the following UI behaviors:
 
 1. **Charts Still Work:** Because the `.parquet` files survive the DB wipe, your interactive charts will continue to render seamlessly.
-2. **Missing Tags & Verdicts:** The UI will default to a "UNIVERSE SCAN ONLY" placeholder state. You will lose the "System Verdict" box, the "Algorithmic Breakdown", and all colorful setup tags.
+2. **Missing Tags & Verdicts:** The UI will default to a "UNIVERSE SCAN ONLY" placeholder state. You will lose the "Quant Score Band" box, the "Algorithmic Breakdown", and all colorful setup tags.
 3. **Missing Chart Annotations (▲ / ▼):** While the charts render, the specific up/down triangle markers for candlestick patterns may disappear. These markers are calculated on-the-fly using the last 14 days of data, but rely on the `QuantEngine` having processed the data properly to confirm the setups.
 
 ---
@@ -51,7 +51,7 @@ Start each action after the background notifications report that the one before 
 2. In the same card, click **"▶️ Run Training Now"**. It retrains the XGBoost/RandomForest ensemble with its per-exchange Beta calibration (`models/ml_ensemble.joblib`).
 3. In the *Background Automation Schedulers* card, in the *Daily Quant Screener (Portfolio & Watchlist)* panel, click **"▶️ Run Daily Scan Now"**. It recalculates the technical signals, ML Confidence and VaR (Value at Risk) for your tracked assets; when the scan of the current UTC day is already complete, the technical signals are calculated only for the tickers without a recent signal row.
 
-Once the background notifications confirm these tasks are complete, refresh your dashboard. The VaR figures are calculated last and can arrive after the final notification. The System Verdict, Algorithmic Breakdown, and all mathematical tags will be fully restored.
+Once the background notifications confirm these tasks are complete, refresh your dashboard. The VaR figures are calculated last and can arrive after the final notification. The Quant Score Band, Algorithmic Breakdown, and all mathematical tags will be fully restored.
 ---
 
 ## Password Reset Procedures

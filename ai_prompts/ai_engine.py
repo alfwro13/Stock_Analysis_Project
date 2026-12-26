@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Literal, Optional
 import pandas as pd
 import ta
 
-from constants import MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
+from constants import IMPLIED_MOVE_REASONS, MACRO_HIGH_IMPACT, ML_CONFIDENCE_BASE_RATE, PREDICTION_HORIZON_DAYS
 from config import HISTORICAL_DIR
 from db.database import get_connection
 from db.helpers import get_dividend_yields, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value, ml_fresh_since
@@ -383,33 +383,33 @@ class AIPromptEngine:
 
     def _get_options_volatility(self, ticker: str) -> str:
         """
-        Pulls the earnings options-mispricing edge from earnings_volatility. The
-        edge score is Historical Move minus Isolated Implied Move: positive means
-        options are underpriced (buy premium), negative means overpriced (IV-crush risk).
+        The move the options price in for the next report and the range of the ticker's past moves,
+        over the same number of sessions. No verdict: a handful of reports cannot show a mispricing.
         """
         try:
             with self._db() as cursor:
                 cursor.execute("""
-                    SELECT next_earnings_date, implied_move_pct, historical_avg_move_pct,
-                           edge_score, options_volume, last_updated
+                    SELECT next_earnings_date, implied_move_pct, implied_move_reason, past_move_min_pct,
+                           past_move_max_pct, past_move_count, move_sessions, options_volume, last_updated
                     FROM earnings_volatility
                     WHERE ticker = ?
                 """, (ticker,))
                 row = cursor.fetchone()
 
             if not row:
-                return "No earnings volatility edge data on file for this ticker."
+                return "No earnings move data on file for this ticker."
 
             r = dict(row)
-            edge = r.get('edge_score')
-            if edge is not None and edge > 0:
-                verdict = "Options appear UNDERPRICED (statistical edge to buying premium)."
-            elif edge is not None and edge < 0:
-                verdict = "Options appear OVERPRICED (IV-crush risk; edge to selling premium)."
-            elif edge is None:
-                verdict = "Edge unavailable (no liquid ATM options quote or no past earnings history)."
+            sessions = r.get('move_sessions')
+            window = f" over {sessions} session{'s' if sessions != 1 else ''}" if sessions else ""
+            if r.get('implied_move_pct') is not None:
+                implied = f"{self._fmt_float(r['implied_move_pct'])}%{window}"
             else:
-                verdict = "Options fairly priced relative to history."
+                implied = f"not available ({IMPLIED_MOVE_REASONS.get(r.get('implied_move_reason'), 'not known')})"
+            if r.get('past_move_count'):
+                past = f"{self._fmt_float(r['past_move_min_pct'])}% to {self._fmt_float(r['past_move_max_pct'])}%{window}, last {r['past_move_count']} report(s)"
+            else:
+                past = "not available"
 
             # Staleness check — warn the LLM if data is older than 7 days.
             last_updated = r.get('last_updated', '')
@@ -429,9 +429,9 @@ class AIPromptEngine:
             return (
                 f"Next Earnings: {upcoming or 'N/A'}\n"
                 f"{passed_note}"
-                f"Isolated Implied Move (ATM straddle): {self._fmt_float(r.get('implied_move_pct'))}%\n"
-                f"Historical Avg Earnings Move: {self._fmt_float(r.get('historical_avg_move_pct'))}%\n"
-                f"Edge Score (Hist - Implied): {self._fmt_float(r.get('edge_score'))}% — {verdict}\n"
+                f"Implied Move (average move the options price in, either direction): {implied}\n"
+                f"Past Moves (size, either direction): {past}\n"
+                "The two are shown side by side for context; the difference is not a signal.\n"
                 f"Options Liquidity (ATM Open Interest): {r.get('options_volume', 'N/A')}\n"
                 f"Data as of: {last_updated or 'N/A'}{staleness_note}"
             )
@@ -678,12 +678,11 @@ SYSTEM METADATA & SCORING LOGIC
 =========================================================
 Current System Date: {current_date_str}
 The Quantamental System scores assets from -100 to 100.
-- Scores >= 40: STRONG BUY
-- Scores >= 20: BULLISH / HOLD
-- Scores >= 0:  NEUTRAL
-- Scores >= -30: BEARISH / CAUTION
-- Scores >= -60: STRONG SELL
-- Scores < -60: TOXIC / AVOID
+- Scores >= 40: HIGH TECHNICAL SCORE
+- Scores >= 20: MODERATE TECHNICAL SCORE
+- Scores >= 0:  LOW TECHNICAL SCORE
+- Scores < 0:   NEGATIVE TECHNICAL SCORE
+The band names the score, not the stock: the score sums recent price and volume checks and showed no relation to later returns in liquid shares, so it is not a buy or sell signal.
 The score is a weighted aggregation of Moving Average alignment (5D/10D/21D/50D/200D), RSI momentum, On-Balance Volume (OBV), and MACD Reversals. It overlays Mark Minervini's Volatility Contraction Pattern (VCP) and hierarchical candlestick recognition.
 
 =========================================================
@@ -707,7 +706,7 @@ ASSET DATA: {stock_data.get('company_name') or ticker} ({stock_data.get('ticker'
 Sector: {stock_data.get('sector') or 'Unknown'}
 Current Price: {current_price_str} {stock_currency}
 52-Week Range: {low_52} - {high_52}
-System Verdict: {overall_signal} (Score: {composite_score}/100)
+Quant Score Band: {overall_signal} (Score: {composite_score}/100)
 ATR Stop-Loss: {atr_stop_str} {stock_currency}
 
 --- AI, RISK & SENTIMENT ---
@@ -753,7 +752,7 @@ OBV Trend: {technicals['obv_trend']}
 Volume Path: {technicals['volume_path']} (21D Avg: {technicals['average_volume']})
 Volume Contraction Ratio (5D vs prior 20D): {technicals['volume_contraction_ratio']}
 
---- OPTIONS / EARNINGS VOLATILITY EDGE ---
+--- EARNINGS MOVES: OPTIONS PRICE AND PAST REPORTS ---
 {options_context}
 
 --- ALGORITHMIC BREAKDOWN ---
@@ -767,7 +766,7 @@ Volume Contraction Ratio (5D vs prior 20D): {technicals['volume_contraction_rati
         if mode == "The Devil's Advocate analysis":
             prompt_wrapper = f"""
 You are an elite-level, highly analytical Wall Street Risk Manager.
-Review the Quantamental context provided below. Your job is to act as the "Devil's Advocate" against the system's "{overall_signal}" verdict.
+Review the Quantamental context provided below. Your job is to act as the "Devil's Advocate" against the case for owning this stock.
 
 IMPORTANT: You must acknowledge the stock's Sector, its Beta (stability/risk), and any obvious macroeconomic tailwinds (e.g., AI/Semiconductor supercycles, Blue-Chip stability) that explain its current valuation or momentum. Do not blindly dismiss a strong trend.
 However, once you have acknowledged the narrative, carefully point out the mathematical exhaustion risks, valuation traps, or mean-reversion dangers. Be critical, balanced, and professional.
@@ -793,8 +792,8 @@ Determine if the fundamental "story" of the business validates the current mathe
         elif mode == "Earnings Strategy":
             prompt_wrapper = f"""
 You are a Senior Options & Volatility Analyst.
-Review the Quantamental context provided below, paying special attention to the approaching earnings date, the Options/Earnings Volatility Edge (implied vs historical move and the edge score), the stock's Beta, its Expected Shortfall (CVaR), and its Unrealized P&L.
-Based on the current technical extensions (RSI/MACD trajectory, MAs), the options mispricing edge, and fundamental valuation, outline a strategic playbook. Should the user hold through earnings, trim the position to lock in gains, or hedge? If there is a clear options edge, explain the trade structure. Explain your logic clearly.
+Review the Quantamental context provided below, paying special attention to the approaching earnings date, the earnings moves (what the options price in beside the range of past moves; a comparison of a few reports, not a signal), the stock's Beta, its Expected Shortfall (CVaR), and its Unrealized P&L.
+Based on the current technical extensions (RSI/MACD trajectory, MAs), the size of move the position could face at the report, and fundamental valuation, outline a strategic playbook. Should the user hold through earnings, trim the position to lock in gains, or hedge? Do not call options cheap or expensive from these figures. Explain your logic clearly.
 
 {context_payload}
 """
