@@ -928,7 +928,7 @@ def run_macro_actuals_fill():
         record_job_run('macro_actuals_job')
 
 def run_central_bank_nlp_check():
-    """Polls for today's passed central bank events and dispatches FinBERT NLP alerts."""
+    """Polls for today's passed central bank events and sends the headlines about them."""
     CB_EVENTS = {
         'Federal Funds Rate', 'FOMC Meeting Minutes',
         'Official Bank Rate', 'BOE Gov Bailey Speaks'

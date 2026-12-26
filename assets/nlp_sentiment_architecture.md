@@ -2,13 +2,13 @@
 
 ## 1. Overview
 
-The NLP sentiment subsystem scores financial news headlines and summaries using **FinBERT** (`ProsusAI/finbert`), a transformer model fine-tuned on financial corpora. Unlike generalised models (VADER, TextBlob), FinBERT correctly handles domain-specific language such as "rate hike," "margin compression," and "dovish pivot."
+The NLP sentiment subsystem scores financial news headlines and summaries using **FinBERT** (`ProsusAI/finbert`), a transformer model fine-tuned on financial corpora. Unlike generalised models (VADER, TextBlob), FinBERT is trained on domain-specific language such as "rate hike," "margin compression," and "dovish pivot." It scores whether the wording reads as positive or negative, which is not a judgement of policy direction or of what a move in a yield means for shares.
 
 The subsystem is split across two modules with distinct responsibilities:
 
 | Module | Responsibility |
 |---|---|
-| `news/huggingface_engine.py` | Model lifecycle, text scoring, news fetching (Yahoo and the stored Finviz News Fetcher headlines, with stored Google News as backup), DB writes, central bank NLP |
+| `news/huggingface_engine.py` | Model lifecycle, text scoring, news fetching (Yahoo and the stored Finviz News Fetcher headlines, with stored Google News as backup), DB writes, the Central Bank NLP Alert |
 | `news/sentiment_engine.py` | Macro charts (Fear & Greed, VIX, yield spreads), Plotly HTML cache, Nextcloud alert dispatch |
 
 This separation ensures the model singleton, HuggingFace credentials, and NLP I/O are isolated from the charting and visualisation layer.
@@ -27,8 +27,8 @@ Every Plotly chart on `/market-sentiment` (the five built in `news/sentiment_eng
 | `_score_text()` | `(analyzer, text) → float` | Score one string, returns `[-1, 1]` |
 | `fetch_and_score_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → HeadlineScore` | Fetch + score the ticker's Yahoo headlines together with the stored Finviz headlines that name it and that Yahoo does not carry, none older than `max_age_days`, the newest `NLP_NEWS_FETCH_LIMIT`; returns `HeadlineScore(score, yahoo)` where `score` is `None` when neither has a headline and `yahoo` is `scored`, `empty` or `failed` (Yahoo's own outcome); `SentimentUnavailableError` when Yahoo's call failed and Finviz has no headline, or every scoring failed |
 | `score_google_news()` | `(ticker, analyzer, max_age_days, repeated=frozenset()) → Optional[float]` | Score the ticker's stored Google News Fetcher articles that name it and are no older than `max_age_days`; `None` when there are none, `SentimentUnavailableError` when every scoring failed |
-| `update_all_sentiment()` | `(tickers: List[str]) → None` | Batch score all portfolio/watchlist tickers + macro set |
-| `run_central_bank_nlp_alert()` | `(event_name, currency, event_at) → bool` | Central bank tone detection + Nextcloud dispatch |
+| `update_all_sentiment()` | `(tickers: List[str]) → None` | Batch score the given tickers + macro set, leaving out the registry tickers of asset type `Rate` |
+| `run_central_bank_nlp_alert()` | `(event_name, currency, event_at) → bool` | Send the headlines about a central bank event through `notify()`; `False` while there are none |
 
 ### 2.2 FinBERT Model Singleton
 
@@ -100,6 +100,8 @@ Triggered by the scheduler (`SCHEDULING.SENTIMENT_ENGINE`: by default Mon–Fri,
 Ticker list (portfolio + watchlist)
         +
 Macro set: ^GSPC, ^NDX, ^FTSE, ^FTMC, GBPUSD=X, DX-Y.NYB
+        minus
+yield indexes: registry tickers of asset type Rate (db.helpers.get_rate_tickers())
         ↓
 yahoo_engine.get_news(ticker)          ← Yahoo RSS headlines (see below)
         +
@@ -123,6 +125,8 @@ score_google_news(ticker)              ← stored Google News Fetcher rows (see 
 UPDATE quant_signals SET sentiment_score = ?, sentiment_scored_at = ?
    (upsert via INSERT ... ON CONFLICT only when there is a score and the ticker has no row)
 ```
+
+**Yield indexes** (`^TNX`, `^TYX`, `UK10YG`: registry asset type `Rate`) are not scored: their value is a yield, not a price, and FinBERT reads a surging yield as good news. The scan neither fetches nor stores anything for them, so a stored score of theirs expires through `db.helpers.sentiment_fresh_since()`. MCP `get_ticker_snapshot` reports the null sentiment of a yield index as an `expected` entry (a ticker with neither a `stock_signals` nor a `quant_signals` row has no risk parts and says so in `missing`).
 
 **Outcomes per ticker**, in this order:
 
@@ -172,7 +176,7 @@ Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro
 
 **Schedule:** `SCHEDULING.CB_NLP_ALERT` (`FREQUENCY`, `START_TIME`, `END_TIME`, `INTERVAL_MINUTES`, in `USER_TIMEZONE`). Polls are planned at `START_TIME` and every `INTERVAL_MINUTES` after it up to `END_TIME`, each starting 8 minutes later. The defaults (weekdays, 12:00 to 21:00, every 30 minutes) poll from 12:08 to 21:08.
 
-**Time filter:** Only headlines published at or after the event are scored, fetched past the 4-hour news cache. While there are none the event stays undispatched and the next poll tries again, until the polling window or the UTC day ends.
+**Time filter:** Only headlines published at or after the event are used, fetched past the 4-hour news cache. While there are none the event stays undispatched and the next poll tries again, until the polling window or the UTC day ends.
 
 **Ticker proxy per currency:**
 
@@ -181,17 +185,11 @@ Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro
 | `USD` | `^TNX` (10Y Treasury) | Fed statements move Treasuries first |
 | `GBP` | `^FTSE` | BoE decisions propagate through UK equities |
 
-**Keyword filter:** Only headlines containing `rate`, `rates` or `inflation` as a whole word, or the central bank name, are scored. Entertainment / off-topic news is discarded.
+**Keyword filter:** Of the first `NLP_CB_NEWS_FETCH_LIMIT` headlines in that window, one is kept when its title or summary contains `rate`, `rates` or `inflation` as a whole word, or the central bank name. Entertainment / off-topic news is discarded.
 
-**Tone classification:**
+**Message:** the event, its currency and up to `NLP_CB_HEADLINES_SHOWN` headlines in feed order, each on one line (`utils.clean_display_text()`, at most `NLP_CB_HEADLINE_MAX_CHARS` characters) and listed once, with a space after any `@` so that a title cannot mention anyone in Nextcloud Talk. It gives no tone and no equity impact: FinBERT scores the wording, not the policy, so a headline announcing a rate cut can score negative. FinBERT is not loaded for this alert.
 
-| Condition | Tone | Equity signal |
-|---|---|---|
-| avg score < −`NLP_CB_TONE_THRESHOLD` | 🦅 HAWKISH (Restrictive) | Bearish |
-| avg score > +`NLP_CB_TONE_THRESHOLD` | 🕊️ DOVISH (Accommodative) | Bullish |
-| within threshold | ⚖️ NEUTRAL | No change |
-
-Result is dispatched to Nextcloud Talk and logged to `system_notifications`.
+The message goes through `notifications.notification_engine.notify()` (source `cb_nlp_alert`), by default to Nextcloud Talk and the log file. It is stored in `system_notifications` only while the source's In-app channel is on (Settings, off by default); the Market Sentiment page shows the latest stored message that has a headline list, and MCP `get_alerts` reads the same rows.
 
 ---
 
@@ -226,7 +224,7 @@ Both require a password step-up (`POST /api/step-up`).
 
 ## 5. Yield Headlines (Known Limit)
 
-Headlines about sovereign bond yields are **not filtered out** of NLP scoring. The nightly scan covers the registry's `^TNX` and `^TYX` tickers, the News Feed scores every stored article, and the Central Bank NLP Alert reads `^TNX` news for Federal Reserve events.
+The yield indexes get no ticker sentiment score (§3.1). Headlines about sovereign bond yields are **not filtered out** of anything else: they are scored among a share's headlines, and the News Feed scores every stored article, including those stored for a yield index. The Central Bank NLP Alert reads `^TNX` news for Federal Reserve events and lists the headlines without scoring them.
 
 **Why it matters:** FinBERT can classify action verbs like "surging" or "soaring" as positive. Surging yields are usually bearish for equities — they compress multiples and raise the cost of capital. A headline like *"Bond yields surge to 5% on inflation fears"* can be scored too favourably.
 
@@ -238,7 +236,7 @@ Yield levels and rates of change are computed from the numbers themselves and do
 
 `tests/data_sources/test_yahoo_engine.py::TestGetNews` covers the no-traceback log for expected Yahoo/network failures and traceback logging for unexpected exceptions.
 
-`tests/news/test_huggingface_engine.py` — 54 tests, fully offline (no model loaded, no network, no DB).
+`tests/news/test_huggingface_engine.py` — 88 tests, fully offline (no model loaded, no network; the DB, where used, is the shared test DB).
 
 | Class | Tests |
 |---|---|
@@ -246,6 +244,9 @@ Yield levels and rates of change are computed from the numbers themselves and do
 | `TestScoreText` | Positive / negative / neutral mapping, truncation at `NLP_TEXT_TRUNCATE_CHARS` |
 | `TestFetchAndScoreNews` | Empty / null news, `NLP_NEWS_FETCH_LIMIT` cap, blank-item skipping, nested vs flat Yahoo payloads, per-item error resilience |
 | `TestUpdateAllSentiment` | Macro ticker injection, early-exit on no analyzer, UPDATE vs upsert path, connection always closed |
-| `TestGoogleBackup` | Finviz headlines joined to Yahoo's, Finviz alone when Yahoo's call fails, Google News used only when neither has a headline, stored score kept after a failure, degraded alert judging Yahoo coverage alone |
+| `TestFinvizHeadlines` | Stored Finviz headlines in the Yahoo average: once per story, alone when Yahoo is empty or failed, age and naming filters |
+| `TestFinvizBackup` | Finviz-alone scores, Google News only without a score, degraded alert on Yahoo coverage alone |
+| `TestGoogleBackup` | Google News used only when neither Yahoo nor Finviz has a headline, stored score kept after a failure, degraded alert judging Yahoo coverage alone |
 | `TestScoreGoogleNews` | Age limit, ticker-mention filter, headline de-duplication, `None` when no article names the ticker |
-| `TestRunCentralBankNlpAlert` | Unsupported currency, no news, keyword filter, HAWKISH/DOVISH/NEUTRAL tone, correct ticker proxy per currency, Nextcloud dispatch + DB INSERT |
+| `TestUpdateAllSentimentRateTickers` | Yield indexes neither fetched nor stored, shares and price indexes still scored |
+| `TestRunCentralBankNlpAlert` | Unsupported currency, no news, keyword and time filters, headline list without tone or score (limit, duplicates, one line each, no `@` mention), FinBERT never requested, stored message parses back, ticker proxy per currency |

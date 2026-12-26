@@ -440,8 +440,9 @@ NLP_TEXT_TRUNCATE_CHARS    = 5000  # perf guard only — tokeniser truncation=Tr
 NLP_NEWS_FETCH_LIMIT       = 15    # headlines scored per ticker in the routine scan
 NLP_FINVIZ_ROWS_SCANNED    = 50    # newest stored articles finviz listed for a ticker that may join its Yahoo headlines in the sentiment average
 NLP_GOOGLE_ROWS_SCANNED    = 100   # newest stored Google rows per ticker searched when neither Yahoo nor Finviz has a headline
-NLP_CB_NEWS_FETCH_LIMIT    = 20    # headlines scored for central bank NLP alerts
-NLP_CB_TONE_THRESHOLD      = 0.15  # |score| above which tone is hawkish/dovish vs neutral
+NLP_CB_NEWS_FETCH_LIMIT    = 20    # headlines searched for a central bank event
+NLP_CB_HEADLINES_SHOWN     = 5     # headlines a Central Bank NLP Alert lists
+NLP_CB_HEADLINE_MAX_CHARS  = 200
 NEWS_REPEATED_SUMMARY_MIN_HEADLINES = 3  # a publisher summary shared by this many different headlines is a site-wide teaser, not a description of the article
 NLP_NEWS_MAX_AGE_DAYS      = 3     # default age limit for a headline to count; SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS overrides
 NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its tickers raises the degraded-scan alert

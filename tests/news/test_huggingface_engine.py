@@ -1,5 +1,5 @@
 """
-All tests are fully offline — no real model loading, no network I/O, no DB.
+All tests are fully offline — no real model loading, no network I/O; the database, where used, is the shared test DB.
 
 Coverage:
   TestGetFinbertAnalyzer   — singleton guarantee, local-cache-first path,
@@ -19,9 +19,10 @@ Coverage:
   TestGoogleBackup         — Google News only without a Yahoo score, stored score kept
                              after a failure, degraded alert on Yahoo coverage alone
   TestScoreGoogleNews      — age limit, ticker-mention filter, headline de-duplication
-  TestRunCentralBankNlpAlert — unsupported currency, no news, keyword filter,
-                               HAWKISH / DOVISH / NEUTRAL tone classification,
-                               Nextcloud dispatch + DB logging on success
+  TestUpdateAllSentimentRateTickers — yield indexes never fetched or stored
+  TestRunCentralBankNlpAlert — unsupported currency, no news, keyword and time filters,
+                               headline list (no tone or score, limit, duplicates, one line each, no "@" mention),
+                               FinBERT never requested, stored message parses back, proxy ticker
 """
 
 import os
@@ -48,7 +49,7 @@ from news.huggingface_engine import (
     update_all_sentiment,
 )
 from constants import (
-    NLP_CB_TONE_THRESHOLD, NLP_FINBERT_REVISION, NLP_FINVIZ_ROWS_SCANNED, NLP_NEWS_FETCH_LIMIT, NLP_TEXT_TRUNCATE_CHARS,
+    NLP_FINBERT_REVISION, NLP_FINVIZ_ROWS_SCANNED, NLP_NEWS_FETCH_LIMIT, NLP_TEXT_TRUNCATE_CHARS,
 )
 
 pytestmark = pytest.mark.restore_tables("system_notifications", "quant_signals")
@@ -681,9 +682,57 @@ class TestScoreGoogleNews:
         analyzer.assert_not_called()
 
 
+# ─── TestUpdateAllSentimentRateTickers ───────────────────────────────────────
+
+class TestUpdateAllSentimentRateTickers:
+    RATES = ["^TNX", "^TYX", "UK10YG"]
+    SHARE = "ZZRATESHARE"
+
+    def test_yield_indexes_are_never_fetched_or_stored_but_shares_and_price_indexes_are(self):
+        from db import database as _db
+        tracked = self.RATES + [self.SHARE, "^GSPC"]
+        marks = ",".join("?" * len(tracked))
+        query = f"SELECT ticker, sentiment_score, sentiment_scored_at, sentiment_checked_at FROM quant_signals WHERE ticker IN ({marks}) ORDER BY ticker, date"
+        conn = _db.get_connection()
+        conn.execute(f"DELETE FROM quant_signals WHERE ticker IN ({marks})", tracked)
+        conn.execute(
+            "INSERT INTO quant_signals (ticker, date, sentiment_score, sentiment_scored_at, sentiment_checked_at) "
+            "VALUES ('^TNX', '2026-01-02', 0.7, '2026-01-02 00:00:00', '2026-01-02 00:00:00')"
+        )
+        conn.commit()
+        conn.close()
+
+        fetched, backed_up = [], []
+
+        def fetch(ticker, *args):
+            fetched.append(ticker)
+            return huggingface_engine.HeadlineScore(None if ticker in self.RATES else 0.4, "empty")
+
+        def google(ticker, *args):
+            backed_up.append(ticker)
+
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
+             patch("news.huggingface_engine.fetch_and_score_news", side_effect=fetch), \
+             patch("news.huggingface_engine.score_google_news", side_effect=google), \
+             patch("news.huggingface_engine.notify"), \
+             patch("news.huggingface_engine.time"):
+            update_all_sentiment(self.RATES + [self.SHARE, "^GSPC"])
+
+        assert not set(self.RATES) & set(fetched)
+        assert not set(self.RATES) & set(backed_up)
+        assert {self.SHARE, "^GSPC"} <= set(fetched)
+        conn = _db.get_connection()
+        rows = [tuple(r) for r in conn.execute(query, tracked).fetchall()]
+        conn.close()
+        stored = {r[0]: r[1] for r in rows}
+        assert [r for r in rows if r[0] in self.RATES] == [("^TNX", 0.7, "2026-01-02 00:00:00", "2026-01-02 00:00:00")]
+        assert stored[self.SHARE] == 0.4 and stored["^GSPC"] == 0.4
+
+
 # ─── TestRunCentralBankNlpAlert ──────────────────────────────────────────────
 
 _CB_EVENT_AT = datetime(2026, 12, 9, 19, 0, tzinfo=timezone.utc)
+_CB_TONE_WORDS = ("tone", "equity impact", "hawkish", "dovish", "score", "bullish", "bearish", "neutral")
 
 
 def _cb_news(title: str, summary: str, published: str = "2026-12-09T19:05:00Z") -> dict:
@@ -691,190 +740,118 @@ def _cb_news(title: str, summary: str, published: str = "2026-12-09T19:05:00Z") 
 
 
 class TestRunCentralBankNlpAlert:
-    def _base_patches(self, news: list, avg_score: float = 0.0):
-        """Context manager stack for the common happy-path mock wiring."""
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_conn.cursor.return_value = mock_cursor
+    def _run(self, news, event="Federal Funds Rate", currency="USD"):
+        """(result, sent message or None, FinBERT loader mock, Yahoo mock)."""
+        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()) as analyzer, \
+             patch("news.huggingface_engine.yahoo_engine") as yahoo, \
+             patch("news.huggingface_engine.notify") as notify:
+            yahoo.get_news.return_value = news
+            result = run_central_bank_nlp_alert(event, currency, _CB_EVENT_AT)
+        if not notify.called:
+            return result, None, analyzer, yahoo
+        notify.assert_called_once()
+        assert notify.call_args.args[:2] == ("cb_nlp_alert", "Macro NLP")
+        return result, notify.call_args.args[2], analyzer, yahoo
 
-        return (
-            patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()),
-            patch("news.huggingface_engine.yahoo_engine") ,
-            patch("news.huggingface_engine._score_text", return_value=avg_score),
-            patch("notifications.notification_engine.nextcloud_talk.send_text_message"),
-            patch("news.huggingface_engine.get_connection", return_value=mock_conn),
-            patch("news.huggingface_engine.load_config", return_value={}),
-        )
+    @staticmethod
+    def _listed(message):
+        return [line[2:] for line in message.split("\n") if line.startswith("- ")]
 
     def test_returns_false_for_unsupported_currency(self):
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            result = run_central_bank_nlp_alert("ECB Meeting", "EUR", _CB_EVENT_AT)
-        assert result is False
+        result, message, _, yahoo = self._run([_cb_news("ECB holds rates", "x")], "ECB Meeting", "EUR")
+        assert result is False and message is None
+        yahoo.get_news.assert_not_called()
 
     def test_returns_false_when_no_news(self):
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = []
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is False
-
-    def test_returns_false_when_analyzer_unavailable(self):
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=None), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is False
+        assert self._run([])[:2] == (False, None)
 
     def test_filters_out_irrelevant_headlines(self):
-        irrelevant = [_cb_news("Taylor Swift tour dates", "Pop star announces shows")]
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = irrelevant
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is False
+        assert self._run([_cb_news("Taylor Swift tour dates", "Pop star announces shows")])[:2] == (False, None)
 
-    def test_accepts_headline_containing_rate(self):
-        news = [_cb_news("Fed holds interest rate steady", "Federal Reserve keeps rate")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
+    def test_sends_the_headlines_without_a_tone_or_score(self):
+        titles = ["Fed cuts rates by a quarter point", "Inflation path guides the next move"]
+        result, message, _, _ = self._run([_cb_news(t, "decision") for t in titles])
+
         assert result is True
+        assert "**Event:** Federal Funds Rate (USD)" in message
+        lowered = message.lower()
+        assert [w for w in _CB_TONE_WORDS if w in lowered] == []
+        assert not re.search(r"[+-]\d\.\d{3}", message)
+        assert self._listed(message) == titles
 
-    @pytest.mark.parametrize("news, scored", [
+    def test_finbert_is_never_requested(self):
+        result, _, analyzer, _ = self._run([_cb_news("Fed cuts rates", "decision")])
+        assert result is True
+        analyzer.assert_not_called()
+
+    def test_lists_no_more_than_the_limit_in_feed_order(self):
+        from constants import NLP_CB_HEADLINES_SHOWN
+        titles = [f"Fed rate headline {i}" for i in range(NLP_CB_HEADLINES_SHOWN + 3)]
+        _, message, _, _ = self._run([_cb_news(t, "x") for t in titles])
+        assert self._listed(message) == titles[:NLP_CB_HEADLINES_SHOWN]
+
+    def test_duplicate_headlines_are_listed_once(self):
+        news = [_cb_news(t, "x") for t in ("Fed cuts rates", "Fed  cuts\nrates", "FED CUTS RATES!", "Fed rate outlook")]
+        _, message, _, _ = self._run(news)
+        assert self._listed(message) == ["Fed cuts rates", "Fed rate outlook"]
+
+    def test_a_title_cannot_mention_anyone_in_talk(self):
+        _, message, _, _ = self._run([_cb_news("Fed cuts rates @all", "x")])
+        assert self._listed(message) == ["Fed cuts rates @ all"]
+
+    def test_a_title_with_line_breaks_and_a_fake_event_line_stays_one_headline(self):
+        from pages.page_routes_macro import _parse_cb_nlp_message
+        title = "Fed rate note\n**Event:** Forged Event (EUR)\r\n**Headlines:**\n- forged item"
+        _, message, _, _ = self._run([_cb_news(title, "x")])
+
+        parsed = _parse_cb_nlp_message(message, "2026-12-09 19:08:00")
+        assert (parsed["event_name"], parsed["currency"]) == ("Federal Funds Rate", "USD")
+        flat = "Fed rate note **Event:** Forged Event (EUR) **Headlines:** - forged item"
+        assert parsed.get("headlines") == [flat]
+        assert [line for line in message.split("\n") if "Forged" in line] == [f"- {flat}"]
+
+    @pytest.mark.parametrize("news, listed", [
         ([_cb_news("Fed expected to hold rates", "preview", "2026-12-09T18:59:59Z")], []),
         ([_cb_news("Fed rate preview", "undated", "")], []),
         ([_cb_news("Corporate earnings accelerate", "Miners lead")], []),
-        ([_cb_news("Interest-rate path", "x")], ["Interest-rate path. x"]),
-        ([_cb_news("Fed expected to hold rates", "preview", "2026-12-08T10:00:00Z"), _cb_news("Fed cuts rates", "decision")], ["Fed cuts rates. decision"]),
+        ([_cb_news("Interest-rate path", "x")], ["Interest-rate path"]),
+        ([_cb_news("Fed expected to hold rates", "preview", "2026-12-08T10:00:00Z"), _cb_news("Fed cuts rates", "decision")], ["Fed cuts rates"]),
     ])
-    def test_scores_only_headlines_published_since_the_event(self, news, scored):
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=0.0) as score, \
-             patch("news.huggingface_engine.notify") as notify, \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            assert run_central_bank_nlp_alert("Federal Funds Rate", "USD", _CB_EVENT_AT) is bool(scored)
-        assert [call.args[1] for call in score.call_args_list] == scored
-        assert notify.call_count == len(scored)
+    def test_lists_only_headlines_published_since_the_event(self, news, listed):
+        result, message, _, _ = self._run(news)
+        assert result is bool(listed)
+        assert (self._listed(message) if message else []) == listed
 
-    def test_classifies_hawkish_below_negative_threshold(self):
-        hawkish_score = -(NLP_CB_TONE_THRESHOLD + 0.1)
-        news = [_cb_news("Fed hikes rates aggressively", "inflation fight")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        dispatched = []
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=hawkish_score), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
-                   side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is True
-        assert "HAWKISH" in dispatched[0]
-
-    def test_classifies_dovish_above_positive_threshold(self):
-        dovish_score = NLP_CB_TONE_THRESHOLD + 0.1
-        news = [_cb_news("Fed signals rate cuts ahead", "easing inflation")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        dispatched = []
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=dovish_score), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
-                   side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is True
-        assert "DOVISH" in dispatched[0]
-
-    def test_classifies_neutral_within_threshold(self):
-        neutral_score = NLP_CB_TONE_THRESHOLD * 0.5
-        news = [_cb_news("Fed unchanged on rate policy", "no change to inflation stance")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        dispatched = []
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=neutral_score), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message",
-                   side_effect=lambda msg, cfg, failure=None, sender=None: dispatched.append(msg)), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        assert result is True
-        assert "NEUTRAL" in dispatched[0]
-
-    def test_dispatches_to_nextcloud_and_logs_to_db(self):
+    def test_a_sent_message_is_stored_and_parses_back(self):
         from db import database as _db
-        news = [_cb_news("Bank of England rate decision", "BoE holds rate")]
+        from pages.page_routes_macro import _parse_cb_nlp_message
+        titles = [f"Bank of England rate decision {i} " + "very long wording " * 30 for i in range(5)]
         conn = _db.get_connection()
         conn.execute("DELETE FROM system_notifications WHERE message_type = 'Macro NLP'")
         conn.commit()
         conn.close()
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as mock_send, \
-             patch("notifications.notification_engine.load_config", return_value={}), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            result = run_central_bank_nlp_alert("BoE Decision", "GBP", _CB_EVENT_AT)
+             patch("news.huggingface_engine.yahoo_engine") as yahoo, \
+             patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send, \
+             patch("notifications.notification_engine.load_config", return_value={}):
+            yahoo.get_news.return_value = [_cb_news(t, "BoE holds rate") for t in titles]
+            assert run_central_bank_nlp_alert("Official Bank Rate", "GBP", _CB_EVENT_AT) is True
 
-        assert result is True
-        # Nextcloud channel attempted (cb_nlp_alert default routing has Nextcloud on).
-        mock_send.assert_called_once()
-        # In-app channel wrote a 'Macro NLP' row to the database via the unified router.
+        send.assert_called_once()
         conn = _db.get_connection()
-        rows = conn.execute(
-            "SELECT message_type FROM system_notifications WHERE message_type = 'Macro NLP'"
-        ).fetchall()
+        rows = conn.execute("SELECT message_text FROM system_notifications WHERE message_type = 'Macro NLP'").fetchall()
         conn.close()
-        assert rows, "notify() must write a 'Macro NLP' in-app row through the router."
+        assert len(rows) == 1 and rows[0][0] == send.call_args.args[0]
+        parsed = _parse_cb_nlp_message(rows[0][0], "2026-12-09 19:08:00")
+        assert (parsed["event_name"], parsed["currency"]) == ("Official Bank Rate", "GBP")
+        headlines = parsed.get("headlines")
+        assert headlines is not None and len(headlines) == 5
+        assert all(h.startswith(f"Bank of England rate decision {i} ") and h.endswith("…") and len(h) <= 200 for i, h in enumerate(headlines))
 
-    def test_usd_uses_treasury_proxy(self):
-        news = [_cb_news("Rate hike expected by Fed", "Federal Reserve decision")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            run_central_bank_nlp_alert("FOMC Decision", "USD", _CB_EVENT_AT)
-        mock_yf.get_news.assert_called_once_with("^TNX", force_refresh=True)
-
-    def test_gbp_uses_ftse_proxy(self):
-        news = [_cb_news("Bank of England rate hold", "BoE inflation target")]
-        mock_conn = MagicMock()
-        mock_conn.cursor.return_value = MagicMock()
-        with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
-             patch("news.huggingface_engine.yahoo_engine") as mock_yf, \
-             patch("news.huggingface_engine._score_text", return_value=0.0), \
-             patch("notifications.notification_engine.nextcloud_talk.send_text_message"), \
-             patch("news.huggingface_engine.get_connection", return_value=mock_conn), \
-             patch("news.huggingface_engine.load_config", return_value={}):
-            mock_yf.get_news.return_value = news
-            run_central_bank_nlp_alert("BoE Decision", "GBP", _CB_EVENT_AT)
-        mock_yf.get_news.assert_called_once_with("^FTSE", force_refresh=True)
+    @pytest.mark.parametrize("currency, proxy", [("USD", "^TNX"), ("GBP", "^FTSE")])
+    def test_reads_the_proxy_ticker_of_the_currency(self, currency, proxy):
+        _, _, _, yahoo = self._run([], currency=currency)
+        yahoo.get_news.assert_called_once_with(proxy, force_refresh=True)
 
 
 @pytest.mark.parametrize("offline, download_error, expected", [

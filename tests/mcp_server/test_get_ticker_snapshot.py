@@ -1145,6 +1145,27 @@ class TestTailRiskAndSentiment:
         assert job_id in asked and other not in asked
         assert job_label(job_id) in data["expected"][0]
 
+    @pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "asset_profiles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters", "market_ticker_registry")
+    @pytest.mark.parametrize("asset_type", ["Rate", "Index"])
+    def test_only_a_yield_index_without_a_score_is_expected_rather_than_missing(self, mcp_client, book, due_run, monkeypatch, asset_type):
+        from db import database as _db
+        for cache in ("_registry_exchange_cache", "_registry_session_cache"):
+            monkeypatch.setattr(f"markets.market_session_helpers.{cache}", None)
+        conn = _db.get_connection()
+        conn.execute("INSERT INTO market_ticker_registry (ticker, display_name, region, asset_type) VALUES (?, 'ZZ', 'US', ?)", (HELD, asset_type))
+        conn.commit()
+        conn.close()
+        due_run(DUE_BEFORE_TRACKED)
+        self._expire_score()
+        data = self._snapshot_for(mcp_client, True)
+        assert data["data"]["sentiment"] is None
+        if asset_type == "Rate":
+            assert data["expected"] == ["News sentiment is not scored for a yield index: sentiment is null by design, not a fault"]
+            assert data["missing"] == [] and data["incomplete"] is False
+        else:
+            assert len(data["missing"]) == 1 and data["missing"][0].startswith("No news sentiment scored in the last")
+            assert data["expected"] == [] and data["incomplete"] is True
+
     def test_a_score_without_a_scoring_time_is_null_not_shown(self, mcp_client, book, due_run):
         due_run(DUE_BEFORE_TRACKED)
         _update_quant(HELD, "sentiment_scored_at = NULL")

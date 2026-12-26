@@ -146,31 +146,15 @@ def enrich_macro_events(events_list: List[Dict[str, Any]]) -> List[Dict[str, Any
 
 def _parse_cb_nlp_message(msg_text: str, timestamp: str) -> dict | None:
     try:
-        result: dict = {"timestamp": time_engine.fmt_stored_utc(timestamp, fallback="")}
-        for line in msg_text.split('\n'):
-            if '**Event:**' in line:
-                part = line.split('**Event:** ', 1)[1]
-                result['event_name'] = part.split(' (')[0].strip()
-                result['currency'] = part.split('(')[1].rstrip(')').strip()
-            elif '**Calculated Tone:**' in line:
-                result['tone'] = line.split('**Calculated Tone:** ', 1)[1].strip()
-            elif '**Expected Equity Impact:**' in line:
-                result['equity_impact'] = line.split('**Expected Equity Impact:** ', 1)[1].strip()
-            elif '**Analyzed FinBERT Score:**' in line:
-                result['score'] = line.split('**Analyzed FinBERT Score:** ', 1)[1].strip()
-        if 'tone' not in result:
-            return None
-        tone_upper = result['tone'].upper()
-        if 'HAWKISH' in tone_upper:
-            result['css_class'] = 'risk-summary-red'
-            result['header_class'] = 'red'
-        elif 'DOVISH' in tone_upper:
-            result['css_class'] = 'risk-summary-green'
-            result['header_class'] = 'green'
-        else:
-            result['css_class'] = 'risk-summary-yellow'
-            result['header_class'] = 'yellow'
-        return result
+        head, listed = msg_text.split('**Headlines:**\n', 1)
+        event = head.split('**Event:** ', 1)[1].split('\n', 1)[0]
+        event_name, currency = event.rsplit(' (', 1)
+        return {
+            "timestamp": time_engine.fmt_stored_utc(timestamp, fallback=""),
+            "event_name": event_name.strip(),
+            "currency": currency.rstrip(')').strip(),
+            "headlines": [line[2:] for line in listed.split('\n') if line.startswith('- ')],
+        }
     except Exception:
         return None
 
@@ -221,7 +205,7 @@ def market_sentiment_page(request: Request):
         cb_nlp_latest = None
         cb_row = cursor.execute(
             "SELECT message_text, timestamp FROM system_notifications "
-            "WHERE message_type = 'Macro NLP' AND message_text LIKE '%**Calculated Tone:**%' ORDER BY timestamp DESC LIMIT 1"
+            "WHERE message_type = 'Macro NLP' AND message_text LIKE '%**Headlines:**%' ORDER BY timestamp DESC LIMIT 1"
         ).fetchone()
         if cb_row:
             cb_nlp_latest = _parse_cb_nlp_message(cb_row["message_text"], cb_row["timestamp"])

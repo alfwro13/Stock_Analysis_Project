@@ -76,24 +76,15 @@
 {% include 'partials/treasury_auction_summary.html' %}
 
 {% if cb_nlp_latest %}
-<div class="sentiment-widget risk-summary-row {{ cb_nlp_latest.css_class }}">
-    <div class="risk-summary-flex risk-summary-contagion-flex">
-        <div>
-            <h3 class="risk-summary-header {{ cb_nlp_latest.header_class }} mb-1">
-                🏛️ Latest Central Bank NLP — {{ cb_nlp_latest.event_name }}
-                <span class="text-xs text-dim ms-2 fw-normal">{{ cb_nlp_latest.timestamp }}</span>
-            </h3>
-            <p class="risk-summary-text">
-                <strong>Tone:</strong> <span class="risk-summary-header {{ cb_nlp_latest.header_class }}">{{ cb_nlp_latest.tone }}</span>
-                &nbsp;&nbsp;|&nbsp;&nbsp;
-                <strong>Equity Impact:</strong> {{ cb_nlp_latest.equity_impact }}
-                &nbsp;&nbsp;|&nbsp;&nbsp;
-                <strong>FinBERT Score:</strong> <span class="font-monospace">{{ cb_nlp_latest.score }}</span>
-                &nbsp;&nbsp;|&nbsp;&nbsp;
-                <strong>Currency:</strong> {{ cb_nlp_latest.currency }}
-            </p>
-        </div>
-    </div>
+<div class="sentiment-widget risk-summary-row risk-summary-unavailable">
+    <h3 class="risk-summary-header mb-1">
+        🏛️ Latest Central Bank NLP Alert — {{ cb_nlp_latest.event_name }} ({{ cb_nlp_latest.currency }})
+        <span class="text-xs text-dim ms-2 fw-normal">{{ cb_nlp_latest.timestamp }}</span>
+    </h3>
+    <ul class="risk-summary-text">
+        {% for headline in cb_nlp_latest.headlines %}<li>{{ headline }}</li>
+        {% endfor %}
+    </ul>
 </div>
 {% endif %}
 

@@ -641,22 +641,40 @@ def test_market_sentiment_missing_calendar_values_render_blank_not_none(client, 
     assert "None" not in banner and "Actual:" not in banner
 
 
-@pytest.mark.pages
-def test_market_sentiment_shows_the_latest_central_bank_tone_after_its_dispatch_status_row(client, seeded_macro_regime):
+def _seed_cb_notifications(*rows):
     from db import database as _db
     conn = _db.get_connection()
     try:
-        conn.executemany(
-            "INSERT INTO system_notifications (timestamp, message_type, message_text) VALUES (?, 'Macro NLP', ?)",
-            [("2099-01-01 19:08:00", "**Event:** ZZ Rate Decision (USD)\n**Calculated Tone:** NEUTRAL"),
-             ("2099-01-01 19:08:01", "Central Bank NLP Alert dispatched for: ZZ Rate Decision")],
-        )
+        conn.execute("DELETE FROM system_notifications WHERE message_type = 'Macro NLP'")
+        conn.executemany("INSERT INTO system_notifications (timestamp, message_type, message_text) VALUES (?, 'Macro NLP', ?)", rows)
         conn.commit()
     finally:
         conn.close()
+
+
+@pytest.mark.pages
+def test_market_sentiment_lists_the_latest_central_bank_headlines_after_its_dispatch_status_row(client, seeded_macro_regime):
+    _seed_cb_notifications(
+        ("2099-01-01 19:08:00", "**Event:** ZZ Rate Decision (USD)\n**Headlines:**\n- ZZ first <b>ZZ</b> headline\n- ZZ second headline"),
+        ("2099-01-01 19:08:01", "Central Bank NLP Alert dispatched for: ZZ Rate Decision"),
+    )
     resp = client.get("/market-sentiment")
     assert resp.status_code == 200
-    assert "Latest Central Bank NLP — ZZ Rate Decision" in resp.text
+    assert "Latest Central Bank NLP Alert — ZZ Rate Decision (USD)" in resp.text
+    assert "<li>ZZ first &lt;b&gt;ZZ&lt;/b&gt; headline</li>" in resp.text
+    assert "<li>ZZ second headline</li>" in resp.text
+    assert "<b>ZZ</b>" not in resp.text
+
+
+@pytest.mark.pages
+def test_market_sentiment_hides_a_stored_central_bank_message_that_carries_a_tone(client, seeded_macro_regime):
+    _seed_cb_notifications(
+        ("2099-01-01 19:08:00", "**Event:** ZZ Rate Decision (USD)\n**Calculated Tone:** NEUTRAL\n**Analyzed FinBERT Score:** +0.010"),
+    )
+    resp = client.get("/market-sentiment")
+    assert resp.status_code == 200
+    assert "Latest Central Bank NLP" not in resp.text
+    assert "ZZ Rate Decision" not in resp.text
 
 
 @pytest.mark.pages
