@@ -3,6 +3,7 @@
 # ── ML prediction ─────────────────────────────────────────────────────────────
 PREDICTION_HORIZON_DAYS     = 10    # trading days ahead of the signal date T: the price bands run from the T close, the classifier's label from a T+1 entry, both to the T+10 close
 PREDICTED_MOVERS_MIN_PRICE  = 1.0   # major currency unit (GBp closes divided by 100); sub-penny closes give meaningless % bands
+ML_LABEL_MAX_LATE_SESSIONS  = 5     # a label whose exit lies more than PREDICTION_HORIZON_DAYS plus this many exchange sessions after its date is dropped: the ticker's stored rows have a hole there, so its return covers a longer period
 ML_LABEL                    = "beats_exchange_median_10d_rank_beta"  # positive = 10-day return above that date's median on the ticker's own exchange (a pooled median labels one market beating another), scored through the exchange-rank Beta calibration; stored on the model so a label or calibration change forces a retrain
 ML_FEATURES                 = "exchange_zscore_mom_12_1_signal_close"  # features z-scored within each date's exchange cross-section, 12-1 momentum, band return measured from the signal date's close; stored on the Q10/Q90 models so a change of feature or target basis forces a retrain
 ML_EXCHANGE_MIN_TICKERS     = 100   # an exchange with fewer tickers on a date is labelled, z-scored and ranked against that date's whole cross-section (a 1-4 ticker exchange has no median or rank of its own)

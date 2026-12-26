@@ -6,6 +6,8 @@ Covers:
   • train_global_ml_model / train_quantile_models complete after releasing intermediates
   • train_global_ml_model stages: search budget by RAM, target labels, temporal split purged by label
     exit date, walk-forward folds and the saved feature statistics
+  • the label's bars: every priced row counts, a row with a missing feature is no training row, and a
+    label ending too many exchange sessions late (a hole in the ticker's rows) is left out
 """
 
 from unittest.mock import MagicMock, patch
@@ -60,9 +62,33 @@ def test_training_load_uses_batches_without_changing_rows(training_history):
     finally:
         if conn:
             conn.close()
-    pd.testing.assert_frame_equal(actual, expected)
+    empty = [c for c in expected.columns[expected.isna().all()] if c != "sector"]
+    pd.testing.assert_frame_equal(actual, expected.astype(dict.fromkeys(empty, float)))
     assert actual.index.equals(pd.RangeIndex(len(actual)))
     assert set(training_history["ticker"]) <= set(actual["ticker"])
+
+
+def test_training_load_keeps_a_column_numeric_that_is_empty_in_one_batch(training_history):
+    """An object column is several times larger, which the RAM check after the load counts, and np.log1p fails on it."""
+    from ml import ml_training_engine as engine
+
+    read_sql = pd.read_sql_query
+    first_date = training_history["date"].min()
+    batch = int((training_history["date"] == first_date).sum())
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute("UPDATE quant_signals SET mom_12m_skip1m = NULL, volume = NULL WHERE date = ?", (first_date,))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    with patch.object(engine.pd, "read_sql_query", side_effect=lambda query, conn, **_: read_sql(query, conn, chunksize=batch)):
+        actual = engine._load_training_history()
+
+    assert actual["mom_12m_skip1m"].isna().any() and actual["mom_12m_skip1m"].notna().any()
+    assert actual["mom_12m_skip1m"].dtype == actual["volume"].dtype == np.float64
 
 
 def test_training_load_closes_connection_after_partial_read_failure():
@@ -185,6 +211,7 @@ def test_classifier_target_labels_beating_the_dates_median_return_and_drops_unre
     })
     df["exchange_group"] = exchange_groups(df)
     engine._add_label_bars(df)
+    df.dropna(subset=engine.LABEL_COLS, inplace=True)
     result = engine._add_classifier_target(df)
 
     assert len(result) == 3 * (n - PREDICTION_HORIZON_DAYS)
@@ -369,6 +396,7 @@ def test_no_label_reaches_the_next_region_when_tickers_trade_on_different_days()
 
     df = _uneven_calendar_history()
     engine._add_label_bars(df)
+    df.dropna(subset=engine.LABEL_COLS, inplace=True)
     df.sort_values("date", inplace=True)
     df.reset_index(drop=True, inplace=True)
     df["target"], df["exchange_group"] = 0, "whole_date"
@@ -426,9 +454,9 @@ def test_a_row_without_a_feature_still_counts_as_a_bar_of_its_tickers_label(trai
         ignore_index=True,
     )
     history["exchange_group"] = "whole_date"
-    for col in engine.FEATURE_COLS:
+    for col in engine.FEATURE_COLS + engine.TRAINING_REQUIRED_COLS:
         history[col] = 0.0
-    history.loc[(history["ticker"] == "HIGH") & (history["date"] == dates[gap]), engine.FEATURE_COLS[0]] = np.nan
+    history.loc[(history["ticker"] == "HIGH") & (history["date"] == dates[gap]), "mom_1m"] = np.nan
     captured = []
 
     def capture(df):
@@ -494,6 +522,7 @@ def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_
     closes = [100.0, 110.0] + [120.0] * (PREDICTION_HORIZON_DAYS - 2) + [132.0, 140.0]
     frame = pd.DataFrame({"ticker": "A", "date": range(len(closes)), "close_price": closes})
     engine._add_label_bars(frame)
+    frame.dropna(subset=engine.LABEL_COLS, inplace=True)
 
     assert frame["exit_date"].tolist() == [PREDICTION_HORIZON_DAYS, PREDICTION_HORIZON_DAYS + 1]
     assert engine._band_return(frame).tolist() == pytest.approx([0.32, 140 / 110 - 1])
@@ -596,6 +625,7 @@ def _frame_with_extra_columns(n=6):
     data = {col: rng.normal(size=n) for col in FEATURE_COLS}
     data.update(ticker=list("ABCABC")[:n], date=pd.date_range("2025-01-01", periods=n),
                 close_price=rng.uniform(1, 9, n), exchange_group="US",
+                next_close=1.0, future_close=2.0, exit_date="2025-02-01",
                 open_price=1.0, volume=5, raw_extra="x")
     return pd.DataFrame(data)
 
@@ -608,7 +638,8 @@ def test_model_frame_keeps_only_the_model_columns_as_float32_with_order_and_nans
     df.loc[df.index[2], engine.FEATURE_COLS[0]] = np.nan
     out = engine._model_frame(df)
 
-    assert list(out.columns) == engine.FEATURE_COLS + ["ticker", "date", "close_price", "exchange_group"]
+    assert list(out.columns) == engine.FEATURE_COLS + [
+        "ticker", "date", "close_price", "exchange_group", "next_close", "future_close", "exit_date"]
     assert all(out[col].dtype == np.float32 for col in engine.FEATURE_COLS)
     assert out["close_price"].dtype == np.float64
     assert list(out.index) == list(df.index)
@@ -683,3 +714,189 @@ def test_training_reports_failure_when_a_stage_raises(trainer):
          patch.object(engine, "log_notification") as notify:
         assert getattr(engine, trainer)() is False
     assert any("read failed" in c.args[1] for c in notify.call_args_list)
+
+
+def _sessions(exchange, start, end):
+    from time_engine import exchange_sessions
+
+    return [day.isoformat() for day in exchange_sessions(exchange, start, end)]
+
+
+def _seed_history(fake_inference_df, rows):
+    """Stores (ticker, date) rows in quant_signals with every indicator filled and returns them."""
+    from ml.ml_features import FUNDAMENTAL_FEATURES
+
+    frame = fake_inference_df([ticker for ticker, _ in rows])
+    frame["date"] = [day for _, day in rows]
+    frame = frame.drop(columns=FUNDAMENTAL_FEATURES + ["sector"])
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        frame.to_sql("quant_signals", conn, if_exists="append", index=False)
+    finally:
+        if conn:
+            conn.close()
+    return frame
+
+
+def _trained_rows(trainer):
+    """The rows a training run hands to its split, from the stored history through the real query and feature build."""
+    from ml import ml_training_engine as engine
+
+    captured = []
+
+    def capture(df):
+        captured.append(df.copy())
+        raise RuntimeError("stop after capture")
+
+    stop_at = "_temporal_split" if trainer == "train_global_ml_model" else "_band_return"
+    with patch.object(engine, "_save_feature_stats"), \
+         patch.object(engine, "log_notification"), \
+         patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
+         patch.object(engine, stop_at, side_effect=capture):
+        assert getattr(engine, trainer)() is False
+    return captured[0].set_index(["ticker", "date"])
+
+
+TRAINERS = ["train_global_ml_model", "train_quantile_models"]
+
+
+@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.parametrize("trainer", TRAINERS)
+def test_a_row_with_a_missing_feature_is_a_bar_but_no_training_row_nor_part_of_the_z_scores(fake_inference_df, trainer):
+    from constants import PREDICTION_HORIZON_DAYS
+
+    tickers = [f"LBLF{i}" for i in range(6)]
+    days = _sessions("NYSE", "2019-01-01", "2019-12-31")[:220]
+    frame = _seed_history(fake_inference_df, [(t, d) for d in days for t in tickers])
+    gap = 100
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute("UPDATE quant_signals SET mom_1m = NULL, rsi_14 = 1000 WHERE ticker = ? AND date = ?",
+                     (tickers[0], days[gap]))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    rows = _trained_rows(trainer)
+
+    assert (tickers[0], days[gap]) not in rows.index
+    assert rows.loc[(tickers[0], days[gap - PREDICTION_HORIZON_DAYS]), "exit_date"] == days[gap]
+    peers = frame[(frame["date"] == days[gap]) & (frame["ticker"] != tickers[0])].set_index("ticker")["rsi_14"]
+    expected = (peers - peers.mean()) / peers.std()
+    for ticker in peers.index:
+        assert rows.loc[(ticker, days[gap]), "rsi_14_z"] == pytest.approx(expected[ticker], abs=1e-6)
+
+
+@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.parametrize("trainer", TRAINERS)
+def test_a_hole_of_weeks_in_a_tickers_rows_costs_only_the_labels_that_cross_it(fake_inference_df, trainer):
+    from constants import PREDICTION_HORIZON_DAYS as horizon
+
+    tickers = [f"LBLH{i}" for i in range(6)]
+    days = _sessions("NYSE", "2019-01-01", "2019-12-31")[:220]
+    hole = range(100, 120)
+    _seed_history(fake_inference_df, [
+        (t, d) for i, d in enumerate(days) for t in tickers if not (t == tickers[0] and i in hole)])
+
+    rows = _trained_rows(trainer)
+
+    def labelled(ticker):
+        return set(rows.loc[ticker].index)
+
+    stored = {d for i, d in enumerate(days) if i not in hole}
+    assert labelled(tickers[0]) == stored - set(days[hole.start - horizon:hole.start]) - set(days[-horizon:])
+    assert labelled(tickers[1]) == set(days[:-horizon])
+
+
+@pytest.mark.parametrize("missing, kept", [(5, True), (6, False)])
+def test_a_label_may_end_five_sessions_late_and_no_more(missing, kept):
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+
+    assert PREDICTION_HORIZON_DAYS == 10
+    days = _sessions("NYSE", "2025-03-03", "2025-05-30")
+    stored = days[:5] + days[5 + missing:]
+    df = pd.DataFrame({"ticker": "A", "date": stored, "close_price": 100.0})
+
+    engine._add_label_bars(df)
+
+    row = df.set_index("date").loc[days[0]]
+    assert days.index(stored[PREDICTION_HORIZON_DAYS]) == PREDICTION_HORIZON_DAYS + missing
+    assert row.notna()[["next_close", "future_close", "exit_date"]].tolist() == [kept] * 3
+
+
+@pytest.mark.parametrize("ticker, exchange", [("A", "NYSE"), ("A.L", "LSE")])
+def test_holidays_are_not_counted_as_sessions_a_label_is_late_by(ticker, exchange):
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+
+    days = _sessions(exchange, "2025-12-01", "2026-01-30")
+    before_christmas = days.index("2025-12-19")
+
+    def labelled(stored):
+        df = pd.DataFrame({"ticker": ticker, "date": stored, "close_price": 100.0})
+        engine._add_label_bars(df)
+        return df.set_index("date")["exit_date"].dropna()
+
+    exits = labelled(days)
+    assert list(exits.index) == days[:-PREDICTION_HORIZON_DAYS]
+    assert (pd.Timestamp(exits[days[before_christmas]]) - pd.Timestamp(days[before_christmas])).days > 15
+
+    # Five sessions missing over the holidays: 15 exchange sessions, but more weekdays than that.
+    late = labelled(days[:before_christmas + 1] + days[before_christmas + 6:])
+    exit_date = late[days[before_christmas]]
+    assert days.index(exit_date) - before_christmas == 15
+    assert np.busday_count(days[before_christmas], exit_date) > 15
+
+
+@pytest.mark.restore_tables("quant_signals")
+def test_a_sentiment_only_row_is_not_loaded_and_is_no_bar_of_the_label(fake_inference_df):
+    from ml import ml_training_engine as engine
+    from constants import PREDICTION_HORIZON_DAYS
+
+    days = _sessions("NYSE", "2019-03-01", "2019-04-30")
+    _seed_history(fake_inference_df, [("LBLS", d) for d in days])
+    saturday = "2019-03-09"
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute("INSERT INTO quant_signals (ticker, date, sentiment_score) VALUES ('LBLS', ?, 0.5)", (saturday,))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    history = engine._load_training_history()
+    history = history[history["ticker"] == "LBLS"].copy()
+    engine._add_label_bars(history)
+
+    assert saturday not in set(history["date"])
+    assert history["exit_date"].dropna().tolist() == days[PREDICTION_HORIZON_DAYS:]
+
+
+@pytest.mark.restore_tables("quant_signals")
+@pytest.mark.parametrize("trainer", TRAINERS)
+def test_training_stops_quietly_when_no_row_has_every_required_feature(fake_inference_df, trainer):
+    """A history younger than the 12-month momentum's warm-up has priced rows and no training row."""
+    from ml import ml_training_engine as engine
+
+    _seed_history(fake_inference_df, [("LBLW", d) for d in _sessions("NYSE", "2019-03-01", "2019-04-30")])
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        conn.execute("UPDATE quant_signals SET mom_12m_skip1m = NULL")
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+    with patch.object(engine, "_save_feature_stats") as stats, \
+         patch.object(engine, "log_notification") as notify, \
+         patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0):
+        assert getattr(engine, trainer)() is False
+
+    stats.assert_not_called()
+    assert not [c for c in notify.call_args_list if c.args[0] == "Error"]
