@@ -176,7 +176,7 @@ class TestDigest:
              patch(YAHOO_FETCH) as yahoo:
             run_analyst_alert()
         yahoo.assert_not_called()
-        assert len(sent) == 1 and "Downgrade by Finviz Bank, Buy → Hold, target $200.00 → $180.00" in sent[0][2]
+        assert len(sent) == 1 and "Downgrade by Finviz Bank, Buy → Hold, target 200.00 → 180.00" in sent[0][2]
 
 
 class TestPresenceLedger:

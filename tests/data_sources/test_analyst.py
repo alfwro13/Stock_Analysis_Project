@@ -169,7 +169,7 @@ class TestTexts:
         ({"pt_from": 170.0, "pt_to": 170.0}, "USD", "$170.00"),
         ({"pt_from": 150.0, "pt_to": None}, "USD", "$150.00"),
         ({"pt_from": None, "pt_to": None}, "USD", "—"),
-        ({"pt_from": None, "pt_to": 170.0}, None, "$170.00"),
+        ({"pt_from": None, "pt_to": 170.0}, None, "170.00"),
     ])
     def test_target_text(self, action, currency, expected):
         assert analyst.target_text(action, currency) == expected

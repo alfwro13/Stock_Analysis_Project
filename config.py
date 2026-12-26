@@ -737,7 +737,7 @@ DEFAULT_CONFIG = {
         "quant_analysis_job": {"log_file": False, "in_app": False, "nextcloud_talk": False},
         "hmm_regime_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
         "market_stress_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
-        "cb_nlp_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
+        "cb_nlp_alert": {"log_file": True, "in_app": True, "nextcloud_talk": True},
         "earnings_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
         "insider_alert": {"log_file": True, "in_app": False, "nextcloud_talk": True},
         "crash_alert": {"log_file": True, "in_app": True, "nextcloud_talk": False},
