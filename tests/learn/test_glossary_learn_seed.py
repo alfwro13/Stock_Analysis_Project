@@ -144,3 +144,13 @@ def test_progress_on_the_old_mcp_server_card_key_moves_to_the_new_key():
     rows = [tuple(r) for r in conn.execute("SELECT term_key, box, total_reviews FROM learn_term_state")]
     conn.close()
     assert rows == [("mcp-server", 3, 7)]
+
+
+def test_the_answer_is_not_much_longer_than_every_wrong_option():
+    given_away = [c["term_key"] for c in learn_cards_seed.CARDS if len(c["answer"]) > 1.4 * max(map(len, c["distractors"]))]
+    assert not given_away, f"shorten the answer or write fuller wrong options: {given_away}"
+
+
+def test_picking_the_longest_option_does_not_pass_the_quiz():
+    longest = [c["term_key"] for c in learn_cards_seed.CARDS if len(c["answer"]) > max(map(len, c["distractors"]))]
+    assert len(longest) <= len(learn_cards_seed.CARDS) / 3
