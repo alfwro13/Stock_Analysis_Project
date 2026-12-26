@@ -228,14 +228,12 @@ _FEATURE_SELECT = """
     LEFT JOIN stock_signals  ss ON qs.ticker = ss.ticker
 """
 
+TRAINING_REQUIRED_COLS = ['mom_1m', 'mom_12m_skip1m', 'atr_pct', 'hist_vol_20', 'rel_strength_5d', 'rel_strength_20d']
+
+# Every priced row, also one with a missing feature: the label counts its bars before those are dropped (TRAINING_REQUIRED_COLS). A sentiment-only row has no close and is no bar.
 # A ticker's rows stop at its first filled daily bar (until Yahoo's bar replaced it and the rows were recomputed): the label's forward shift then finds no exit for the rows before it either.
 TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
-    WHERE qs.mom_1m           IS NOT NULL
-      AND qs.mom_12m_skip1m   IS NOT NULL
-      AND qs.atr_pct          IS NOT NULL
-      AND qs.hist_vol_20      IS NOT NULL
-      AND qs.rel_strength_5d  IS NOT NULL
-      AND qs.rel_strength_20d IS NOT NULL
+    WHERE qs.close_price IS NOT NULL
       AND NOT EXISTS (
           SELECT 1 FROM daily_bar_fills f
           WHERE f.ticker = qs.ticker AND f.rebuilt_at IS NULL AND f.bar_date <= qs.date
@@ -243,7 +241,7 @@ TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
     ORDER BY qs.date ASC
 """
 
-# mom_12m_skip1m matches TRAINING_HISTORY_QUERY: a recent listing's row must not enter the per-exchange cross-section the z-scores are taken over.
+# mom_12m_skip1m matches TRAINING_REQUIRED_COLS: a recent listing's row must not enter the per-exchange cross-section the z-scores are taken over.
 INFERENCE_FEATURES_PRESENT = (
     "{a}mom_1m IS NOT NULL AND {a}mom_12m_skip1m IS NOT NULL AND {a}atr_pct IS NOT NULL "
     "AND {a}rel_strength_5d IS NOT NULL AND {a}rel_strength_20d IS NOT NULL"

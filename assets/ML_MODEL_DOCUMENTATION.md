@@ -44,6 +44,8 @@ target  = 0  otherwise
 
 **Exit:** `close[T+10]` — 10 trading days after signal generation.
 
+**Label bars and late exits:** T+1 and T+10 are the ticker's own 1st and 10th stored `quant_signals` rows with a close after T. Every such row is a bar, also one with a missing feature; a sentiment-only row has no close and is no bar. A label whose exit lies more than `PREDICTION_HORIZON_DAYS` + `constants.ML_LABEL_MAX_LATE_SESSIONS` (10 + 5) sessions of the ticker's exchange after T is left empty and the row is not trained on. A ticker outside the nightly scan for a time has no rows for it, so its 10th stored row can be weeks or months away and the return would cover a longer period than the one predicted. Sessions are counted on the exchange calendar, so holidays do not count as delay. An exit fewer than 10 sessions ahead is kept, for example for a ticker with bars on days its exchange is shut. The rule applies to the classifier and the Q10/Q90 models.
+
 **Price bands:** the Q10/Q90 models predict `close[T+10] / close[T] - 1`. Scoring multiplies the predicted return by the signal date's close, so the bands are trained from that same close, not from the classifier's T+1 entry.
 
 **Label tag:** the model artifact records its training label and calibration (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions. The Q10/Q90 quantile models carry a feature and target basis tag (`constants.ML_FEATURES`) and are rejected and retrained the same way when it differs.
@@ -56,7 +58,7 @@ target  = 0  otherwise
 ```
 Positive (1): about 50% of rows (by construction)
 Negative (0): about 50% of rows
-Rows without a full 10-day forward return are dropped
+Rows without a usable 10-day forward return (above) are dropped
 ```
 
 ---
@@ -78,7 +80,7 @@ Up to 350 tickers per training run, composed of:
 252 trading days (1 full year) per ticker. Tickers with fewer rows are skipped during backfill and named together in one INFO line at the end of the run (the Daily Quant Screener does the same for tickers under `QUANT_SCAN_MIN_BARS` = 100 bars). This ensures a valid SMA-200 and a full set of momentum lookbacks.
 
 ### Stored rows
-A ticker's first year of bars only warms up the 12-month momentum, so two years of prices give about one year of usable rows. `TRAINING_HISTORY_QUERY` leaves out rows with a missing momentum, volatility or relative-strength value.
+A ticker's first year of bars only warms up the 12-month momentum, so two years of prices give about one year of usable rows. `TRAINING_HISTORY_QUERY` returns every row with a close. After the labels are measured, training drops rows with a missing momentum, volatility or relative-strength value (`ml.ml_features.TRAINING_REQUIRED_COLS`) before the feature build, so they are not part of the z-score cross-sections.
 
 ### Filled daily bars
 When Yahoo has no daily bar for a settled US or London session, the Data Source Collector can fill it from a Finviz quote page (US) or LSE Data's daily candles (UK) (`daily_bar_fills`). Global Model Training (Walk-Forward) leaves out a ticker's rows from the first filled day on, and the 10-day labels that reach into it, until Yahoo's own bar has replaced the fill and the nightly data update has recomputed the ticker's `quant_signals` indicator rows from that day on.
@@ -168,7 +170,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_label_bars`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_label_bars` adds `next_close`, `future_close` and `exit_date` per ticker and drops rows without a resolved exit. It runs before rows with a missing feature are dropped, so the bars are counted on the ticker's rows as the training query loads them. `_add_classifier_target` measures its return with `_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and takes the exchange median over the feature-complete rows; the quantile models use `_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group`), and `_purged_row_indices` (consecutive date regions, where every region but the last keeps only rows whose label exits before the next region's first date; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_label_bars`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_label_bars` adds `next_close`, `future_close` and `exit_date` per ticker and leaves them empty where there is no exit or the exit is late (§2). It runs before rows with a missing feature are dropped, so the bars are counted on the ticker's rows as the training query loads them. Rows with empty label columns are dropped after the feature build. `_add_classifier_target` measures its return with `_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and takes the exchange median over the feature-complete rows; the quantile models use `_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group` and the three label columns), and `_purged_row_indices` (consecutive date regions, where every region but the last keeps only rows whose label exits before the next region's first date; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
 
 ### 5.1 Base Estimators
 
@@ -254,7 +256,7 @@ Fold 4: Train [blocks 1-4]    Test [block 5]
 Fold 5: Train [blocks 1-5]    Test [block 6]
 ```
 
-**Purge by label exit date:** a row's label uses closes up to the ticker's own `PREDICTION_HORIZON_DAYS`-th bar ahead (its exit date). A row stays in a fold's training set only if its exit date is before the first date of the test block. The same rule applies between Train and Calib, between Calib and Test, and at the quantile models' 80/20 boundary. A fixed number of calendar dates does not give this guarantee, because tickers trade on different days (one-market holidays, bars that only some tickers have).
+**Purge by label exit date:** a row's label uses closes up to the ticker's own `PREDICTION_HORIZON_DAYS`-th bar ahead (its exit date; a late exit gives no label, §2). A row stays in a fold's training set only if its exit date is before the first date of the test block. The same rule applies between Train and Calib, between Calib and Test, and at the quantile models' 80/20 boundary. A fixed number of calendar dates does not give this guarantee, because tickers trade on different days (one-market holidays, bars that only some tickers have).
 
 Standard k-fold cross-validation is explicitly avoided because it allows future data to appear in training folds, producing spuriously optimistic evaluation metrics on financial time series.
 
@@ -453,7 +455,9 @@ update_daily_ml_predictions(get_target_tickers())
 
 Both the classifier and Q10/Q90 training read the full eligible history through
 `ml.ml_training_engine._load_training_history()`. SQLite results are fetched in
-10,000-row batches and concatenated before feature engineering. This bounds the
+10,000-row batches and concatenated before feature engineering. A column
+that is empty in a whole batch is kept numeric, so it does not turn the full
+column into the much larger object type. This bounds the
 transient Python row objects from SQL ingestion; it does **not** sample tickers,
 truncate history, normalize individual batches, or alter the temporal splits.
 Feature engineering and cross-sectional statistics still use the full population.

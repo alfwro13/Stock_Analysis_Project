@@ -1,4 +1,5 @@
 import logging
+from bisect import bisect_right
 from typing import Any, Dict, List, NamedTuple, Tuple
 
 import numpy as np
@@ -17,18 +18,22 @@ from scheduling.scheduler_manifest import job_label
 from constants import (
     ML_TRAINING_ABORT_AVAILABLE_GB, ML_TRAINING_POST_LOAD_MIN_AVAILABLE_GB, ML_TRAINING_POST_LOAD_TABLE_MULTIPLE,
     ML_TRAINING_SEARCH_ITERATIONS,
-    ML_LABEL, ML_FEATURES, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, PREDICTION_HORIZON_DAYS,
+    ML_LABEL, ML_LABEL_MAX_LATE_SESSIONS, ML_FEATURES, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, PREDICTION_HORIZON_DAYS,
 )
 from ml.ml_calibration import ExchangeRankBetaEnsemble, calibrate, fit_exchange_calibrators, rank_quantile
 from ml.ml_features import (
     MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
-    CONTINUOUS_FEATURES, FUNDAMENTAL_FEATURES, TRAINING_HISTORY_QUERY, build_model_features,
-    save_feature_stats, within_exchange,
+    CONTINUOUS_FEATURES, FUNDAMENTAL_FEATURES, TRAINING_HISTORY_QUERY, TRAINING_REQUIRED_COLS,
+    build_model_features, save_feature_stats, within_exchange,
 )
+from time_engine import exchange_sessions, ticker_exchange_from_suffix
 
 logger = logging.getLogger(__name__)
 
 # GUI name: "Global Model Training (Walk-Forward)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
+
+
+LABEL_COLS = ['next_close', 'future_close', 'exit_date']
 
 
 def _load_training_history() -> pd.DataFrame:
@@ -36,7 +41,11 @@ def _load_training_history() -> pd.DataFrame:
     conn = None
     try:
         conn = get_connection()
-        chunks = list(pd.read_sql_query(TRAINING_HISTORY_QUERY, conn, chunksize=10_000))
+        chunks = []
+        for chunk in pd.read_sql_query(TRAINING_HISTORY_QUERY, conn, chunksize=10_000):
+            # A column that is empty in a whole chunk arrives as object, and one such chunk would make the full column object.
+            empty = [c for c in chunk.columns[chunk.isna().all()] if c != 'sector' and chunk[c].dtype == object]
+            chunks.append(chunk.astype(dict.fromkeys(empty, float)))
         df = pd.concat(chunks, ignore_index=True)
         del chunks
     finally:
@@ -93,8 +102,8 @@ def _enough_memory_after_load(label: str, history: pd.DataFrame) -> bool:
 
 
 def _model_frame(df: pd.DataFrame) -> pd.DataFrame:
-    """Drops the raw columns before the label and the sort copy the frame; float32 features change no model, because RandomForest and XGBoost cast their input to float32 themselves."""
-    frame = df[FEATURE_COLS + ['ticker', 'date', 'close_price', 'exchange_group']]
+    """Drops the raw columns before the dropna, the target and the sort copy the frame; float32 features change no model, because RandomForest and XGBoost cast their input to float32 themselves."""
+    frame = df[FEATURE_COLS + ['ticker', 'date', 'close_price', 'exchange_group'] + LABEL_COLS]
     return frame.astype({col: np.float32 for col in FEATURE_COLS})
 
 
@@ -140,13 +149,28 @@ def _save_feature_stats(df: pd.DataFrame) -> None:
     logger.info('✅ Feature statistics saved to %s', FEATURE_STATS_PATH)
 
 
+def _exits_late(df: pd.DataFrame) -> pd.Series:
+    """True where the exit lies more than ML_LABEL_MAX_LATE_SESSIONS sessions of the ticker's exchange past the horizon: a ticker outside the nightly scan for a while has no rows for that time, and its 10th row is then weeks or months away."""
+    late = pd.Series(False, index=df.index)
+    known = df.loc[df['exit_date'].notna(), ['ticker', 'date', 'exit_date']]
+    exchange = known['ticker'].map({t: ticker_exchange_from_suffix(t) for t in known['ticker'].unique()})
+    for name, rows in known.groupby(exchange):
+        sessions = [d.isoformat() for d in exchange_sessions(name, rows['date'].min(), rows['exit_date'].max())]
+        position = {day: bisect_right(sessions, day) for day in set(rows['date'].unique()) | set(rows['exit_date'].unique())}
+        spanned = rows['exit_date'].map(position) - rows['date'].map(position)
+        late.loc[rows.index] = spanned > PREDICTION_HORIZON_DAYS + ML_LABEL_MAX_LATE_SESSIONS
+    return late
+
+
 def _add_label_bars(df: pd.DataFrame) -> None:
-    """Adds the closes each label is measured between and the date of its exit, and drops rows without a resolved exit. Runs before rows with missing features are dropped, so the bars are counted on the ticker's own rows."""
+    """Adds the closes each label is measured between and the date of its exit; they stay empty for a row without a usable exit. Runs on every stored row, before those with missing features are dropped, so the bars are counted on the ticker's own rows."""
     by_ticker = df.groupby('ticker')
     df['next_close']   = by_ticker['close_price'].shift(-1)
     df['future_close'] = by_ticker['close_price'].shift(-PREDICTION_HORIZON_DAYS)
     df['exit_date']    = by_ticker['date'].shift(-PREDICTION_HORIZON_DAYS)
-    df.dropna(subset=['next_close', 'future_close'], inplace=True)
+    late = _exits_late(df)
+    df.loc[late, LABEL_COLS] = None
+    logger.info('Training labels left out because they end over %s sessions late: %s', ML_LABEL_MAX_LATE_SESSIONS, format(int(late.sum()), ','))
 
 
 def _forward_return(df: pd.DataFrame) -> pd.Series:
@@ -375,6 +399,13 @@ def train_global_ml_model() -> bool:
         if not _enough_memory_after_load("ML Training", df):
             return False
 
+        _add_label_bars(df)
+        df.dropna(subset=TRAINING_REQUIRED_COLS, inplace=True)
+
+        if df.empty:
+            logger.warning("No rows with every required feature. Aborting ML training.")
+            return False
+
         logger.info('Extracting features from %s historical records...', len(df))
 
         df = build_model_features(df)
@@ -383,8 +414,7 @@ def train_global_ml_model() -> bool:
 
         df = _model_frame(df)
         memory_helpers.log_sample("ML Training after the feature build")
-        _add_label_bars(df)
-        df.dropna(subset=FEATURE_COLS, inplace=True)
+        df.dropna(subset=FEATURE_COLS + LABEL_COLS, inplace=True)
         df = _add_classifier_target(df)
 
         if len(df) < 1000:
@@ -447,10 +477,11 @@ def train_quantile_models() -> bool:
         if not _enough_memory_after_load("Quantile training", df):
             return False
 
+        _add_label_bars(df)
+        df.dropna(subset=TRAINING_REQUIRED_COLS, inplace=True)
         df = _model_frame(build_model_features(df))
         memory_helpers.log_sample("Quantile training after the feature build")
-        _add_label_bars(df)
-        df.dropna(subset=FEATURE_COLS, inplace=True)
+        df.dropna(subset=FEATURE_COLS + LABEL_COLS, inplace=True)
 
         df['return_target'] = _band_return(df).clip(-1.0, 1.0)
 
