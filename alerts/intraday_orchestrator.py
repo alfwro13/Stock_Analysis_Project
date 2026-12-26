@@ -651,7 +651,7 @@ class IntradayOrchestrator:
         self,
         ticker: str,
         current_price: float,
-        currency: str,
+        currency: Optional[str],
         holding_limits_by_ticker: Dict[str, Dict[int, Dict[str, Optional[float]]]],
         account_names: Dict[int, str],
         conn: sqlite3.Connection,
@@ -963,8 +963,8 @@ class IntradayOrchestrator:
                 session_open = float(df_intraday['Open'].iloc[0]) if 'Open' in df_intraday.columns else None
 
                 asset_meta = metadata.get(ticker, {})
-                currency = asset_meta.get('currency', 'USD')
-                ticker_exchange = time_engine.ticker_exchange(ticker, currency)
+                currency = asset_meta.get('currency')
+                ticker_exchange = time_engine.ticker_exchange(ticker, asset_meta.get('currency', 'USD'))
                 if not market_session_helpers.is_quote_settled(ticker_exchange, include_premarket=(ticker_exchange == "NYSE")):
                     logger.debug("%s — %s quote not yet settled, skipping this cycle.", ticker, ticker_exchange)
                     continue
@@ -1137,8 +1137,8 @@ class IntradayOrchestrator:
 
                 current_price = self._settled_close(df_intraday)
                 asset_meta = metadata.get(ticker, {})
-                currency = asset_meta.get('currency', 'USD')
-                ticker_exchange = time_engine.ticker_exchange(ticker, currency)
+                currency = asset_meta.get('currency')
+                ticker_exchange = time_engine.ticker_exchange(ticker, asset_meta.get('currency', 'USD'))
                 if not market_session_helpers.is_quote_settled(ticker_exchange, include_premarket=(ticker_exchange == "NYSE")):
                     logger.debug("%s — %s quote not yet settled, skipping this cycle.", ticker, ticker_exchange)
                     continue

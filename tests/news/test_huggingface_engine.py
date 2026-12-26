@@ -822,7 +822,8 @@ class TestRunCentralBankNlpAlert:
         assert result is bool(listed)
         assert (self._listed(message) if message else []) == listed
 
-    def test_a_sent_message_is_stored_and_parses_back(self):
+    def test_a_sent_message_is_stored_by_the_default_routing_and_parses_back(self):
+        from config import DEFAULT_CONFIG
         from db import database as _db
         from pages.page_routes_macro import _parse_cb_nlp_message
         titles = [f"Bank of England rate decision {i} " + "very long wording " * 30 for i in range(5)]
@@ -833,7 +834,7 @@ class TestRunCentralBankNlpAlert:
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.yahoo_engine") as yahoo, \
              patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=True) as send, \
-             patch("notifications.notification_engine.load_config", return_value={}):
+             patch("notifications.notification_engine.load_config", return_value={"NOTIFICATION_ROUTING": DEFAULT_CONFIG["NOTIFICATION_ROUTING"]}):
             yahoo.get_news.return_value = [_cb_news(t, "BoE holds rate") for t in titles]
             assert run_central_bank_nlp_alert("Official Bank Rate", "GBP", _CB_EVENT_AT) is True
 

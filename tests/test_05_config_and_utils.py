@@ -1966,11 +1966,9 @@ class TestFormatCurrency:
     def test_none_price_returns_na(self):
         assert format_currency(None, "USD") == "N/A"
 
-    def test_none_currency_defaults_to_usd(self):
-        assert format_currency(100.0, None) == "$100.00"
-
-    def test_empty_currency_defaults_to_usd(self):
-        assert format_currency(100.0, "") == "$100.00"
+    @pytest.mark.parametrize("currency", [None, ""])
+    def test_an_unknown_currency_shows_the_bare_number(self, currency):
+        assert format_currency(1234.5, currency) == "1,234.50"
 
     def test_thousands_separator_applied(self):
         assert format_currency(1_000_000.0, "USD") == "$1,000,000.00"

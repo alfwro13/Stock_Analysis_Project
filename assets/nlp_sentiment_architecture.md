@@ -189,7 +189,7 @@ Triggered by `run_central_bank_nlp_check()` in the scheduler, which polls `macro
 
 **Message:** the event, its currency and up to `NLP_CB_HEADLINES_SHOWN` headlines in feed order, each on one line (`utils.clean_display_text()`, at most `NLP_CB_HEADLINE_MAX_CHARS` characters) and listed once, with a space after any `@` so that a title cannot mention anyone in Nextcloud Talk. It gives no tone and no equity impact: FinBERT scores the wording, not the policy, so a headline announcing a rate cut can score negative. FinBERT is not loaded for this alert.
 
-The message goes through `notifications.notification_engine.notify()` (source `cb_nlp_alert`), by default to Nextcloud Talk and the log file. It is stored in `system_notifications` only while the source's In-app channel is on (Settings, off by default); the Market Sentiment page shows the latest stored message that has a headline list, and MCP `get_alerts` reads the same rows.
+The message goes through `notifications.notification_engine.notify()` (source `cb_nlp_alert`), by default to Nextcloud Talk, the log file and In-app. It is stored in `system_notifications` only while the source's In-app channel is on (Settings, on by default); the Market Sentiment page shows the latest stored message that has a headline list, and MCP `get_alerts` reads the same rows.
 
 ---
 

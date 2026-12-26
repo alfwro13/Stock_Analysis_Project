@@ -242,12 +242,12 @@ def attachment_content_disposition(stem: str, suffix: str) -> str:
 
 
 def format_currency(price: float, currency_code: Optional[str]) -> str:
-    """Format price with currency symbol; scales GBp→GBP (/100); falls back to the 3-letter code."""
+    """Format price with currency symbol; scales GBp→GBP (/100); the code behind the number for a currency without a symbol, the bare number when the currency is not known."""
     if price is None:
         return "N/A"
     if not currency_code:
-        currency_code = 'USD'
-        
+        return f"{price:,.2f}"
+
     if currency_code == 'GBp':
         price = price / 100.0
         currency_code = 'GBP'

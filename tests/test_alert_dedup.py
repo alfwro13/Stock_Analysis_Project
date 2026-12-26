@@ -752,6 +752,15 @@ class TestDispatchHoldingLimitAlerts:
         assert row["last_price"] == 85.0
         assert row["fingerprint"] == holding_limit_fingerprint(90.0)
 
+    def test_an_unknown_currency_prints_bare_numbers(self, orch, db_conn):
+        alert_tuples = [(HOLDING_KEY_LOW, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "Trading", "low", 90.0, 85.0, None, None, None)]
+        with patch("alerts.intraday_orchestrator.notify", return_value=True) as mock_notify:
+            orch._dispatch_holding_limit_alerts(alert_tuples, db_conn)
+
+        for text in (mock_notify.call_args.args[2], mock_notify.call_args.kwargs["nextcloud_text"]):
+            assert "90.00" in text and "85.00" in text
+            assert "$" not in text and "None" not in text
+
     def test_failed_talk_send_still_records_alert_state(self, orch, db_conn):
         alert_tuples = [(HOLDING_KEY_HIGH, HOLDING_LIMIT_ACCOUNT_ID, TEST_TICKER, "Trading", "high", 200.0, 210.0, "USD", None, None)]
         with patch("notifications.notification_engine.nextcloud_talk.send_text_message", return_value=False):

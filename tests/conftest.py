@@ -415,6 +415,16 @@ def _reset_holdings_list_cache():
 
 
 @pytest.fixture(autouse=True)
+def _empty_talk_retry_queue():
+    """A failed Talk message stays queued in memory, and the next notify() of any later test would send it too once its retry is due."""
+    from notifications import notification_engine
+
+    notification_engine._pending_talk.clear()
+    yield
+    notification_engine._pending_talk.clear()
+
+
+@pytest.fixture(autouse=True)
 def _block_navigation_cache_refresh():
     from helpers import cache_refresh_helpers
 

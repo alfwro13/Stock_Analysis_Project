@@ -118,6 +118,26 @@ def test_summary_math_correct_for_builtin_account(client):
 
 
 @pytest.mark.pages
+@pytest.mark.parametrize("base, shown", [("GBP", "£240.00"), ("USD", "$240.00"), ("CHF", "CHF 240.00")])
+def test_global_value_and_pnl_carry_the_base_currency(client, monkeypatch, base, shown):
+    from config import load_config
+    aid = create_account(f"Integ Base {base}", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZBASECUR", company_name="Base Co",
+                     currency="GBP", quantity=3, unit_price=80, exchange_rate=1.0)
+    _seed_stock_signal("ZZBASECUR", 80.0, "GBP")
+    config_data = {**load_config(), "BASE_CURRENCY": base}
+    monkeypatch.setattr("pages.page_routes_portfolio.load_config", lambda: config_data)
+    monkeypatch.setattr("pages.page_routes_portfolio._build_position_sizing_context",
+                        lambda *_: {"config": {}, "fx_rates": {"GBP": 1.0}, "fx_status": {}, "base_currency": base})
+
+    html = client.get(f"/portfolio?account_id=acct:{aid}").text
+
+    cells = {key: re.sub(r"<[^>]+>|\s+", " ", html.split(f'id="{key}-ZZBASECUR">', 1)[1].split("</td>", 1)[0]) for key in ("gv", "gpnl")}
+    assert " ".join(cells["gv"].split()) == shown
+    assert " ".join(cells["gpnl"].split()).startswith("+" + shown.replace("240.00", "0.00"))
+
+
+@pytest.mark.pages
 def test_same_ticker_coexistence_sums(client, tmp_path, monkeypatch):
     portfolio_json_path = tmp_path / "portfolio.json"
     portfolio_json_path.write_text(json.dumps({
