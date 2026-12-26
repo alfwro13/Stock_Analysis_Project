@@ -37,14 +37,16 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
         if is_buying_dip:
             alignment_banner += f"\n📉 **Institutional Pullback:** Price ({format_currency(curr_price, currency)}) is pulling back to, but securely holding, the ATR Support Floor ({format_currency(atr_stop, currency)}). Insider is defending the trend!"
 
-    price_line = f"\nPrice: ${trade['price']:,.2f}" if trade.get("price") is not None else ""
+    # The same message shows the share price in the listing's currency, so the dollar is named when that is another one.
+    dollar = "US$" if currency and currency != "USD" else "$"
+    price_line = f"\nPrice: {dollar}{trade['price']:,.2f}" if trade.get("price") is not None else ""
     filing_line = f"\nFiling: {trade['filing_url']}" if trade.get("filing_url") else ""
     return (
         f"🚨 **INSIDER BUYING DETECTED** 🚨\n"
         f"Stock: {signal.get('company_name') or ticker} ({ticker})\n"
         f"Executive: {trade['insider']} ({trade.get('relationship') or 'Insider'})\n"
         f"Action: Bought {trade['shares']:,.0f} shares\n"
-        f"Value: ${trade['value']:,.2f}"
+        f"Value: {dollar}{trade['value']:,.2f}"
         f"{price_line}\n"
         f"Date: {trade['trade_date']}"
         f"{filing_line}"
