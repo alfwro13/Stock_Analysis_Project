@@ -1,9 +1,11 @@
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from accounts import treasury_bill_engine as tbe
-from db.database import create_account, get_account, get_connection
+from db import account_store
+from db.database import create_account, get_account, get_connection, get_transactions, soft_delete_account
 
 pytestmark = pytest.mark.restore_tables("account_transactions", "account_value_history", "account_value_history_currency", "scheduler_run_log", "system_notifications", "treasury_bills")
 
@@ -511,14 +513,122 @@ def test_correcting_the_face_value_to_the_new_cost_completes_the_rollover():
     assert _cash(aid) == pytest.approx(10.0)
 
 
+def _sql(statement):
+    conn = get_connection()
+    try:
+        conn.execute(statement)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@contextmanager
+def _refusing(*events):
+    """Makes SQLite abort each given write, e.g. "UPDATE OF status ON treasury_bills"."""
+    names = [f"tbill_refuse_{i}" for i in range(len(events))]
+    try:
+        for name, event in zip(names, events):
+            _sql(f"CREATE TRIGGER {name} BEFORE {event} BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        yield
+    finally:
+        for name in names:
+            _sql(f"DROP TRIGGER IF EXISTS {name}")
+
+
 @pytest.mark.db
-def test_payout_is_removed_when_the_bill_cannot_be_marked_matured():
-    from unittest.mock import patch
+def test_a_failure_between_the_payout_and_the_closed_status_leaves_neither():
+    """Deletes are refused too, so a payout committed on its own could not be taken back, as after a crash."""
     aid = create_account("TBillMarkFails", "GBP", initial_cash=1000.0)
-    tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(-1))
-    with patch.object(tbe, "mark_treasury_bill_matured", return_value=False):
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(-1))["bill_id"]
+    bill, txns = tbe.get_treasury_bill(bill_id), get_transactions(aid)
+
+    with _refusing("UPDATE OF status ON treasury_bills", "DELETE ON account_transactions"):
         assert tbe.sweep_matured_bills()["matured"] == 0
-    assert _cash(aid) == pytest.approx(10.0)
+    assert tbe.get_treasury_bill(bill_id) == bill
+    assert get_transactions(aid) == txns
+
+    assert tbe.sweep_matured_bills()["matured"] == 1
+    assert tbe.sweep_matured_bills()["matured"] == 0
+    assert [t["txn_type"] for t in get_transactions(aid)].count("Sell") == 1
+    assert _cash(aid) == pytest.approx(1002.50)
+
+
+@pytest.mark.db
+def test_a_failed_valuation_of_a_matured_bill_leaves_the_bill_and_its_payout_unchanged():
+    aid = create_account("TBillValuationFails", "GBP", initial_cash=1000.0)
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(-1), indicative_ytm=3.0)["bill_id"]
+    tbe.sweep_matured_bills()
+    bill, txns = tbe.get_treasury_bill(bill_id), get_transactions(aid)
+
+    with _refusing("UPDATE ON account_transactions"):
+        assert "error" in tbe.confirm_ytm(bill_id, face_value=993.0)
+    assert tbe.get_treasury_bill(bill_id) == bill
+    assert get_transactions(aid) == txns
+
+
+@pytest.mark.db
+def test_a_failed_valuation_that_ends_a_rollover_leaves_the_bill_and_its_payout_unchanged():
+    aid = create_account("TBillReopenFails", "GBP", initial_cash=1000.0)
+    old = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))
+    tbe.buy_treasury_bill(aid, _day(-2), 995.0, 992.50, _day(31))
+    bill, txns = tbe.get_treasury_bill(old["bill_id"]), get_transactions(aid)
+    assert bill["status"] == "Matured"
+
+    with _refusing("UPDATE OF status ON treasury_bills"):
+        assert "error" in tbe.confirm_ytm(old["bill_id"], face_value=991.50)
+    assert tbe.get_treasury_bill(old["bill_id"]) == bill
+    assert get_transactions(aid) == txns
+
+
+@pytest.mark.db
+def test_closing_a_matured_bill_posts_nothing():
+    aid = create_account("TBillCloseTwice", "GBP", initial_cash=1000.0)
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))["bill_id"]
+    assert tbe.close_treasury_bill(bill_id, _day(0), "payout")
+    bill, txns = tbe.get_treasury_bill(bill_id), get_transactions(aid)
+
+    assert tbe.close_treasury_bill(bill_id, _day(0), "payout") is False
+    assert tbe.get_treasury_bill(bill_id) == bill
+    assert get_transactions(aid) == txns
+
+
+@pytest.mark.db
+def test_the_payout_and_a_valuation_tell_the_ledger_listeners_the_account(monkeypatch):
+    aid = create_account("TBillListeners", "GBP", initial_cash=1000.0)
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))["bill_id"]
+    seen = []
+    monkeypatch.setattr(account_store, "_ledger_listeners", [seen.append])
+
+    assert tbe.close_treasury_bill(bill_id, _day(0), "payout")
+    assert tbe.save_treasury_bill_valuation(bill_id, 993.0, None)
+    assert seen == [aid, aid]
+
+
+@pytest.mark.db
+def test_the_sweep_pays_nothing_into_a_deleted_account_and_goes_on():
+    deleted = create_account("TBillDeletedAccount", "GBP", initial_cash=1000.0)
+    kept = create_account("TBillKeptAccount", "GBP", initial_cash=1000.0)
+    old_bill = tbe.buy_treasury_bill(deleted, _day(-30), 992.50, 990.0, _day(-1), auto_reinvest=True)["bill_id"]
+    kept_bill = tbe.buy_treasury_bill(kept, _day(-30), 992.50, 990.0, _day(-1))["bill_id"]
+    assert soft_delete_account(deleted)
+    txns = get_transactions(deleted)
+
+    tbe.sweep_matured_bills()
+
+    assert get_transactions(deleted) == txns
+    assert tbe.get_treasury_bill(old_bill)["status"] == "Open"
+    assert tbe.get_treasury_bill(kept_bill)["status"] == "Matured"
+
+
+@pytest.mark.db
+def test_closing_a_bill_refuses_an_invalid_date():
+    aid = create_account("TBillBadCloseDate", "GBP", initial_cash=1000.0)
+    bill_id = tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))["bill_id"]
+    txns = get_transactions(aid)
+
+    assert tbe.close_treasury_bill(bill_id, "2026-02-30", "payout") is False
+    assert tbe.get_treasury_bill(bill_id)["status"] == "Open"
+    assert get_transactions(aid) == txns
 
 
 @pytest.mark.db
@@ -556,22 +666,10 @@ def test_a_failed_delete_leaves_the_bill_its_transactions_and_the_rollover_untou
     aid = create_account("TBillDeleteFails", "GBP", initial_cash=1000.0)
     tbe.buy_treasury_bill(aid, _day(-30), 992.50, 990.0, _day(3))
     new = tbe.buy_treasury_bill(aid, _day(-2), 995.0, 992.50, _day(31))
-    from db.database import get_transactions
     bills, txns = tbe.get_treasury_bills_for_account(aid), get_transactions(aid)
 
-    def _sql(statement):
-        conn = get_connection()
-        try:
-            conn.execute(statement)
-            conn.commit()
-        finally:
-            conn.close()
-
-    _sql("CREATE TRIGGER tbill_refuse_delete BEFORE DELETE ON treasury_bills BEGIN SELECT RAISE(ABORT, 'refused'); END")
-    try:
+    with _refusing("DELETE ON treasury_bills"):
         assert "error" in tbe.delete_treasury_bill(new["bill_id"])
-    finally:
-        _sql("DROP TRIGGER tbill_refuse_delete")
     assert tbe.get_treasury_bills_for_account(aid) == bills
     assert get_transactions(aid) == txns
 

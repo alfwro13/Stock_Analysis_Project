@@ -1204,20 +1204,42 @@ def get_open_treasury_bills_due(as_of_date: str) -> list:
             conn.close()
 
 
-def mark_treasury_bill_matured(bill_id: int, maturity_txn_id: int, rolled_into_bill_id: Optional[int] = None) -> bool:
+def close_treasury_bill(bill_id: int, close_date: str, notes: str, rolled_into_bill_id: Optional[int] = None) -> bool:
+    """Posts the par-value Sell and closes the bill in one commit: a payout saved without the closed status would be paid again. False for a bill that is not Open or whose account is deleted."""
+    if _invalid_txn_field({"txn_date": close_date}):
+        logger.error("Refused to close treasury bill %s: invalid date", bill_id)
+        return False
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")  # the bill is read before the first write: a payout and a face-value save must not interleave
+        bill = cursor.execute(
+            "SELECT b.account_id, b.ticker, b.face_value, a.currency FROM treasury_bills b JOIN accounts a ON a.id = b.account_id "
+            "WHERE b.id = ? AND b.status = 'Open' AND a.deleted_at IS NULL",
+            (bill_id,)
+        ).fetchone()
+        if not bill:
+            return False
         cursor.execute(
-            "UPDATE treasury_bills SET status = 'Matured', maturity_txn_id = ?, rolled_into_bill_id = ? "
-            "WHERE id = ? AND status = 'Open'",
-            (maturity_txn_id, rolled_into_bill_id, bill_id)
+            """INSERT INTO account_transactions
+                   (account_id, txn_type, ticker, company_name, currency, txn_date, quantity, unit_price, fee,
+                    notes, update_cash, price_in_pence, is_adjustment)
+               VALUES (?, 'Sell', ?, 'UK Treasury Bill', ?, ?, 1, ?, 0, ?, 1, 0, 0)""",
+            (bill["account_id"], bill["ticker"], bill["currency"], close_date, bill["face_value"], notes)
         )
+        cursor.execute(
+            "UPDATE treasury_bills SET status = 'Matured', maturity_txn_id = ?, rolled_into_bill_id = ? WHERE id = ? AND status = 'Open'",
+            (cursor.lastrowid, rolled_into_bill_id, bill_id)
+        )
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return False
         conn.commit()
-        return cursor.rowcount > 0
+        _bump_ledger_revision(bill["account_id"])
+        return True
     except Exception as e:
-        logger.error("Failed to mark treasury bill %s matured: %s", bill_id, e)
+        logger.error("Failed to close treasury bill %s: %s", bill_id, e)
         return False
     finally:
         if conn:
@@ -1230,30 +1252,6 @@ def _reopen_bill_rows(cursor, bill_id: int, payout_txn_id: int) -> None:
         "UPDATE treasury_bills SET status = 'Open', maturity_txn_id = NULL, rolled_into_bill_id = NULL WHERE id = ?",
         (bill_id,)
     )
-
-
-def reopen_treasury_bill(bill_id: int) -> bool:
-    """Undoes a rollover: the payout and the closed status go in one commit, so cash never counts one without the other."""
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        bill = cursor.execute(
-            "SELECT account_id, maturity_txn_id FROM treasury_bills WHERE id = ? AND rolled_into_bill_id IS NOT NULL",
-            (bill_id,)
-        ).fetchone()
-        if not bill:
-            return False
-        _reopen_bill_rows(cursor, bill_id, bill["maturity_txn_id"])
-        conn.commit()
-        _bump_ledger_revision(bill["account_id"])
-        return True
-    except Exception as e:
-        logger.error("Failed to reopen treasury bill %s: %s", bill_id, e)
-        return False
-    finally:
-        if conn:
-            conn.close()
 
 
 def update_treasury_bill_auto_reinvest(bill_id: int, auto_reinvest: bool) -> bool:
@@ -1330,23 +1328,29 @@ def get_treasury_bills_pending_ytm_confirmation(as_of_date: str, account_id: Opt
             conn.close()
 
 
-def confirm_treasury_bill_ytm(bill_id: int, face_value: float, indicative_ytm: Optional[float]) -> bool:
-    """Not status-gated: also used to edit a bill's valuation after it has already matured
-    (treasury_bill_engine.confirm_ytm corrects the posted maturity Sell to match in that case)."""
+def save_treasury_bill_valuation(bill_id: int, face_value: float, indicative_ytm: Optional[float], reopen: bool = False) -> bool:
+    """Saves the bill's valuation with its effect on the posted payout in one commit: `reopen` undoes a rollover the new amount no longer matches, otherwise a Matured bill's Sell takes the new face value."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")  # the bill is read before the first write: a payout and a face-value save must not interleave
+        bill = cursor.execute("SELECT account_id, status, maturity_txn_id FROM treasury_bills WHERE id = ?", (bill_id,)).fetchone()
+        if not bill:
+            return False
         cursor.execute(
-            "UPDATE treasury_bills SET face_value = ?, indicative_ytm = ?, ytm_confirmed = 1 "
-            "WHERE id = ?",
+            "UPDATE treasury_bills SET face_value = ?, indicative_ytm = ?, ytm_confirmed = 1 WHERE id = ?",
             (face_value, indicative_ytm, bill_id)
         )
+        if reopen:
+            _reopen_bill_rows(cursor, bill_id, bill["maturity_txn_id"])
+        elif bill["status"] == "Matured" and bill["maturity_txn_id"]:
+            cursor.execute("UPDATE account_transactions SET unit_price = ? WHERE id = ?", (face_value, bill["maturity_txn_id"]))
         conn.commit()
-        _bump_ledger_revision()
-        return cursor.rowcount > 0
+        _bump_ledger_revision(bill["account_id"])
+        return True
     except Exception as e:
-        logger.error("Failed to confirm YTM for treasury bill %s: %s", bill_id, e)
+        logger.error("Failed to save the valuation of treasury bill %s: %s", bill_id, e)
         return False
     finally:
         if conn:
