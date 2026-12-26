@@ -1126,14 +1126,21 @@ def test_pretrade_check_missing_params_returns_422(client):
 
 
 @pytest.mark.api
-def test_pretrade_check_empty_scope_returns_400_not_500(client):
-    """An empty/unreachable scope (RuntimeError from the engine) must surface as 400, not crash."""
-    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check",
-               side_effect=RuntimeError("No holdings found for this scope.")):
+@pytest.mark.parametrize("code", ["no_holdings", "unknown_scope"])
+def test_pretrade_check_of_an_unusable_scope_returns_its_code_and_text(client, code):
+    from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", side_effect=XRayScopeUnavailable(code)):
+        resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=acct:1")
+    assert resp.status_code == 400
+    assert resp.json() == {"status": "error", "code": code, "message": XRAY_SCOPE_MESSAGES[code]}
+
+
+@pytest.mark.api
+def test_pretrade_check_hides_text_of_any_other_error(client):
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", side_effect=RuntimeError("db at /home/user/secret.db is locked")):
         resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=all")
-    assert resp.status_code == 400, f"Expected 400, got {resp.status_code}"
-    data = _json(resp)
-    assert data.get("status") == "error"
+    assert resp.status_code == 500
+    assert "secret.db" not in resp.text
 
 
 # ── Predicted Movers ──────────────────────────────────────────────────────────
@@ -1881,10 +1888,3 @@ def test_fundamentals_freshness_hides_text_of_any_error(client):
         resp = client.get("/api/system/fundamentals-freshness")
     assert resp.status_code == 500
     assert resp.json() == {"status": "error", "message": "An internal error occurred. Check server logs for details."}
-
-
-def test_pretrade_check_of_an_account_without_holdings_names_the_reason(client):
-    from risk.xray_engine import XRayScopeUnavailable
-    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", side_effect=XRayScopeUnavailable("no_holdings")):
-        resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=acct:1")
-    assert resp.status_code == 400 and resp.json()["code"] == "no_holdings"

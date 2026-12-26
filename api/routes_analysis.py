@@ -234,16 +234,14 @@ def get_risk_orchestrator_pretrade_check(
     `value` (BASE_CURRENCY) of `ticker` to `scope`, using the same VaR/correlation/drawdown
     thresholds as the Portfolio Heat Index. Every call is logged to pretrade_check_log."""
     from risk.risk_orchestrator_engine import evaluate_pretrade_check
-    from risk.xray_engine import XRayScopeUnavailable
+    from risk.xray_engine import XRAY_SCOPE_MESSAGES, XRayScopeUnavailable
     from db.helpers import log_pretrade_check
 
     ticker = normalize_ticker(ticker)
     try:
         result = evaluate_pretrade_check(scope, ticker, value)
     except XRayScopeUnavailable as e:
-        return JSONResponse(status_code=400, content={"status": "error", "code": e.code, "message": str(e)})
-    except RuntimeError as e:
-        return JSONResponse(status_code=400, content={"status": "error", "message": str(e)})
+        return JSONResponse(status_code=400, content={"status": "error", "code": e.code, "message": XRAY_SCOPE_MESSAGES[e.code]})
     except Exception as e:
         logger.error("Pre-trade check failed for %s: %s", ticker, e)
         return _error_500(e)
