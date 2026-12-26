@@ -7,6 +7,7 @@ Covers the pure helper function that had no tests:
                        no double-port when base already contains one
 """
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -238,6 +239,28 @@ class TestScheduleBoundsGating:
             orchestrator._run(get_connection())
 
         mock_tickers.assert_not_called()
+
+    @pytest.mark.db
+    def test_a_blank_stored_window_is_the_default_window_not_the_exchange_hours(self, tmp_path, monkeypatch):
+        import config
+        path = tmp_path / "config.json"
+        path.write_text(json.dumps({"SCHEDULING": {"INTRADAY_SCAN": {"START_TIME": "", "END_TIME": None}}}))
+        monkeypatch.setattr(config, "SECRETS_PATH", path)
+        config._clear_config_cache()
+        try:
+            orchestrator = IntradayOrchestrator()
+        finally:
+            monkeypatch.undo()
+            config._clear_config_cache()
+        now_utc = datetime(2026, 7, 8, 10, 0, 0, tzinfo=timezone.utc)
+        with patch("alerts.intraday_orchestrator.datetime", _fake_datetime(now_utc)), \
+             patch("time_engine._load_config", return_value={"USER_TIMEZONE": "Europe/London"}), \
+             patch("time_engine.market_window_utc") as exchange_hours, \
+             patch.object(IntradayOrchestrator, "get_portfolio_tickers", return_value=[]) as mock_tickers:
+            orchestrator._run(get_connection())
+
+        exchange_hours.assert_not_called()
+        mock_tickers.assert_called_once()
 
 
 # ── _run per-ticker quote-settlement gating ─────────────────────────────────────

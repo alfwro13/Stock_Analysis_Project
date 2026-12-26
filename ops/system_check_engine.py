@@ -54,7 +54,7 @@ def run_system_checks() -> List[Dict[str, Any]]:
         overlap = train_days & backfill_days
         if overlap:
             train_mins = minutes_of_day(ml_training.get("TIME", "04:00"))
-            backfill_mins = minutes_of_day(ml_backfill.get("TIME", "02:00"))
+            backfill_mins = minutes_of_day(ml_backfill.get("TIME", "23:50"))
             if train_mins < backfill_mins:
                 overlap_str = ", ".join(sorted(overlap))
                 issues.append({

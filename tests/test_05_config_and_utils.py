@@ -344,6 +344,61 @@ def test_update_config_atomic_deep_merge_preserves_sibling_keys(tmp_path):
         _config.SECRETS_PATH = original_path
 
 
+def _stored_config(tmp_path, monkeypatch, content):
+    import config as _config
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(content))
+    monkeypatch.setattr(_config, "SECRETS_PATH", path)
+    _config._clear_config_cache()
+    return _config, path
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("blank", ["", None])
+def test_load_config_gives_a_blank_time_its_default(tmp_path, monkeypatch, blank):
+    _config, _ = _stored_config(tmp_path, monkeypatch, {
+        "SCHEDULING": {
+            "SENTIMENT_ENGINE": {"START_TIME": blank, "END_TIME": "17:45", "FREQUENCY": blank},
+            "MACRO_ENGINE": {"DATA_TIME": blank, "CALENDAR_TIME": "04:10"},
+            "QUANT_ANALYSIS": {"TIME": blank},
+            "UNKNOWN_BLOCK": {"TIME": blank},
+        },
+        "NOTIFICATIONS": {"MARKET_SENTIMENT": {"TIME": blank}, "EARNINGS_ALERTS": {"TIME": "06:05"}},
+    })
+    try:
+        result = _config.load_config()
+    finally:
+        monkeypatch.undo()
+        _config._clear_config_cache()
+    scheduling, notifications, defaults = result["SCHEDULING"], result["NOTIFICATIONS"], _config.DEFAULT_CONFIG
+    assert scheduling["SENTIMENT_ENGINE"]["START_TIME"] == defaults["SCHEDULING"]["SENTIMENT_ENGINE"]["START_TIME"]
+    assert scheduling["SENTIMENT_ENGINE"]["END_TIME"] == "17:45"
+    assert scheduling["SENTIMENT_ENGINE"]["FREQUENCY"] == blank
+    assert scheduling["MACRO_ENGINE"]["DATA_TIME"] == defaults["SCHEDULING"]["MACRO_ENGINE"]["DATA_TIME"]
+    assert scheduling["MACRO_ENGINE"]["CALENDAR_TIME"] == "04:10"
+    assert scheduling["QUANT_ANALYSIS"]["TIME"] == defaults["SCHEDULING"]["QUANT_ANALYSIS"]["TIME"]
+    assert scheduling["UNKNOWN_BLOCK"] == {"TIME": blank}
+    assert notifications["MARKET_SENTIMENT"]["TIME"] == defaults["NOTIFICATIONS"]["MARKET_SENTIMENT"]["TIME"]
+    assert notifications["EARNINGS_ALERTS"]["TIME"] == "06:05"
+
+
+@pytest.mark.config
+def test_merged_settings_is_the_config_as_stored_without_secrets_or_a_write(tmp_path, monkeypatch):
+    _config, path = _stored_config(tmp_path, monkeypatch, {"SCHEDULING": {"QUANT_ANALYSIS": {"TIME": "20:00"}}})
+    try:
+        _config.load_config()
+        before = path.read_text()
+        sensitive = next(iter(_config.SENSITIVE_KEYS))
+        merged = _config.merged_settings({sensitive: "secret-value", "SCHEDULING": {"QUANT_ANALYSIS": {"TIME": ""}}})
+        assert not set(_config.SENSITIVE_KEYS) & set(merged)
+        assert merged["SCHEDULING"]["QUANT_ANALYSIS"]["TIME"] == _config.DEFAULT_CONFIG["SCHEDULING"]["QUANT_ANALYSIS"]["TIME"]
+        assert path.read_text() == before
+        assert _config.load_config()["SCHEDULING"]["QUANT_ANALYSIS"]["TIME"] == "20:00"
+    finally:
+        monkeypatch.undo()
+        _config._clear_config_cache()
+
+
 # ── Ticker normalisation ──────────────────────────────────────────────────────
 
 @pytest.mark.config

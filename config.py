@@ -1057,6 +1057,19 @@ def _seed_intraday_scan(saved: dict) -> dict:
     return {k: legacy.get((k, source[k]), source[k]) for k in INTRADAY_SCAN_FIELDS if source.get(k) not in (None, "")}
 
 
+def _fill_blank_times(config: dict) -> dict:
+    """Gives an empty time its default, so every reader and the Settings page see the time the job runs at."""
+    for section in ("SCHEDULING", "NOTIFICATIONS"):
+        for name, block in config[section].items():
+            defaults = DEFAULT_CONFIG[section].get(name)
+            if not isinstance(block, dict) or not isinstance(defaults, dict):
+                continue
+            for field, value in block.items():
+                if (field == "TIME" or field.endswith("_TIME")) and value in (None, "") and field in defaults:
+                    block[field] = defaults[field]
+    return config
+
+
 def _read_config(signature) -> dict:
     global _config_cache
     if not SECRETS_PATH.exists():
@@ -1128,6 +1141,8 @@ def _read_config(signature) -> dict:
                     merged_config["MCP_LAN_ENABLED"] = legacy_master
                 if not legacy_master:
                     merged_config["MCP_REMOTE_ENABLED"] = False
+
+            _fill_blank_times(merged_config)
 
             performance = merged_config["PERFORMANCE"]
             invalid = [
@@ -1225,22 +1240,24 @@ SCHEDULING = current_config.get("SCHEDULING", {})
 REPORTS_DEFAULTS = current_config.get("REPORTS_DEFAULTS", DEFAULT_CONFIG["REPORTS_DEFAULTS"])
 
 
+def merged_settings(new_data: dict) -> dict:
+    """The configuration as it will be stored once `new_data` is saved, without the sensitive keys, which live in .env."""
+    def deep_merge(d, u):
+        for k, v in u.items():
+            if k in d and isinstance(d[k], dict) and isinstance(v, dict):
+                deep_merge(d[k], v)
+            else:
+                d[k] = v
+        return d
+
+    current = {k: v for k, v in load_config().items() if k not in SENSITIVE_KEYS}
+    return _fill_blank_times(deep_merge(current, {k: v for k, v in new_data.items() if k not in SENSITIVE_KEYS}))
+
+
 def update_config_atomic(new_data: dict) -> None:
-    # Strip sensitive keys — they live in .env, not config.json
-    new_data = {k: v for k, v in new_data.items() if k not in SENSITIVE_KEYS}
     tmp_path = SECRETS_PATH.with_suffix('.tmp')
     try:
-        current = {k: v for k, v in load_config().items() if k not in SENSITIVE_KEYS}
-
-        def deep_merge(d, u):
-            for k, v in u.items():
-                if k in d and isinstance(d[k], dict) and isinstance(v, dict):
-                    deep_merge(d[k], v)
-                else:
-                    d[k] = v
-            return d
-
-        merged = deep_merge(current, new_data)
+        merged = merged_settings(new_data)
 
         with _open_private(tmp_path) as f:
             json.dump(merged, f, indent=4)

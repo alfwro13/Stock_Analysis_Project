@@ -13,12 +13,12 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 import time_engine
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 
 from api.deps import FiniteModel, job_busy_response, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
 from ops import dependency_update
@@ -27,7 +27,7 @@ from ops.backup_engine import check_local_backup_path, check_nfs_path, check_nfs
 from config import (
     BASE_DIR, DATA_DIR, DB_PATH, FUNDAMENTALS_DIR, HISTORICAL_DIR,
     INTRADAY_DIR, PORTFOLIO_PATH, WATCHLIST_PATH, load_config,
-    mcp_public_host_overlaps_allowed_hosts, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources, validate_finviz_insider_feed,
+    mcp_public_host_overlaps_allowed_hosts, merged_settings, update_config_atomic, validate_mcp_public_host, validate_mcp_remote_cidrs, validate_meta_scoring, validate_data_sources, validate_finviz_insider_feed,
     validate_xray_targets,
 )
 from constants import (
@@ -48,7 +48,7 @@ import memory_helpers
 from notifications.notification_engine import notify, validate_routing_map
 from scheduling.scheduler_engine import (
     build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, get_all_job_last_runs,
-    get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job,
+    get_job_run_history, timeline_days, timeline_window_start, job_label, reload_scheduler, run_xray_risk_cache_job, window_schedule_problem,
     CONFIG_KEY_TO_JOB, _resolve_manifest,
 )
 from scheduling.schedule_resolver import resolve_schedule_conflicts
@@ -57,7 +57,7 @@ from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from alerts.analyst_engine import run_analyst_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
-from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, minutes_of_day, pip_install_command, requirements_lock_path
+from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
 from data_sources.yahoo_engine import yahoo_engine
 from curl_cffi import requests as cffi_requests
 
@@ -135,39 +135,40 @@ class PositionSizingConfig(FiniteModel):
     STOP_MULTIPLE: Optional[float] = None
     MIN_RISK_REWARD: Optional[float] = None
 
-_HH_MM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+# An empty time is stored as the default of that schedule.
+TimeOfDay = Annotated[Optional[str], Field(pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9])?$")]
 
 
 class ScheduleItemConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     DAYS: Optional[List[str]] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
     INDICES: Optional[List[str]] = None
     BATCH_SIZE: Optional[int] = None
     ENRICH_ENABLED: Optional[bool] = None
     FREQUENCY: Optional[str] = None
     INTERVAL_HOURS: Optional[int] = None
-    START_TIME: Optional[str] = None
-    END_TIME: Optional[str] = None
+    START_TIME: TimeOfDay = None
+    END_TIME: TimeOfDay = None
     INTERVAL_MINUTES: Optional[int] = None
     FLASH_CRASH_THRESHOLD: Optional[float] = None
     INITIALIZED: Optional[bool] = None
-    CALENDAR_TIME: Optional[str] = None
-    CALENDAR_SUNDAY_TIME: Optional[str] = None
+    CALENDAR_TIME: TimeOfDay = None
+    CALENDAR_SUNDAY_TIME: TimeOfDay = None
     DATA_DAY: Optional[str] = None
-    DATA_TIME: Optional[str] = None
+    DATA_TIME: TimeOfDay = None
     DAY_OF_WEEK: Optional[str] = None
     DAYS_TO_KEEP_FILES: Optional[int] = None
     MAX_PER_TICKER: Optional[int] = None
     MAX_AGE_DAYS: Optional[int] = None
     MAX_NEWS_AGE_DAYS: Optional[int] = None
-    PRE_US_OPEN_TIME: Optional[str] = None
-    POST_US_CLOSE_TIME: Optional[str] = None
-    AM_TIME: Optional[str] = None
-    PM_TIME: Optional[str] = None
+    PRE_US_OPEN_TIME: TimeOfDay = None
+    POST_US_CLOSE_TIME: TimeOfDay = None
+    AM_TIME: TimeOfDay = None
+    PM_TIME: TimeOfDay = None
     ACTUALS_ENABLED: Optional[bool] = None
-    ACTUALS_AM_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-    ACTUALS_PM_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    ACTUALS_AM_TIME: TimeOfDay = None
+    ACTUALS_PM_TIME: TimeOfDay = None
     BULL_TRAP: Optional[bool] = None
     BEAR_TRAP: Optional[bool] = None
     CAPITULATION: Optional[bool] = None
@@ -246,7 +247,7 @@ class PatternFamilyScheduleConfig(FiniteModel):
 class StableShortlistScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     DAYS: Optional[List[str]] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
     TOPK: Optional[int] = Field(default=None, ge=1, le=50)
     N_DROP: Optional[int] = Field(default=None, ge=0, le=50)
     HOLD_THRESH: Optional[int] = Field(default=None, ge=0, le=12)
@@ -259,7 +260,7 @@ class PatternDetectionScheduleConfig(FiniteModel):
     MONITOR_PORTFOLIO: Optional[bool] = None
     MONITOR_WATCHLIST: Optional[bool] = None
     DAYS: Optional[List[str]] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
     HEAD_SHOULDERS: Optional[PatternFamilyScheduleConfig] = None
     DOUBLE_TOP_BOTTOM: Optional[PatternFamilyScheduleConfig] = None
     FLAG: Optional[PatternFamilyScheduleConfig] = None
@@ -295,31 +296,25 @@ class RiskOrchestratorThresholdsConfig(FiniteModel):
 class RiskOrchestratorScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     DAYS: Optional[List[str]] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
     WEIGHTS: Optional[RiskOrchestratorWeightsConfig] = None
     THRESHOLDS: Optional[RiskOrchestratorThresholdsConfig] = None
 
 class DataSourceCollectorScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
-    TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    TIME: TimeOfDay = None
 
 
 class DataSourceCheckScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     AFTER_COLLECTOR: Optional[bool] = None
-    TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
+    TIME: TimeOfDay = None
 
 
 class DailyWindowConfig(FiniteModel):
-    """The daily window of an interval schedule; one that ends before it starts would never run."""
-    START_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-    END_TIME: Optional[str] = Field(default=None, pattern=_HH_MM)
-
-    @model_validator(mode="after")
-    def _ends_after_it_starts(self):
-        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) < minutes_of_day(self.START_TIME):
-            raise ValueError("END_TIME must not be before START_TIME")
-        return self
+    """The daily window of an interval schedule; save_settings() checks it as it will be stored."""
+    START_TIME: TimeOfDay = None
+    END_TIME: TimeOfDay = None
 
 
 class GfetcherScheduleConfig(DailyWindowConfig):
@@ -343,15 +338,8 @@ class FinvizNewsScheduleConfig(DailyWindowConfig):
 
 
 class WindowScheduleConfig(DailyWindowConfig, ScheduleItemConfig):
-    """An every-N-minutes schedule inside a daily window: one the scheduler would refuse is refused on save, or the job would silently not run."""
+    """An every-N-minutes schedule inside a daily window, at most two hours apart."""
     INTERVAL_MINUTES: Optional[int] = Field(default=None, ge=1, le=120)
-
-    # Same name as the base check, so this stricter one replaces it.
-    @model_validator(mode="after")
-    def _ends_after_it_starts(self):
-        if self.START_TIME and self.END_TIME and minutes_of_day(self.END_TIME) - minutes_of_day(self.START_TIME) < 60:
-            raise ValueError("END_TIME must be at least one hour after START_TIME")
-        return self
 
 
 class HourlyWindowScheduleConfig(DailyWindowConfig, ScheduleItemConfig):
@@ -372,7 +360,7 @@ class SectorPerformanceScheduleConfig(FiniteModel):
 class SeasonalityScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     DAYS: Optional[List[str]] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
 
 
 class SchedulingConfig(FiniteModel):
@@ -425,7 +413,7 @@ class ReportsDefaultsConfig(FiniteModel):
 
 class NotificationItemConfig(FiniteModel):
     ENABLED: Optional[bool] = None
-    TIME: Optional[str] = None
+    TIME: TimeOfDay = None
     FREQUENCY: Optional[str] = None
     DAYS_AHEAD: Optional[int] = None
     ALERT_TYPE: Optional[str] = None
@@ -1831,6 +1819,9 @@ def save_settings(config: SettingsConfig):
                 "status": "error",
                 "message": "MCP_PUBLIC_HOST cannot be a host name the dashboard is served on (ALLOWED_HOSTS, localhost or 127.0.0.1): that host would answer only the MCP routes.",
             })
+        problem = window_schedule_problem(incoming_data.get("SCHEDULING", {}), merged_settings(incoming_data))
+        if problem:
+            return JSONResponse(status_code=422, content={"status": "error", "message": problem})
         if incoming_data.get("GHOSTFOLIO_ENABLED") is False:
             incoming_data["GHOSTFOLIO_ACCOUNTS"] = {"discovered": [], "active": []}
             scheduling = incoming_data.setdefault("SCHEDULING", {})
