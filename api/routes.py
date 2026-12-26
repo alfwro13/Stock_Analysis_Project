@@ -63,7 +63,7 @@ from alerts.intraday_bottom_engine import USER_ACTIVATED_BY, IntradayBottomEngin
 from data_engine import DataEngine, load_or_fetch_intraday_history, refresh_single_ticker
 from learn import glossary_learn_engine
 from utils import INVALID_TICKER_MESSAGE, normalize_ticker, measure_request_stage, is_excluded_from_yahoo_fetch, is_valid_ticker, safe_ticker_filename, sanitize_floats
-from pages.page_helpers import intraday_chart_revision
+from pages.page_helpers import intraday_chart_revision, quote_currency
 from helpers.cache_refresh_helpers import await_cache_refresh
 from quant.quant_signals import QuantEngine
 from quant.quant_engine import run_daily_quant_scan
@@ -916,19 +916,7 @@ def get_intraday_chart(ticker: str = PathParam(..., pattern=r"^[A-Z0-9.\-\^=]{1,
     df_macro = pd.DataFrame()
 
     # Derive exchange metadata for timezone + delay
-    conn_meta = None
-    try:
-        conn_meta = get_connection()
-        row = conn_meta.execute(
-            "SELECT currency FROM stock_signals WHERE ticker = ? LIMIT 1", (ticker,)
-        ).fetchone()
-        currency = row["currency"] if row else "USD"
-    except Exception:
-        currency = "USD"
-    finally:
-        if conn_meta:
-            conn_meta.close()
-
+    currency = quote_currency(ticker)
     mkt_tz = intraday_market_tz(ticker, currency)
     delay_min = EXCHANGE_DELAYS.get(currency, 0)
 
@@ -988,15 +976,7 @@ def refresh_intraday_chart(req: IntradayChartRequest):
     if df is None:
         return JSONResponse(content={"html": "", "refresh_failed": True})
 
-    conn = None
-    try:
-        conn = get_connection()
-        row = conn.execute("SELECT currency FROM stock_signals WHERE ticker = ? LIMIT 1", (ticker,)).fetchone()
-        currency = row["currency"] if row else "USD"
-    finally:
-        if conn:
-            conn.close()
-    revision = intraday_chart_revision(ticker, currency)
+    revision = intraday_chart_revision(ticker, quote_currency(ticker))
     if req.revision == revision and not yahoo_engine.is_intraday_gap_alerted(ticker):
         return JSONResponse(content={"html": "", "revision": revision, "unchanged": True})
     with measure_request_stage("chart"):

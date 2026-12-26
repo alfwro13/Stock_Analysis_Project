@@ -826,7 +826,10 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
             f"SELECT ticker, current_price, currency, last_updated FROM stock_signals WHERE ticker IN ({placeholders})",
             market_tickers
         )
-        for r in cursor.fetchall():
+        rows = cursor.fetchall()
+        # The same fallback as the value backfill, so a pence quote is not valued in the currency the trade was entered in.
+        quoted_in = native_currencies([r["ticker"] for r in rows if not r["currency"]])
+        for r in rows:
             live = live_prices.get(r["ticker"])
             price, used_fallback = resolve_live_price(
                 live[0] if live else None,
@@ -839,7 +842,7 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
                 quote_epoch = parse_utc_epoch(r["last_updated"]) or None
             else:
                 quote_epoch = live[1] if live else None
-            result[r["ticker"]] = (price, r["currency"], quote_epoch, live[2] if live and not used_fallback else None)
+            result[r["ticker"]] = (price, r["currency"] or quoted_in.get(r["ticker"]), quote_epoch, live[2] if live and not used_fallback else None)
     except Exception as e:
         logger.error("Failed to load current prices: %s", e)
         note_read_failure("stock_signals prices")
@@ -861,7 +864,8 @@ def native_currencies(tickers: list) -> dict:
     `holding["currency"]` for exactly this, so a Buy entered in GBP for a ticker Yahoo actually
     quotes in GBp valued the position 100x too high the moment the backfill replayed it — a newly
     bought LSE ETF's ticker-lookup currency autofill had itself briefly returned 'GBP' from Yahoo
-    (a known metadata quirk for freshly-queried instruments) before self-correcting days later."""
+    (a known metadata quirk for freshly-queried instruments) before self-correcting days later.
+    A ticker without a stock_signals currency gets its asset_profiles one; a ticker with neither is left out."""
     if not tickers:
         return {}
     conn = None
@@ -869,8 +873,11 @@ def native_currencies(tickers: list) -> dict:
         conn = get_connection()
         cursor = conn.cursor()
         placeholders = ",".join("?" * len(tickers))
-        cursor.execute(f"SELECT ticker, currency FROM stock_signals WHERE ticker IN ({placeholders})", tickers)
-        return {r["ticker"]: r["currency"] for r in cursor.fetchall() if r["currency"]}
+        currencies = {}
+        for table in ("asset_profiles", "stock_signals"):
+            cursor.execute(f"SELECT ticker, currency FROM {table} WHERE ticker IN ({placeholders})", tickers)
+            currencies.update({r["ticker"]: r["currency"] for r in cursor.fetchall() if r["currency"]})
+        return currencies
     except Exception as e:
         logger.error("Failed to load native currencies: %s", e)
         return {}

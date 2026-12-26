@@ -22,7 +22,7 @@ from db.account_store import add_watchlist_item, get_watchlist_account, upsert_h
 
 from .helpers import ACCOUNT_TABLES, EXPECTED_TOOLS, call, error_text, table_counts, tool_data
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters")
+pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "market_pulse_cache", "mcp_write_log", "data_provenance", "scheduler_run_history", "news_articles", "asset_profiles", "trap_monitor_results", "insider_transactions", "analyst_actions", "analyst_ratings", "eps_quarters")
 
 HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN = "ZZSNAPH", "ZZSNAPW", "ZZSNAPQ", "ZZSNAPN", "ZZSNAPT"
 _TICKERS = (HELD, WATCHED, UNIVERSE, EMPTY_HELD, THIN)
@@ -382,6 +382,19 @@ class TestUniverseOnlyTicker:
         assert body["price"]["source"] == "yahoo_live" and body["price"]["currency"] is None
         assert any("Universe scan only" in item for item in data["missing"]) and data["incomplete"] is True
         yahoo.get_quote_snapshot.assert_called_once_with(UNIVERSE)
+
+    def test_the_quote_currency_comes_from_the_asset_profile_when_no_signal_holds_one(self, mcp_client, book, yahoo):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES (?, 'EUR')", (UNIVERSE,))
+            conn.commit()
+        finally:
+            conn.close()
+        yahoo.get_quote_snapshot.side_effect = None
+        yahoo.get_quote_snapshot.return_value = _SNAPSHOT
+        data = _snapshot(mcp_client, UNIVERSE)
+        assert data["data"]["price"]["currency"] == "EUR"
+        assert not any("quote currency is not known" in item for item in data["missing"])
 
     def test_yahoo_price_keeps_regular_and_extended_values_apart_by_yahoos_own_market_state(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

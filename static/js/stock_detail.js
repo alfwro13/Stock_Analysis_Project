@@ -591,7 +591,7 @@
         const riskPct      = parseFloat(document.getElementById("ps-risk-pct").value);
         const stopMultiple = parseFloat(document.getElementById("ps-stop-multiple").value);
         const entryPrice   = getCurrentPrice();
-        const fxRate       = window.FX_RATES[nativeCurrency] || 1.0;
+        const fxRate       = window.FX_RATES[nativeCurrency] ?? null;
 
         const result = window.PositionSizing.calculate({
             accountValue:  accountValue,
@@ -709,6 +709,8 @@
     }
 
     document.addEventListener("DOMContentLoaded", function () {
+        // The panel is left out while the quote currency is not known.
+        if (!document.getElementById("position-sizing-panel")) return;
         var ids = ["ps-account-value", "ps-risk-pct", "ps-stop-multiple"];
         ids.forEach(function (id) {
             var el = document.getElementById(id);

@@ -471,6 +471,22 @@ def test_intraday_refresh_does_not_rebuild_unchanged_chart(client):
     chart.assert_not_called()
 
 
+def test_the_intraday_chart_routes_read_the_currency_the_stock_page_reads(client, tmp_path):
+    import pandas as pd
+
+    df = pd.DataFrame({"Open": [1], "High": [2], "Low": [1], "Close": [2], "Volume": [10]}, index=pd.to_datetime(["2026-10-02 14:00"]))
+    df.to_parquet(tmp_path / "ZZCHART.L_intraday.parquet")
+    with patch("accounts.accounts_engine.native_currencies", return_value={"ZZCHART.L": "GBp"}), \
+         patch("api.routes.load_or_fetch_intraday_history", return_value=df), \
+         patch("api.routes.INTRADAY_DIR", tmp_path), patch("api.routes.HISTORICAL_DIR", tmp_path), \
+         patch("api.routes.intraday_chart_revision", side_effect=lambda ticker, currency: f"rev-{currency}"), \
+         patch("api.routes.EXCHANGE_DELAYS", {"GBp": 15}), \
+         patch("api.routes.create_intraday_chart", return_value="<div>chart</div>") as chart:
+        response = client.post("/api/intraday-chart/refresh", json={"ticker": "ZZCHART.L", "revision": "old"})
+    assert response.json()["revision"] == "rev-GBp"
+    assert chart.call_args.kwargs["data_delay_minutes"] == 15
+
+
 def test_intraday_refresh_returns_changed_chart(client, tmp_path):
     import pandas as pd
 

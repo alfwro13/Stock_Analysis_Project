@@ -119,7 +119,7 @@ The expensive calculations — beta, annualised volatility and the correlation m
 
 ### Base currency
 
-Every risk figure is measured in `BASE_CURRENCY`. A return in another currency is compounded with the dated FX move of the **currency of its price line**, never of what a fund holds: a GBP line of a US fund already contains the USD/GBP move. A ticker whose currency is unknown (it is read from `stock_signals.currency`) or has no stored FX history is left out and named in `data_warnings`. Cached rows of `xray_risk_cache` and `xray_correlation_matrix` carry `base_currency`; a row in another currency, or without one, counts as missing until the job writes it again.
+Every risk figure is measured in `BASE_CURRENCY`. A return in another currency is compounded with the dated FX move of the **currency of its price line**, never of what a fund holds: a GBP line of a US fund already contains the USD/GBP move. A ticker whose currency is unknown (it is read from `stock_signals.currency`, else `asset_profiles.currency`) or has no stored FX history is left out and named in `data_warnings`. Cached rows of `xray_risk_cache` and `xray_correlation_matrix` carry `base_currency`; a row in another currency, or without one, counts as missing until the job writes it again.
 
 ---
 

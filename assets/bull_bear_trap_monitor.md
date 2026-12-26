@@ -219,6 +219,12 @@ All keys live under `config.json` / `config.py:DEFAULT_CONFIG`.
 
 The page renders a unified view of all four signals per ticker:
 
+**Situation card** — one reading of the Market Regime (HMM), the market stress score (`GET /api/market-stress`) and the ticker phases.
+- A regime or stress score that is missing, or older than 5 trading days (`current.is_current` or `regime_is_current` false in `GET /api/market-stress`), is reported as not known, and the card does not describe conditions it cannot see. The signal strips below it show an old value with its date, marked out of date.
+- The stress alert level is the lower of 0.75 and the Crash Veto stress threshold in Settings. A score from 0.50 up to that level in a Bull or Chop regime gives a CAUTION "Raised macro stress" reading.
+- A Bull regime with flagged tickers never reads as clear conditions: the card speaks of the flagged tickers.
+- While the Crash Veto is on, its reason shows on its own line.
+
 **Lifecycle arc diagram** — a horizontal CSS stepper highlighting the dominant phase across all scanned tickers. Phases are colour-coded: red = ACTIVE_SELLOFF / BULL_TRAP_RISK, orange = CAPITULATION_FORMING, cyan = BEAR_TRAP_RISK, blue = ACCUMULATION.
 
 **Active alert strip** — colour-coded cards below the toolbar for any ticker whose phase is not NEUTRAL or CAUTION. Hidden when no in-scope ticker is flagged. Respects the table's Scope filter (see below).

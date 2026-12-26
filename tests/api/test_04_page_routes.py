@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "earnings_volatility", "etf_predictor_configs", "macro_calendar", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "earnings_volatility", "etf_predictor_configs", "macro_calendar", "stock_signals", "asset_profiles", "system_notifications", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
 
@@ -1662,6 +1662,110 @@ def test_stock_detail_gbp_ticker_no_target_set_does_not_crash(client):
             conn.commit()
         finally:
             conn.close()
+
+
+def _seed_without_signal_currency(ticker, price, profile_currency=None):
+    from db import database as _db
+
+    conn = _db.get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type) VALUES (?, ?, NULL, 'EQUITY')",
+            (ticker, price),
+        )
+        if profile_currency:
+            conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES (?, ?)", (ticker, profile_currency))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.pages
+def test_stock_detail_with_an_unknown_currency_shows_no_profit_sizing_or_targets(client, tmp_path, monkeypatch):
+    import pandas as pd
+    from db import database as _db
+
+    pd.DataFrame(
+        {"Open": [630.0, 634.0], "High": [640.0, 641.0], "Low": [625.0, 630.0], "Close": [634.0, 637.0], "Volume": [1000, 1100]},
+        index=pd.date_range("2026-01-01", periods=2),
+    ).to_parquet(tmp_path / "ZZNOCCY.L.parquet")
+    monkeypatch.setattr("pages.page_data_stock_panels.HISTORICAL_DIR", tmp_path)
+    _seed_without_signal_currency("ZZNOCCY.L", 637.0)
+    account_id = _db.create_account("Unknown Currency Account", "GBP", initial_cash=0.0)
+    _db.add_transaction(account_id, "Buy", "2026-01-05", ticker="ZZNOCCY.L", currency="GBP",
+                        quantity=3, unit_price=5, exchange_rate=1.0)
+    try:
+        resp = client.get("/stock/ZZNOCCY.L")
+        assert resp.status_code == 200
+        html = resp.text
+        assert "Currency: not known" in html
+        assert "Currency not known, so value and profit cannot be worked out." in html
+        assert "Currency not known, so targets cannot be set here." in html
+        assert "Currency not known, so a position size cannot be worked out." in html
+        assert "Position Targets" in html
+        # The price and the day high from the daily file, so the checks below cannot pass on panels that never rendered.
+        assert "637.00" in html and "641.00" in html
+        for absent in ('id="position-sizing-panel"', 'id="setTargetsToggle"', "Unrealized P&amp;L", "Avg VWAP Cost",
+                       "Currency: None", 'data-currency="None"'):
+            assert absent not in html, absent
+        assert not re.search(r"\d\s+(None|USD)\b", html)
+        assert re.search(r"window\.STOCK_CURRENCY\s+= null;", html)
+    finally:
+        _db.soft_delete_account(account_id)
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("ticker, price, profile, currency, shown", [
+    ("ZZNOCCYUS", 50.0, None, "USD", "50.00 USD"),
+    ("ZZPROFCCY.L", 637.0, "GBp", "GBp", "6.37 GBP"),
+])
+def test_stock_detail_currency_without_a_signal_currency(client, ticker, price, profile, currency, shown):
+    _seed_without_signal_currency(ticker, price, profile)
+
+    resp = client.get(f"/stock/{ticker}")
+
+    assert resp.status_code == 200
+    assert f"Currency: {currency}" in resp.text
+    assert shown in resp.text
+    assert 'id="position-sizing-panel"' in resp.text
+
+
+@pytest.mark.pages
+def test_the_minimum_price_check_gets_the_profile_currency(client):
+    from db import database as _db
+
+    _seed_without_signal_currency("ZZLIQ.L", 637.0, "GBp")
+    conn = _db.get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency) VALUES ('ZZLIQ.L', 637.0, NULL)")
+        conn.commit()
+    finally:
+        conn.close()
+    with patch("pages.page_data_stock.report_liquid_tickers", return_value=set()) as liquid:
+        assert client.get("/stock/ZZLIQ.L").status_code == 200
+    assert liquid.call_args.args[0][0]["currency"] == "GBp"
+
+
+@pytest.mark.pages
+def test_index_detail_prefers_the_profile_currency_over_the_signal_one(client):
+    from db import database as _db
+
+    conn = _db.get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, company_name, currency) VALUES ('^ZZIDX', 'Zz Index', 'KRW')")
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency) VALUES ('^ZZIDX', 300.0, 'USD')")
+        conn.commit()
+    finally:
+        conn.close()
+    assert "Currency: KRW" in client.get("/index/%5EZZIDX").text
+
+
+@pytest.mark.pages
+def test_index_detail_with_an_unknown_currency_says_not_known(client):
+    resp = client.get("/index/%5EZZNOCCY")
+
+    assert resp.status_code == 200
+    assert "Currency: not known" in resp.text
 
 
 @pytest.mark.pages

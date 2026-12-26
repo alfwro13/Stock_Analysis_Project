@@ -48,7 +48,7 @@
     <button class="btn btn-sm btn-outline-danger" onclick="saveNameOverride(true)">Reset to default</button>
     {% endif %}
 </div>
-<p class="text-muted mb-2">Type: {{ stock.quote_type }}{% if stock.industry %} | Industry: {{ stock.industry }}{{ source_badge(fundamental_sources.industry) }}{% endif %} | Sector/Category: {{ stock.sector }}{{ source_badge(fundamental_sources.sector) }} | Currency: {{ stock.currency }} | Country: {{ stock.country }}{{ source_badge(fundamental_sources.country) }}{% if stock.index_membership %} | Index: {{ stock.index_membership }}{% endif %}</p>
+<p class="text-muted mb-2">Type: {{ stock.quote_type }}{% if stock.industry %} | Industry: {{ stock.industry }}{{ source_badge(fundamental_sources.industry) }}{% endif %} | Sector/Category: {{ stock.sector }}{{ source_badge(fundamental_sources.sector) }} | Currency: {{ stock.currency or 'not known' }} | Country: {{ stock.country }}{{ source_badge(fundamental_sources.country) }}{% if stock.index_membership %} | Index: {{ stock.index_membership }}{% endif %}</p>
 
 {% if embed %}
 <nav class="sd-anchor-nav d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -188,13 +188,21 @@
             </div>
             {% endif %}
 
+            {% if is_held and not stock.currency %}
+            <div class="portfolio-box mb-3">
+                <h2 class="m-0 border-none p-0">Your Position (Global Aggregation)</h2>
+                <p class="text-muted mb-0">Currency not known, so value and profit cannot be worked out.</p>
+            </div>
+            {% endif %}
+
             {% if target_accounts %}
             <div class="portfolio-box mb-3">
                 <div class="flex-between-center flex-wrap gap-2">
                     <h2 class="m-0 border-none p-0">Position Targets</h2>
-                    <a href="javascript:void(0)" id="setTargetsToggle" onclick="toggleSetTargetsPanel()" class="set-targets-link">Set Targets</a>
+                    {% if stock.currency %}<a href="javascript:void(0)" id="setTargetsToggle" onclick="toggleSetTargetsPanel()" class="set-targets-link">Set Targets</a>{% endif %}
                 </div>
                 <div id="currentTargetsDisplay" class="current-targets-row"></div>
+                {% if not stock.currency %}<p class="text-muted mb-0">Currency not known, so targets cannot be set here.</p>{% endif %}
 
                 <div id="setTargetsPanel" class="set-targets-panel d-none">
                     <div class="target-suggestion-row">
@@ -328,7 +336,7 @@
                 </div>
 
                 {% set cp = cached_pulse.get(stock.ticker) %}
-                <div class="live-asset-row font-18 mt-15 mb-15" data-ticker="{{ stock.ticker }}" data-currency="{{ stock.currency }}">
+                <div class="live-asset-row font-18 mt-15 mb-15" data-ticker="{{ stock.ticker }}" data-currency="{{ stock.currency or '' }}">
                     <strong>Current Price:</strong>
                     <span id="price-{{ stock.ticker }}">
                         {% if cp %}
@@ -429,6 +437,7 @@
         </div>
 
         {# ─── Position Sizing Panel ─── #}
+        {% if stock.currency %}
         <details id="position-sizing-panel" class="ps-details" data-currency="{{ stock.currency }}">
             <summary class="ps-panel-header">
                 <h2 class="ps-panel-title">&#128208; Position Sizing (Risk Parity)</h2>
@@ -515,6 +524,12 @@
                 </div>
             </div>
         </details>
+        {% else %}
+        <div class="portfolio-box mb-3">
+            <h2 class="m-0 border-none p-0">Position Sizing (Risk Parity)</h2>
+            <p class="text-muted mb-0">Currency not known, so a position size cannot be worked out.</p>
+        </div>
+        {% endif %}
 
         {# ─── Intraday Pulse ─── #}
         <div id="intraday-section">
@@ -886,7 +901,7 @@
     window.STOCK_TICKER      = "{{ stock.ticker }}";
     window.STOCK_QUOTE_TYPE  = "{{ stock.quote_type }}";
     window.IS_DIP_MONITORED  = {{ 'true' if is_dip_monitored else 'false' }};
-    window.STOCK_CURRENCY    = "{{ stock.currency }}";
+    window.STOCK_CURRENCY    = {{ stock.currency | tojson }};
     window.STOCK_CURRENT_PRICE = {{ stock.current_price | tojson }};
     window.STOCK_ATR_PCT     = {{ stock.atr_pct | tojson }};
     window.ENABLE_LIVE_ASSETS = {% if config and config.UI_PREFERENCES and config.UI_PREFERENCES.LIVE_DETAILS %}true{% else %}false{% endif %};

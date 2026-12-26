@@ -6,7 +6,7 @@ from db.database import get_connection
 from db.helpers import get_latest_quantile_bands, get_latest_var, ml_fresh_since, report_liquid_tickers, report_quant_fresh_since, sentiment_fresh_since
 from time_engine import parse_stored_utc
 from utils import time_request_call
-from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker
+from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker, quote_currency
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ def _quant_only_stock(ticker, q_data, tail_risk=None):
         "company_name": company_name,
         "sector": q_data.get("sector") or "Unclassified",
         "quote_type": q_data.get("quote_type") or "EQUITY",
-        "currency": q_data.get("currency") or "USD",
+        "currency": q_data.get("currency"),
         "current_price": c_price,
         "overall_signal": QUANT_ONLY_SIGNAL,
         "composite_score": "N/A",
@@ -124,7 +124,7 @@ def _unknown_stock(ticker):
         "has_name_override": False,
         "sector": "Unknown",
         "quote_type": "UNKNOWN",
-        "currency": "USD",
+        "currency": None,
         "current_price": 0.0,
         "overall_signal": UNKNOWN_SIGNAL,
         "composite_score": "N/A",
@@ -245,6 +245,7 @@ def load_stock_row(ticker):
 
         if stock_data:
             stock_data = dict(stock_data)
+            stock_data["currency"] = stock_data.get("currency") or quote_currency(ticker)
             stock_data["above_sma_50"] = _above_sma(stock_data.get("current_price"), stock_data.get("sma_50"))
             stock_data["above_sma_200"] = _above_sma(stock_data.get("current_price"), stock_data.get("sma_200"))
             # Mutual funds often have no shortName from yfinance; the query already fell back through asset_profiles → market_universe
@@ -270,7 +271,7 @@ def load_stock_row(ticker):
                        cno.display_name as name_override,
                        COALESCE(cno.display_name, p.company_name, m.company_name, q.ticker) as company_name,
                        COALESCE(p.sector, 'Unclassified') as sector,
-                       COALESCE(p.currency, 'USD') as currency,
+                       p.currency,
                        COALESCE(p.quote_type, 'EQUITY') as quote_type,
                        p.business_summary,
                        m.industry, m.index_membership,
@@ -300,6 +301,7 @@ def load_stock_row(ticker):
     finally:
         if conn:
             conn.close()
+    stock_data["currency"] = stock_data.get("currency") or quote_currency(ticker)
     stock_data.update(price_q10=None, price_q90=None, quantile_scored_at=None)
     for band in get_latest_quantile_bands([ticker], newest_close_only=False):
         stock_data.update(price_q10=band["price_q10"], price_q90=band["price_q90"], quantile_scored_at=band["quantile_scored_at"])

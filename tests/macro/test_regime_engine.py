@@ -1279,6 +1279,29 @@ def _seed_hmm_states(*rows):
         conn.close()
 
 
+class TestSnapshotsSayWhetherTheReadingIsCurrent:
+    @pytest.fixture(autouse=True)
+    def _fixed_day(self, isolated_regime_tables):
+        with patch("time_engine.now_local", return_value=datetime.combine(_TODAY, datetime.min.time())):
+            yield
+
+    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
+    def test_the_stress_route_says_whether_the_regime_is_current_and_the_home_assistant_answer_keeps_its_keys(self, client, day, current):
+        _insert_regime_row(day, price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
+        assert client.get("/api/market-stress").json()["regime_is_current"] is current
+        regime = client.get("/api/market-regime/current").json()["current"]
+        assert set(regime) == {"state", "label", "probability", "as_of", "us_regime_label", "uk_regime_label"}
+        assert (regime["label"], regime["as_of"]) == ("Bull", day)
+
+    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
+    def test_a_stress_score_past_the_age_limit_is_marked_and_still_returned(self, day, current):
+        from macro.regime_engine import market_stress_snapshot
+        _insert_regime_row(day, market_stress_score=0.6)
+        result = market_stress_snapshot()["current"]
+        assert result["is_current"] is current
+        assert (result["score"], result["date"]) == (0.6, day)
+
+
 class TestCurrentHmmRegime:
     def test_empty_table(self, isolated_regime_tables):
         from macro.regime_engine import current_hmm_regime
@@ -1334,7 +1357,7 @@ class TestMarketStressSnapshot:
         _insert_regime_row("2026-05-01", market_stress_score=0.11112, market_stress_features='{"vix_level": 14.0}')
         _insert_regime_row("2026-05-02", market_stress_score=0.55556, market_stress_features='{"vix_level": 21.0}')
         result = market_stress_snapshot()
-        assert result["current"] == {"score": 0.5556, "features": {"vix_level": 21.0}, "date": "2026-05-02"}
+        assert result["current"] == {"score": 0.5556, "features": {"vix_level": 21.0}, "date": "2026-05-02", "is_current": False}
         assert result["history"] == [{"date": "2026-05-01", "score": 0.1111}, {"date": "2026-05-02", "score": 0.5556}]
 
     def test_unreadable_features_become_empty(self, isolated_regime_tables):
@@ -1387,8 +1410,8 @@ class TestRegimeRoutesWrapTheSnapshots:
     def test_market_stress(self, client, isolated_regime_tables):
         _insert_regime_row("2026-05-01", market_stress_score=0.4, market_stress_features='{"vix_level": 15.0}')
         body = client.get("/api/market-stress").json()
-        assert set(body) == {"status", "current", "history"}
-        assert body["current"] == {"score": 0.4, "features": {"vix_level": 15.0}, "date": "2026-05-01"}
+        assert set(body) == {"status", "current", "history", "alert_level", "crash_veto", "regime_is_current"}
+        assert body["current"] == {"score": 0.4, "features": {"vix_level": 15.0}, "date": "2026-05-01", "is_current": False}
         assert body["history"] == [{"date": "2026-05-01", "score": 0.4}]
 
 

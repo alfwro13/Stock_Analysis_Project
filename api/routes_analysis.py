@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.deps import FiniteModel, job_busy_response, limiter, _error_500
-from constants import ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION
+from constants import ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION, IF_STRESS_ALERT_THRESHOLD
 
 from config import HISTORICAL_DIR, load_config
 from db.database import get_connection
@@ -21,7 +21,8 @@ from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
 from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
-from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import crash_veto_inputs, crash_veto_stress_threshold, current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
+from quant.score_analysis import crash_veto_reason
 from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
 from data_sources.yahoo_engine import yahoo_engine
@@ -691,9 +692,16 @@ def get_market_regime_current(request: Request):
 @analysis_router.get("/market-stress")
 @limiter.limit("30/minute")
 def get_market_stress(request: Request):
-    """Returns the latest market-wide Isolation Forest stress score and the last 30 daily values."""
+    """Returns the latest market-wide Isolation Forest stress score, the last 30 daily values, the score that counts as an alert, whether the regime reading is current and the Crash Veto reason."""
     try:
-        return JSONResponse(content={"status": "success", **market_stress_snapshot()})
+        inputs = crash_veto_inputs()
+        return JSONResponse(content={
+            "status": "success",
+            **market_stress_snapshot(),
+            "regime_is_current": inputs["price_hmm_label"] is not None,
+            "alert_level": min(IF_STRESS_ALERT_THRESHOLD, crash_veto_stress_threshold()),
+            "crash_veto": crash_veto_reason(inputs),
+        })
     except Exception as e:
         logger.error("market-stress endpoint failed: %s", e)
         return _error_500(e)

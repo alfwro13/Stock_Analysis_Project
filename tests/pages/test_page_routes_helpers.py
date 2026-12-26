@@ -551,3 +551,24 @@ class TestBuildRowsSetReportLiquid:
         assert by_ticker["AAA"]["report_liquid"] is True and by_ticker["BBB"]["report_liquid"] is False
         assert [t["name"] for t in by_ticker["AAA"]["report_tags"]] == ["Mean Reversion Setup"]
         assert by_ticker["BBB"]["report_tags"] == []
+
+
+# ---------------------------------------------------------------------------
+# quote_currency
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("ticker, known, registry, expected", [
+    ("ZZQC.L", "GBp", "GBP", "GBp"),
+    ("ZZQC.L", None, "GBP", "GBP"),
+    ("ZZQC.L", None, None, None),
+    ("ZZQC", None, None, "USD"),
+    ("^ZZQC", None, "JPY", "JPY"),
+    ("^ZZQC", None, None, None),
+])
+def test_quote_currency_assumes_usd_only_for_an_undotted_non_index_ticker(ticker, known, registry, expected):
+    from pages.page_helpers import quote_currency
+
+    with patch("accounts.accounts_engine.native_currencies", return_value={ticker: known} if known else {}), \
+         patch("db.database.get_ticker_registry_row", return_value=None), \
+         patch("db.database.get_ticker_registry_row_by_future", return_value={"currency": registry} if registry else None):
+        assert quote_currency(ticker) == expected

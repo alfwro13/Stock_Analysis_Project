@@ -27,6 +27,7 @@
             <div id="sit-arc" class="d-flex align-items-center gap-1 flex-wrap flex-shrink-0"></div>
         </div>
         <p id="sit-narrative" class="tm-sit-narrative"></p>
+        <p id="sit-veto" class="tm-sit-narrative text-warning d-none"><abbr title="While the Crash Veto is on, no ticker gets a Regime-Weighted Conviction Score.">Crash Veto</abbr>: <span id="sit-veto-reason"></span></p>
         <div id="sit-watch" class="tm-sit-watch"></div>
     </div>
 
@@ -50,7 +51,7 @@
                 <div class="flex-fill">
                     <div class="msi-gauge-track mb-1"><div id="strip-stress-fill" class="msi-gauge-fill"></div></div>
                     <div class="tm-strip-gauge-labels">
-                        <span>0</span><span class="tm-gauge-warn">0.5</span><span class="tm-gauge-alert">0.75</span><span>1</span>
+                        <span>0</span><span class="tm-gauge-warn">0.5</span><span class="tm-gauge-alert" id="strip-stress-alert-level">0.75</span><span>1</span>
                     </div>
                 </div>
                 <span id="strip-stress-label" class="tm-strip-label"></span>

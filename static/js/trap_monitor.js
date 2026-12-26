@@ -61,11 +61,15 @@
         if (val == null) return '#888';
         return val < 25 ? '#ff4d4d' : val < 35 ? '#ffaa00' : val > 70 ? '#00ccff' : '#aaa';
     }
+    // The server sends the alert level: 0.75, or the Crash Veto threshold when that is lower.
+    var STRESS_ELEVATED = 0.50;
+    var _stressAlertLevel = 0.75;
+    var _regimeIsCurrent = true;
     function msiColor(s) {
-        return s >= 0.75 ? '#ff4d4d' : s >= 0.50 ? '#ffaa00' : '#00cc44';
+        return s >= _stressAlertLevel ? '#ff4d4d' : s >= STRESS_ELEVATED ? '#ffaa00' : '#00cc44';
     }
     function msiLabel(s) {
-        return s >= 0.75 ? 'STRESS ALERT' : s >= 0.50 ? 'ELEVATED' : 'NORMAL';
+        return s >= _stressAlertLevel ? 'STRESS ALERT' : s >= STRESS_ELEVATED ? 'ELEVATED' : 'NORMAL';
     }
     function msiFeatureColor(k, v) {
         if (v == null) return '#888';
@@ -108,20 +112,44 @@
     var SEV_BG      = ['rgba(0,204,68,.06)', 'rgba(77,166,255,.06)', 'rgba(255,170,0,.07)', 'rgba(255,77,77,.08)'];
 
     function buildSituation(hmm, stress, trapRows) {
-        var hmmLabel  = hmm  ? hmm.label  : null;
-        var stressVal = stress ? stress.score : 0;
+        var hmmLabel  = hmm && _regimeIsCurrent && HMM_PILL_STYLE[hmm.label] ? hmm.label : null;
+        var stressVal = stress && stress.is_current ? stress.score : null;
         var dom       = dominantPhase(trapRows);
         var alerts    = alertCount(trapRows);
-        var stressAlert    = stressVal >= 0.75;
-        var stressElevated = stressVal >= 0.50;
+        var stressUnknown  = stressVal === null;
+        var stressAlert    = !stressUnknown && stressVal >= _stressAlertLevel;
+        var stressElevated = !stressUnknown && stressVal >= STRESS_ELEVATED;
         var hmmHighVol  = hmmLabel === 'High Volatility';
         var hmmChop   = hmmLabel === 'Chop';
         var hmmBull   = hmmLabel === 'Bull';
 
         var sev, title, narrative, watch;
 
+        // Unknown inputs first: every later branch states something about both the regime and the stress score.
+        if (!hmmLabel) {
+            sev = stressAlert ? 3 : stressElevated ? 2 : 1;
+            title = stressAlert ? 'Macro stress alert — market regime not known'
+                : stressElevated ? 'Raised macro stress — market regime not known'
+                : 'Market regime not known';
+            narrative = 'There is no up-to-date Market Regime (HMM) reading, so this page cannot say whether SPY is in a Bull, Chop or High Volatility regime. '
+                + (stressUnknown ? 'There is no up-to-date stress score either, so macro conditions are not known. '
+                    : stressAlert ? 'The macro stress model is at its alert level: VIX, credit, the 10-year yield and SPY together are far from their usual pattern. '
+                    : stressElevated ? 'The macro stress model reads above its normal range, but below its alert level. '
+                    : 'The macro stress score is in its normal range. ')
+                + 'The ticker table below does not depend on either reading.';
+            watch = ['The next Market Regime (HMM) run — it brings the regime back',
+                     'The date shown under each reading in the strip below'];
+
+        } else if (stressUnknown) {
+            sev = hmmHighVol ? 2 : 1;
+            title = hmmLabel + ' regime — macro stress not known';
+            narrative = 'SPY is in a ' + hmmLabel + ' regime (HMM), but there is no up-to-date stress score, so this page cannot say whether macro conditions are calm. '
+                + 'Treat the ticker signals below without assuming a supportive backdrop.';
+            watch = ['The next Quantamental Analysis Engine run — it brings the stress score back',
+                     'VIX and HYG (credit ETF) — the two readings to check by hand meanwhile'];
+
         // Priority waterfall — most severe first
-        if (hmmHighVol && stressAlert) {
+        } else if (hmmHighVol && stressAlert) {
             sev = 3;
             title = 'Systemic crisis — both market structure and macro are broken';
             narrative = 'The broad market is in a confirmed High Volatility regime (HMM) and the macro stress model is simultaneously in alert territory. '
@@ -137,7 +165,7 @@
             narrative = 'SPY is in a confirmed High Volatility regime and macro conditions are deteriorating but not yet at full-alert levels. '
                 + 'The stress model is reading elevated readings across VIX and/or credit. This is a worsening picture that warrants reduced risk exposure. '
                 + 'The key question is whether macro stress continues to build toward a full systemic event.';
-            watch = ['Stress score trajectory — 0.75 or above would turn this card into the systemic crisis reading',
+            watch = ['Stress score trajectory — ' + _stressAlertLevel.toFixed(2) + ' or above would turn this card into the systemic crisis reading',
                      'HYG and 10Y yield — if both are moving adversely simultaneously, credit is the driver',
                      'An HMM transition back to Chop would be the first sign of stabilisation'];
 
@@ -174,15 +202,18 @@
 
         } else if (hmmHighVol) {
             sev = 2;
-            title = 'High Volatility regime — elevated volatility, mixed ticker signals';
-            narrative = 'SPY is in a confirmed High Volatility regime with high realised volatility. Individual tickers show a mixed picture with no single dominant lifecycle phase. '
+            title = dom ? 'High Volatility regime — ' + PHASE_STYLE[dom].label + ' leads the ticker signals'
+                : 'High Volatility regime — elevated volatility, no ticker signals';
+            narrative = 'SPY is in a confirmed High Volatility regime with high realised volatility. '
+                + (dom ? 'The most common lifecycle phase among the flagged tickers is ' + PHASE_STYLE[dom].label + '. '
+                    : 'No monitored ticker is in an alert phase. ')
                 + 'Macro conditions remain relatively calm, suggesting this is a market-structure correction rather than a macro-driven crisis. '
-                + 'The range of outcomes from here is wide — monitor for a dominant pattern to emerge in the ticker table.';
-            watch = ['Watch for the ticker table to converge on a single phase — that would clarify the next move',
+                + 'The range of outcomes from here is wide.';
+            watch = ['Watch for changes in the ticker table — a new dominant phase would clarify the next move',
                      'VIX — a sustained decline below 20 would signal regime transition is beginning',
                      'Any rise in the stress score would indicate the correction is feeding into macro'];
 
-        } else if (stressAlert && !hmmHighVol) {
+        } else if (stressAlert) {
             sev = 3;
             title = 'Macro stress alert — market structure hasn\'t broken yet';
             narrative = 'The macro stress model is detecting statistically abnormal conditions: the joint reading of VIX, credit, the 10-year yield and SPY is far from its usual pattern. '
@@ -191,6 +222,15 @@
             watch = ['HMM state — a transition to High Volatility would confirm the macro stress is feeding into equities',
                      'HYG daily return — the most sensitive real-time credit indicator',
                      'Individual ticker phases — any widespread ACTIVE_SELLOFF signals would confirm broadening'];
+
+        } else if (stressElevated) {
+            sev = 2;
+            title = 'Raised macro stress in a ' + hmmLabel + ' regime';
+            narrative = 'SPY is in a ' + hmmLabel + ' regime, but the macro stress model reads above its normal range: VIX, credit, the 10-year yield and SPY together are further from their usual pattern than on most days. '
+                + 'It is below the alert level. The score measures how unusual conditions are, not their direction, so this is a reason for care rather than a forecast of a fall.';
+            watch = ['Stress score — ' + _stressAlertLevel.toFixed(2) + ' or above is the alert level; below ' + STRESS_ELEVATED.toFixed(2) + ' is the normal range',
+                     'The coloured readings in the Macro Stress strip — they show which inputs are unusual',
+                     'HMM state — a transition to High Volatility would confirm the stress is feeding into equities'];
 
         } else if (hmmChop && dom === 'BULL_TRAP_RISK') {
             sev = 1;
@@ -267,7 +307,16 @@
             watch = ['Volume-confirmed breakouts from the squeeze range — the entry signal',
                      'RSI crossing above 50 on the breakout confirms momentum is following price'];
 
-        } else if (hmmBull) {
+        } else if (dom) {
+            sev = 1;
+            title = 'Bull market with ' + PHASE_STYLE[dom].label + ' signals in some tickers';
+            narrative = 'The broad market is in a Bull regime and the stress score is in its normal range, but some monitored tickers are flagged. '
+                + 'The most common lifecycle phase among them is ' + PHASE_STYLE[dom].label + '. '
+                + 'These are signals in single names, not a reading of the whole market.';
+            watch = ['The ticker table — whether more names join the same phase',
+                     'HMM state — a transition to Chop or High Volatility would make these signals weigh more'];
+
+        } else {
             sev = 0;
             title = 'Clear conditions — bull market, no active traps';
             narrative = 'The broad market is in a Bull regime with low realised volatility. No trap, capitulation, or lifecycle signals are active across the monitored tickers. '
@@ -275,9 +324,6 @@
             watch = ['Complacency: a sudden VIX spike or HYG drop would be the first macro warning',
                      'Any Bull Trap patterns emerging after a local pullback would signal a crack in the uptrend'];
 
-        } else {
-            // Data not loaded yet or ambiguous
-            return;
         }
 
         // ── Render the situation card ────────────────────────────────────────────────────
@@ -292,6 +338,8 @@
         document.getElementById('sit-severity-label').textContent    = SEV_LABELS[sev];
         document.getElementById('sit-title').textContent             = title;
         document.getElementById('sit-narrative').textContent         = narrative;
+        document.getElementById('sit-veto').classList.toggle('d-none', !_state.crashVeto);
+        document.getElementById('sit-veto-reason').textContent       = _state.crashVeto || '';
 
         var watchHtml = '<strong style="color:#666;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;">Watch for:</strong><ul style="margin:6px 0 0 0;padding-left:18px;">';
         watch.forEach(function (w) { watchHtml += '<li style="margin-bottom:4px;">' + w + '</li>'; });
@@ -335,7 +383,10 @@
 
     // ── Signal strip renderers ────────────────────────────────────────────────────────────
     function renderHmmStrip(hmm) {
-        if (!hmm) return;
+        if (!hmm) {
+            document.getElementById('strip-hmm-conf').textContent = 'Not known';
+            return;
+        }
         var sty = HMM_PILL_STYLE[hmm.label] || {};
         var p = document.getElementById('strip-hmm-pill');
         p.textContent = hmm.label.toUpperCase();
@@ -344,7 +395,9 @@
         p.style.borderColor = sty.border || '';
         document.getElementById('strip-hmm-conf').textContent = Math.round(hmm.probability * 100) + '% conf.';
         var chgEl = document.getElementById('strip-hmm-change');
-        if (hmm.last_change && hmm.last_change.date) {
+        if (!_regimeIsCurrent) {
+            chgEl.textContent = 'Out of date: last reading ' + hmm.as_of;
+        } else if (hmm.last_change && hmm.last_change.date) {
             chgEl.textContent = 'Changed from ' + hmm.last_change.from_label + ' on ' + hmm.last_change.date;
         } else {
             chgEl.textContent = 'as of ' + (hmm.as_of || '—');
@@ -352,15 +405,19 @@
     }
 
     function renderStressStrip(stress) {
-        if (!stress) return;
+        document.getElementById('strip-stress-alert-level').textContent = String(_stressAlertLevel);
+        var lbl = document.getElementById('strip-stress-label');
+        if (!stress) {
+            lbl.textContent = 'NOT KNOWN';
+            return;
+        }
         var s = stress.score;
-        var col = msiColor(s);
+        var col = stress.is_current ? msiColor(s) : '#888';
         document.getElementById('strip-stress-score').textContent = s.toFixed(2);
         document.getElementById('strip-stress-score').style.color = col;
         document.getElementById('strip-stress-fill').style.width  = Math.round(s * 100) + '%';
         document.getElementById('strip-stress-fill').style.background = col;
-        var lbl = document.getElementById('strip-stress-label');
-        lbl.textContent = msiLabel(s);
+        lbl.textContent = stress.is_current ? msiLabel(s) : 'OUT OF DATE: ' + stress.date;
         lbl.style.color = col;
 
         var feats = stress.features || {};
@@ -471,6 +528,11 @@
         fetch('/api/market-stress')
             .then(function (r) { return r.json(); })
             .then(function (data) {
+                if (data && data.status === 'success') {
+                    _state.crashVeto = data.crash_veto;
+                    _stressAlertLevel = data.alert_level;
+                    _regimeIsCurrent = data.regime_is_current;
+                }
                 if (!data || data.status !== 'success' || !data.current) { _state.stress = null; tryRenderSituation(); return; }
                 _state.stress = data.current;
                 tryRenderSituation();
