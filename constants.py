@@ -111,6 +111,7 @@ SESSION_LOSS_MIN_SHARE = 0.20            # share of a market's tickers without a
 SESSION_LOSS_MIN_TICKERS = 50            # a market with fewer answered tickers is not judged
 UNIVERSE_HISTORY_SETTLE_SECONDS = 60     # pause after the 429 cooldown before the next universe-history batch; the limit outlasted a bare 60 s cooldown
 UNIVERSE_HISTORY_MIN_WRITTEN = 0.99      # a universe-history refresh that writes a smaller share of its pool raises the degraded-refresh alert; a healthy night writes all but a handful of dead symbols
+UNIVERSE_HISTORY_REJECTED_SESSIONS = 5   # a universe ticker whose Yahoo prices are impossible is notified each time its stored history falls this many more sessions behind (5, 10, 15 ...); it earns no blacklist strike
 UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST = 5  # consecutive counted nights a universe-history ticker may come back without a usable bar before it is blacklisted and purged; a night with a 429 trip or a degraded write neither counts nor resets
 FUNDAMENTALS_REFRESH_DAYS = 6  # a Yahoo .info dump older than this is due; under a week, so a weekly run always refetches it
 FUNDAMENTALS_OVERDUE_DAYS = 10  # Fundamentals Freshness calls a dump older than this Overdue: with a Mon-Fri Quantamental Analysis Engine the longest healthy age is about 9 days, so an older dump means a refresh failed

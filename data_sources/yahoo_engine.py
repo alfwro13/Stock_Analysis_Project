@@ -354,11 +354,11 @@ class YahooEngine:
         frames = {t: cls._slice_bulk(df_bulk, t, len(tickers) == 1) for t in tickers}
         return {t: None if df is None or "Close" not in df.columns or df["Close"].isna().all() else df for t, df in frames.items()}
 
-    def _replace_broken_repairs(self, frames: dict[str, Optional[pd.DataFrame]], period: str, interval: str) -> None:
-        """yfinance's repair can turn good closes into negative ones; such a ticker takes Yahoo's unrepaired answer (the writers fix unit flips themselves), or none when that download fails."""
+    def _replace_broken_repairs(self, frames: dict[str, Optional[pd.DataFrame]], period: str, interval: str) -> list[str]:
+        """yfinance's repair can turn good closes into negative ones; such a ticker takes Yahoo's unrepaired answer (the writers fix unit flips themselves), or none when that download fails. Returns the tickers left with none."""
         broken = [t for t, df in frames.items() if df is not None and unusable_price_rows(t, df).any()]
         if not broken:
-            return
+            return []
         logger.warning("Repaired prices of 0 or less for %s; downloading again without repair.", ", ".join(broken))
         plain: dict[str, Optional[pd.DataFrame]] = {}
         try:
@@ -375,6 +375,7 @@ class YahooEngine:
             logger.error("The download without repair failed for %s", broken, exc_info=True)
         for t in broken:
             frames[t] = plain.get(t)
+        return [t for t in broken if frames[t] is None]
 
     def get_price_history(
         self,
@@ -384,7 +385,9 @@ class YahooEngine:
         force_refresh: bool = False,
         repair: bool = False,
         dividends: bool = False,
+        rejected: Optional[set[str]] = None,
     ) -> dict[str, pd.DataFrame]:
+        # rejected collects the omitted tickers Yahoo did answer, with prices that repair had made impossible.
         # Returns {ticker: DataFrame}; missing/failed tickers omitted (a slice whose Close is all NaN is how a multi-ticker
         # download reports a rate-limited or delisted ticker, so it is omitted too) — callers fall back to local Parquet.
         tickers = list(dict.fromkeys(tickers))
@@ -427,7 +430,9 @@ class YahooEngine:
                 if not df_bulk.empty:
                     frames = self._frames_by_ticker(df_bulk, missing)
                     if repair:
-                        self._replace_broken_repairs(frames, period, interval)
+                        without_answer = self._replace_broken_repairs(frames, period, interval)
+                        if rejected is not None:
+                            rejected.update(without_answer)
                     for t, df in frames.items():
                         if not force_refresh:
                             self._set(key_fn(t), df, ttl)
