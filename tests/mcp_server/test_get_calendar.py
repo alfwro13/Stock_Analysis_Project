@@ -1,14 +1,16 @@
 """get_calendar tool: earnings and ex-dividend dates of held and watched tickers inside the window, macro events with their past results and SPY moves, window and row caps, coverage and staleness markers, read-only."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
+from constants import MCP_CALENDAR_MAX_DAYS, MCP_CALENDAR_MAX_ROWS
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account
 from scheduling.scheduler_engine import job_label
+
+from mcp_server.tools.get_calendar import _macro_start
 
 from .helpers import ACCOUNT_TABLES, SEASONAL_COMPUTED_AT, call, emptied_tables, rpc, seasonal_card, seasonal_data, seasonal_stat, table_counts, tool_data
 
@@ -91,7 +93,7 @@ def calendar():
             _event(conn, "zz-cpi", _at(2), "CPI y/y", forecast=3.1, previous=3.0)
             _event(conn, "zz-boe", _at(4, 12), "BoE Official Bank Rate", currency="GBP", forecast=4.5, previous=4.5)
             _event(conn, "zz-mpc", _at(5, 12), "MPC Vote", currency="GBP", forecast_text="7-0-2", previous_text="3-0-6")
-            _event(conn, "zz-past", _at(-3), "Old release", actual=1.0)
+            _event(conn, "zz-past", _at(-12), "Old release", actual=1.0)
             _event(conn, "zz-late", _at(25), "Beyond the window")
             conn.execute("INSERT OR REPLACE INTO scheduler_run_log (job_id, last_run) VALUES ('macro_calendar_job', ?)", (_stamp(hours=3),))
             conn.commit()
@@ -224,6 +226,43 @@ def _delete_event(event_id):
         conn.close()
 
 
+class TestMarketClosures:
+    @staticmethod
+    def _closures(monkeypatch, per_market):
+        monkeypatch.setattr("mcp_server.tools.get_calendar.exchange_closures", lambda market, start, end: per_market[market])
+
+    def test_closed_days_and_early_closes_are_listed_by_date(self, mcp_client, calendar, monkeypatch):
+        self._closures(monkeypatch, {
+            "LSE": [(date(2026, 12, 24), datetime(2026, 12, 24, 12, 30, tzinfo=timezone.utc)), (date(2026, 12, 28), None)],
+            "NYSE": [(date(2026, 12, 24), datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc)), (date(2026, 12, 25), None)],
+        })
+        answer = _calendar(mcp_client)
+        assert answer["data"]["market_closures"] == [
+            {"date": "2026-12-24", "market": "LSE", "closes_at": "2026-12-24T12:30:00Z"},
+            {"date": "2026-12-24", "market": "NYSE", "closes_at": "2026-12-24T18:00:00Z"},
+            {"date": "2026-12-25", "market": "NYSE"},
+            {"date": "2026-12-28", "market": "LSE"},
+        ]
+        assert "market_closures" in answer["units"]
+
+    def test_the_part_is_left_out_when_no_market_closes(self, mcp_client, calendar, monkeypatch):
+        self._closures(monkeypatch, {"LSE": [], "NYSE": []})
+        answer = _calendar(mcp_client)
+        assert "market_closures" not in answer["data"] and not any("holiday calendar" in line for line in answer["missing"])
+
+    def test_an_unknown_holiday_calendar_is_named_in_missing(self, mcp_client, calendar, monkeypatch):
+        self._closures(monkeypatch, {"LSE": None, "NYSE": [(date(2026, 12, 25), None)]})
+        answer = _calendar(mcp_client)
+        assert answer["data"]["market_closures"] == [{"date": "2026-12-25", "market": "NYSE"}]
+        assert [line for line in answer["missing"] if "holiday calendar" in line] == ["The LSE holiday calendar is not available, so its closures and early closes are not listed"]
+
+    def test_the_window_runs_from_today_to_the_last_day(self, mcp_client, calendar, monkeypatch):
+        asked = []
+        monkeypatch.setattr("mcp_server.tools.get_calendar.exchange_closures", lambda market, start, end: asked.append((market, start, end)) or [])
+        data = _calendar(mcp_client, days=9)["data"]
+        assert asked == [(market, date.fromisoformat(data["from"]), date.fromisoformat(data["to"])) for market in ("LSE", "NYSE")]
+
+
 class TestMacroEvents:
     @pytest.fixture(autouse=True)
     def _fill_jobs_on_schedule(self, monkeypatch):
@@ -341,13 +380,24 @@ class TestMacroEvents:
         conn = get_connection()
         try:
             _event(conn, "zz-done", _at(-1), "CPI m/m", forecast=0.3, previous=0.2, actual=0.4)
-            _event(conn, "zz-edge", _at(-MACRO_ACTUALS_LOOKBACK_DAYS, 1), "Unemployment Rate", forecast=4.2, previous=4.2, actual=4.3)
+            _event(conn, "zz-edge", f"{_macro_start(datetime.now(timezone.utc).date())} 01:00:00", "Unemployment Rate", forecast=4.2, previous=4.2, actual=4.3)
             conn.commit()
         finally:
             conn.close()
         rows = _calendar(mcp_client)["data"]["macro_events"]["rows"]
         assert [r["name"] for r in rows][:3] == ["Unemployment Rate", "CPI m/m", "CPI y/y"]
         assert (rows[1]["forecast"], rows[1]["actual"]) == (0.3, 0.4)
+
+    @pytest.mark.parametrize("today, start", [
+        ("2026-12-16", "2026-12-14"),  # Wednesday: two days back
+        ("2026-12-14", "2026-12-11"),  # Monday: Friday
+        ("2026-12-13", "2026-12-11"),  # Sunday
+        ("2026-12-28", "2026-12-24"),  # Monday after Christmas: both markets last traded on Thursday
+        ("2026-12-29", "2026-12-24"),  # London was shut on Monday
+        ("2027-01-04", "2026-12-31"),  # Monday after New Year
+    ])
+    def test_the_macro_window_reaches_back_to_the_previous_session(self, today, start):
+        assert _macro_start(date.fromisoformat(today)) == date.fromisoformat(start)
 
     def test_a_released_event_whose_actual_is_still_due_is_named_in_missing(self, mcp_client, calendar):
         conn = get_connection()
