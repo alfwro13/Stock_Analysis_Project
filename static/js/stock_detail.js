@@ -31,24 +31,46 @@
     });
 
     // ─── Dip Radar ────────────────────────────────────────────────────────────────
+    let dipRadarTimer = null;
+
+    function startDipRadarPolling() {
+        if (dipRadarTimer === null) dipRadarTimer = setInterval(pollDipRadar, 120000);
+        pollDipRadar();
+    }
+
+    function stopDipRadarPolling() {
+        clearInterval(dipRadarTimer);
+        dipRadarTimer = null;
+    }
+
     async function toggleDipRadar(enable) {
         const ticker = window.STOCK_TICKER;
-        const endpoint = enable ? '/api/intraday-monitor/add' : '/api/intraday-monitor/remove';
+        const toggle = document.getElementById('dip-radar-toggle');
         const daysEl = document.getElementById('dip-radar-days');
-        const days = daysEl ? (parseInt(daysEl.value, 10) || 1) : 1;
+        const days = parseInt(daysEl.value, 10) || 1;
+        toggle.disabled = true;
+        let switched = false;
         try {
-            await fetch(endpoint, {
+            const resp = await fetch(enable ? '/api/intraday-monitor/add' : '/api/intraday-monitor/remove', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(enable ? { ticker: ticker, days: days } : { ticker: ticker })
             });
+            switched = resp.ok && (await resp.json()).status === 'ok';
         } catch (e) { console.error('DipRadar toggle error:', e); }
-        if (daysEl) daysEl.disabled = enable;
-        const resultDiv = document.getElementById('dip-radar-result');
-        resultDiv.style.display = enable ? 'block' : 'none';
+        toggle.disabled = false;
+        if (!switched) {
+            toggle.checked = !enable;
+            alert('Dip Radar could not be switched ' + (enable ? 'on' : 'off') + '. Please try again.');
+            return;
+        }
+        daysEl.disabled = enable;
+        document.getElementById('dip-radar-result').classList.toggle('d-none', !enable);
         if (enable) {
             document.getElementById('dip-score-display').textContent = 'Waiting for first scan (runs every 2 minutes during market hours)...';
-            pollDipRadar();
+            startDipRadarPolling();
+        } else {
+            stopDipRadarPolling();
         }
     }
 
@@ -123,10 +145,7 @@
 
     window.toggleDipRadar = toggleDipRadar;
 
-    if (window.IS_DIP_MONITORED) {
-        pollDipRadar();
-        setInterval(pollDipRadar, 120000);
-    }
+    if (window.IS_DIP_MONITORED) startDipRadarPolling();
 
     // ─── Watchlist Toggle ─────────────────────────────────────────────────────────
     var isInWatchlist = window.IS_IN_WATCHLIST;
