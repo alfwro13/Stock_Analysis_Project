@@ -9,7 +9,7 @@ from typing import Dict, Iterable, List, Optional
 from config import load_config
 from constants import MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
-from time_engine import now_local, parse_stored_utc, trading_days_since
+from time_engine import now_local, parse_stored_utc, ticker_exchange_or_none, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
 
 logger = logging.getLogger(__name__)
@@ -440,18 +440,31 @@ def get_universe_tickers(include_non_freetrade: bool = False) -> List[str]:
 
 
 def get_latest_quant_date() -> Optional[str]:
-    """Date (YYYY-MM-DD) of the newest priced quant_signals row of a scored ticker: the as-of of every price-and-technicals screen. A sentiment-only row is dated on the day of its scan, which can be a weekend."""
+    """Date (YYYY-MM-DD) of the price-and-technicals screens: the newest day that at least half of the scored New York shares, or half of those of HOME_EXCHANGE, have reached, counting only shares with a priced quant_signals row. Other markets, indexes, currencies and futures never count, so a failed nightly scan shows."""
     conn = None
     try:
         conn = get_connection()
-        # One seek per ticker: quant_signals has no date index, so a plain MAX(date) reads every row.
-        return conn.execute(
-            "SELECT MAX((SELECT q.date FROM quant_signals q WHERE q.ticker = s.ticker AND q.close_price IS NOT NULL "
-            "ORDER BY q.date DESC LIMIT 1)) FROM stock_signals s"
-        ).fetchone()[0]
+        # One seek per ticker: quant_signals has no date index, so grouping by date reads every row.
+        rows = conn.execute(
+            "SELECT s.ticker, (SELECT q.date FROM quant_signals q WHERE q.ticker = s.ticker AND q.close_price IS NOT NULL "
+            "ORDER BY q.date DESC LIMIT 1) AS newest FROM stock_signals s "
+            "WHERE s.ticker NOT LIKE '^%' AND s.ticker NOT LIKE '%=%'"
+        ).fetchall()
     finally:
         if conn:
             conn.close()
+
+    by_exchange: Dict[str, List[str]] = {}
+    for row in rows:
+        exchange = ticker_exchange_or_none(row["ticker"]) if "." in row["ticker"] else "NYSE"
+        if row["newest"] and exchange:
+            by_exchange.setdefault(exchange, []).append(row["newest"])
+    reached = []
+    for exchange in {"NYSE", load_config().get("HOME_EXCHANGE", "NYSE")}:
+        dates = sorted(by_exchange.get(exchange, []), reverse=True)
+        if dates:
+            reached.append(dates[(len(dates) - 1) // 2])
+    return max(reached, default=None)
 
 
 def get_stock_signal_tickers() -> List[str]:
