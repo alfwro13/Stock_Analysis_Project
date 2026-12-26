@@ -1173,26 +1173,19 @@ def test_migrate_db_drops_ticker_metadata_table_and_adds_stock_signals_market_ca
 
 
 @pytest.mark.db
-def test_migrate_db_nulls_zero_volatility_warnings_once():
+@pytest.mark.restore_tables("macro_calendar")
+def test_migrate_db_drops_the_removed_model_columns_and_keeps_the_events():
     conn = _conn()
     try:
-        conn.execute("DELETE FROM data_migrations WHERE name = 'macro_calendar_unscored_volatility_nulled'")
-        conn.executemany(
-            "INSERT OR REPLACE INTO macro_calendar (event_id, event_date, ai_volatility_warning) VALUES (?, '2099-01-01 12:00:00', ?)",
-            [("ZZMIGVOL1", 0.0), ("ZZMIGVOL2", 1.5)],
-        )
+        conn.execute("ALTER TABLE macro_calendar ADD COLUMN ai_volatility_warning REAL DEFAULT 0.0")
+        conn.execute("ALTER TABLE macro_calendar ADD COLUMN ai_consensus_miss_prob REAL")
+        conn.execute("INSERT INTO macro_calendar (event_id, event_date, event_name, actual_val) VALUES ('ZZMIGCOL', '2099-01-01 12:00:00', 'ZZ', 2.5)")
         conn.commit()
-        cursor = conn.cursor()
-        db_schema.migrate_db(conn, cursor)
-        stored = {r["event_id"]: r["ai_volatility_warning"] for r in conn.execute("SELECT event_id, ai_volatility_warning FROM macro_calendar WHERE event_id LIKE 'ZZMIGVOL%'")}
-        assert stored == {"ZZMIGVOL1": None, "ZZMIGVOL2": 1.5}
-        conn.execute("UPDATE macro_calendar SET ai_volatility_warning = 0.0 WHERE event_id = 'ZZMIGVOL2'")
-        conn.commit()
-        db_schema.migrate_db(conn, cursor)
-        assert conn.execute("SELECT ai_volatility_warning FROM macro_calendar WHERE event_id = 'ZZMIGVOL2'").fetchone()[0] == 0.0
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        assert not {"ai_volatility_warning", "ai_consensus_miss_prob"} & _columns("macro_calendar")
+        assert tuple(conn.execute("SELECT event_name, actual_val FROM macro_calendar WHERE event_id = 'ZZMIGCOL'").fetchone()) == ("ZZ", 2.5)
     finally:
-        conn.execute("DELETE FROM macro_calendar WHERE event_id LIKE 'ZZMIGVOL%'")
-        conn.commit()
         conn.close()
 
 
@@ -1741,7 +1734,7 @@ def test_the_momentum_correction_is_skipped_only_when_there_is_no_history_table(
 
 
 @pytest.mark.db
-@pytest.mark.restore_tables("data_migrations", "market_regimes", "macro_calendar", "macro_regimes", "macro_indicators")
+@pytest.mark.restore_tables("data_migrations", "market_regimes", "macro_regimes", "macro_indicators")
 def test_migrate_db_removes_the_macro_model_outputs_and_relabels_once(tmp_path, monkeypatch):
     models = tmp_path / "models"
     models.mkdir()
@@ -1756,10 +1749,6 @@ def test_migrate_db_removes_the_macro_model_outputs_and_relabels_once(tmp_path, 
         conn.execute("DELETE FROM macro_indicators")
         conn.execute("INSERT OR REPLACE INTO market_regimes (date, ai_hmm_state) VALUES ('2099-01-02', 2)")
         conn.execute(
-            "INSERT INTO macro_calendar (event_id, event_date, ai_consensus_miss_prob, ai_volatility_warning) "
-            "VALUES ('zz-model', '2099-01-02 12:00:00', 0.4, 1.5)"
-        )
-        conn.execute(
             "INSERT INTO macro_indicators (date, us_yield_curve, us_cpi_inflation, us_high_yield_spread, us_real_yield_10y) "
             "VALUES ('2099-01-01', -0.4, 3.5, 3.0, 1.0)"
         )
@@ -1769,8 +1758,6 @@ def test_migrate_db_removes_the_macro_model_outputs_and_relabels_once(tmp_path, 
         db_schema.migrate_db(conn, conn.cursor())
 
         assert conn.execute("SELECT ai_hmm_state FROM market_regimes WHERE date = '2099-01-02'").fetchone()[0] is None
-        row = conn.execute("SELECT ai_consensus_miss_prob, ai_volatility_warning FROM macro_calendar WHERE event_id = 'zz-model'").fetchone()
-        assert tuple(row) == (None, None)
         labels = dict(conn.execute("SELECT date, regime_label FROM macro_regimes").fetchall())
         assert labels == {"2099-01-02": "Late Cycle", "2099-01-03": None}
         assert [p.name for p in models.iterdir()] == ["kept.joblib"]

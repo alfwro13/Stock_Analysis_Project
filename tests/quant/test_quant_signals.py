@@ -557,8 +557,8 @@ class TestAtrStopMultiplier:
         conn = _db.get_connection()
         try:
             conn.execute(
-                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name, ai_volatility_warning) "
-                "VALUES ('zz-defense', datetime('now'), 'USD', 'High', 'ZZ Defense', 3.0)"
+                "INSERT INTO macro_calendar (event_id, event_date, currency, impact, event_name) "
+                "VALUES ('zz-defense', datetime('now'), 'USD', 'High', 'ZZ Defense')"
             )
             conn.commit()
         finally:
