@@ -294,12 +294,29 @@ def test_a_fund_without_fundamentals_is_not_counted_as_unjudged(mcp_client):
     assert _screen(mcp_client, max_trailing_pe=1000)["excluded_by_missing_value"] == 0
 
 
+def test_one_ticker_scanned_alone_does_not_set_as_of(mcp_client):
+    for ticker in seed.TICKERS:
+        if ticker != seed.NEW_ODD:
+            seed.execute("DELETE FROM quant_signals WHERE ticker = ? AND date = ?", (ticker, seed.today()))
+    data = tool_data(call(mcp_client, "screen_universe", {"sector": seed.SECTOR}))["data"]
+    rows = {row["ticker"]: row for row in data["rows"]}
+    assert data["as_of"].startswith(seed.today(-1))
+    assert rows[seed.NEW_ODD]["price_date"] == seed.today()
+    assert not any("price_date" in row for ticker, row in rows.items() if ticker != seed.NEW_ODD)
+
+
+def test_a_screener_without_rows_has_no_date_and_says_so(mcp_client, monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.screen_universe.get_screener_rows", lambda freetrade_only: [])
+    result = tool_data(call(mcp_client, "screen_universe"))
+    assert result["data"]["as_of"] is None and any("no dated rows" in line for line in result["missing"])
+
+
 def test_a_negative_pe_is_a_judged_value(mcp_client):
     seed.execute("UPDATE stock_signals SET trailing_pe = -5 WHERE ticker = ?", (seed.NEW_ODD,))
     assert _screen(mcp_client, max_trailing_pe=1000)["excluded_by_missing_value"] == 0
 
 
-def test_only_a_row_older_than_as_of_carries_its_price_date(mcp_client):
+def test_only_a_row_from_another_day_than_as_of_carries_its_price_date(mcp_client):
     seed.execute("DELETE FROM quant_signals WHERE ticker = ? AND date = ?", (seed.WATCHED, seed.today()))
     rows = {row["ticker"]: row for row in _screen(mcp_client)["rows"]}
     assert rows[seed.WATCHED]["price_date"] == seed.today(-1)
