@@ -1,5 +1,6 @@
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
@@ -21,6 +22,8 @@ _lock = threading.Lock()
 _open: Optional[set] = None
 _parse_failures: dict = {}
 _redirects: dict = {}
+# A slow Talk server holds only this thread, not a fetch or the gate's writer; one worker keeps a warning before its recovery notice.
+_notices = ThreadPoolExecutor(max_workers=1, thread_name_prefix="data-source-notice")
 
 
 def _open_episodes() -> set:
@@ -35,6 +38,28 @@ def _open_episodes() -> set:
     return _open
 
 
+def _deliver(message_type: str, text: str, job_id: Optional[str]) -> None:
+    try:
+        from notifications.notification_engine import notify, set_job_source
+
+        # The job source is per thread, and the Talk call is recorded under it.
+        set_job_source(job_id)
+        notify(NOTIFICATION_SOURCE, message_type, text)
+    except Exception as e:
+        logger.warning("Could not send a Data Source Health notice: %s", type(e).__name__)
+
+
+def _send(message_type: str, text: str) -> None:
+    from notifications.notification_engine import current_job_source
+
+    job_id = current_job_source()
+    try:
+        _notices.submit(_deliver, message_type, text, job_id)
+    except RuntimeError:
+        # The pool takes no work once the interpreter is exiting, and the episode is already stored as reported.
+        _deliver(message_type, text, job_id)
+
+
 def report(source: str, kind: str, text: str) -> None:
     """Warns once per problem episode; the episode stays open until the source's next success (never closed by a day rollover)."""
     with _lock:
@@ -46,8 +71,7 @@ def report(source: str, kind: str, text: str) -> None:
     except Exception as e:
         logger.warning("Could not store the %s %s warning: %s", source, kind, e)
         return
-    from notifications.notification_engine import notify
-    notify(NOTIFICATION_SOURCE, "Warning", text)
+    _send("Warning", text)
 
 
 def _label(source: str) -> str:
@@ -70,12 +94,7 @@ def recovered(source: str, kinds: Iterable[str] = SUCCESS_CLEARS, *, stored: boo
         logger.warning("Could not clear the %s health warnings: %s", source, e)
         return
     if closed and notice:
-        # Runs inside the fetch that succeeded, which a failed notice must not turn into an error.
-        try:
-            from notifications.notification_engine import notify
-            notify(NOTIFICATION_SOURCE, "Info", f"{subject or _label(source)} is answering normally again.")
-        except Exception as e:
-            logger.warning("Could not send the %s recovery notice: %s", source, type(e).__name__)
+        _send("Info", f"{subject or _label(source)} is answering normally again.")
 
 
 def call_stored(source: str, status: str, dataset: Optional[str], before: int, after: int, problem: Optional[str], format_changed: bool) -> None:

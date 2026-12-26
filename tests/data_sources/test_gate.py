@@ -372,3 +372,12 @@ class TestStatsAndLog:
             gate.record_call("ipv4", "ok")
         assert gate_module.flush()
         assert len(calls) == 1
+
+
+def test_the_writer_is_flushed_at_exit(monkeypatch):
+    registered = []
+    monkeypatch.setattr(gate_module, "_writer_started", False)
+    monkeypatch.setattr(gate_module, "_writer", lambda: None)
+    monkeypatch.setattr(gate_module.atexit, "register", registered.append)
+    gate_module._ensure_writer()
+    assert registered == [gate_module.flush]
