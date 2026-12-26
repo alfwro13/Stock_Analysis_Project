@@ -695,7 +695,7 @@ Runs the Quant Scan step of the Weekend Universe Routine on its own across the e
 
 ### `POST /api/trigger-earnings-scan`
 
-Scans for upcoming earnings events and calculates implied vs historical volatility moves for options traders.
+Scans for upcoming earnings events and calculates the implied move and the range of past earnings moves.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -889,7 +889,7 @@ Session cookie required; limited to 30 requests per minute. Stored Finviz inside
       "company_name": "Microsoft Corporation",
       "sector": "Technology",
       "composite_score": 72,
-      "overall_signal": "Strong Buy",
+      "overall_signal": "HIGH TECHNICAL SCORE",
       "rsi_14": 61.2,
       "current_price": 415.80,
       "dividend_yield": 0.0072,
@@ -1450,7 +1450,7 @@ Requires a password step-up (see `POST /api/step-up`).
 
 `SettingsConfig` (`api/routes_system.py`) declares `extra: "forbid"` — any field not in its schema is rejected with a 422. Credentials are **not** part of this schema; they are `.env` secrets saved through their own dedicated endpoints and read back at runtime via `os.environ.get(...)`, never through `POST /api/settings`.
 
-A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the body is rejected with a 422, so it can never be written to `config.json`. Every nested settings model inherits `api.deps.FiniteModel`, and the untyped blocks (`XRAY_TARGETS`, `META_SCORING`, `NOTIFICATION_ROUTING`, `FREETRADE_MAPPINGS.EXCHANGES`, `GHOSTFOLIO_ACCOUNTS.discovered`, `UI_PREFERENCES.*_VIEWS`) are walked by `api.deps.reject_non_finite`.
+A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the body is rejected with a 422, so it can never be written to `config.json`. Every nested settings model inherits `api.deps.FiniteModel`, and the untyped blocks (`XRAY_TARGETS`, `NOTIFICATION_ROUTING`, `FREETRADE_MAPPINGS.EXCHANGES`, `GHOSTFOLIO_ACCOUNTS.discovered`, `UI_PREFERENCES.*_VIEWS`) are walked by `api.deps.reject_non_finite`.
 
 **Heat Index limits.** `SCHEDULING.RISK_ORCHESTRATOR.THRESHOLDS` takes optional numbers: `PHI_YELLOW` (default 40), `PHI_RED` (75), `VAR_PCT_YELLOW` (2.0), `VAR_PCT_RED` (4.0), `VAR_PCT_INDEX_RED` (3.0), `WEIGHTED_CORR_YELLOW` (0.5), `WEIGHTED_CORR_RED` (0.75), `PORTFOLIO_DRAWDOWN_PCT_YELLOW` (10.0) and `PORTFOLIO_DRAWDOWN_PCT_RED` (20.0) for the Portfolio Heat Index, and `MAX_CORR_YELLOW` (0.5), `MAX_CORR_RED` (0.75), `DRAWDOWN_PCT_YELLOW` (5.0) and `DRAWDOWN_PCT_RED` (10.0) for the per-ticker Risk Contribution tier (`assets/risk_orchestrator.md`, sections 2 and 3).
 
@@ -1468,7 +1468,6 @@ A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the bo
 | `DATA_SOURCES` | The whole section: exactly the sources `lsedata` and `finviz`, each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the page Save button, which sends the Data Sources card's switches and limits as this section; Yahoo Finance has no entry |
 | `FINVIZ_INSIDER_FEED` | Exactly the keys `BUY`, `SALE`, `OPTION_EXERCISE` and `PROPOSED_SALE`, each a boolean (defaults true, true, false, false); any other shape is `422`. Saved with the Insider Activity panel of Settings → Data Sources after a password step-up. A hand-edited `config.json` with another shape falls back to the defaults at load |
 | `LIVE_PRICE_STREAM` | `"on_demand"` (default) or `"full_session"`, the connection mode of the Live Price Stream; any other value is `422`. Saved with the Live Price Stream panel of Settings → System → Data Sources. A hand-edited `config.json` with another value falls back to `"on_demand"` at load |
-| `META_SCORING` | Only `REGIME_WEIGHTS.{Bull,Chop,High Volatility}.{composite_score,ml_confidence,pattern,trap}` and `CRASH_VETO.MARKET_STRESS_THRESHOLD` (`DEFAULT_CONFIG`'s keys), each a number from 0 to 1, and `CRASH_VETO.HMM_MEAN_RETURN_FLOOR`, a number from -10 to 10 in percent per day (`config.validate_meta_scoring()`) |
 
 The credential endpoints are:
 
@@ -1545,8 +1544,7 @@ Invalid values are rejected with 422.
   "POSITION_SIZING": {
     "ACCOUNT_VALUE": 50000.0,
     "RISK_PCT": 1.0,
-    "STOP_MULTIPLE": 2.0,
-    "MIN_RISK_REWARD": 1.5
+    "STOP_MULTIPLE": 2.0
   },
   "REPORTS_DEFAULTS": {
     "MR_MAX_RSI": 35,
@@ -3387,19 +3385,20 @@ Path-parameter endpoints enforce the pattern `^[A-Z0-9.\-\^=]{1,20}$`.
 
 ### Composite score
 
-The composite score is an integer in the range `-100` to `+100` computed by the quant engine. Signal labels:
+The composite score is an integer in the range `-100` to `+100` computed by the quant engine. `overall_signal` holds its Quant Score Band (`constants.QUANT_SCORE_BANDS`), which names the size of the score and is not a buy or sell signal:
 
 | Score range | Label |
 |-------------|-------|
-| ≥ 40 | Strong Buy |
-| 20 – 39 | Bullish |
-| 0 – 19 | Neutral |
-| -30 – -1 | Bearish |
-| < -30 | Strong Sell |
+| ≥ 40 | HIGH TECHNICAL SCORE |
+| 20 – 39 | MODERATE TECHNICAL SCORE |
+| 0 – 19 | LOW TECHNICAL SCORE |
+| < 0 | NEGATIVE TECHNICAL SCORE |
+
+A ticker with too little price history reads `INSUFFICIENT DATA`. A stock scored on fundamentals alone carries a score from 0 to 100 and `STRONG FUNDAMENTALS` (70 or more), `GOOD FUNDAMENTALS` (50 or more), `MIXED FUNDAMENTALS` (30 or more), `WEAK FUNDAMENTALS` (10 or more) or `POOR FUNDAMENTALS`, or `INSUFFICIENT DATA` when fewer than 4 of the 6 inputs are known (`constants.FUNDAMENTAL_SCORE_BANDS`).
 
 ### ML confidence score
 
-The ML model outputs the calibrated probability (0–100) that the ticker's return over the next 10 trading days beats the median return of the stocks on the same exchange. The base rate is 50 by construction and each exchange's mean score is about 50. At or above 55 (`constants.ML_CONFIDENCE_HIGH`) the page cells show green and count towards "AI Buy"; at or below 45 (`constants.ML_CONFIDENCE_LOW`) they show red and count towards "AI Disconnect". The screener does not veto on the score.
+The ML model outputs the calibrated probability (0–100) that the ticker's return over the next 10 trading days beats the median return of the stocks on the same exchange. The base rate is 50 by construction and each exchange's mean score is about 50. At or above 55 (`constants.ML_CONFIDENCE_HIGH`) the page cells show green; at or below 45 (`constants.ML_CONFIDENCE_LOW`) they show red. The screener does not veto on the score.
 
 ### VaR / CVaR
 
@@ -3624,7 +3623,7 @@ Triggers `run_price_regime_hmm()` as a background task (job id `market_regime_hm
 
 Returns the latest market-wide Isolation Forest stress score and the last 30 daily values. The score is fitted on the canonical daily histories of `^VIX`, `HYG`, `^TNX` and `SPY` (a stale file is refetched through the single-ticker daily-history writer) over the sessions on which all four have a bar. Used by the Market Stress panel on `/trap-monitor`.
 
-`current.is_current` is `false` when the score is older than 5 trading days (`constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS`, the Crash Veto's age limit); `current` is still returned. `regime_is_current` says the same of the Market Regime (HMM) reading, and is `false` when there is none. `alert_level` is the score that counts as an alert on `/trap-monitor`: the lower of 0.75 and the Crash Veto stress threshold in Settings. `crash_veto` states why the Crash Veto is on, and is `null` when it is off.
+`current.is_current` is `false` when the score is older than 5 trading days (`constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS`); `current` is still returned. `regime_is_current` says the same of the Market Regime (HMM) reading, and is `false` when there is none. `alert_level` is the score that counts as an alert on `/trap-monitor`: 0.75, the Market Stress alert threshold.
 
 **Response:**
 ```json
@@ -3641,8 +3640,7 @@ Returns the latest market-wide Isolation Forest stress score and the last 30 dai
   },
   "history": [{ "date": "2026-05-13", "score": 0.38 }, "..."],
   "regime_is_current": true,
-  "alert_level": 0.75,
-  "crash_veto": null
+  "alert_level": 0.75
 }
 ```
 `current` is `null` when no score has been computed yet (first run pending). `history` is ordered oldest-first, up to 30 entries.

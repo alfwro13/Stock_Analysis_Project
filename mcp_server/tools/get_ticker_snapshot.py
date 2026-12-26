@@ -6,11 +6,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
-from constants import MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS, MCP_SNAPSHOT_EPS_QUARTERS, MCP_SNAPSHOT_EPS_SURPRISES, MCP_SNAPSHOT_EVENT_DAYS, MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import IMPLIED_MOVE_REASONS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS, MCP_SNAPSHOT_EPS_QUARTERS, MCP_SNAPSHOT_EPS_SURPRISES, MCP_SNAPSHOT_EVENT_DAYS, MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
+from db.helpers import get_earnings_moves, get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
@@ -25,7 +25,7 @@ from data_sources import analyst, insider, provenance, router
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys
+from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys, without_nulls
 from ..prices import extended_part, cached_price, shown_times, use_live_prices
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -86,7 +86,7 @@ _UNITS = {
     "extended_hours": "pre- or post-market price in price.currency and change_pct versus the regular close, never mixed into price; omitted outside extended hours and always for LSE. as_of is the tick's own UTC time (Yahoo preMarketTime / postMarketTime), null when Yahoo sent none; there is no stale flag, so compare as_of with the envelope clock (a thin name's last print can be old)",
     "trend": "trend_50d/trend_200d: the direction of the SMA itself, UP when it is above its level 21 trading days earlier, else DOWN; not the price against the SMA, so compare price with sma_50/sma_200; null when the SMA or price is missing or the SMA has under 21 days. SMAs, 52-week range and atr_stop_loss in price.currency",
     "technicals": "rsi_14 0-100; macd, macd_signal, macd_hist in price units; atr_pct, hist_vol_20, mom_* and rel_strength_* are fractions (0.05 = 5%); volume in shares; close_price is the quant scan's daily close",
-    "signals": f"overall_signal and composite_score: the nightly System Verdict and its {COMPOSITE_SCORE_UNITS}; trap_phase: current Market Trap & Recovery Monitor phase, left out when NEUTRAL or not scanned; trap_phase_as_of: when that scan ran (UTC), beside trap_phase only",
+    "signals": f"overall_signal and composite_score: the nightly Quant Score Band and its {COMPOSITE_SCORE_UNITS}; trap_phase: current Market Trap & Recovery Monitor phase, left out when NEUTRAL or not scanned; trap_phase_as_of: when that scan ran (UTC), beside trap_phase only",
     "valuation": f"trailing_pe, forward_pe, price_to_book, price_to_sales, beta are ratios; peter_lynch_peg is {PEG_UNITS}; dividend_yield, short_interest, institutional_ownership and expense_ratio (funds only, a year) are fractions; target_price is the analyst mean target in price.currency; ex_dividend_date YYYY-MM-DD",
     "fundamentals": f"roe, profit_margin, revenue_growth are fractions (0.15 = 15%); debt_to_equity: {DEBT_TO_EQUITY_UNITS}; current_ratio a ratio; free_cash_flow, operating_cash_flow in extra.financial_currency; free_cash_flow (also in extra) null when Yahoo's is above operating_cash_flow (contradictory)",
     "fundamentals.extra": "cached Yahoo company dump: market_cap, trailing_eps, forward_eps in the quote currency's major unit (GBP for a GBp quote); free_cash_flow, total_debt, total_cash, net_cash in financial_currency; roa, earnings_growth, insider_ownership, payout_ratio fractions; quick_ratio a ratio; average_volume in shares; null when not cached",
@@ -101,7 +101,7 @@ _UNITS = {
     "research": "newest research_tickers run: status queued, running, done, failed or interrupted (app restarted); researched_at when it finished; steps counts refresh steps by result; null when never researched",
     "position": "held in any Trading or Ghostfolio account; total_shares across them",
     "position_targets": "one row per Trading account holding it, plus the Watchlist if watched; low_limit (buy) and high_limit (sell) prices in price.currency, each omitted when unset; shares null for the Watchlist",
-    "next_earnings": f"date: {NEXT_EARNINGS_UNITS}; estimated: {EARNINGS_ESTIMATE_UNITS}",
+    "next_earnings": f"date: {NEXT_EARNINGS_UNITS}; estimated: {EARNINGS_ESTIMATE_UNITS}; moves: only when the weekly Earnings Volatility scan covered this report (due within 14 days). implied_pct: average move, either direction, the options price in, ordinary days taken out (implied_reason says why it is absent); past_min_pct to past_max_pct: size of the move after the last past_reports reports; both in percent over the same number of sessions (sessions); as_of: scan time (UTC). Context, not a signal: a few reports cannot show that options are cheap or dear",
     "filled_from": "sector, country, valuation or fundamentals fields another source gave because Yahoo had none, by source; omitted when all are Yahoo's",
     "insider_90d, analyst_90d, eps": "each omitted when nothing is stored, which does not prove there was none",
     "insider_90d": _INSIDER_UNITS,
@@ -448,6 +448,13 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
         next_earnings = {"as_of": None if signals_epoch is None else iso_utc(signals_epoch), "date": earnings_date}
         if earnings_date and earnings_reading["next_earnings_is_estimate"]:
             next_earnings["estimated"] = True
+        moves = get_earnings_moves(ticker) if earnings_date else None
+        if moves:
+            next_earnings["moves"] = without_nulls({
+                "as_of": iso_from_stored_utc(moves["last_updated"]), "implied_pct": moves["implied_move_pct"],
+                "implied_reason": IMPLIED_MOVE_REASONS.get(moves["implied_move_reason"]), "past_min_pct": moves["past_move_min_pct"],
+                "past_max_pct": moves["past_move_max_pct"], "past_reports": moves["past_move_count"], "sessions": moves["move_sessions"],
+            })
 
     filled = _filled_from(ticker, row) if covered else {}
     sector = None if is_missing_sector(row["sector"]) else row["sector"]

@@ -57,7 +57,7 @@
 {% else %}
 <nav class="sd-anchor-nav d-flex flex-wrap gap-2 align-items-center mb-3">
     <a href="javascript:history.back()" class="btn btn-outline-secondary btn-sm">&#8592; Back</a>
-    <a href="#verdict" class="btn btn-outline-secondary btn-sm">Verdict</a>
+    <a href="#verdict" class="btn btn-outline-secondary btn-sm">Quant Score Band</a>
     <a href="#intraday-section" class="btn btn-outline-secondary btn-sm">Interactive Charts</a>
     <a href="#price-action" class="btn btn-outline-secondary btn-sm">Price Action</a>
     <a href="#entry-exit-zones" class="btn btn-outline-secondary btn-sm">Entry &amp; Exit</a>
@@ -307,9 +307,10 @@
             </div>
             {% endif %}
 
+            {% include "partials/_heat_index_red_notice.html" %}
             <div class="summary-box mb-3">
                 <div class="flex-between-center flex-wrap gap-2">
-                    <h2 class="m-0 border-none p-0">System Verdict: {{ stock.overall_signal }} ({{ stock.composite_score }}){% if risk_paused and 'BUY' in (stock.overall_signal or '') %} <abbr class="badge-warn" title="Portfolio Heat Index is Red — new buy signals are flagged for extra caution until risk cools down.">RISK PAUSED</abbr>{% endif %}</h2>
+                    <h2 class="m-0 border-none p-0"><abbr title="Names the size of the Quant Score, which sums recent price and volume checks. It showed no relation to later returns in liquid shares, so it is not a buy or sell signal.">Quant Score Band</abbr>: {{ stock.overall_signal }} ({{ stock.composite_score }})</h2>
                     <div class="inline-flex-gap-10">
                         <button id="refreshDataBtn" onclick="toggleRefreshDropdown(event)" class="btn-refresh {{ data_status }}" title="Data Last Updated: {{ last_updated_str }}" aria-haspopup="true" aria-expanded="false">
                             <span class="btn-icon">&#8635;</span> Refresh
@@ -635,6 +636,12 @@
                         <span class="data-label"><abbr title="ATR-based stop-loss price: the level below which trend invalidation is likely.">ATR Stop-Loss:</abbr></span>
                         <span class="data-value">{{ display_price(stock.atr_stop_loss, stock.currency) }}</span>
                     </div>
+                    {% if stock.price_q10 is not none and stock.price_q90 is not none %}
+                    <div class="data-row">
+                        <span class="data-label"><abbr title="ML Quantile Band for 10 trading days ahead: the price should finish below the low about 1 time in 10 and above the high about 1 time in 10. The high is the optimistic case, not a target.">10-Day Low / High (ML):</abbr></span>
+                        <span class="data-value">{{ display_price(stock.price_q10, stock.currency) }} / {{ display_price(stock.price_q90, stock.currency) }}</span>
+                    </div>
+                    {% endif %}
                     <div class="divider-line"></div>
                     <div class="data-row">
                         <span class="data-label"><abbr title="50-day Simple Moving Average. Price above = bullish trend.">SMA 50:</abbr></span>

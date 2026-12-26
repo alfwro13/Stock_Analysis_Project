@@ -32,6 +32,7 @@ from visuals.ai import (
 from tools.fx_drag_engine import portfolio_lifetime_fx_breakdown
 from tools.monte_carlo_engine import ASSET_CLASS_DRIFTS_PCT, BONDS, CASH, DRIFT_SOURCES
 from constants import (
+    IMPLIED_MOVE_REASONS,
     CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_API_KEY_ENV,
     MCP_WRITE_CHANGES_ROWS,
@@ -270,7 +271,7 @@ def earnings_volatility_page(request: Request):
             SELECT ev.* FROM earnings_volatility ev
             JOIN stock_signals s ON s.ticker = ev.ticker
             WHERE {CURRENT_EARNINGS_VOL_SQL}
-            ORDER BY ev.next_earnings_date ASC, ev.edge_score DESC
+            ORDER BY ev.next_earnings_date ASC, ev.ticker ASC
         """
         cursor.execute(query, (earnings_vol_cutoff(),))
         rows = cursor.fetchall()
@@ -293,6 +294,7 @@ def earnings_volatility_page(request: Request):
         name="earnings_volatility.html",
         context={
             "earnings_data": earnings_data,
+            "implied_move_reasons": IMPLIED_MOVE_REASONS,
             "portfolio_tickers": portfolio_tickers,
             "watchlist_tickers": watchlist_tickers,
             "unread_count": get_unread_count(),

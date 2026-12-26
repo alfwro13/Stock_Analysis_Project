@@ -1,6 +1,7 @@
 """screen_universe tool: every filter, missing values never matching a filter, sort order and ties, the price and market cap floors, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits and argument refusals, third-party text cleaning, the screener route returning the same rows, read-only."""
 import json
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -164,6 +165,13 @@ def test_screener_and_screen_universe_stay_on_the_recent_verdict(mcp_client):
     assert seed.NEW_BUYABLE not in _tickers(mcp_client, max_expectation_gap=0.0)
     stored = {r["ticker"]: r for r in get_screener_rows()}[seed.NEW_BUYABLE]
     assert (stored["expectation_gap"], stored["dcf_verdict"]) == (0.08, "Stretched")
+
+
+def test_split_suspect_is_sent_only_for_a_suspect_ticker(mcp_client):
+    with patch("mcp_server.tools.screen_universe.get_split_suspect_tickers", return_value={seed.HELD}):
+        rows = {row["ticker"]: row for row in _screen(mcp_client)["rows"]}
+    assert rows[seed.HELD]["split_suspect"] is True
+    assert all("split_suspect" not in row for ticker, row in rows.items() if ticker != seed.HELD)
 
 
 def test_keys_null_on_most_rows_are_omitted_and_filled_ones_kept(mcp_client):

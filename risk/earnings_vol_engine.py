@@ -2,15 +2,20 @@ import time
 import random
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Sequence, Tuple
+from math import log, sqrt
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import brentq
+from scipy.special import ndtr
 
 from constants import EARNINGS_DRIFT_HORIZONS
 from data_engine import load_or_fetch_daily_history
+from db.data_source_stores import earnings_event
 from db.database import get_connection, log_notification
 from db.helpers import filter_equity_tickers, get_next_earnings_dates
+from time_engine import exchange_sessions, ticker_exchange_from_suffix
 from utils import trading_days_forward
 from data_sources import options, provenance
 from data_sources.types import Dataset, Fetched
@@ -18,6 +23,16 @@ from data_sources.yahoo_engine import yahoo_engine
 from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
+
+_MAX_SIGMA = 5.0
+
+
+class StraddleQuote(NamedTuple):
+    price: float
+    strike: float
+    open_interest: Optional[int]
+    expiry: str
+    source: str
 
 
 def _past_earnings_dates(earnings_dates: pd.DataFrame) -> pd.DatetimeIndex:
@@ -48,9 +63,8 @@ def _get_past_earnings_events(ticker: str, offsets: Sequence[int], max_events: i
     backward from the pre-earnings close itself (offset 0 == the pre-earnings close); offset>=1
     counts forward, deliberately skipping the ambiguous earnings-day bar itself (mirrors the
     original pre/post 2-session-window design, which exists because Yahoo's earnings timestamp
-    doesn't reliably say BMO vs AMC). Single shared fetch behind get_historical_earnings_move()
-    and get_historical_earnings_drift() — avoids repeating the yahoo_engine.get_earnings_dates()
-    + load_or_fetch_daily_history() call pair for each."""
+    doesn't reliably say BMO vs AMC). `report_close` is the close of that skipped bar, and `on_report_day` is False when no stored bar carries the report date, so that bar is a neighbour. Drift and
+    past moves are both computed from one call, so Yahoo is asked once per ticker."""
     events: List[dict] = []
     try:
         earnings_dates = yahoo_engine.get_earnings_dates(ticker, limit=10)
@@ -97,6 +111,9 @@ def _get_past_earnings_events(ticker: str, offsets: Sequence[int], max_events: i
                 events.append({
                     "earnings_date": e_date,
                     "pre_close": float(pre_close),
+                    "report_close": float(hist['Close'].iloc[closest_idx]),
+                    # the report's local date: an evening report is already the next day in UTC
+                    "on_report_day": hist.index[closest_idx].date() == e_date.date(),
                     "closes": closes,
                 })
 
@@ -110,22 +127,30 @@ def _get_past_earnings_events(ticker: str, offsets: Sequence[int], max_events: i
     return events
 
 
-def get_historical_earnings_move(ticker: str) -> Optional[float]:
-    events = _get_past_earnings_events(ticker, offsets=[1])
-    moves = [
-        abs((e["closes"][1] - e["pre_close"]) / e["pre_close"]) * 100.0
-        for e in events if 1 in e["closes"]
-    ]
-    if moves:
-        return float(np.mean(moves))
-    return None
+def past_earnings_moves(ticker: str, events: List[dict], upcoming_timing: Optional[str]) -> Tuple[List[float], int]:
+    """(absolute moves in percent, sessions each covers). One session (the one that reacts to the report) only when the report time of the upcoming and of every past report is known and every past report day has its own bar; otherwise two for all of them, so the moves stay comparable."""
+    timings = [earnings_event(ticker, e["earnings_date"].strftime("%Y-%m-%d")).get("timing") for e in events] if upcoming_timing else []
+    one_session = bool(upcoming_timing) and all(timings) and all(e["on_report_day"] for e in events)
+    moves = []
+    for i, event in enumerate(events):
+        start, end = event["pre_close"], event["closes"].get(1)
+        if one_session and timings[i] == "BMO":
+            end = event["report_close"]
+        elif one_session:
+            start = event["report_close"]
+        if end is not None and start > 0:
+            moves.append(abs(end / start - 1) * 100.0)
+    return moves, 1 if one_session else 2
 
 
 def get_historical_earnings_drift(ticker: str, horizons: Sequence[int] = EARNINGS_DRIFT_HORIZONS) -> Dict[int, dict]:
     """{horizon_days: {"avg_pct": float|None (signed), "avg_abs_pct": float|None, "up_count": int,
     "sample_size": int}} — a horizon's stats only include past events where that offset actually
     exists in history (a very recent earnings event won't have a +20-trading-day close yet)."""
-    events = _get_past_earnings_events(ticker, offsets=list(horizons))
+    return _drift_stats(_get_past_earnings_events(ticker, offsets=list(horizons)), horizons)
+
+
+def _drift_stats(events: List[dict], horizons: Sequence[int]) -> Dict[int, dict]:
     result: Dict[int, dict] = {}
     for h in horizons:
         pct_changes = [
@@ -277,13 +302,12 @@ def _lists_atm_strike(calls: pd.DataFrame, puts: pd.DataFrame, underlying_price:
     return bool((calls['strike'] == nearest).any() and (puts['strike'] == nearest).any())
 
 
-def get_implied_straddle_move(ticker: str, underlying_price: float, target_date: datetime) -> Tuple[Optional[float], Optional[int], Optional[str], str]:
-    """(move in percent, ATM open interest, expiry, source) of the first expiry on or after the report date."""
-    nothing = (None, None, None, provenance.YAHOO)
+def get_straddle_quote(ticker: str, underlying_price: float, on_or_after: str) -> Optional[StraddleQuote]:
+    """The straddle at the strike nearest the price, of the first expiry on or after an ISO date."""
     try:
-        chain = options.job_chain(ticker, target_date.strftime('%Y-%m-%d'), lambda calls, puts: _lists_atm_strike(calls, puts, underlying_price))
+        chain = options.job_chain(ticker, on_or_after, lambda calls, puts: _lists_atm_strike(calls, puts, underlying_price))
         if chain is None:
-            return nothing
+            return None
         calls, puts = chain.calls, chain.puts
 
         atm_strike = calls.iloc[(calls['strike'] - underlying_price).abs().argsort()[:1]]['strike'].values[0]
@@ -301,20 +325,69 @@ def get_implied_straddle_move(ticker: str, underlying_price: float, target_date:
         put_price = get_price(atm_put)
 
         if call_price is None or put_price is None:
-            return nothing
+            return None
 
-        # Straddle cost / underlying = literal market-priced move; OI not volume as proxy (OI persists outside hours)
-        implied_move_pct = (call_price + put_price) / underlying_price * 100.0
+        # OI not volume as proxy (OI persists outside hours)
         open_interest = atm_call['openInterest'] + atm_put['openInterest']
-
-        return implied_move_pct, None if pd.isna(open_interest) else int(open_interest), chain.expiry, chain.source
+        return StraddleQuote(
+            float(call_price + put_price), float(atm_strike), None if pd.isna(open_interest) else int(open_interest), chain.expiry, chain.source,
+        )
 
     except Exception as e:
-        logger.debug("Error calculating implied straddle: %s", e)
-        return nothing
+        logger.debug("Error reading the straddle of %s: %s", ticker, e)
+        return None
+
+
+def _straddle_value(sigma: float, strike: float) -> float:
+    """Black-Scholes call plus put for a share price of 1 without interest; `sigma` is the standard deviation to expiry. At strike 1 it is the average absolute move."""
+    d1 = sigma / 2 - log(strike) / sigma
+    return float((2 * ndtr(d1) - 1) - strike * (2 * ndtr(d1 - sigma) - 1))
+
+
+def straddle_sigma(price: float, strike: float) -> Optional[float]:
+    """The standard deviation to expiry that a straddle price implies, price and strike as fractions of the share price; None when no value fits. Solved, because dividing by 0.8 overstates it when the strike is off the price."""
+    low = 1e-4
+    if not _straddle_value(low, strike) < price < _straddle_value(_MAX_SIGMA, strike):
+        return None
+    return float(brentq(lambda sigma: _straddle_value(sigma, strike) - price, low, _MAX_SIGMA))
+
+
+def isolated_move_pct(sigma: float, daily_vol: float, sessions_to_expiry: int, move_sessions: int) -> Optional[float]:
+    """The average absolute move in percent the options price in over `move_sessions` sessions around the report, ordinary days up to expiry taken out; None when nothing beyond ordinary days is left."""
+    event_variance = sigma ** 2 - daily_vol ** 2 * (sessions_to_expiry - 1)
+    if event_variance <= daily_vol ** 2:
+        return None
+    return _straddle_value(sqrt(event_variance + daily_vol ** 2 * (move_sessions - 1)), 1.0) * 100.0
+
+
+def _reaction_session(exchange: str, report_date: str, timing: Optional[str]) -> str:
+    """The last session that can hold the first reaction to a report: its own day before the open, the next session after the close or at an unknown time."""
+    day = datetime.strptime(report_date, "%Y-%m-%d").date()
+    sessions = exchange_sessions(exchange, day, day + timedelta(days=14))
+    if timing == "BMO":
+        return sessions[0].isoformat()
+    return next(s for s in sessions if s > day).isoformat()
+
+
+def implied_earnings_move(ticker: str, underlying_price: float, price_date, daily_vol: float, report_date: str, timing: Optional[str], move_sessions: int) -> Tuple[Optional[float], Optional[str], Optional[StraddleQuote]]:
+    """(isolated implied move in percent, reason key when it is None, the quote used)."""
+    exchange = ticker_exchange_from_suffix(ticker)
+    # today's bar may still be missing; an older price would set a live option quote against a past share price
+    if len(exchange_sessions(exchange, price_date + timedelta(days=1), datetime.now(timezone.utc).date())) > 1:
+        return None, "stale_price", None
+    quote = get_straddle_quote(ticker, underlying_price, _reaction_session(exchange, report_date, timing))
+    if quote is None:
+        return None, "no_quote", None
+    sigma = straddle_sigma(quote.price / underlying_price, quote.strike / underlying_price)
+    if sigma is None:
+        return None, "unusable_price", quote
+    sessions = len(exchange_sessions(exchange, price_date + timedelta(days=1), datetime.strptime(quote.expiry, "%Y-%m-%d").date()))
+    move = isolated_move_pct(sigma, daily_vol, sessions, move_sessions)
+    return move, None if move is not None else "no_extra_move", quote
+
 
 def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
-    """{ticker: reason} for tickers due within 14 days that failed in a way a retry can fix; a ticker Yahoo answered with no usable earnings history still gets a row without drift or Historical Avg Move and is only logged."""
+    """{ticker: reason} for tickers due within 14 days that failed in a way a retry can fix; a ticker Yahoo answered with no usable earnings history still gets a row without drift or past moves and is only logged."""
     ticker_list = filter_equity_tickers(ticker_list)
     total_tickers = len(ticker_list)
     if not ticker_list:
@@ -365,61 +438,48 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
 
                 hist = hist.copy()
                 hist['Returns'] = np.log(hist['Close'] / hist['Close'].shift(1))
-                historical_hv = hist['Returns'].std() * np.sqrt(252)
+                daily_vol = float(hist['Returns'].std())
 
-                if pd.isna(historical_hv) or historical_hv == 0:
+                if pd.isna(daily_vol) or daily_vol == 0:
                     failed_tickers[ticker] = "price history has no measurable volatility"
                     continue
 
-                drift = get_historical_earnings_drift(ticker)
-                hist_move_pct = drift.get(1, {}).get("avg_abs_pct")
+                events = _get_past_earnings_events(ticker, offsets=list(EARNINGS_DRIFT_HORIZONS))
+                drift = _drift_stats(events, EARNINGS_DRIFT_HORIZONS)
+                timing = earnings_event(ticker, e_date_str).get("timing")
+                past_moves, move_sessions = past_earnings_moves(ticker, events, timing)
 
-                if hist_move_pct is None:
+                if not past_moves:
                     reason, retryable = _earnings_history_gap(ticker)
                     if retryable:
                         failed_tickers[ticker] = reason
                         continue
                     unusable_tickers[ticker] = reason
 
-                # Options leg is optional now the page's primary content is drift/ML-band, not
-                # options mispricing — a ticker with no liquid ATM straddle still gets a row with
-                # implied_move_pct/edge_score/options_volume left NULL.
-                implied_move_pct, opt_volume, target_expiry, options_source = get_implied_straddle_move(ticker, underlying_price, earnings_date)
-
-                isolated_implied_move = None
-                edge_score = None
-                if implied_move_pct is not None and target_expiry is not None:
-                    # Subtract diffusion over (days_to_expiry - 1) days to isolate the earnings jump from theta
-                    target_expiry_date = datetime.strptime(target_expiry, '%Y-%m-%d').replace(tzinfo=timezone.utc)
-                    days_to_expiry = max((target_expiry_date - datetime.now(timezone.utc)).days, 1)
-                    non_earnings_days = max(days_to_expiry - 1, 0)
-
-                    daily_hv = historical_hv / np.sqrt(252)
-                    total_implied_pct = implied_move_pct / 100.0
-                    non_earn_pct = daily_hv * np.sqrt(non_earnings_days)
-                    isolated_variance = max(total_implied_pct**2 - non_earn_pct**2, 0)
-                    isolated_implied_move = np.sqrt(isolated_variance) * 100.0 if isolated_variance > 0 else 0.01
-
-                    if hist_move_pct is not None:
-                        edge_score = hist_move_pct - isolated_implied_move
+                implied_move, implied_reason, quote = implied_earnings_move(
+                    ticker, float(underlying_price), hist.index[-1].date(), daily_vol, e_date_str, timing, move_sessions,
+                )
 
                 last_updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
-                # Store isolated_implied_move in implied_move_pct column — reflects true event variance, not raw straddle
                 cursor.execute('''
                     INSERT OR REPLACE INTO earnings_volatility
-                    (ticker, next_earnings_date, implied_move_pct, historical_avg_move_pct, edge_score, options_volume, last_updated,
+                    (ticker, next_earnings_date, implied_move_pct, implied_move_reason, past_move_min_pct, past_move_max_pct, past_move_count, move_sessions,
+                     options_volume, last_updated,
                      drift_avg_pct_1d, drift_up_count_1d, drift_sample_size_1d,
                      drift_avg_pct_5d, drift_up_count_5d, drift_sample_size_5d,
                      drift_avg_pct_20d, drift_up_count_20d, drift_sample_size_20d)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     ticker,
                     e_date_str,
-                    round(isolated_implied_move, 2) if isolated_implied_move is not None else None,
-                    round(hist_move_pct, 2) if hist_move_pct is not None else None,
-                    round(edge_score, 2) if edge_score is not None else None,
-                    opt_volume if implied_move_pct is not None else None,
+                    round(implied_move, 2) if implied_move is not None else None,
+                    implied_reason,
+                    round(min(past_moves), 2) if past_moves else None,
+                    round(max(past_moves), 2) if past_moves else None,
+                    len(past_moves),
+                    move_sessions,
+                    quote.open_interest if quote else None,
                     last_updated,
                     round(drift[1]["avg_pct"], 2) if drift[1]["avg_pct"] is not None else None,
                     drift[1]["up_count"], drift[1]["sample_size"],
@@ -429,26 +489,39 @@ def run_earnings_vol_scan(ticker_list: List[str]) -> Dict[str, str]:
                     drift[20]["up_count"], drift[20]["sample_size"],
                 ))
 
-                fetched = Fetched(value=isolated_implied_move, source=options_source, fetched_at=time.time())
-                provenance.record(conn, Dataset.OPTIONS_CHAIN, ticker, {"implied_move_pct": fetched, "options_volume": fetched})
+                source, fetched_at = quote.source if quote else provenance.YAHOO, time.time()
+                provenance.record(conn, Dataset.OPTIONS_CHAIN, ticker, {
+                    "implied_move_pct": Fetched(value=implied_move, source=source, fetched_at=fetched_at),
+                    "options_volume": Fetched(value=quote.open_interest if quote else None, source=source, fetched_at=fetched_at),
+                })
 
-                if edge_score is not None or drift[5]["avg_pct"] is not None:
-                    cursor.execute('''
-                        INSERT OR REPLACE INTO earnings_volatility_history (ticker, scan_date, edge_score, drift_avg_pct_5d)
-                        VALUES (?, ?, ?, ?)
+                if quote or drift[5]["avg_pct"] is not None:
+                    # a later run of the same day without a quote must not erase the stored straddle inputs
+                    keep = "excluded.straddle_price IS NULL AND straddle_price IS NOT NULL"
+                    inputs = ("earnings_date", "underlying_price", "strike", "straddle_price", "options_expiry")
+                    updates = ", ".join(f"{column} = CASE WHEN {keep} THEN {column} ELSE excluded.{column} END" for column in inputs)
+                    cursor.execute(f'''
+                        INSERT INTO earnings_volatility_history
+                        (ticker, scan_date, drift_avg_pct_5d, earnings_date, underlying_price, strike, straddle_price, options_expiry)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(ticker, scan_date) DO UPDATE SET drift_avg_pct_5d = excluded.drift_avg_pct_5d, {updates}
                     ''', (
                         ticker,
                         today.strftime("%Y-%m-%d"),
-                        round(edge_score, 2) if edge_score is not None else None,
                         round(drift[5]["avg_pct"], 2) if drift[5]["avg_pct"] is not None else None,
+                        e_date_str,
+                        float(underlying_price),
+                        quote.strike if quote else None,
+                        quote.price if quote else None,
+                        quote.expiry if quote else None,
                     ))
                 conn.commit()
 
-                logger.info("[%s] Edge: %s | Isolated Implied: %s | Hist: %s",
+                logger.info("[%s] Implied move: %s | Past moves: %s over %d session(s)",
                             ticker,
-                            f"{edge_score:.2f}%" if edge_score is not None else "N/A",
-                            f"{isolated_implied_move:.2f}%" if isolated_implied_move is not None else "N/A",
-                            f"{hist_move_pct:.2f}%" if hist_move_pct is not None else "N/A")
+                            f"{implied_move:.2f}%" if implied_move is not None else f"none ({implied_reason})",
+                            f"{min(past_moves):.2f}% to {max(past_moves):.2f}% ({len(past_moves)} reports)" if past_moves else "none",
+                            move_sessions)
 
             except Exception as e:
                 logger.error("Error analyzing %s: %s", ticker, e)

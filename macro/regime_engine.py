@@ -575,24 +575,18 @@ def _is_current_input(day: str) -> bool:
     return time_engine.trading_days_since(date.fromisoformat(day), time_engine.now_local().date()) <= REGIME_INPUT_MAX_AGE_TRADING_DAYS
 
 
-def crash_veto_inputs() -> Dict[str, Any]:
-    """The HMM regime with its fitted average daily return, and the market stress score, each from the newest market_regimes row that holds it: every job writes only its own part of a day's row. A part older than REGIME_INPUT_MAX_AGE_TRADING_DAYS is None; so is every part when the read fails."""
-    parts = {"price_hmm_state": ("price_hmm_label", "price_hmm_mean_return"), "market_stress_score": ("market_stress_score",)}
-    unknown: Dict[str, Any] = {column: None for columns in parts.values() for column in columns}
-    inputs = dict(unknown)
+def regime_is_current() -> bool:
+    """Whether the newest HMM regime has a label and is at most REGIME_INPUT_MAX_AGE_TRADING_DAYS old; False when the read fails."""
     conn = None
     try:
         conn = get_connection()
-        for stored, columns in parts.items():
-            row = conn.execute(
-                f"SELECT date, {', '.join(columns)} FROM market_regimes WHERE {stored} IS NOT NULL ORDER BY date DESC LIMIT 1"
-            ).fetchone()
-            if row and _is_current_input(row["date"]):
-                inputs.update({column: row[column] for column in columns})
-        return inputs
+        row = conn.execute(
+            "SELECT date, price_hmm_label FROM market_regimes WHERE price_hmm_state IS NOT NULL ORDER BY date DESC LIMIT 1"
+        ).fetchone()
+        return bool(row) and row["price_hmm_label"] is not None and _is_current_input(row["date"])
     except Exception as e:
-        logger.error("Failed to read the Crash Veto inputs: %s", e)
-        return unknown
+        logger.error("Failed to read the regime date: %s", e)
+        return False
     finally:
         if conn:
             conn.close()
@@ -700,18 +694,6 @@ def market_stress_snapshot() -> Dict[str, Any]:
     finally:
         if conn:
             conn.close()
-
-
-def crash_veto_stress_threshold() -> float:
-    """Stress score at or above which the Meta Score vetoes every signal (Settings, default 0.75)."""
-    from config import load_config
-    return load_config().get("META_SCORING", {}).get("CRASH_VETO", {}).get("MARKET_STRESS_THRESHOLD", 0.75)
-
-
-def crash_veto_mean_return_floor() -> float:
-    """Fitted High Volatility mean daily return (%) below which the Meta Score vetoes every signal (Settings, default 0.0)."""
-    from config import load_config
-    return load_config().get("META_SCORING", {}).get("CRASH_VETO", {}).get("HMM_MEAN_RETURN_FLOOR", 0.0)
 
 
 def macro_conditions_snapshot() -> Dict[str, Any]:

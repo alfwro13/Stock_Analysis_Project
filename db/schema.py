@@ -615,6 +615,11 @@ def init_db() -> None:
                 implied_move_pct REAL,
                 historical_avg_move_pct REAL,
                 edge_score REAL,
+                implied_move_reason TEXT,
+                past_move_min_pct REAL,
+                past_move_max_pct REAL,
+                past_move_count INTEGER,
+                move_sessions INTEGER,
                 options_volume INTEGER,
                 last_updated TEXT,
                 drift_avg_pct_1d REAL,
@@ -635,6 +640,11 @@ def init_db() -> None:
                 scan_date     TEXT NOT NULL,
                 edge_score    REAL,
                 drift_avg_pct_5d REAL,
+                earnings_date TEXT,
+                underlying_price REAL,
+                strike REAL,
+                straddle_price REAL,
+                options_expiry TEXT,
                 UNIQUE(ticker, scan_date)
             )
         ''')
@@ -3873,6 +3883,11 @@ def migrate_db(conn, cursor) -> None:
             ('drift_avg_pct_20d', "ALTER TABLE earnings_volatility ADD COLUMN drift_avg_pct_20d REAL"),
             ('drift_up_count_20d', "ALTER TABLE earnings_volatility ADD COLUMN drift_up_count_20d INTEGER"),
             ('drift_sample_size_20d', "ALTER TABLE earnings_volatility ADD COLUMN drift_sample_size_20d INTEGER"),
+            ('implied_move_reason', "ALTER TABLE earnings_volatility ADD COLUMN implied_move_reason TEXT"),
+            ('past_move_min_pct', "ALTER TABLE earnings_volatility ADD COLUMN past_move_min_pct REAL"),
+            ('past_move_max_pct', "ALTER TABLE earnings_volatility ADD COLUMN past_move_max_pct REAL"),
+            ('past_move_count', "ALTER TABLE earnings_volatility ADD COLUMN past_move_count INTEGER"),
+            ('move_sessions', "ALTER TABLE earnings_volatility ADD COLUMN move_sessions INTEGER"),
         ):
             if col not in existing_earnings_vol_columns:
                 try:
@@ -3882,6 +3897,16 @@ def migrate_db(conn, cursor) -> None:
                     logger.error("[MIGRATION ERROR] Failed on earnings_volatility: %s", e)
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add drift columns to earnings_volatility: %s", e)
+
+    try:
+        cursor.execute("PRAGMA table_info(earnings_volatility_history)")
+        existing_history_columns = {info['name'] for info in cursor.fetchall()}
+        for col, data_type in (('earnings_date', 'TEXT'), ('underlying_price', 'REAL'), ('strike', 'REAL'), ('straddle_price', 'REAL'), ('options_expiry', 'TEXT')):
+            if col not in existing_history_columns:
+                logger.info("[MIGRATION] Adding column: %s to earnings_volatility_history...", col)
+                cursor.execute(f"ALTER TABLE earnings_volatility_history ADD COLUMN {col} {data_type}")
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to add columns to earnings_volatility_history: %s", e)
 
     try:
         cursor.execute("PRAGMA table_info(trap_phase_history)")
@@ -4604,6 +4629,43 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear the macro model outputs: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'earnings_edge_score_cleared'")
+        if cursor.fetchone() is None:
+            # The straddle and its expiry were never stored, so the implied moves cannot be recalculated.
+            cleared = cursor.execute(
+                "UPDATE earnings_volatility SET implied_move_pct = NULL, historical_avg_move_pct = NULL, edge_score = NULL, "
+                "options_volume = NULL, implied_move_reason = 'pending'"
+            ).rowcount
+            cursor.execute("DELETE FROM data_provenance WHERE dataset = 'options_chain' AND field IN ('implied_move_pct', 'options_volume')")
+            history = cursor.execute("UPDATE earnings_volatility_history SET edge_score = NULL WHERE edge_score IS NOT NULL").rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('earnings_edge_score_cleared')")
+            conn.commit()
+            if cleared or history:
+                logger.info("[MIGRATION] Cleared the implied moves of %d earnings row(s) and %d stored Earnings Edge Score(s); the next Earnings Volatility Engine run recalculates the implied moves.", cleared, history)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the Earnings Edge Scores: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'quant_score_band_labels'")
+        if cursor.fetchone() is None:
+            converted = 0
+            for table, column in (("score_history", "signal"), ("quant_signals", "overall_signal"), ("stock_signals", "overall_signal")):
+                cursor.execute(
+                    f"UPDATE {table} SET {column} = CASE {column} WHEN 'STRONG BUY' THEN 'HIGH TECHNICAL SCORE' "
+                    "WHEN 'BULLISH / HOLD' THEN 'MODERATE TECHNICAL SCORE' WHEN 'NEUTRAL' THEN 'LOW TECHNICAL SCORE' ELSE 'NEGATIVE TECHNICAL SCORE' END "
+                    f"WHERE {column} IN ('STRONG BUY', 'BULLISH / HOLD', 'NEUTRAL', 'BEARISH / CAUTION', 'STRONG SELL', 'TOXIC / AVOID')"
+                )
+                converted += cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('quant_score_band_labels')")
+            conn.commit()
+            if converted:
+                logger.info("[MIGRATION] Converted %d stored score label(s) to the Quant Score Band names.", converted)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to convert the stored score labels: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

@@ -7,12 +7,19 @@ ML_LABEL_MAX_LATE_SESSIONS  = 5     # a label whose exit lies more than PREDICTI
 ML_LABEL                    = "beats_exchange_median_10d_rank_beta"  # positive = 10-day return above that date's median on the ticker's own exchange (a pooled median labels one market beating another), scored through the exchange-rank Beta calibration; stored on the model so a label or calibration change forces a retrain
 ML_FEATURES                 = "exchange_zscore_mom_12_1_signal_close"  # features z-scored within each date's exchange cross-section, 12-1 momentum, band return measured from the signal date's close; stored on the Q10/Q90 models so a change of feature or target basis forces a retrain
 ML_EXCHANGE_MIN_TICKERS     = 100   # an exchange with fewer tickers on a date is labelled, z-scored and ranked against that date's whole cross-section (a 1-4 ticker exchange has no median or rank of its own)
-ML_CONFIDENCE_BASE_RATE     = 50.0  # share (%) of positive labels by construction; the ML pillar votes up above it and down below it
-ML_CONFIDENCE_HIGH          = 55.0  # shared colour / AI Buy cut-off, passed by roughly the top 5-10% of out-of-sample scores
-ML_CONFIDENCE_LOW           = 45.0  # shared colour / AI Disconnect cut-off, roughly the bottom 5-10% of out-of-sample scores
+ML_CONFIDENCE_BASE_RATE     = 50.0  # share (%) of positive labels by construction
+ML_CONFIDENCE_HIGH          = 55.0  # shared colour cut-off, passed by roughly the top 5-10% of out-of-sample scores
+ML_CONFIDENCE_LOW           = 45.0  # shared colour cut-off, roughly the bottom 5-10% of out-of-sample scores
 
 # ── Earnings Volatility drift prediction ───────────────────────────────────────
 EARNINGS_DRIFT_HORIZONS = (1, 5, 20)  # trading days after earnings for signed drift stats + predictions
+IMPLIED_MOVE_REASONS = {  # earnings_volatility.implied_move_reason: why implied_move_pct is NULL
+    "no_quote": "no option that expires after the report has a bid and an ask on both sides at the strike nearest the share price",
+    "stale_price": "the newest stored share price is more than one session old",
+    "unusable_price": "the option prices do not fit the share price",
+    "no_extra_move": "the option prices hold no more movement than ordinary days",
+    "pending": "not calculated yet; the next Earnings Volatility Engine run fills it",
+}
 
 DAILY_BAR_COLUMNS = ("Open", "High", "Low", "Close", "Volume")  # the bars prepare_daily_history() leaves in every ticker's data/historical file (plus DAILY_DIVIDEND_COLUMN when the download carried it)
 DAILY_DIVIDEND_COLUMN = "Dividends"  # Yahoo's per-share dividend on its ex-date bar (0.0 otherwise), kept next to the bars when the download carried it: its presence means Yahoo has already folded that dividend into the earlier closes
@@ -32,12 +39,16 @@ HMM_MIN_STATE_FRACTION = 0.05  # a Price-Action HMM state covering less of the p
 RSI_HEALTHY_MIN         = 40.0  # scoring model: RSI "room to run" lower bound
 RSI_HEALTHY_MAX         = 65.0  # scoring model: RSI "room to run" upper bound
 
-# ── Composite score → signal label boundaries ─────────────────────────────────
-SCORE_STRONG_BUY  =  40
-SCORE_BULLISH     =  20
-SCORE_NEUTRAL     =   0
-SCORE_BEARISH     = -30
-SCORE_STRONG_SELL = -60
+# ── Composite score → Quant Score Band ────────────────────────────────────────
+# (lowest score, band), best first. The names describe the number: the score showed no relation to later returns in liquid shares, so it is no buy or sell verdict.
+QUANT_SCORE_BANDS = (
+    (40, "HIGH TECHNICAL SCORE"), (20, "MODERATE TECHNICAL SCORE"), (0, "LOW TECHNICAL SCORE"), (float("-inf"), "NEGATIVE TECHNICAL SCORE"),
+)
+FUNDAMENTAL_SCORE_BANDS = (  # stocks scored on fundamentals alone, 0 to 100
+    (70, "STRONG FUNDAMENTALS"), (50, "GOOD FUNDAMENTALS"), (30, "MIXED FUNDAMENTALS"), (10, "WEAK FUNDAMENTALS"), (float("-inf"), "POOR FUNDAMENTALS"),
+)
+FUNDAMENTAL_SCORE_MIN_INPUTS = 4  # of the six inputs; with fewer the band is INSUFFICIENT_DATA, because a missing input would read as a bad one
+INSUFFICIENT_DATA = "INSUFFICIENT DATA"
 COMPOSITE_SCORE_MAX = 100  # stock_signals.composite_score is clamped to -COMPOSITE_SCORE_MAX..+COMPOSITE_SCORE_MAX
 
 # ── Data freshness thresholds (UI staleness badge) ────────────────────────────
@@ -167,7 +178,7 @@ MCP_CHANGES_MAX_DAYS        = 30               # `days` of get_changes: the hist
 MCP_CHANGES_BIG_MOVE_SIGMA   = 2.0              # get_changes calls a price move big when it is at least this many normal moves (hist_vol_20 scaled to the sessions covered)
 MCP_CHANGES_TOP_MOVERS       = 5                # rows of get_changes' top_movers and score_moves
 MCP_CHANGES_NEWS_TICKERS     = 10               # tickers listed in get_changes' news part
-MCP_CHANGES_FLIPS_MAX_ROWS   = 25               # rows of get_changes' signal flips and confluence changes (counts per pair cover the rest; most flips are score noise)
+MCP_CHANGES_FLIPS_MAX_ROWS   = 25               # rows of get_changes' signal flips (counts per pair cover the rest; most flips are score noise)
 MCP_CHANGES_LOG_MAX_ROWS     = 15               # rows of get_changes' Watchlist and Position Target change log
 MCP_CHANGES_ALERT_MAX_ROWS   = 15               # alert rows in get_changes (get_alerts has the rest at full length)
 MCP_CHANGES_ALERT_TEXT_MAX_CHARS = 200          # alert text in get_changes rows
@@ -221,7 +232,7 @@ MCP_NOTIFY_COOLDOWN_SECONDS = 3600             # a lockout or off-range notifica
 MCP_AUDIT_RETENTION_DAYS    = 90               # mcp_audit_log rows older than this are pruned by the maintenance job
 HEAT_INDEX_METHOD_VERSION = 2                 # raise it when a formula or default limit of the Portfolio Heat Index changes: scores of two versions are never compared
 HEAT_INDEX_METHOD_NOTE_DAYS = 30              # how long the "method changed" note is shown
-CHANGE_HISTORY_RETENTION_DAYS = 400            # get_changes reads 30 days; a year and more keeps room for charts (portfolio_heat_index_history, buy_recommendation_history, watchlist_target_changes)
+CHANGE_HISTORY_RETENTION_DAYS = 400            # get_changes reads 30 days; a year and more keeps room for charts (portfolio_heat_index_history, watchlist_target_changes)
 NEXTCLOUD_TALK_MAX_RETRIES  = 3                # re-sends of a Talk message that failed, after the first attempt
 NEXTCLOUD_TALK_RETRYABLE_STATUSES = (408, 429)  # the only 4xx answers worth a re-send; any other 4xx is a rejection no retry can change
 NEXTCLOUD_TALK_RETRY_MIN_INTERVAL_SECONDS = 300  # a failed message is retried no sooner than this after its last attempt, so a burst of alerts cannot use up its retries at once
@@ -431,7 +442,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.332" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.333" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -453,7 +464,7 @@ ML_MIN_BARS = 253  # bars before Daily ML Inference can score a ticker: its feat
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 VAR_MAX_AGE_DAYS = 14  # universe-only tickers get VaR once a week (Universe Deep Sync Pipeline); two weeks keeps the last figure over the trading days after one missed run
 REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
-REGIME_INPUT_MAX_AGE_TRADING_DAYS = 5  # an older HMM regime or market stress score does not count as current in the Crash Veto and the Regime-Weighted Conviction Score
+REGIME_INPUT_MAX_AGE_TRADING_DAYS = 5  # an older HMM regime or market stress score does not count as current
 REPORT_LIQUIDITY_WINDOW_ROWS = 20  # newest quant_signals rows per ticker the Mean Reversion and Momentum Leaders liquidity floor reads
 REPORT_MIN_AVG_VALUE_TRADED = 100_000  # average close*volume over that window in the ticker's major unit; below it a thin stock's RSI says nothing about a tradable setup
 REPORT_MIN_DISTINCT_CLOSES = 10  # distinct closes in that window; a near-constant series is an untraded or stale quote whose RSI and SMAs are artefacts

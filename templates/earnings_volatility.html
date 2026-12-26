@@ -4,14 +4,14 @@
 
 {% block content %}
 <h1 class="mb-1">Earnings Volatility</h1>
-<p class="text-secondary mb-3">Post-Earnings Drift, ML Forecast &amp; Options Mispricing Scanner</p>
+<p class="text-secondary mb-3">Post-Earnings Drift, ML Quantile Band and Earnings Moves</p>
 
 <div class="mb-3">
     <a href="/earnings-volatility/accuracy" class="btn btn-outline-secondary btn-sm">Prediction Accuracy &rarr;</a>
 </div>
 
 <h2>Upcoming Earnings — What's Happened Before, and What the Model Sees Next</h2>
-<p>For each ticker with earnings in the next 14 days: how it has historically moved 1, 5, and 20 trading days after past earnings reports (signed — up or down, not just magnitude), plus the general-purpose ML Quantile Price Band as a secondary forward-looking reference. The options-focused mispricing scanner remains below, collapsed by default.</p>
+<p>For each ticker with earnings in the next 14 days: how it has historically moved 1, 5, and 20 trading days after past earnings reports (signed — up or down, not just magnitude), plus the general-purpose ML Quantile Price Band as a secondary forward-looking reference. The last columns set the move the options price in beside the size of past earnings moves.</p>
 
 <div class="guide-grid mb-3">
     <div class="guide-card border-top-purple">
@@ -42,10 +42,9 @@
             <th data-priority="4">Drift 5D</th>
             <th data-priority="3">Drift 20D</th>
             <th data-priority="5">ML Quantile Band</th>
-            <th data-priority="7">Implied Move</th>
-            <th data-priority="8">Historical Avg Move</th>
-            <th data-priority="6">Edge Score</th>
-            <th data-priority="9">Options Volume</th>
+            <th data-priority="6"><abbr title="Average move, up or down, that option prices hold for the report, with ordinary daily movement taken out. Context, not a buy or sell signal.">Implied Move</abbr></th>
+            <th data-priority="7"><abbr title="Smallest and largest move, up or down, after the last reports, and how many reports were used. Measured over the same number of sessions as the Implied Move.">Past Moves</abbr></th>
+            <th data-priority="8"><abbr title="Open contracts of the call and the put used for the Implied Move. A low number makes the Implied Move unreliable.">Open Interest</abbr></th>
         </tr>
     </thead>
     <tbody>
@@ -66,10 +65,12 @@
                 {{ "{:,.2f}".format(row.quant_band.price_q10) }} &ndash; {{ "{:,.2f}".format(row.quant_band.price_q90) }}
                 {% else %}&mdash;{% endif %}
             </td>
-            <td>{% if row.implied_move_pct is not none %}{{ "{:,.2f}".format(row.implied_move_pct) }}%{% else %}&mdash;{% endif %}</td>
-            <td>{% if row.historical_avg_move_pct is not none %}{{ "{:,.2f}".format(row.historical_avg_move_pct) }}%{% else %}&mdash;{% endif %}</td>
-            <td class="{% if row.edge_score is none %}text-neutral-bold{% elif row.edge_score > 0 %}text-success{% elif row.edge_score < 0 %}text-danger{% else %}text-neutral-bold{% endif %}">
-                {% if row.edge_score is none %}&mdash;{% else %}{% if row.edge_score > 0 %}+{% endif %}{{ "{:,.2f}".format(row.edge_score) }}%{% endif %}
+            <td data-order="{{ row.implied_move_pct if row.implied_move_pct is not none else -1 }}">
+                {% if row.implied_move_pct is not none %}{{ "{:,.2f}".format(row.implied_move_pct) }}%{% if row.move_sessions %} <span class="text-muted">/ {{ row.move_sessions }}D</span>{% endif %}
+                {% else %}<abbr title="Not available: {{ implied_move_reasons.get(row.implied_move_reason, 'not known') }}.">&mdash;</abbr>{% endif %}
+            </td>
+            <td data-order="{{ row.past_move_max_pct if row.past_move_max_pct is not none else -1 }}">
+                {% if row.past_move_count %}{{ "{:,.2f}".format(row.past_move_min_pct) }}% &ndash; {{ "{:,.2f}".format(row.past_move_max_pct) }}% <span class="text-muted">({{ row.past_move_count }} report{{ 's' if row.past_move_count != 1 else '' }})</span>{% else %}&mdash;{% endif %}
             </td>
             <td>{% if row.options_volume is not none %}{{ "{:,.0f}".format(row.options_volume) }}{% else %}&mdash;{% endif %}</td>
         </tr>
@@ -81,7 +82,7 @@
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#optionsHelp" aria-expanded="false" aria-controls="optionsHelp">
-                📖 How to Read the Options Mispricing Section
+                📖 How to Read the Implied Move and Past Moves
             </button>
         </h2>
         <div id="optionsHelp" class="accordion-collapse collapse" data-bs-parent="#optionsHelpAccordion">
@@ -89,56 +90,36 @@
 
 <div class="manual-section">
         <div class="manual-text">
-            <p>Trading around earnings is one of the most volatile events in the stock market. Because earnings reports are binary events (a company either beats expectations or misses them), stocks often gap up or down violently. This scanner acts as an <strong>Arbitrage Engine</strong>—it compares what the options market <em>thinks</em> will happen against what has <em>historically</em> happened, looking for mathematical mispricings.</p>
+            <p>A share often jumps when the company reports. These columns set what option prices expect for the next report beside what the share did after its last ones. They help you judge how much a position could move. They are not a signal: with at most 4 past reports, nobody can tell whether options are cheap or dear.</p>
         </div>
 
         <div class="guide-grid">
 
             <div class="guide-card border-top-blue">
                 <h4 class="text-accent-blue">1. What are Options?</h4>
-                <p>Options are financial derivative contracts that give you the right, but not the obligation, to buy (a <strong>Call</strong> option) or sell (a <strong>Put</strong> option) a stock at a specific price on a specific date. They are essentially bets on future price movement.</p>
-                <p>Right before an earnings report, options become incredibly expensive. This is because market makers know a massive price jump is coming, so they raise the "premiums" (the cost to buy the contract) to protect themselves. This inflation of price is called <strong>Implied Volatility (IV)</strong>.</p>
+                <p>An option is a contract that gives the right, but not the obligation, to buy (a <strong>Call</strong>) or sell (a <strong>Put</strong>) a share at a fixed price until a set date. Options cost more before an earnings report, because a large move is more likely.</p>
             </div>
 
             <div class="guide-card border-top-warning">
-                <h4 class="text-warning">2. The Implied Move</h4>
-                <p>The Implied Move tells us exactly how big of a jump the options market is pricing in. Our engine calculates this by looking at the cost of buying an At-The-Money (ATM) Call <em>and</em> an ATM Put expiring right after the earnings date (a strategy known as a Straddle).</p>
+                <h4 class="text-warning">2. Implied Move</h4>
+                <p>The engine adds the price of a Call and a Put at the strike nearest the share price (a <strong>straddle</strong>), for the first expiry that covers the reaction to the report. It then takes out the movement expected on the ordinary days before that expiry. What is left is the average move, up or down, priced in for the report.</p>
                 <div class="setup">
                     Example:<br>
-                    Stock Price = $100<br>
-                    Call Cost = $3.00 | Put Cost = $3.00<br>
-                    Implied Move = 6.00%
+                    The straddle costs 8% of the share price and expires after 6 sessions<br>
+                    The share usually moves about 2% a day<br>
+                    Implied Move = about 7.2%
                 </div>
-                <div class="why-use-it">
-                    In this example, the options market expects the stock to jump 6% up or down. If you buy options, the stock MUST move more than 6% just for you to break even.
-                </div>
+                <p>A dash means there is no value. Point at it to see why, for example because the option prices hold no more movement than ordinary days.</p>
             </div>
 
             <div class="guide-card border-top-purple">
-                <h4 class="text-accent-purple">3. Historical Avg Move</h4>
-                <p>While the Implied Move looks forward, the Historical Move looks backward to ground us in reality. The engine pulls the exact dates of the company's last 4 quarterly earnings reports (1 year of data).</p>
-                <p>It mathematically calculates the actual, real-world percentage moves the stock made over a <strong>2-trading-day window</strong> surrounding those reports (from the close before the report to the close after), and averages them together. This 2-session window ensures we capture the full price reaction regardless of whether the report was issued Before-Market-Open or After-Market-Close.</p>
-            </div>
-
-            <div class="guide-card border-top-success">
-                <h4 class="text-success">4. Edge Score (The Arbitrage)</h4>
-                <p>The Edge Score is our mathematical advantage. It is calculated simply: <strong>Historical Move - Implied Move</strong>.</p>
-                <div class="setup border-left-success">
-                    <strong>Positive Edge (Green)</strong><br>
-                    Implied: 5% | Historical: 10%<br>
-                    Options are UNDERPRICED. The market expects a small move, but historically this stock explodes. Buying options here offers a statistical edge.
-                </div>
-                <div class="setup border-left-danger mt-10">
-                    <strong>Negative Edge (Red)</strong><br>
-                    Implied: 15% | Historical: 3%<br>
-                    Options are OVERPRICED. The market expects chaos, but historically this stock barely moves. This is a setup for an "IV Crush"—selling options here offers an edge.
-                </div>
+                <h4 class="text-accent-purple">3. Past Moves</h4>
+                <p>The smallest and the largest move after the last (up to) 4 reports, with the number of reports used. <strong>2D</strong> beside the Implied Move means both cover 2 sessions, because the time of day of a report is not known. <strong>1D</strong> means the time of every report is known, so both cover only the session that reacted.</p>
             </div>
 
             <div class="guide-card border-top-neutral">
-                <h4 class="text-muted">5. Options Volume</h4>
-                <p>This is the total number of Option contracts that have traded today for the specific strike prices we used in our calculation.</p>
-                <p><strong>Why it matters:</strong> If the volume is extremely low (e.g., under 100), the options are "illiquid." This means the Bid/Ask spread is incredibly wide, making the Implied Move calculation mathematically unreliable. Always look for high volume to ensure the Edge Score is based on trustworthy, highly traded market data. The options come from Yahoo Finance; for a US ticker Finviz supplies them when Yahoo Finance has no chain (or only half of the straddle), while Finviz is switched on in Settings &rarr; Data Sources. A ticker with no liquid ATM straddle still appears above with drift/ML-band data — the Implied Move, Edge Score, and Options Volume columns simply show &mdash;. A ticker for which Yahoo lists no usable past earnings (common for LSE listings) appears with only the ML Quantile Band, and its Drift and Historical Avg Move columns show &mdash;.</p>
+                <h4 class="text-muted">4. Open Interest</h4>
+                <p>The number of open contracts of the two options used. When it is low (for example under 100), the gap between the buying and selling price is wide, so the Implied Move is unreliable. Options come from Yahoo Finance; for a US ticker Finviz supplies them when Yahoo Finance has none, while Finviz is switched on in Settings &rarr; Data Sources. Most London shares have no options there, so they show a dash.</p>
             </div>
 
         </div>

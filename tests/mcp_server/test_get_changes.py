@@ -17,13 +17,13 @@ from time_engine import home_exchange_local_date
 from .helpers import call, emptied_tables, rpc, table_counts, tool_data
 
 pytestmark = pytest.mark.restore_tables(
-    "score_history", "buy_recommendation_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
+    "score_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
     "market_stress_states", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
     "system_notifications", "stock_signals", "accounts", "account_transactions", "data_migrations", "scheduler_run_history",
 )
 TODAY = home_exchange_local_date()
 _TABLES = (
-    "score_history", "buy_recommendation_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
+    "score_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
     "market_stress_states", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
     "system_notifications", "stock_signals",
 )
@@ -49,13 +49,6 @@ def sql(statement, params=()):
 
 def score(ticker, offset, value, signal):
     sql("INSERT INTO score_history (ticker, date, score, signal) VALUES (?, ?, ?, ?)", (ticker, day(offset), value, signal))
-
-
-def buy_rec(ticker, offset, recommended, direction=None, rr=None):
-    sql(
-        "INSERT INTO buy_recommendation_history (ticker, snapshot_date, recommended, confluence_direction, rr_ratio, recorded_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (ticker, day(offset), 1 if recommended else 0, direction, rr, stamp(offset)),
-    )
 
 
 def heat_history(scope, offset, phi, tier="GREEN", var_tier="GREEN", method=HEAT_INDEX_METHOD_VERSION):
@@ -122,7 +115,7 @@ class TestWindow:
 
     def test_units_explain_every_part_the_sigma_rule_and_null(self, mcp_client, book):
         units = changes(mcp_client)["units"]
-        for key in ("days/since/through", "null", "alerts", "signal_flips", "buy_recommendation_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news", "note"):
+        for key in ("days/since/through", "null", "alerts", "signal_flips", "big_moves", "heat_index", "regime", "watchlist_and_targets", "transactions", "account_values", "news", "note"):
             assert key in units
         assert "sigma" in units["big_moves"] and "never zero" in units["null"]
 
@@ -356,53 +349,6 @@ class TestSignalFlips:
             answer = changes(mcp_client)
         assert any("No Signal history for" in line and "ZZCHC" in line for line in answer["missing"])
         assert not any("No Signal history for" in line for line in answer["expected"])
-
-
-class TestBuyRecommendationFlips:
-    def test_a_flip_carries_both_ends_and_a_confluence_change_is_listed(self, mcp_client, book):
-        buy_rec("ZZCHA", 8, False, None, 1.2)
-        buy_rec("ZZCHA", 0, True, "Bullish", 2.6)
-        buy_rec("ZZCHB", 8, True, "Bullish", 2.0)
-        buy_rec("ZZCHB", 0, True, None, 2.1)
-        buy_rec("ZZCHC", 8, False, None, None)
-        buy_rec("ZZCHC", 0, False, None, None)
-        part_ = part(mcp_client, "buy_recommendation_flips")
-        assert part_["flips"] == [{
-            "ticker": "ZZCHA", "from_recommended": False, "to_recommended": True, "from_rr_ratio": 1.2, "to_rr_ratio": 2.6,
-            "from_confluence_direction": None, "to_confluence_direction": "Bullish",
-        }]
-        assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHA", "ZZCHB"]
-        assert part_["confluence_changes"][1] == {"ticker": "ZZCHB", "from_direction": "Bullish", "to_direction": None}
-        assert (part_["from_date"], part_["to_date"]) == (day(8), day(0))
-
-    def test_a_section_without_rows_carries_no_dates(self, mcp_client, book):
-        buy_rec("ZZCHC", 8, False, None, None)
-        buy_rec("ZZCHC", 0, False, None, None)
-        part_ = part(mcp_client, "buy_recommendation_flips")
-        assert part_["flips"] == [] and not {"from_date", "to_date"} & set(part_)
-
-    def test_confluence_changes_are_capped_reversals_first_then_by_ticker_with_pairs(self, mcp_client, book, monkeypatch):
-        monkeypatch.setattr("mcp_server.tools.get_changes.MCP_CHANGES_FLIPS_MAX_ROWS", 2)
-        for ticker, start, end in (("ZZCHA", None, "Bullish"), ("ZZCHB", "Bullish", None), ("ZZCHC", "Bearish", "Bullish"), ("ZZCHD", "Bullish", "Bearish")):
-            buy_rec(ticker, 8, False, start)
-            buy_rec(ticker, 0, False, end)
-        part_ = part(mcp_client, "buy_recommendation_flips")
-        assert part_["confluence_total"] == 4 and part_["confluence_truncated"] is True
-        assert part_["note"] == "Showing 2 of 4 confluence changes, reversals first; confluence_pairs counts them all"
-        assert [c["ticker"] for c in part_["confluence_changes"]] == ["ZZCHC", "ZZCHD"]
-        assert part_["confluence_pairs"] == {"Bearish->Bullish": 1, "Bullish->Bearish": 1, "Bullish->none": 1, "none->Bullish": 1}
-
-    def test_history_that_starts_late_says_so_and_empty_history_is_named(self, mcp_client, book, monkeypatch):
-        monkeypatch.setattr("mcp_server.tools.get_changes.pending", lambda key: None)  # after the first job run: no longer a pending feature
-        answer = changes(mcp_client)
-        assert any("Buy Recommendation history is empty" in line for line in answer["data"]["buy_recommendation_flips"]["notes"])
-        assert not any("Buy Recommendation" in line for line in answer["missing"])
-        buy_rec("ZZCHA", 2, False)
-        buy_rec("ZZCHA", 0, True)
-        answer = changes(mcp_client)
-        assert any(f"Buy Recommendation history starts on {day(2)}, so its change covers 2 days" in line for line in answer["data"]["buy_recommendation_flips"]["notes"])
-        assert not any("Buy Recommendation" in line for line in answer["missing"])
-        assert answer["data"]["buy_recommendation_flips"]["flips"][0]["to_recommended"] is True
 
 
 class TestBigMoves:
@@ -833,12 +779,12 @@ class TestEnvelope:
         import time
 
         now = time.time()
-        epochs = [now - 60] * 5 + [now - 6 * 86400]
+        epochs = [now - 60] * 4 + [now - 6 * 86400]
         with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_changes._as_of_epoch", side_effect=epochs):
             answer = changes(mcp_client)
         assert answer["stale"] is True and answer["freshness"]["status"] == "behind"
         assert answer["age_seconds"] < 3600
-        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_changes._as_of_epoch", side_effect=[now - 60] * 6):
+        with patch("mcp_server.envelope.get_exchange_session_state", return_value="open"), patch("mcp_server.tools.get_changes._as_of_epoch", side_effect=[now - 60] * 5):
             assert changes(mcp_client)["stale"] is False
 
     def test_a_part_that_cannot_be_read_is_null_and_named_without_exception_text(self, mcp_client, book):
@@ -866,7 +812,7 @@ class TestReadOnly:
 
 
 class TestNewHistoriesArePendingFeatures:
-    MARKS = ("feature_live:heat_index_method", "feature_live:buy_recommendation_history")
+    MARKS = ("feature_live:heat_index_method",)
 
     @pytest.fixture(autouse=True)
     def _live_since_now(self, monkeypatch):
@@ -883,18 +829,17 @@ class TestNewHistoriesArePendingFeatures:
         monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=None, trigger=CronTrigger(hour=1, timezone="UTC")))
 
     def test_until_their_job_runs_they_are_pending_not_missing(self, mcp_client):
-        with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
+        with emptied_tables("portfolio_heat_index_history"):
             answer = changes(mcp_client)
         pending = {entry["feature"] for entry in answer["pending_features"]}
-        assert {"Heat Index by recent volatility", "Buy Recommendation history"} <= pending
-        assert not any("Heat Index history" in line or "Buy Recommendation" in line for line in answer["missing"])
-        assert answer["data"]["buy_recommendation_flips"]["notes"] == []
+        assert "Heat Index by recent volatility" in pending
+        assert not any("Heat Index history" in line for line in answer["missing"])
         assert not any("Heat Index history is empty" in line for line in (answer["data"]["heat_index"] or {}).get("notes", []))
 
-    def test_a_part_left_out_lists_no_pending_feature(self, mcp_client):
-        with emptied_tables("portfolio_heat_index_history", "buy_recommendation_history"):
+    def test_a_requested_part_lists_its_pending_feature(self, mcp_client):
+        with emptied_tables("portfolio_heat_index_history"):
             pending = {entry["feature"] for entry in changes(mcp_client, sections=["heat_index"])["pending_features"]}
-        assert "Heat Index by recent volatility" in pending and "Buy Recommendation history" not in pending
+        assert "Heat Index by recent volatility" in pending
 
 
     def test_rows_of_an_older_method_are_pending_not_reported_as_never_computed(self, mcp_client):

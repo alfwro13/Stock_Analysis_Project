@@ -484,7 +484,7 @@
                         </select>
                     </div>
                     <div>
-                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for section h2 headings (e.g. Your Position, System Verdict, Market Regime).">H2 (section)</abbr></label>
+                        <label class="form-label form-label-sm d-block mb-1"><abbr title="Font size for section h2 headings (e.g. Your Position, Quant Score Band, Market Regime).">H2 (section)</abbr></label>
                         <select id="FONT_SIZE_H2" class="form-select form-select-sm font-size-select">
                             {% set v = config.UI_PREFERENCES.FONT_SIZE_H2 | default(14) %}
                             {% for px in _px_opts_lg %}<option value="{{ px }}" {% if v == px %}selected{% endif %}>{{ px }} px</option>{% endfor %}

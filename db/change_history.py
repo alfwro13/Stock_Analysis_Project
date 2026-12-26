@@ -56,36 +56,6 @@ def upsert_heat_index_history(conn, result: dict, snapshot_date: str) -> None:
     )
 
 
-def upsert_buy_recommendation_history(rows: Iterable[dict], snapshot_date: str) -> int:
-    """rows: ticker, recommended (bool), confluence_direction, rr_ratio, regime_weighted_score; the day's last snapshot wins."""
-    stamp = _now()
-    params = [
-        (r["ticker"], snapshot_date, 1 if r["recommended"] else 0, r["confluence_direction"],
-         r["rr_ratio"], r["regime_weighted_score"], stamp)
-        for r in rows
-    ]
-    conn = None
-    try:
-        conn = get_connection()
-        conn.executemany(
-            """
-            INSERT INTO buy_recommendation_history
-                (ticker, snapshot_date, recommended, confluence_direction, rr_ratio, regime_weighted_score, recorded_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(ticker, snapshot_date) DO UPDATE SET
-                recommended=excluded.recommended, confluence_direction=excluded.confluence_direction,
-                rr_ratio=excluded.rr_ratio, regime_weighted_score=excluded.regime_weighted_score,
-                recorded_at=excluded.recorded_at
-            """,
-            params,
-        )
-        conn.commit()
-        return len(params)
-    finally:
-        if conn:
-            conn.close()
-
-
 def prune_older_than(cutoff: str) -> dict:
     """Deletes rows of the three history tables stamped before `cutoff` (stored UTC text); returns the count per table."""
     conn = None
@@ -108,7 +78,6 @@ def prune_older_than(cutoff: str) -> dict:
 
 _WINDOW_TABLES = {
     "score_history": ("ticker", "date", ("score", "signal"), None),
-    "buy_recommendation_history": ("ticker", "snapshot_date", ("recommended", "confluence_direction", "rr_ratio"), None),
     "portfolio_heat_index_history": (
         "scope", "snapshot_date", ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier"), f"method_version = {HEAT_INDEX_METHOD_VERSION}",
     ),

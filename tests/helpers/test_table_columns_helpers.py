@@ -224,7 +224,7 @@ def test_resolve_column_prefs_reads_scoped_keys():
 @pytest.mark.config
 def test_xray_and_earnings_vol_columns_present_on_both_pages():
     keys = {c["key"] for c in tch.OPTIONAL_COLUMNS}
-    for key in ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_edge_score", "earnings_implied_move"):
+    for key in ("xray_beta", "xray_annualized_vol", "xray_dividend_yield", "earnings_implied_move"):
         assert key in keys
         col = next(c for c in tch.OPTIONAL_COLUMNS if c["key"] == key)
         assert col["pages"] == tch._BOTH

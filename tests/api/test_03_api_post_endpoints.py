@@ -674,7 +674,6 @@ def test_post_settings_rejects_out_of_range_stable_shortlist_values(client, step
     '{"NOTIFICATIONS": {"CRASH_ALERTS": {"DROP_PERCENT": %s}}}',
     '{"NOTIFICATIONS": {"PATTERN_DETECTION_ALERTS": {"HEAD_SHOULDERS": {"NUM_STD": %s}}}}',
     '{"XRAY_TARGETS": {"concentration_targets": {"max_single_position_pct": %s}}}',
-    '{"META_SCORING": {"REGIME_WEIGHTS": {"bull": [1.0, %s]}}}',
     '{"NOTIFICATION_ROUTING": {"sentiment": {"weight": %s}}}',
     '{"FREETRADE_MAPPINGS": {"EXCHANGES": {"XLON": %s}}}',
     '{"UI_PREFERENCES": {"PORTFOLIO_VIEWS": [{"name": "v", "min": %s}]}}',
@@ -697,28 +696,6 @@ def test_post_settings_still_accepts_finite_numbers_in_free_form_blocks(client, 
     saved = _config.load_config()
     assert saved["XRAY_TARGETS"]["concentration_targets"]["max_single_position_pct"] == 22.5
     assert saved["POSITION_SIZING"]["ACCOUNT_VALUE"] == 12345.5
-
-
-@pytest.mark.api
-def test_post_settings_with_position_sizing_min_risk_reward(client, step_up_headers):
-    """POST /api/settings with POSITION_SIZING.MIN_RISK_REWARD must persist and round-trip via
-    load_config — regression for a bug where PositionSizingConfig had no MIN_RISK_REWARD field,
-    so the Position Sizing Defaults card's Min Risk/Reward input was silently dropped on every
-    save and risk/position_sizing.py's Risk/Reward Gate always ran on the hardcoded 1.5 default."""
-    import config as _config
-    payload = {
-        "POSITION_SIZING": {
-            "ACCOUNT_VALUE": 20000.0,
-            "RISK_PCT": 2.0,
-            "STOP_MULTIPLE": 2.5,
-            "MIN_RISK_REWARD": 1.8,
-        }
-    }
-    resp = client.post("/api/settings", json=payload, headers=step_up_headers)
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
-    assert _json(resp).get("status") == "success"
-    block = _config.load_config().get("POSITION_SIZING", {})
-    assert block.get("MIN_RISK_REWARD") == 1.8
 
 
 @pytest.mark.api
@@ -778,29 +755,6 @@ def test_post_settings_with_pairs_spread_alerts_switch(client, step_up_headers):
         resp = client.post("/api/settings", json=payload, headers=step_up_headers)
         assert resp.status_code == 200, resp.text
         assert _config.load_config()["NOTIFICATIONS"]["PAIRS_SPREAD_MONITOR_ALERTS"]["ENABLED"] is enabled
-
-
-@pytest.mark.api
-def test_post_settings_with_meta_scoring(client, step_up_headers):
-    """POST /api/settings with META_SCORING (Regime-Weighted Conviction Score's regime-switched
-    weight vectors and crash-veto threshold) must persist and round-trip via load_config."""
-    import config as _config
-    payload = {
-        "META_SCORING": {
-            "REGIME_WEIGHTS": {
-                "Bull": {"composite_score": 0.5, "ml_confidence": 0.3, "pattern": 0.15, "trap": 0.05},
-                "Chop": {"composite_score": 0.2, "ml_confidence": 0.2, "pattern": 0.4, "trap": 0.2},
-            },
-            "CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.8},
-        }
-    }
-    resp = client.post("/api/settings", json=payload, headers=step_up_headers)
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
-    assert _json(resp).get("status") == "success"
-    ms = _config.load_config().get("META_SCORING", {})
-    assert ms.get("REGIME_WEIGHTS", {}).get("Bull", {}).get("composite_score") == 0.5
-    assert ms.get("REGIME_WEIGHTS", {}).get("Chop", {}).get("pattern") == 0.4
-    assert ms.get("CRASH_VETO", {}).get("MARKET_STRESS_THRESHOLD") == 0.8
 
 
 @pytest.mark.api
@@ -3372,25 +3326,6 @@ def test_post_settings_accepts_a_full_ui_shaped_xray_targets_payload(client, ste
     resp = client.post("/api/settings", json=payload, headers=step_up_headers)
     assert resp.status_code == 200, resp.text
     assert _config.load_config()["XRAY_TARGETS"]["country_concentration"]["United States"]["max"] == 70
-
-
-@pytest.mark.api
-@pytest.mark.parametrize("scoring", [
-    {"UNKNOWN": {}},
-    {"REGIME_WEIGHTS": ["Bull"]},
-    {"REGIME_WEIGHTS": {"Bear": {"composite_score": 0.5}}},
-    {"REGIME_WEIGHTS": {"Bull": {"composite_score": 1.5}}},
-    {"REGIME_WEIGHTS": {"Bull": {"composite_score": -0.1}}},
-    {"REGIME_WEIGHTS": {"Bull": {"sentiment": 0.5}}},
-    {"REGIME_WEIGHTS": {"Bull": {"composite_score": "0.5"}}},
-    {"REGIME_WEIGHTS": {"Bull": [0.4, 0.3]}},
-    {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 2}},
-    {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": None}},
-    {"CRASH_VETO": 0.75},
-])
-def test_post_settings_rejects_malformed_meta_scoring(client, step_up_headers, scoring):
-    resp = client.post("/api/settings", json={"META_SCORING": scoring}, headers=step_up_headers)
-    assert resp.status_code == 422, f"{scoring!r} → {resp.status_code}"
 
 
 @pytest.fixture

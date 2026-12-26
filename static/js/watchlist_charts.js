@@ -1,10 +1,10 @@
 var _WC_SECTOR_COLORS = ['#3987e5', '#199e70', '#c98500', '#008300', '#9085e9', '#e66767', '#d55181', '#d95926'];
 var _WC_OTHER_COLOR = '#898781';
 var _WC_SIGNAL_COLORS = {
-    'STRONG BUY': '#00ff00',
-    'BULLISH / HOLD': '#85e085',
-    'NEUTRAL': '#cccccc',
-    'BEARISH / CAUTION': '#ff4d4d'
+    'HIGH TECHNICAL SCORE': '#00ff00',
+    'MODERATE TECHNICAL SCORE': '#85e085',
+    'LOW TECHNICAL SCORE': '#cccccc',
+    'NEGATIVE TECHNICAL SCORE': '#ff4d4d'
 };
 
 function _wcGetVisibleRows() {
@@ -76,7 +76,7 @@ function _wcRenderScoreRsiScatter() {
         var score = parseFloat(r.dataset.compositeScore);
         var rsi = parseFloat(r.dataset.rsi);
         if (!isFinite(score) || !isFinite(rsi)) return;
-        var signal = r.dataset.signal || 'NEUTRAL';
+        var signal = r.dataset.signal || 'INSUFFICIENT DATA';
         if (!bySignal[signal]) bySignal[signal] = { x: [], y: [], ticker: [] };
         bySignal[signal].x.push(score);
         bySignal[signal].y.push(rsi);

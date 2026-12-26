@@ -23,7 +23,6 @@ from pages.page_data_stock_panels import (
     position_sizing_for,
     position_targets,
     price_chart_panels,
-    score_panels,
     ticker_notes_for_display,
     ticker_risk_row,
 )
@@ -70,7 +69,6 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     config_data = load_config()
     position_sizing_context = position_sizing_for(config_data, stock_data, user_asset)
     anomaly_chart_html, anomaly_percentile, anomaly_radar_html = anomaly_panel(ticker, stock_data, config_data)
-    pillar_confluence, regime_weighted, buy_recommendation = score_panels(ticker)
     reverse_dcf = reverse_dcf_panel(ticker)
     earnings = earnings_panel(ticker, stock_data)
     cached_pulse = get_all_cached_pulse()
@@ -115,10 +113,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "fundamental_sources": fundamental_source_labels(ticker),
             "bubble_data": bubble_detail(ticker),
             "ticker_risk": ticker_risk_row(ticker),
-            "pillar_confluence": pillar_confluence,
-            "regime_weighted_score": regime_weighted,
-            "buy_recommendation": buy_recommendation,
-            "risk_paused": get_all_scope_heat_tier() == "RED",
+            "heat_index_red": get_all_scope_heat_tier() == "RED",
             "etf_predictor_config": etf_predictor_config,
             "reverse_dcf": reverse_dcf,
             "earnings": earnings,

@@ -14,7 +14,7 @@ const vm = require('node:vm');
 const scenario = JSON.parse(process.argv[2]);
 const elements = {};
 const element = id => elements[id] ??= {
-    textContent: '', innerHTML: '', style: {}, classes: new Set(id === 'sit-veto' ? ['d-none'] : []),
+    textContent: '', innerHTML: '', style: {}, classes: new Set(),
     classList: { add(name) { elements[id].classes.add(name); }, remove(name) { elements[id].classes.delete(name); },
                  toggle(name, on) { on ? elements[id].classes.add(name) : elements[id].classes.delete(name); } },
     addEventListener() {},
@@ -22,7 +22,7 @@ const element = id => elements[id] ??= {
 const bodies = {
     '/api/trap-monitor/results': { status: 'success', results: scenario.trap, portfolio_tickers: [], watchlist_tickers: [] },
     '/api/market-regime/current': { status: 'success', current: scenario.hmm, last_change: null },
-    '/api/market-stress': { status: 'success', current: scenario.stress, alert_level: scenario.alert_level, crash_veto: scenario.crash_veto, regime_is_current: scenario.regime_is_current },
+    '/api/market-stress': { status: 'success', current: scenario.stress, alert_level: scenario.alert_level, regime_is_current: scenario.regime_is_current },
     '/api/trap-monitor/accuracy': { status: 'error' },
 };
 // The page's own .catch turns a rendering error into a "not known" input, so record what reaches it.
@@ -54,11 +54,11 @@ def _stress(score, is_current=True):
     return {"score": score, "features": {}, "date": "2026-03-03", "is_current": is_current}
 
 
-def _render(hmm, stress, *, trap=(), alert_level=0.75, crash_veto=None, regime_is_current=True):
+def _render(hmm, stress, *, trap=(), alert_level=0.75, regime_is_current=True):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for the Trap Monitor script checks")
-    scenario = {"hmm": hmm, "stress": stress, "trap": list(trap), "alert_level": alert_level, "crash_veto": crash_veto, "regime_is_current": regime_is_current}
+    scenario = {"hmm": hmm, "stress": stress, "trap": list(trap), "alert_level": alert_level, "regime_is_current": regime_is_current}
     result = subprocess.run([node, "-e", _HARNESS, str(_SCRIPT), json.dumps(scenario)], text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
     page = json.loads(result.stdout)
@@ -136,10 +136,3 @@ def test_an_alert_level_from_the_server_moves_the_stress_alert():
     assert title.startswith("Macro stress alert")
     assert page["strip-stress-label"]["text"] == "STRESS ALERT"
     assert page["strip-stress-alert-level"]["text"] == "0.6"
-
-
-@pytest.mark.parametrize("reason", [None, "market stress score 0.95 is at or above 0.75"])
-def test_the_crash_veto_line_shows_only_while_the_veto_is_on(reason):
-    page = _render(_hmm(), _stress(0.30), crash_veto=reason)
-    assert page["sit-veto"]["hidden"] is (reason is None)
-    assert page["sit-veto-reason"]["text"] == (reason or "")

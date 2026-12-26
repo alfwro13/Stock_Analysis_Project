@@ -1,11 +1,10 @@
-"""History recorded for a later get_changes: Heat Index per day, Buy Recommendation per day, and the Watchlist / Position Target change log with its source and retention."""
+"""History recorded for a later get_changes: Heat Index per day and the Watchlist / Position Target change log with its source and retention."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
 from ops import maintenance_engine
-from quant import score_analysis
 from accounts import accounts_engine, portfolio_metrics_engine
 from constants import CHANGE_HISTORY_RETENTION_DAYS, HEAT_INDEX_METHOD_VERSION
 from db import account_store, change_history, schema as db_schema
@@ -72,42 +71,6 @@ class TestHeatIndexHistory:
 def change_history_date():
     import time_engine
     return time_engine.home_exchange_local_date().isoformat()
-
-
-def _buy_result(recommended, rr=2.5, score=61.0):
-    return {"recommended": recommended, "pillar_confluence": {"direction": "bullish"}, "risk_reward": {"risk_reward": rr, "passes": recommended}, "regime_weighted_score": None if score is None else {"score": score, "regime": "Bull"}}
-
-
-class TestBuyRecommendationHistory:
-    @staticmethod
-    def _snapshot(tickers, verdicts, confluence):
-        with patch("db.helpers.get_portfolio_watchlist_tickers", return_value=tickers), \
-             patch.object(score_analysis, "evaluate_pillar_confluence_batch", return_value=confluence) as pillars, \
-             patch.object(score_analysis, "evaluate_buy_recommendation_batch", return_value=verdicts) as batch:
-            count = score_analysis.snapshot_buy_recommendations()
-        return count, pillars, batch
-
-    def test_every_portfolio_and_watchlist_ticker_is_recorded_with_its_confluence_direction(self):
-        tickers = ["ZZBR1", "ZZBR2", "ZZBR3", "ZZBR4", "ZZBR5"]
-        verdicts = {"ZZBR1": _buy_result(True), "ZZBR2": _buy_result(False, rr=0.8, score=None), "ZZBR3": None, "ZZBR4": None, "ZZBR5": None}
-        confluence = {"ZZBR1": {"direction": "bullish"}, "ZZBR2": {"direction": "bullish"}, "ZZBR3": {"direction": "bearish"}, "ZZBR4": {"direction": None}}
-        count, pillars, batch = self._snapshot(tickers, verdicts, confluence)
-        assert count == 5
-        pillars.assert_called_once_with(tickers)
-        batch.assert_called_once_with(tickers, confluence_by_ticker=confluence)
-        stored = {r["ticker"]: r for r in rows("SELECT * FROM buy_recommendation_history WHERE ticker LIKE 'ZZBR%'")}
-        assert (stored["ZZBR1"]["recommended"], stored["ZZBR1"]["confluence_direction"], stored["ZZBR1"]["rr_ratio"], stored["ZZBR1"]["regime_weighted_score"]) == (1, "bullish", 2.5, 61.0)
-        assert (stored["ZZBR2"]["recommended"], stored["ZZBR2"]["rr_ratio"], stored["ZZBR2"]["regime_weighted_score"]) == (0, 0.8, None)
-        assert (stored["ZZBR3"]["recommended"], stored["ZZBR3"]["confluence_direction"], stored["ZZBR3"]["rr_ratio"], stored["ZZBR3"]["regime_weighted_score"]) == (0, "bearish", None, None)
-        assert (stored["ZZBR4"]["recommended"], stored["ZZBR4"]["confluence_direction"]) == (0, None)
-        assert (stored["ZZBR5"]["recommended"], stored["ZZBR5"]["confluence_direction"]) == (0, None)
-        assert {r["snapshot_date"] for r in stored.values()} == {change_history_date()}
-
-    def test_a_second_snapshot_of_the_day_replaces_the_first(self):
-        self._snapshot(["ZZBR1"], {"ZZBR1": _buy_result(True)}, {"ZZBR1": {"direction": "bullish"}})
-        self._snapshot(["ZZBR1"], {"ZZBR1": None}, {"ZZBR1": {"direction": "bearish"}})
-        [row] = rows("SELECT * FROM buy_recommendation_history WHERE ticker = 'ZZBR1'")
-        assert (row["recommended"], row["rr_ratio"], row["confluence_direction"]) == (0, None, "bearish")
 
 
 class TestChangeLog:

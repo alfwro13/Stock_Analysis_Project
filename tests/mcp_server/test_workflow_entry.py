@@ -36,7 +36,7 @@ class TestWorkflowEntry:
 
     def test_watchlist_and_pretrade_artifacts_are_consumed_by_the_server(self):
         consumed = set(JOB_GRAPH["mcp_server_source"]["consumes"])
-        assert {"pattern_detection_results", "pattern_detection_history", "trap_phase_history", "score_history", "earnings_volatility_history", "historical_parquet", "xray_caches", "macro_calendar"} <= consumed
+        assert {"trap_phase_history", "score_history", "earnings_volatility", "historical_parquet", "xray_caches", "macro_calendar"} <= consumed
 
     def test_dip_radar_artifacts_are_consumed_by_the_server(self):
         assert "intraday_monitor_results" in JOB_GRAPH["mcp_server_source"]["consumes"]

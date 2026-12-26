@@ -1,6 +1,6 @@
 # Sector-Relative Momentum
 
-Sector-Relative Momentum answers "is this stock beating its own sector?". For every equity it compares the stock's cumulative return over the last 63 or 126 trading sessions with the median return of its sector peers, and ranks the stock inside that peer group. It measures strength against **peers**, not against the market — that is what `rel_strength_5d` / `rel_strength_20d` (ticker return minus SPY return) already do. It is not a forecast and not a conviction score.
+Sector-Relative Momentum answers "is this stock beating its own sector?". For every equity it compares the stock's cumulative return over the last 63 or 126 trading sessions with the median return of its sector peers, and ranks the stock inside that peer group. It measures strength against **peers**, not against the market — that is what `rel_strength_5d` / `rel_strength_20d` (ticker return minus SPY return) already do. It is not a forecast, and it is not blended into any other score.
 
 Page route: `GET /sector-relative-momentum` (Reports hub card)
 Engine: `quant/sector_relative_momentum_engine.py`

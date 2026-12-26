@@ -1,12 +1,10 @@
 from typing import Any
 
-from constants import REGIME_INPUT_MAX_AGE_TRADING_DAYS
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
-from macro.regime_engine import crash_veto_stress_threshold, current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot, market_stress_snapshot
 from macro.treasury_auction_engine import feed_status as auction_feed_status
-from quant.score_analysis import crash_veto_reason
 from utils import NON_YAHOO_REGISTRY_TICKERS
 
 from ..envelope import PERCENT_PLACES, PRICE_PLACES, SCORE_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
@@ -19,9 +17,7 @@ _REGIME_UNITS = {
     "market_regime.last_change": "the latest label change in the stored daily HMM history; null when it never changed",
     "market_regime.market_volatility": "Normal, Raised or Extreme: size, not direction, of recent daily moves of the S&P 500 (us) and FTSE 100 (uk); not the HMM label",
     "market_regime.market_volatility_as_of": "YYYY-MM-DD data date of each market's level; can be a session older than the HMM label",
-    "market_regime.crash_veto": "why the Crash Veto blanks every Regime-Weighted Conviction Score; omitted while it is off",
     "market_stress.score": "0-1 Isolation Forest anomaly score over VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
-    "market_stress.crash_veto_threshold": f"score at or above which the Crash Veto turns on (Settings, default 0.75); a score over {REGIME_INPUT_MAX_AGE_TRADING_DAYS} trading days old does not count",
     "market_stress.features": "the six inputs: vix_level (index points), vix_ma_ratio (ratio to its 20-day average), hyg_return and spy_return (percent, one session), tnx_change (10Y yield, basis points, one session), spy_vol_zscore (z-score of SPY trading volume vs its 20-day average)",
     "macro_threat.*.threat_level": "GREEN, YELLOW or RED from yield_velocity_bps and the yield level; US uses the 10Y (^TNX), UK the gilt",
     "macro_threat.*.yield_velocity_bps": "basis points: change since the newest close at least 4 calendar days earlier (UK gilt: a stored close 4-10 days earlier), not a one-day move",
@@ -66,13 +62,11 @@ def _regime_part(missing, epochs):
             missing.append(f"{label} Market Volatility has not been computed yet")
     epoch = date_epoch(current["as_of"])
     epochs.append(epoch)
-    veto = crash_veto_reason()
     return dated_part(epoch, {
         "label": current["label"], "probability": current["probability"],
         "market_volatility": {market: part and part["label"] for market, part in volatility.items()},
         "market_volatility_as_of": {market: part and part["as_of"] for market, part in volatility.items()},
         "last_change": hmm["last_change"],
-        **({"crash_veto": veto} if veto else {}),
     }, as_of=current["as_of"])
 
 
@@ -90,7 +84,7 @@ def _stress_part(missing, epochs):
     epoch = date_epoch(current["date"])
     epochs.append(epoch)
     return dated_part(epoch, {
-        "score": current["score"], "crash_veto_threshold": crash_veto_stress_threshold(), "features": _features_with_tnx_bp(current["features"]),
+        "score": current["score"], "features": _features_with_tnx_bp(current["features"]),
     }, as_of=current["date"], job_id="quant_analysis_job")
 
 

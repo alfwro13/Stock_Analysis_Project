@@ -9,7 +9,7 @@ from markets.market_pulse import get_all_cached_pulse
 from utils import ignored_tickers_set, measure_request_stage, time_request_call
 from helpers.portfolio_service import get_fx_cache_status
 from helpers import table_columns_helpers
-from constants import ACCOUNT_NAME_MAX_CHARS, CSS_VERSION, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW
+from constants import ACCOUNT_NAME_MAX_CHARS, CSS_VERSION, FUNDAMENTAL_SCORE_BANDS, INSUFFICIENT_DATA, ML_CONFIDENCE_BASE_RATE, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, QUANT_SCORE_BANDS
 from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
 from pages.page_helpers import (
     _build_position_sizing_context,
@@ -120,7 +120,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
             "present_tags": present_tags,
             "present_pattern_tags": present_pattern_tags,
             "portfolio_heat": get_portfolio_heat_row("all"),
-            "risk_paused": get_all_scope_heat_tier() == "RED",
+            "score_bands": [band for _, band in QUANT_SCORE_BANDS] + [INSUFFICIENT_DATA],
         }
     )
 
@@ -263,7 +263,8 @@ def watchlist_page(request: Request, embed: bool = False, embed_token: str = "")
             "column_prefs": column_prefs,
             "deferred_columns": sorted(deferred_columns),
             "change_period": change_period,
-            "risk_paused": get_all_scope_heat_tier() == "RED",
+            "score_bands": [band for _, band in (*QUANT_SCORE_BANDS, *FUNDAMENTAL_SCORE_BANDS)] + [INSUFFICIENT_DATA],
+            "heat_index_red": get_all_scope_heat_tier() == "RED",
             "altman_z_distress": ALTMAN_Z_DISTRESS,
         }
     )

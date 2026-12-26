@@ -21,8 +21,7 @@ from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
 from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
-from macro.regime_engine import crash_veto_inputs, crash_veto_stress_threshold, current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot
-from quant.score_analysis import crash_veto_reason
+from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot, regime_is_current
 from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
 from data_sources.yahoo_engine import yahoo_engine
@@ -692,15 +691,13 @@ def get_market_regime_current(request: Request):
 @analysis_router.get("/market-stress")
 @limiter.limit("30/minute")
 def get_market_stress(request: Request):
-    """Returns the latest market-wide Isolation Forest stress score, the last 30 daily values, the score that counts as an alert, whether the regime reading is current and the Crash Veto reason."""
+    """Returns the latest market-wide Isolation Forest stress score, the last 30 daily values, the score that counts as an alert and whether the regime reading is current."""
     try:
-        inputs = crash_veto_inputs()
         return JSONResponse(content={
             "status": "success",
             **market_stress_snapshot(),
-            "regime_is_current": inputs["price_hmm_label"] is not None,
-            "alert_level": min(IF_STRESS_ALERT_THRESHOLD, crash_veto_stress_threshold()),
-            "crash_veto": crash_veto_reason(inputs),
+            "regime_is_current": regime_is_current(),
+            "alert_level": IF_STRESS_ALERT_THRESHOLD,
         })
     except Exception as e:
         logger.error("market-stress endpoint failed: %s", e)

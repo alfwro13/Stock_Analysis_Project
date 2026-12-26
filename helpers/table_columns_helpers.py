@@ -23,7 +23,7 @@ PORTFOLIO_CORE_COLUMNS = [
     {"key": "earnings", "label": "Earnings", "pinned": False, "fmt": "date"},
     {"key": "score", "label": "Score", "pinned": False, "fmt": "int"},
     {"key": "setup_tags", "label": "Setups & Tags", "pinned": False, "fmt": "text"},
-    {"key": "signal", "label": "Signal", "pinned": False, "fmt": "text"},
+    {"key": "signal", "label": "Quant Score Band", "pinned": False, "fmt": "text"},
 ]
 
 WATCHLIST_CORE_COLUMNS = [
@@ -49,7 +49,7 @@ WATCHLIST_CORE_COLUMNS = [
     {"key": "low_target", "label": "Low Target", "pinned": False, "fmt": "price"},
     {"key": "high_target", "label": "High Target", "pinned": False, "fmt": "price"},
     {"key": "setup_tags", "label": "Setups & Tags", "pinned": False, "fmt": "text"},
-    {"key": "signal", "label": "Signal", "pinned": False, "fmt": "text"},
+    {"key": "signal", "label": "Quant Score Band", "pinned": False, "fmt": "text"},
 ]
 
 _BOTH = ("portfolio", "watchlist")
@@ -129,9 +129,6 @@ OPTIONAL_COLUMNS = [
     # Scores
     {"key": "quality_grade", "label": "Quality Grade", "category": "Scores", "pages": _BOTH, "fmt": "text"},
     {"key": "heat_index", "label": "Heat Index", "category": "Risk (X-ray)", "pages": ("portfolio",), "fmt": "text"},
-    {"key": "pillar_confluence", "label": "Pillar Confluence", "category": "Scores", "pages": _BOTH, "fmt": "text"},
-    {"key": "regime_weighted_score", "label": "Regime-Weighted Conviction Score", "category": "Scores", "pages": _BOTH, "fmt": "int"},
-    {"key": "buy_recommendation", "label": "Buy Recommendation", "category": "Scores", "pages": _BOTH, "fmt": "text"},
 
     # Sector-Relative Momentum — from sector_relative_momentum_results; empty until the daily job has scored the ticker
     {"key": "sector_rel_mom_63", "label": "Sector-Relative Momentum (63 Sessions, pp)", "category": "Sector-Relative Momentum", "pages": _BOTH, "fmt": "ratio2"},
@@ -162,7 +159,6 @@ OPTIONAL_COLUMNS = [
     {"key": "xray_dividend_yield", "label": "Dividend Yield (Ghostfolio)", "category": "Risk (X-ray)", "pages": _BOTH, "fmt": "pct_from_fraction", "requires_config": "GHOSTFOLIO_ENABLED"},
 
     # Earnings Volatility — from earnings_volatility, shown from a scan ~14 days before earnings until the report date while it matches stock_signals
-    {"key": "earnings_edge_score", "label": "Earnings Edge Score (pp)", "category": "Earnings Volatility", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "earnings_implied_move", "label": "Implied Move %", "category": "Earnings Volatility", "pages": _BOTH, "fmt": "pct_raw"},
 
     # Position Sizing (rendered client-side by renderPositionSizing())

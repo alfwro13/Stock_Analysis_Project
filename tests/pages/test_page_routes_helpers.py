@@ -549,7 +549,7 @@ class TestBuildRowsSetReportLiquid:
 
     def test_portfolio_rows_compute_the_liquid_set_in_one_batch(self):
         from pages import page_data_portfolio as pdp
-        enrichments = {k: {} for k in ("pattern_tags", "confluence", "regime_score", "buy_recommendation", "sector_momentum", "shortlist", "reverse_dcf")}
+        enrichments = {k: {} for k in ("pattern_tags", "sector_momentum", "shortlist", "reverse_dcf")}
         with patch.object(pdp, "load_signal_enrichments", return_value=enrichments), \
              patch.object(pdp, "report_liquid_tickers", return_value={"AAA"}) as liquid:
             rows = pdp.build_portfolio_rows(self.DB_ROWS, ["AAA", "BBB"])

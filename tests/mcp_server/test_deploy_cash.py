@@ -3,7 +3,7 @@ import pytest
 
 from .helpers import get_prompt, prompt_error, prompt_text
 
-DEPLOY_TOOLS = ("get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_market_regime", "get_watchlist", "find_candidates", "pretrade_check")
+DEPLOY_TOOLS = ("get_accounts", "get_holdings", "get_xray", "get_heat_index", "get_market_regime", "screen_universe", "find_candidates", "pretrade_check")
 
 
 def _render(client, **arguments):

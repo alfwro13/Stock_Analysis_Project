@@ -39,13 +39,13 @@
 
 {% if data.summary %}
 <div class="summary-section">
-    <h2>Signal Performance Summary</h2>
-    <p class="text-muted-desc">Average forward returns per signal bucket. Only events with resolved forward prices are included in the average &mdash; pending cells are excluded. Meaningful statistics require a minimum of 6 months of accumulated data.</p>
+    <h2>Quant Score Band Performance Summary</h2>
+    <p class="text-muted-desc">Average forward returns per Quant Score Band. Only events with resolved forward prices are included in the average &mdash; pending cells are excluded. Meaningful statistics require a minimum of 6 months of accumulated data.</p>
     <div class="table-responsive">
         <table id="summaryTable" class="table table-hover w-100">
             <thead>
                 <tr>
-                    <th>Signal</th>
+                    <th>Quant Score Band</th>
                     <th>Events</th>
                     <th>Avg 3M Return</th>
                     <th>Avg 6M Return</th>
@@ -101,9 +101,9 @@
             <th data-priority="1">Ticker</th>
             <th data-priority="2">Date</th>
             <th data-priority="4">Score</th>
-            <th data-priority="3">Signal</th>
+            <th data-priority="3">Quant Score Band</th>
             {% if active_filter == 'portfolio' %}<th data-priority="8">Account</th>{% endif %}
-            <th data-priority="6">Price at Signal</th>
+            <th data-priority="6">Price at Score</th>
             <th data-priority="5"><abbr title="Return ~90 days after entry">3M Return</abbr></th>
             <th data-priority="7"><abbr title="Return ~180 days after entry">6M Return</abbr></th>
             <th data-priority="9"><abbr title="Return ~365 days after entry">12M Return</abbr></th>

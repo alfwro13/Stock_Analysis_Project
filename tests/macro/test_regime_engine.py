@@ -12,10 +12,10 @@ from macro import regime_engine
 from db import database, schema as db_schema
 from macro.regime_engine import (
     calculate_market_regime,
-    crash_veto_inputs,
     calculate_systemic_macro_threat,
     classify_regime,
     credit_stress,
+    regime_is_current,
     recompute_macro_regime_labels,
     classify_macro_regime,
     _build_if_features,
@@ -185,7 +185,6 @@ class TestCalculateMarketRegimeRerun:
 
 _TODAY = date(2026, 4, 9)
 _AT_LIMIT, _PAST_LIMIT = "2026-04-01", "2026-03-31"
-_NO_INPUTS = {"price_hmm_label": None, "price_hmm_mean_return": None, "market_stress_score": None}
 
 
 def _regime_row(day, **columns):
@@ -204,7 +203,7 @@ def _hmm_row(day, label="Bull", mean_return=0.04, state=0):
     _regime_row(day, price_hmm_state=state, price_hmm_label=label, price_hmm_mean_return=mean_return)
 
 
-class TestCrashVetoInputs:
+class TestRegimeIsCurrent:
 
     @pytest.fixture(autouse=True)
     def _empty_table_on_a_fixed_day(self):
@@ -217,54 +216,18 @@ class TestCrashVetoInputs:
         with patch("time_engine.now_local", return_value=datetime.combine(_TODAY, datetime.min.time())):
             yield
 
-    def test_an_empty_table_gives_no_inputs(self):
-        assert crash_veto_inputs() == _NO_INPUTS
+    def test_an_empty_table_is_not_current(self):
+        assert regime_is_current() is False
 
-    def test_a_newest_row_with_only_stress_keeps_the_regime_of_an_earlier_row(self):
-        _hmm_row("2026-04-08", label="Chop", mean_return=0.01, state=1)
+    @pytest.mark.parametrize("day, label, current", [(_AT_LIMIT, "Bull", True), (_PAST_LIMIT, "Bull", False), (_AT_LIMIT, None, False)])
+    def test_the_newest_regime_needs_a_label_and_at_most_five_sessions_of_age(self, day, label, current):
+        _hmm_row(day, label=label)
         _regime_row("2026-04-09", market_stress_score=0.3)
-        assert crash_veto_inputs() == {"price_hmm_label": "Chop", "price_hmm_mean_return": 0.01, "market_stress_score": 0.3}
+        assert regime_is_current() is current
 
-    def test_a_newest_row_with_only_the_regime_keeps_the_stress_of_an_earlier_row(self):
-        _regime_row("2026-04-08", market_stress_score=0.9)
-        _hmm_row("2026-04-09")
-        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.9}
-
-    def test_a_newest_row_with_only_the_volatility_labels_hides_neither_part(self):
-        _regime_row("2026-04-08", price_hmm_state=0, price_hmm_label="Bull", price_hmm_mean_return=0.04, market_stress_score=0.2)
-        _regime_row("2026-04-09", us_regime_label="Extreme")
-        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.2}
-
-    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
-    def test_the_regime_counts_for_five_sessions_across_a_weekend_and_a_holiday(self, day, current):
-        _hmm_row(day)
-        _regime_row("2026-04-09", market_stress_score=0.3)
-        assert crash_veto_inputs() == {
-            "price_hmm_label": "Bull" if current else None, "price_hmm_mean_return": 0.04 if current else None, "market_stress_score": 0.3,
-        }
-
-    @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
-    def test_the_stress_score_counts_for_five_sessions_across_a_weekend_and_a_holiday(self, day, current):
-        _regime_row(day, market_stress_score=0.9)
-        _hmm_row("2026-04-09")
-        assert crash_veto_inputs() == {"price_hmm_label": "Bull", "price_hmm_mean_return": 0.04, "market_stress_score": 0.9 if current else None}
-
-    def test_a_failing_second_read_gives_no_inputs(self):
-        _regime_row("2026-04-09", price_hmm_state=0, price_hmm_label="Bull", price_hmm_mean_return=0.04, market_stress_score=0.3)
-        real = database.get_connection()
-        queries = []
-
-        def execute(sql, *args):
-            queries.append(sql)
-            if len(queries) == 2:
-                raise RuntimeError("read failed")
-            return real.execute(sql, *args)
-
-        proxy = MagicMock(execute=execute, close=MagicMock(side_effect=real.close))
-        with patch("macro.regime_engine.get_connection", return_value=proxy):
-            assert crash_veto_inputs() == _NO_INPUTS
-        assert len(queries) == 2
-        proxy.close.assert_called_once()
+    def test_a_failed_read_is_not_current(self):
+        with patch("macro.regime_engine.get_connection", side_effect=RuntimeError("read failed")):
+            assert regime_is_current() is False
 
 
 class TestMacroThreatVelocityRules:
@@ -1410,27 +1373,10 @@ class TestRegimeRoutesWrapTheSnapshots:
     def test_market_stress(self, client, isolated_regime_tables):
         _insert_regime_row("2026-05-01", market_stress_score=0.4, market_stress_features='{"vix_level": 15.0}')
         body = client.get("/api/market-stress").json()
-        assert set(body) == {"status", "current", "history", "alert_level", "crash_veto", "regime_is_current"}
+        assert set(body) == {"status", "current", "history", "alert_level", "regime_is_current"}
+        assert body["alert_level"] == 0.75
         assert body["current"] == {"score": 0.4, "features": {"vix_level": 15.0}, "date": "2026-05-01", "is_current": False}
         assert body["history"] == [{"date": "2026-05-01", "score": 0.4}]
-
-
-class TestCrashVetoMeanReturnFloor:
-    def test_default_and_configured(self):
-        from macro.regime_engine import crash_veto_mean_return_floor
-        with patch("config.load_config", return_value={}):
-            assert crash_veto_mean_return_floor() == 0.0
-        with patch("config.load_config", return_value={"META_SCORING": {"CRASH_VETO": {"HMM_MEAN_RETURN_FLOOR": -0.1}}}):
-            assert crash_veto_mean_return_floor() == -0.1
-
-
-class TestCrashVetoStressThreshold:
-    def test_default_and_configured(self):
-        from macro.regime_engine import crash_veto_stress_threshold
-        with patch("config.load_config", return_value={}):
-            assert crash_veto_stress_threshold() == 0.75
-        with patch("config.load_config", return_value={"META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.6}}}):
-            assert crash_veto_stress_threshold() == 0.6
 
 
 class TestMarketStressHistoryMigration:

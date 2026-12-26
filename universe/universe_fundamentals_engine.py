@@ -8,6 +8,7 @@ from typing import List, Optional
 
 from config import FUNDAMENTALS_DIR
 from constants import (
+    FUNDAMENTAL_SCORE_BANDS, FUNDAMENTAL_SCORE_MIN_INPUTS, INSUFFICIENT_DATA,
     FUNDAMENTALS_DEGRADED_MIN_DUMPS, FUNDAMENTALS_FRESHNESS_LIST_MAX, FUNDAMENTALS_MAX_AGE_DAYS, FUNDAMENTALS_OVERDUE_DAYS, FUNDAMENTALS_REFRESH_DAYS,
     FUNDAMENTALS_REFRESH_MAX_RATE_LIMITS, FUNDAMENTALS_REFRESH_SETTLE_SECONDS, MARKET_CAP_BATCH_SIZE, MARKET_CAP_MAX_FAILED_BATCHES,
 )
@@ -381,11 +382,11 @@ def _compute_fundamental_score(info: dict) -> tuple:
 
     score = max(0, min(score, 100))
 
-    if score >= 70:   signal = "STRONG BUY"
-    elif score >= 50: signal = "BULLISH / HOLD"
-    elif score >= 30: signal = "NEUTRAL"
-    elif score >= 10: signal = "BEARISH / CAUTION"
-    else:             signal = "STRONG SELL"
+    known_inputs = sum(value is not None for value in (roe, profit_margin, debt_to_equity, revenue_growth, current_ratio, trailing_pe))
+    if known_inputs < FUNDAMENTAL_SCORE_MIN_INPUTS:
+        signal = INSUFFICIENT_DATA
+    else:
+        signal = next(band for lowest, band in FUNDAMENTAL_SCORE_BANDS if score >= lowest)
 
     notes_html = "<strong>Fundamental Score Breakdown:</strong><br><ul class='algo-breakdown-list'>"
     for item in breakdown:

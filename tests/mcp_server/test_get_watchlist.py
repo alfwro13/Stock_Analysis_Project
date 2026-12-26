@@ -1,14 +1,12 @@
-"""get_watchlist tool: the Watchlist page's tickers with held flagged, key signals from the page's shared signal rows, cache-first price with no Yahoo call, null versus real values, page enrichments, stale signals, empty Watchlist, filters, paging, compact rows and refused caps, no write to the database."""
+"""get_watchlist tool: the Watchlist page's tickers with held flagged, key signals from the page's shared signal rows, cache-first price with no Yahoo call, null versus real values, stale signals, empty Watchlist, filters, paging, compact rows and refused caps, no write to the database."""
 import contextlib
 import time
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
-import config
 from data_sources import yahoo_engine
-from macro import regime_engine
 from db.database import add_transaction, create_account, get_connection
 from db.account_store import add_watchlist_item, get_watchlist_account, upsert_holding_price_limit
 
@@ -478,7 +476,7 @@ class TestMissingAndStale:
             data = _watchlist(mcp_client)
         assert data["data"] == {
             "count": 0, "total_matches": 0, "truncated": False, "next_offset": None,
-            "bullish_confluence_count": 0, "buy_recommended_count": 0, "tickers": [],
+            "tickers": [],
         }
         assert data["as_of"] is None and data["missing"] == []
 
@@ -495,7 +493,7 @@ class TestMissingMlConfidence:
         assert HELD not in named and NO_SIGNALS not in named
         assert {WATCHED, STALE, BARE} <= set(named)
         assert line.startswith(f"{len(named)} Watchlist ticker(s) have no ML Confidence score from the last ")
-        assert "ml_confidence is null and regime_weighted_score" in line
+        assert "so ml_confidence is null (" in line
         assert "only once it has 253 daily bars" in line
         assert sum("no ML Confidence score" in item for item in data["missing"]) == 1
         assert data["incomplete"] is True
@@ -579,143 +577,6 @@ class TestMissingWeek52:
         assert self._line(data) is None and self._line(data, "expected") is None
 
 
-class TestEnrichments:
-    def test_confluence_recommendation_and_regime_score_are_shaped_from_the_page_functions(self, mcp_client, watchlist):
-        confluence = {
-            HELD: {"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "confluence": True, "direction": "bullish"},
-            WATCHED: {"bullish_pillars": ["ml"], "bearish_pillars": [], "confluence": False, "direction": None},
-        }
-        regime = {HELD: {"score": 71.5, "regime": "Bull", "components": {}}}
-        recommendation = {HELD: {"recommended": True, "pillar_confluence": confluence[HELD], "risk_reward": {"passes": True, "risk_reward": 2.4}, "regime_weighted_score": regime[HELD]}}
-        with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch", return_value=confluence), \
-             patch("mcp_server.tools.get_watchlist.compute_regime_weighted_score_batch", return_value=regime), \
-             patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch", return_value=recommendation) as batch:
-            data = _watchlist(mcp_client)
-        held = _row(data, HELD)
-        assert held["pillar_confluence"] == {"direction": "bullish", "pillars": ["technical", "ml"]}
-        assert held["buy_recommendation"] == {"recommended": True, "risk_reward": 2.4}
-        assert held["regime_weighted_score"] == 71.5 and data["data"]["regime"] == "Bull"
-        watched = _row(data, WATCHED)
-        assert not {"pillar_confluence", "buy_recommendation"} & watched.keys() and watched["regime_weighted_score"] is None
-        assert batch.call_args.kwargs == {"confluence_by_ticker": confluence, "regime_score_by_ticker": regime}
-
-    def test_units_explain_that_null_confluence_is_not_missing_data(self, mcp_client, watchlist):
-        units = _watchlist(mcp_client)["units"]
-        assert "not missing data" in units["pillar_confluence"]
-        assert "Crash" in units["regime_weighted_score"]
-
-
-class TestCrashVetoLine:
-    _REASON = "the market stress score, 0.90, is at or above the 0.75 threshold"
-
-    @staticmethod
-    def _line(data, key="expected"):
-        return next((line for line in data[key] if "Crash Veto is on" in line), None)
-
-    def test_a_veto_adds_one_expected_line_with_the_cause_and_no_missing_line(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON):
-            data = _watchlist(mcp_client)
-        assert self._line(data) == f"regime_weighted_score is null on every row: the Crash Veto is on because {self._REASON} (Settings)"
-        assert sum("Crash Veto is on" in line for line in data["expected"]) == 1
-        assert self._line(data, "missing") is None
-
-    def test_no_veto_adds_no_line(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=None):
-            data = _watchlist(mcp_client)
-        assert self._line(data) is None
-
-    def test_the_targets_view_does_not_read_the_veto(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON) as reason:
-            data = _watchlist(mcp_client, view="targets")
-        assert not reason.called and self._line(data) is None
-
-    def test_an_empty_page_does_not_read_the_veto(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.crash_veto_reason", return_value=self._REASON) as reason:
-            data = _watchlist(mcp_client, offset=MCP_WATCHLIST_MAX_OFFSET)
-        assert not reason.called and self._line(data) is None
-
-    def test_the_units_name_the_expected_line_as_the_cause(self, mcp_client, watchlist):
-        assert "expected names the cause" in _watchlist(mcp_client)["units"]["regime_weighted_score"]
-
-
-@pytest.mark.restore_tables("watchlist_target_changes", "reverse_dcf", "market_regimes")
-class TestRegimeScoreFromStoredRows:
-    @pytest.fixture(autouse=True)
-    def default_weights(self, monkeypatch):
-        """Settings tests save other weights to the config file the whole test run shares."""
-        settings = {**config.load_config(), "META_SCORING": config.DEFAULT_CONFIG["META_SCORING"]}
-        monkeypatch.setattr(config, "load_config", lambda: settings)
-
-    @staticmethod
-    def _seed(*rows):
-        conn = get_connection()
-        try:
-            conn.execute("DELETE FROM market_regimes")
-            for days_ago, label, stress in rows:
-                conn.execute(
-                    "INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label, market_stress_score) VALUES (?, ?, ?, ?)",
-                    (_day(-days_ago), None if label is None else 0, label, stress),
-                )
-            conn.commit()
-        finally:
-            conn.close()
-
-    @staticmethod
-    def _answer(client):
-        data = _watchlist(client)
-        return _row(data, HELD)["regime_weighted_score"], data["data"].get("regime"), TestCrashVetoLine._line(data)
-
-    def test_a_complete_row_scores_the_ticker(self, mcp_client, watchlist):
-        self._seed((0, "Bull", 0.1))
-        assert self._answer(mcp_client) == (68.8, "Bull", None)
-
-    def test_a_newest_row_with_only_stress_keeps_the_score_of_the_earlier_regime(self, mcp_client, watchlist):
-        self._seed((1, "Bull", None), (0, None, 0.1))
-        assert self._answer(mcp_client) == (68.8, "Bull", None)
-
-    def test_a_newest_row_with_only_the_regime_keeps_the_veto_of_the_earlier_stress_score(self, mcp_client, watchlist):
-        self._seed((1, None, 0.9), (0, "Bull", None))
-        score, regime, line = self._answer(mcp_client)
-        assert score is None and regime is None and "market stress score, 0.90," in line
-
-    @staticmethod
-    def _regime_lines(data):
-        return [[line for line in data[key] if "Crash Veto is on" in line or "no Market Regime (HMM)" in line] for key in ("missing", "expected")]
-
-    def test_a_complete_row_adds_no_line(self, mcp_client, watchlist):
-        self._seed((0, "Bull", 0.1))
-        assert self._regime_lines(_watchlist(mcp_client)) == [[], []]
-
-    @pytest.mark.parametrize("rows", [(), ((30, "Bull", None), (0, None, 0.1))], ids=["no_regime_stored", "stale_regime"])
-    def test_no_current_regime_blanks_the_score_with_a_missing_line(self, mcp_client, watchlist, rows):
-        self._seed(*rows)
-        data = _watchlist(mcp_client)
-        missing, expected = self._regime_lines(data)
-        assert missing == ["regime_weighted_score is null on every row: no Market Regime (HMM) from the last 5 trading days is available"]
-        assert expected == [] and data["incomplete"] is True
-        assert _row(data, HELD)["regime_weighted_score"] is None and "regime" not in data["data"]
-
-    def test_a_veto_without_a_current_regime_gives_only_the_expected_line(self, mcp_client, watchlist):
-        self._seed((30, "Bull", None), (0, None, 0.9))
-        missing, expected = self._regime_lines(_watchlist(mcp_client))
-        assert missing == [] and len(expected) == 1 and "Crash Veto is on" in expected[0]
-
-    @pytest.mark.parametrize("arguments", [{"view": "targets"}, {"offset": MCP_WATCHLIST_MAX_OFFSET}], ids=["targets_view", "empty_page"])
-    def test_an_answer_without_scores_carries_no_regime_line(self, mcp_client, watchlist, arguments):
-        self._seed()
-        assert self._regime_lines(_watchlist(mcp_client, **arguments)) == [[], []]
-
-    def test_one_answer_reads_the_inputs_once(self, mcp_client, watchlist):
-        self._seed((0, "Bull", 0.1))
-        read = MagicMock(side_effect=regime_engine.crash_veto_inputs)
-        with patch("mcp_server.tools.get_watchlist.crash_veto_inputs", read), patch("macro.regime_engine.crash_veto_inputs", read):
-            _watchlist(mcp_client)
-        assert read.call_count == 1
-
-    def test_the_units_say_a_missing_current_regime_blanks_the_score(self, mcp_client, watchlist):
-        assert "no current regime exists" in _watchlist(mcp_client)["units"]["regime_weighted_score"]
-
-
 class TestReadOnly:
     def test_tool_leaves_the_database_unchanged(self, mcp_client, watchlist):
         before = table_counts()
@@ -730,7 +591,7 @@ class TestPayloadControls:
         assert tool["inputSchema"].get("required", []) == []
         assert (properties["limit"]["maximum"], properties["limit"]["default"]) == (MCP_WATCHLIST_MAX_ROWS, MCP_WATCHLIST_DEFAULT_ROWS)
         assert properties["offset"]["maximum"] == MCP_WATCHLIST_MAX_OFFSET
-        assert set(properties) == {"scope", "min_composite_score", "only_buy_recommended", "limit", "offset", "compact", "view", "order"}
+        assert set(properties) == {"scope", "min_composite_score", "limit", "offset", "compact", "view", "order"}
 
     @pytest.mark.parametrize("arguments, name", [
         ({"limit": MCP_WATCHLIST_MAX_ROWS + 1}, "limit"), ({"limit": 0}, "limit"), ({"offset": -1}, "offset"),
@@ -801,36 +662,6 @@ class TestPayloadControls:
         assert STALE not in set(_tickers(_watchlist(mcp_client, min_composite_score=-19)))
         assert STALE not in set(_tickers(_watchlist(mcp_client, min_composite_score=0)))
 
-    def test_only_buy_recommended_filters_before_paging(self, mcp_client, watchlist):
-        recommendation = {"recommended": True, "pillar_confluence": None, "risk_reward": {"passes": True, "risk_reward": 2.0}, "regime_weighted_score": None}
-        results = {HELD: recommendation, WATCHED: {**recommendation, "recommended": False}}
-        with patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch", return_value=results) as batch:
-            data = _watchlist(mcp_client, only_buy_recommended=True, limit=1)
-        assert _tickers(data) == [HELD]
-        assert (data["data"]["total_matches"], data["data"]["truncated"]) == (1, False)
-        assert set(_TICKERS) <= set(batch.call_args.args[0])
-
-    def test_counts_cover_every_matching_ticker_not_only_the_returned_page(self, mcp_client, watchlist):
-        bullish = {"bullish_pillars": ["technical", "ml"], "bearish_pillars": [], "confluence": True, "direction": "bullish"}
-        bearish = {"bullish_pillars": [], "bearish_pillars": ["technical", "ml"], "confluence": True, "direction": "bearish"}
-        confluence = {HELD: bullish, WATCHED: bullish, STALE: bearish}
-        recommendation = {"recommended": True, "pillar_confluence": bullish, "risk_reward": {"passes": True, "risk_reward": 2.0}, "regime_weighted_score": None}
-        results = {HELD: recommendation, WATCHED: {**recommendation, "recommended": False}}
-        with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch", return_value=confluence) as batch, \
-             patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch", return_value=results):
-            data = _watchlist(mcp_client, limit=1)
-            narrowed = _watchlist(mcp_client, limit=1, only_buy_recommended=True)
-        assert data["data"]["count"] == 1
-        assert (data["data"]["bullish_confluence_count"], data["data"]["buy_recommended_count"]) == (2, 1)
-        assert (narrowed["data"]["bullish_confluence_count"], narrowed["data"]["buy_recommended_count"]) == (2, 1)
-        assert set(_TICKERS) <= set(batch.call_args.args[0])
-
-    def test_counts_are_zero_when_nothing_is_bullish(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch", return_value={}):
-            data = _watchlist(mcp_client)
-        assert (data["data"]["bullish_confluence_count"], data["data"]["buy_recommended_count"]) == (0, 0)
-        assert "bullish_confluence_count" in data["units"]["bullish_confluence_count/buy_recommended_count"]
-
     def test_long_floats_are_rounded_where_the_row_is_built(self, mcp_client, watchlist):
         conn = get_connection()
         try:
@@ -855,7 +686,7 @@ class TestPayloadControls:
         compact = _row(_watchlist(mcp_client, compact=True), WATCHED)
         assert compact["composite_score"] == 0
         assert not {"name", "sector", "held", "signals_stale", "signals_as_of"} & set(compact)
-        assert "rsi_14" not in compact and "position_targets" not in compact and "pillar_confluence" not in compact
+        assert "rsi_14" not in compact and "position_targets" not in compact
         assert full["price"]["day_change"] is None and "day_change" not in compact["price"]
         assert "stale" not in _row(_watchlist(mcp_client, compact=True), HELD)["price"]
         assert compact["price"]["value"] == full["price"]["value"]
@@ -887,12 +718,11 @@ class TestPayloadControls:
             assert set(row) <= allowed
             assert all(value is not None for value in row.values())
             assert set(row.get("price", {})) <= {"value", "currency", "as_of", "stale"}
-        assert "bullish_confluence_count" not in data["data"] and "buy_recommended_count" not in data["data"]
         held = _row(data, HELD)
         assert held["position_targets"] == {"low_limit": 90.0, "high_limit": 140.0} and held["atr_pct"] == 0.02
         assert "position_targets" not in _row(data, WATCHED)
         assert "stale" not in held["price"] and "as_of" in held["price"]
-        assert "signals_as_of" not in data["data"] and "regime" not in data["data"]
+        assert "signals_as_of" not in data["data"]
 
     def test_targets_view_explains_only_the_keys_it_returns(self, mcp_client, watchlist):
         units, full = _watchlist(mcp_client, view="targets")["units"], _watchlist(mcp_client)["units"]
@@ -901,21 +731,9 @@ class TestPayloadControls:
         }
         assert all(units[key] == full[key] for key in units)
 
-    def test_targets_view_skips_the_batches_and_missing_lines_the_view_does_not_show(self, mcp_client, watchlist):
-        with patch("mcp_server.tools.get_watchlist.evaluate_pillar_confluence_batch") as confluence, \
-             patch("mcp_server.tools.get_watchlist.compute_regime_weighted_score_batch") as regime, \
-             patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch") as recommendations:
-            data = _watchlist(mcp_client, view="targets")
-        assert not (confluence.called or regime.called or recommendations.called)
+    def test_targets_view_has_no_missing_lines_for_what_it_does_not_show(self, mcp_client, watchlist):
+        data = _watchlist(mcp_client, view="targets")
         assert not any("no day change" in line or "ml_confidence" in line or "week52" in line for line in data["missing"])
-
-    def test_targets_view_with_only_buy_recommended_still_filters(self, mcp_client, watchlist):
-        recommendation = {"recommended": True, "pillar_confluence": None, "risk_reward": {"passes": True, "risk_reward": 2.0}, "regime_weighted_score": None}
-        results = {HELD: recommendation, WATCHED: {**recommendation, "recommended": False}}
-        with patch("mcp_server.tools.get_watchlist.evaluate_buy_recommendation_batch", return_value=results) as batch:
-            data = _watchlist(mcp_client, view="targets", only_buy_recommended=True)
-        assert batch.called and _tickers(data) == [HELD]
-        assert set(_row(data, HELD)) <= {"ticker", "currency", "price", "atr_pct", "position_targets"}
 
     def test_missing_names_only_the_tickers_on_the_returned_page(self, mcp_client, watchlist):
         data = _watchlist(mcp_client, scope="held")

@@ -202,10 +202,10 @@ table { width: 100%; border-collapse: collapse; margin-bottom: 40px; background-
 th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #333; vertical-align: middle; }
 th { background-color: #2c2c2c; cursor: pointer; user-select: none; }
 th:hover { background-color: #3d3d3d; }
-.trend-up, .success-text, .STRONG-BUY, .positive-val { color: #00ff00; font-weight: bold; }
-.trend-down, .warning-text, .BEARISH---CAUTION, .negative-val { color: #ff4d4d; font-weight: bold; }
-.BULLISH---HOLD { color: #85e085; }
-.NEUTRAL { color: #cccccc; }
+.trend-up, .success-text, .HIGH-TECHNICAL-SCORE, .STRONG-FUNDAMENTALS, .positive-val { color: #00ff00; font-weight: bold; }
+.trend-down, .warning-text, .NEGATIVE-TECHNICAL-SCORE, .WEAK-FUNDAMENTALS, .POOR-FUNDAMENTALS, .negative-val { color: #ff4d4d; font-weight: bold; }
+.MODERATE-TECHNICAL-SCORE, .GOOD-FUNDAMENTALS { color: #85e085; }
+.LOW-TECHNICAL-SCORE, .MIXED-FUNDAMENTALS, .INSUFFICIENT-DATA { color: #cccccc; }
 .info-text { color: #ffaa00; font-weight: bold; }
 .pnl-positive { color: #00ff00; }
 .pnl-negative { color: #ff4d4d; }
@@ -727,10 +727,8 @@ table.dataTable tbody tr td { color: #ccc; }
 .border-top-blue { border-top-color: #4da6ff; }
 .border-top-warning { border-top-color: #ffaa00; }
 .border-top-purple { border-top-color: #b366ff; }
-.border-top-success { border-top-color: #00ff00; }
 .border-top-neutral { border-top-color: #888; }
 .border-left-success { border-left-color: #00ff00; }
-.border-left-danger { border-left-color: #ff4d4d; }
 .text-muted { color: #aaa; }
 .mb-20 { margin-bottom: 20px; }
 .mb-10 { margin-bottom: 10px; }

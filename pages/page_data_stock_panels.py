@@ -526,15 +526,3 @@ def ticker_risk_row(ticker):
     finally:
         if conn:
             conn.close()
-
-
-def score_panels(ticker):
-    from quant.score_analysis import compute_regime_weighted_score, evaluate_buy_recommendation_batch, evaluate_pillar_confluence
-
-    pillar_confluence = evaluate_pillar_confluence(ticker)
-    regime_weighted = compute_regime_weighted_score(ticker)
-    buy_recommendation = evaluate_buy_recommendation_batch(
-        [ticker], confluence_by_ticker={ticker: pillar_confluence},
-        regime_score_by_ticker={ticker: regime_weighted},
-    ).get(ticker)
-    return pillar_confluence, regime_weighted, buy_recommendation
