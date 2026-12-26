@@ -908,6 +908,28 @@ class TestExchangeSessions:
         assert sessions and sessions[0].year > 1900 and sessions[-1] == datetime(2026, 12, 28).date()
 
 
+class TestExchangeClosures:
+    @staticmethod
+    def _closures(exchange, start, end):
+        rows = time_engine.exchange_closures(exchange, datetime.fromisoformat(start).date(), datetime.fromisoformat(end).date())
+        return [(day.isoformat(), close and close.strftime("%Y-%m-%d %H:%M")) for day, close in rows]
+
+    def test_london_at_the_turn_of_the_year(self):
+        assert self._closures("LSE", "2026-12-21", "2027-01-05") == [
+            ("2026-12-24", "2026-12-24 12:30"), ("2026-12-25", None), ("2026-12-28", None), ("2026-12-31", "2026-12-31 12:30"), ("2027-01-01", None),
+        ]
+
+    def test_new_york_at_the_turn_of_the_year(self):
+        assert self._closures("NYSE", "2026-12-21", "2027-01-05") == [("2026-12-24", "2026-12-24 18:00"), ("2026-12-25", None), ("2027-01-01", None)]
+
+    def test_an_ordinary_week_and_a_weekend_have_none(self):
+        assert self._closures("NYSE", "2026-12-07", "2026-12-13") == []
+        assert self._closures("NYSE", "2026-12-12", "2026-12-13") == []
+
+    def test_an_exchange_without_a_calendar_is_unknown_not_open(self):
+        assert time_engine.exchange_closures("NO_SUCH_EXCHANGE", datetime(2026, 12, 24).date(), datetime(2026, 12, 28).date()) is None
+
+
 class TestCalendarRange:
     @pytest.fixture(autouse=True)
     def _fresh_calendars(self):

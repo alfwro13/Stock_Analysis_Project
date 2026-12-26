@@ -1,5 +1,5 @@
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -9,12 +9,12 @@ from constants import MACRO_ACTUALS_LOOKBACK_DAYS, MACRO_RELEASE_HISTORY_YEARS, 
 from db.helpers import get_ex_dividend_dates, get_next_earnings_dates, get_upcoming_macro_events, parse_utc_epoch
 from macro.macro_actuals_engine import actual_due_at, has_actual_source
 from scheduling.scheduler_engine import get_all_job_last_runs, job_label
-from time_engine import exchange_tz, get_user_tz, now_local, parse_stored_utc
+from time_engine import exchange_closures, exchange_had_session, exchange_tz, get_user_tz, now_local, parse_stored_utc
 from utils import is_iso_date
 
 from .. import freshness
 from ..discovery import list_flags
-from ..envelope import EARNINGS_ESTIMATE_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
+from ..envelope import EARNINGS_ESTIMATE_UNITS, ENVELOPE_EXCHANGES, NIGHTLY_STALE_AFTER_SECONDS, PERCENT_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, split_units, without_null_keys
 from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
@@ -27,10 +27,10 @@ MACRO_STALE_AFTER_SECONDS = 2 * 86400  # the Macro Calendar update runs daily
 _STAMP = "%Y-%m-%d %H:%M:%S"
 
 _UNITS = {
-    "days": f"look-ahead window, 1 to {MCP_CALENDAR_MAX_DAYS}; today is day 0 and the last day is included; each list holds at most {MCP_CALENDAR_MAX_ROWS} rows, soonest first, truncated says more matched (macro_events also reaches {MACRO_ACTUALS_LOOKBACK_DAYS} days back)",
+    "days": f"look-ahead window, 1 to {MCP_CALENDAR_MAX_DAYS}; today is day 0 and the last day is included; each list holds at most {MCP_CALENDAR_MAX_ROWS} rows, soonest first, truncated says more matched (macro_events also reaches back, see there)",
     "earnings": f"next earnings date of each held (list portfolio) or watched-only (list watchlist) ticker, stored by the nightly Quant Scan; date YYYY-MM-DD, days_until from today (UTC). No known date: left out. estimated: {EARNINGS_ESTIMATE_UNITS}",
     "ex_dividends": "ex-dividend date of the same tickers as last reported, today or later only; a company that has not announced its next ex-date is left out, so an empty list does not mean no dividend is coming. date YYYY-MM-DD",
-    "macro_events": f"High- and Medium-impact US (USD) and UK (GBP) releases and central-bank decisions (impact \"High\" or \"Medium\"; ISM, S&P PMIs and JOLTS are Medium), and the weekly US Unemployment Claims at any impact (often \"Low\"), from a current-week feed, starting {MACRO_ACTUALS_LOOKBACK_DAYS} days back so a release's actual stays visible. at is UTC (YYYY-MM-DDTHH:MM:SSZ). forecast, previous, actual are in the release's own unit (percent, persons, index level). actual is filled from the first print at FRED (US CPI, Core CPI, PPI, Core PCE, Retail Sales, Core Retail Sales, Unemployment Rate, Non-Farm Employment Change, Average Hourly Earnings, Unemployment Claims, GDP, Federal Funds Rate upper bound), ONS (UK CPI y/y, GDP m/m, Claimant Count Change, Unemployment Rate, Average Earnings Index 3m/y) and the Bank of England (Official Bank Rate), so it is omitted until the source publishes; LSE Data, where switched on, gives ISM, JOLTS, UoM, ADP and flash PMI figures and any of the others its source lacks a day later; other events (speeches, minutes, statements) never get one; missing names a released event whose actual is still due. A vote split such as 7-0-2 is not a number: that field is null (actual omitted) and forecast_text, previous_text or actual_text holds it (_text fields left out when empty)",
+    "macro_events": f"High- and Medium-impact US (USD) and UK (GBP) releases and central-bank decisions (impact \"High\" or \"Medium\"; ISM, S&P PMIs and JOLTS are Medium), and the weekly US Unemployment Claims at any impact (often \"Low\"), from a current-week feed, starting {MACRO_ACTUALS_LOOKBACK_DAYS} days back, or at the previous LSE or NYSE session when that is earlier, so a release's actual stays visible. at is UTC (YYYY-MM-DDTHH:MM:SSZ). forecast, previous, actual are in the release's own unit (percent, persons, index level). actual is filled from the first print at FRED (US CPI, Core CPI, PPI, Core PCE, Retail Sales, Core Retail Sales, Unemployment Rate, Non-Farm Employment Change, Average Hourly Earnings, Unemployment Claims, GDP, Federal Funds Rate upper bound), ONS (UK CPI y/y, GDP m/m, Claimant Count Change, Unemployment Rate, Average Earnings Index 3m/y) and the Bank of England (Official Bank Rate), so it is omitted until the source publishes; LSE Data, where switched on, gives ISM, JOLTS, UoM, ADP and flash PMI figures and any of the others its source lacks a day later; other events (speeches, minutes, statements) never get one; missing names a released event whose actual is still due. A vote split such as 7-0-2 is not a number: that field is null (actual omitted) and forecast_text, previous_text or actual_text holds it (_text fields left out when empty)",
     "macro_events.covered_to": "last day (a Saturday) of the feed's newest week: it lists every High and Medium release of that week, so a window day up to it with no event has none (other Low releases are not listed; a holiday can move a weekly release to another day), and later releases are not published yet",
     "macro_events.note": "only on a weekend (your timezone) when the feed's week is over or ends before the window: next week's releases arrive with the Sunday evening or Monday run; not a fault",
     "macro_events.past_results": f"earlier releases of this name in the last {MACRO_RELEASE_HISTORY_YEARS} years: count of actuals above, in_line with and below forecast; a base rate, not a forecast, and above is not the same as good (unemployment); left out under {MACRO_RELEASE_MIN_RESULTS} results",
@@ -41,6 +41,7 @@ _UNITS = {
     "seasonal_windows.day": "open window: session day of sessions; upcoming: sessions_until it opens; start and end are session dates",
     "seasonal_windows.so_far": "open window: this occurrence's raw index return so far, fraction",
     "seasonal_windows.badge": "Significant, Fading (recent years far below), Not significant or Too few years (hit rates left out); pooled windows count every occurrence, several a year; context_only has no test",
+    "market_closures": "weekdays in the window on which LSE or NYSE is shut all day, or closes early at closes_at (UTC); left out when there is none",
     "<part>.as_of": "oldest source time behind that part (last stock-row update, or last Macro Calendar run); seasonal_windows: when the statistics were computed",
 }
 
@@ -74,6 +75,23 @@ def _feed_week_end(latest: str) -> str:
     """The Saturday that ends the feed's Sunday-to-Saturday week holding the newest stored event."""
     day = datetime.strptime(latest[:10], "%Y-%m-%d")
     return (day + timedelta(days=(5 - day.weekday()) % 7)).strftime("%Y-%m-%d")
+
+
+def _macro_start(today: date) -> date:
+    """MACRO_ACTUALS_LOOKBACK_DAYS back, or the earlier of the previous LSE and NYSE sessions when that is further back, so a Monday still shows Friday's results."""
+    previous = [next((d for d in (today - timedelta(days=n) for n in range(1, 15)) if exchange_had_session(m, d)), today) for m in ENVELOPE_EXCHANGES]
+    return min(today - timedelta(days=MACRO_ACTUALS_LOOKBACK_DAYS), *previous)
+
+
+def _closures(start: date, end: date, missing: list) -> list:
+    rows = []
+    for market in ENVELOPE_EXCHANGES:
+        closures = exchange_closures(market, start, end)
+        if closures is None:
+            missing.append(f"The {market} holiday calendar is not available, so its closures and early closes are not listed")
+            continue
+        rows += [{"date": day.isoformat(), "market": market, **({"closes_at": iso_utc(close.timestamp())} if close else {})} for day, close in closures]
+    return sorted(rows, key=lambda row: (row["date"], row["market"]))
 
 
 def _actuals_schedule() -> str:
@@ -150,7 +168,7 @@ def _macro(start: str, end: str, last_day: str, missing: list) -> tuple:
     return part, run_epoch
 
 
-_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium, Low for US jobless claims) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and, with enough earlier releases, how often they came in above forecast; and the seasonal calendar windows open or opening, with their historical hit rates; macro events also reach back a few days so a recent release shows its result. Reading only. The macro calendar covers the current week, so later releases are not listed yet: an expected entry says so (a missing one if the feed has not moved to the new week; on a Saturday or Sunday, macro_events.note instead)."
+_DESCRIPTION_TEXT = "What is coming up in the next `days` days (default 7, at most 30): earnings and ex-dividend dates of the Portfolio and Watchlist tickers, and the High- and Medium-impact US and UK macro releases (central-bank decisions, CPI, jobs, PMIs; each row's impact is High or Medium, Low for US jobless claims) with forecast, previous value, the actual once a source holds it (US CPI, jobs, UK CPI, policy rates) and, with enough earlier releases, how often they came in above forecast; and the seasonal calendar windows open or opening, with their historical hit rates; macro events also reach back to the previous session so a recent release shows its result; and New York and London market holidays and early closes. Reading only. The macro calendar covers the current week, so later releases are not listed yet: an expected entry says so (a missing one if the feed has not moved to the new week; on a Saturday or Sunday, macro_events.note instead)."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS, inline=True)  # most chats never call this tool, so its units stay out of tools/list
 
 
@@ -166,14 +184,16 @@ def get_calendar(days: DaysArg = 7) -> dict[str, Any]:
     updated = {ticker: reading["last_updated"] for ticker, reading in ex_dividends.items()}
     earnings_rows, earnings_epochs = _ticker_dates(get_next_earnings_dates(tickers), "next_earnings_date", lists, updated, today, last_day)
     ex_div_rows, ex_div_epochs = _ticker_dates(ex_dividends, "ex_dividend_date", lists, updated, today, last_day)
-    macro_start = (now - timedelta(days=MACRO_ACTUALS_LOOKBACK_DAYS)).replace(hour=0, minute=0, second=0, microsecond=0)
-    macro, macro_epoch = _macro(macro_start.strftime(_STAMP), f"{last_day} 23:59:59", last_day, missing)
+    macro, macro_epoch = _macro(f"{_macro_start(now.date())} 00:00:00", f"{last_day} 23:59:59", last_day, missing)
     data = {
         "days": days, "from": today, "to": last_day,
         "earnings": _part(earnings_epochs, earnings_rows, NIGHTLY_STALE_AFTER_SECONDS),
         "ex_dividends": _part(ex_div_epochs, ex_div_rows, NIGHTLY_STALE_AFTER_SECONDS),
         "macro_events": macro,
     }
+    closures = _closures(now.date(), now.date() + timedelta(days=days), missing)
+    if closures:
+        data["market_closures"] = closures
     # weekly statistics carry their own freshness against seasonality_job, so they do not age the answer
     seasonal = seasonal_part(missing, days)
     data["seasonal_windows"] = {**seasonal, **_limited(seasonal["rows"])}

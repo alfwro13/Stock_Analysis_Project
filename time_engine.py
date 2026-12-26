@@ -419,6 +419,19 @@ def exchange_sessions(exchange: str, start, end) -> list:
     return [d.date() for d in calendar.sessions_in_range(first, last)]
 
 
+def exchange_closures(exchange: str, start, end) -> Optional[list[tuple]]:
+    """Weekdays in [start, end] on which *exchange* holds no session, as (day, None), or closes early, as (day, tz-aware UTC close); None when its holidays are not known for the whole range."""
+    calendar = _calendar_covering(exchange, end)
+    if calendar is None:
+        return None
+    sessions = set(calendar.sessions_in_range(pd.Timestamp(start), pd.Timestamp(end)))
+    early = set(calendar.early_closes)
+    return [
+        (day.date(), calendar.session_close(day).to_pydatetime() if day in sessions else None)
+        for day in pd.bdate_range(start, end) if day not in sessions or day in early
+    ]
+
+
 def session_neighbours(exchange: str) -> dict:
     """Today's local date on *exchange*, whether it holds a session today, the latest closed session (today once its close has passed) and the next session after today (None when none lies within 14 days)."""
     today = exchange_local_date(exchange)
