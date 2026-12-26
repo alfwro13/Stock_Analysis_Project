@@ -263,7 +263,6 @@ def test_scan_rejects_an_ml_ensemble_without_the_current_label(tmp_path):
     models = tmp_path / "models"
     models.mkdir()
     (models / "ml_ensemble.joblib").write_bytes(b"x")
-    (tmp_path / "hist").mkdir()
     (tmp_path / "anomaly").mkdir()
     reports = []
     compatibility.set_retraining_callback(
@@ -271,7 +270,6 @@ def test_scan_rejects_an_ml_ensemble_without_the_current_label(tmp_path):
     )
 
     with patch.object(compatibility, "BASE_DIR", tmp_path), \
-         patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
          patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
          patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
         compatibility.scan_model_compatibility()
@@ -285,13 +283,11 @@ def test_scan_accepts_an_ml_ensemble_with_the_current_label(tmp_path):
     models = tmp_path / "models"
     models.mkdir()
     (models / "ml_ensemble.joblib").write_bytes(b"x")
-    (tmp_path / "hist").mkdir()
     (tmp_path / "anomaly").mkdir()
     reports = []
     compatibility.set_retraining_callback(lambda *args: reports.append(args))
 
     with patch.object(compatibility, "BASE_DIR", tmp_path), \
-         patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
          patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
          patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(ML_LABEL)):
         compatibility.scan_model_compatibility()
@@ -316,13 +312,11 @@ def test_scan_rejects_quantile_models_without_the_current_feature_basis(tmp_path
     models = tmp_path / "models"
     models.mkdir()
     (models / "quantile_q10.joblib").write_bytes(b"x")
-    (tmp_path / "hist").mkdir()
     (tmp_path / "anomaly").mkdir()
     reports = []
     compatibility.set_retraining_callback(lambda job_id, path, version: reports.append((job_id, path, version)))
 
     with patch.object(compatibility, "BASE_DIR", tmp_path), \
-         patch.object(compatibility, "HISTORICAL_DIR", tmp_path / "hist"), \
          patch.object(compatibility, "ANOMALY_MODELS_DIR", tmp_path / "anomaly"), \
          patch("ml.model_compatibility_engine.joblib.load", return_value=_labelled_artifact(None)):
         compatibility.scan_model_compatibility()

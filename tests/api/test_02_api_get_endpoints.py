@@ -1458,26 +1458,23 @@ def test_market_regime_full_returns_200(client):
     assert "history" in data
 
 
-# ── Market Stress ─────────────────────────────────────────────────────────────
+# ── VIX Percentile ────────────────────────────────────────────────────────────
 
 @pytest.mark.api
-def test_market_stress_returns_200(client):
-    """GET /api/market-stress must return 200 with current and history keys."""
-    resp = client.get("/api/market-stress")
+def test_vix_percentile_is_null_on_a_fresh_db(client):
+    """GET /api/vix-percentile answers with the colour levels and no reading before the first run."""
+    resp = client.get("/api/vix-percentile")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
     assert data["status"] == "success"
-    assert "current" in data
-    assert "history" in data
+    assert data["current"] is None
+    assert (data["elevated_level"], data["alert_level"]) == (0.80, 0.95)
+    assert isinstance(data["regime_is_current"], bool)
 
 
 @pytest.mark.api
-def test_market_stress_null_on_fresh_db(client):
-    """On a fresh test database with no stress data, current must be None."""
-    resp = client.get("/api/market-stress")
-    data = _json(resp)
-    assert data["current"] is None
-    assert data["history"] == []
+def test_the_market_stress_route_does_not_exist(client):
+    assert client.get("/api/market-stress").status_code == 404
 
 
 # ── Macro Conditions ──────────────────────────────────────────────────────────

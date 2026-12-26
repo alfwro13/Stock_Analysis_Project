@@ -18,13 +18,13 @@ from .helpers import call, emptied_tables, rpc, table_counts, tool_data
 
 pytestmark = pytest.mark.restore_tables(
     "score_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
-    "market_stress_states", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
+    "vix_percentiles", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
     "system_notifications", "stock_signals", "accounts", "account_transactions", "data_migrations", "scheduler_run_history",
 )
 TODAY = home_exchange_local_date()
 _TABLES = (
     "score_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
-    "market_stress_states", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
+    "vix_percentiles", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
     "system_notifications", "stock_signals",
 )
 TICKERS = ["ZZCHA", "ZZCHB", "ZZCHC", "ZZCHD"]
@@ -531,8 +531,8 @@ class TestRegime:
         sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Raised', 'Normal')", (day(0),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 0, 'Bull', 0.9)", (day(8),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 1, 'Chop', 0.7)", (day(0),))
-        sql("INSERT INTO market_stress_states (date, score) VALUES (?, 0.30)", (day(8),))
-        sql("INSERT INTO market_stress_states (date, score) VALUES (?, 0.55)", (day(0),))
+        sql("INSERT INTO vix_percentiles (date, close, percentile) VALUES (?, 15.500001907, 0.41234567)", (day(8),))
+        sql("INSERT INTO vix_percentiles (date, close, percentile) VALUES (?, 22.0, 0.83)", (day(0),))
         sql("INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, 60.0, ?)", (day(8), stamp(8)))
         sql("INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, 20.0, ?)", (day(0), stamp(0)))
 
@@ -542,7 +542,11 @@ class TestRegime:
         assert regime["market_regime"] == {"from": "Bull", "to": "Chop", "changed": True, "from_date": day(8), "to_date": day(0)}
         assert regime["market_volatility"]["us"]["changed"] is True and regime["market_volatility"]["us"]["to"] == "Raised"
         assert regime["market_volatility"]["uk"]["changed"] is False
-        assert regime["market_stress"] == {"from": 0.3, "to": 0.55, "change": 0.25, "from_date": day(8), "to_date": day(0)}
+        assert regime["vix"] == {
+            "from": 15.5, "to": 22.0, "change": 6.5, "from_date": day(8), "to_date": day(0),
+            "from_percentile": pytest.approx(0.4123, abs=1e-3), "to_percentile": 0.83,
+        }
+        assert "market_stress" not in regime
         assert regime["fear_greed"]["change"] == -40.0 and (regime["fear_greed"]["from_label"], regime["fear_greed"]["to_label"]) == ("Greed", "Extreme Fear")
 
     def test_a_series_with_one_point_is_null_and_named(self, mcp_client, book):
@@ -812,7 +816,7 @@ class TestReadOnly:
 
 
 class TestNewHistoriesArePendingFeatures:
-    MARKS = ("feature_live:heat_index_method",)
+    MARKS = ("feature_live:heat_index_method", "feature_live:vix_percentile")
 
     @pytest.fixture(autouse=True)
     def _live_since_now(self, monkeypatch):
@@ -835,6 +839,13 @@ class TestNewHistoriesArePendingFeatures:
         assert "Heat Index by recent volatility" in pending
         assert not any("Heat Index history" in line for line in answer["missing"])
         assert not any("Heat Index history is empty" in line for line in (answer["data"]["heat_index"] or {}).get("notes", []))
+
+    def test_an_empty_vix_history_is_pending_until_the_job_runs(self, mcp_client):
+        with emptied_tables("vix_percentiles"):
+            answer = changes(mcp_client, sections=["regime"])
+        assert answer["data"]["regime"]["vix"] is None
+        assert "VIX Percentile" in {entry["feature"] for entry in answer["pending_features"]}
+        assert not any("VIX" in line for line in answer["missing"])
 
     def test_a_requested_part_lists_its_pending_feature(self, mcp_client):
         with emptied_tables("portfolio_heat_index_history"):

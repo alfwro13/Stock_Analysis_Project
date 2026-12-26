@@ -223,7 +223,7 @@
                 {% set anomaly_cfg = config.NOTIFICATIONS.ANOMALY_ALERTS if config.NOTIFICATIONS.ANOMALY_ALERTS else {} %}
                 <div class="settings-panel border-left-green">
                     <h4 class="settings-panel-header text-green">🔬 Isolation Forest Anomaly Detection</h4>
-                    <p class="settings-desc-sm">Trains a per-ticker unsupervised Isolation Forest model on 6-dimensional market features (volume ratio, RSI, daily return, SMA distance, volatility). Runs Monday to Friday at the time below. Anomaly scores are written intraday and displayed on each stock detail page.</p>
+                    <p class="settings-desc-sm">Compares each trading day of a ticker with that ticker's own past days on five measures at once: volume, RSI, daily return, distance from the 50-day average and volatility. The Anomaly Score is the share of past days that were less unusual. Unusual does not mean bad. Models train Monday to Friday at the time below; the score is updated during market hours and shown on each stock page.</p>
                     <div class="checkbox-group">
                         <input type="checkbox" id="ANOMALY_ALERTS_ENABLED" {% if anomaly_cfg.ENABLED %}checked{% endif %}>
                         <label for="ANOMALY_ALERTS_ENABLED">Enable anomaly scoring &amp; pre-alerts</label>
@@ -234,8 +234,8 @@
                             <input type="time" id="ANOMALY_ALERTS_TIME" class="form-control" value="{{ anomaly_cfg.TIME | default('18:30', true) }}">
                         </div>
                         <div class="form-group mb-0">
-                            <label>Alert Threshold (0–1)</label>
-                            <input type="number" id="ANOMALY_ALERTS_THRESHOLD" class="form-control w-90" min="0" max="1" step="0.05" value="{{ anomaly_cfg.THRESHOLD | default(0.7) }}">
+                            <label for="ANOMALY_ALERTS_MIN_PERCENTILE"><abbr title="An alert needs a day more unusual than this share of the ticker's past days, and at least 100 past days. 98 means about one trading day in 50.">Alert From (percentile)</abbr></label>
+                            <input type="number" id="ANOMALY_ALERTS_MIN_PERCENTILE" class="form-control w-90" min="50" max="99.9" step="0.1" value="{{ (anomaly_cfg.MIN_PERCENTILE | default(0.98) * 100) | round(1) }}">
                         </div>
                         <button type="button" class="btn btn-primary mt-0" onclick="triggerAnomalyTraining()">▶️ Train Models Now</button>
                     </div>

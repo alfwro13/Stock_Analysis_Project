@@ -68,7 +68,8 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
 
     config_data = load_config()
     position_sizing_context = position_sizing_for(config_data, stock_data, user_asset)
-    anomaly_chart_html, anomaly_percentile, anomaly_radar_html = anomaly_panel(ticker, stock_data, config_data)
+    anomaly_min_percentile = config_data["NOTIFICATIONS"]["ANOMALY_ALERTS"]["MIN_PERCENTILE"]
+    anomaly_chart_html, anomaly_radar_html = anomaly_panel(ticker, anomaly_min_percentile)
     reverse_dcf = reverse_dcf_panel(ticker)
     earnings = earnings_panel(ticker, stock_data)
     cached_pulse = get_all_cached_pulse()
@@ -87,7 +88,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "live_view_available": lsedata.configured() and lsedata_stream.route_for(ticker) is not None,
             "anomaly_chart_html": anomaly_chart_html,
             "anomaly_radar_html": anomaly_radar_html,
-            "anomaly_percentile": anomaly_percentile,
+            "anomaly_min_percentile": anomaly_min_percentile,
             "portfolio_math": portfolio_math,
             "is_held": bool(user_asset),
             "target_accounts": target_accounts,

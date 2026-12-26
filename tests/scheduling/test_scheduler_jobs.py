@@ -13,6 +13,7 @@ Covers:
 """
 
 from datetime import datetime, timedelta, timezone
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -346,7 +347,7 @@ def _scheduled_tracker(fn):
 
 
 class TestRunUpdatePipelineUniverseTail:
-    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None, drip_side_effect=None, on_quant=None, on_notify=None, on_caps=None):
+    def _run(self, order, regime=None, child_side_effect=None, srm_enabled=True, srm_side_effect=None, tracker=None, drip_side_effect=None, on_quant=None, on_notify=None, on_caps=None, real_gate=False):
         engine = MagicMock()
         engine.get_all_tickers.return_value = ["AAPL"]
         engine.get_universe_history_pool.return_value = ["NVDA", "VOD.L"]
@@ -366,14 +367,36 @@ class TestRunUpdatePipelineUniverseTail:
              patch("universe.universe_fundamentals_engine.refresh_universe_market_caps", side_effect=on_caps or (lambda: order.append("market_caps"))), \
              patch("scheduling.scheduler_jobs.record_job_run") as record, \
              patch("scheduling.scheduler_jobs.notify", side_effect=on_notify) as notify, \
-             patch("scheduling.scheduler_jobs.IntradayOrchestrator") as orch, \
-             patch("scheduling.scheduler_jobs.get_connection"), \
+             (nullcontext() if real_gate else patch("scheduling.scheduler_jobs.IntradayOrchestrator")) as orch, \
+             (nullcontext() if real_gate else patch("scheduling.scheduler_jobs.get_connection")), \
              patch("scheduling.scheduler_jobs.load_config", return_value={"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": srm_enabled}}}), \
              patch("scheduling.scheduler_jobs.run_sector_relative_momentum_job", side_effect=srm_side_effect or (lambda: order.append("srm"))) as self.srm, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as log:
-            orch.return_value._evaluate_alert_gate.return_value = False
+            if not real_gate:
+                orch.return_value._evaluate_alert_gate.return_value = False
             (tracker or _manual_tracker)(scheduler_jobs.run_update_pipeline)
         return engine, refresh, record, log, notify
+
+    @pytest.mark.restore_tables("alert_state", "system_notifications", "scheduler_run_history", "scheduler_run_log")
+    def test_a_vix_episode_over_several_nights_alerts_once(self):
+        regime = {"vix": {"date": "2026-03-03", "close": 41.3, "percentile": 0.97, "alert": True}}
+        sent = []
+        for _night in range(3):
+            *_, notify = self._run([], regime=regime, real_gate=True)
+            sent += [c.args for c in notify.call_args_list if c.args[0] == "market_stress_alert"]
+            conn = get_connection()
+            conn.execute("UPDATE alert_state SET last_fired_utc = '2000-01-01 00:00:00' WHERE engine = 'MarketStress'")
+            conn.commit()
+            conn.close()
+
+        [(_, alert_type, message)] = sent
+        assert alert_type == "VIX Percentile"
+        assert message.startswith("VIX PERCENTILE: the VIX closed at 41.3")
+
+    @pytest.mark.parametrize("vix", [{}, {"date": "2026-03-03", "close": 20.0, "percentile": 0.5, "alert": False}])
+    def test_no_vix_alert_without_the_alert_flag(self, vix):
+        *_, notify = self._run([], regime={"vix": vix})
+        assert not [c for c in notify.call_args_list if c.args[0] == "market_stress_alert"]
 
     def test_universe_tail_runs_in_the_child_and_not_in_the_parent(self):
         """The parent keeps update_all_data, the fundamentals drip-feed, its own quant pass and the ETF holdings sync;

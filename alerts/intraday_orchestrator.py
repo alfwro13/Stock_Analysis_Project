@@ -18,7 +18,7 @@ from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, ml_fresh_since, save_intraday_volume_coverage
-from constants import HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
+from constants import ANOMALY_ALERT_MIN_PAST_DAYS, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CRASH_TRIGGER_KINDS, CrashEngine
@@ -27,7 +27,7 @@ from ml.anomaly_engine import AnomalyEngine
 from notifications.notification_engine import notify
 from markets import market_session_helpers
 from markets.market_pulse_write import upsert_live_price
-from utils import clamp_beta
+from helpers.percentile_helpers import whole_percent
 from helpers.price_history_helpers import pct_from_anchor, previous_settled_close
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,16 @@ _TRIGGER_KINDS_PREFIX = "kinds:"
 def trigger_kinds_fingerprint(kinds: Iterable[str]) -> str:
     """alert_state.fingerprint of a fired Crash/Moonshot alert: the trigger kinds seen since the row last armed, so flipping between them stays quiet."""
     return _TRIGGER_KINDS_PREFIX + ",".join(sorted(set(kinds)))
+
+
+def anomaly_reason(anomaly: dict) -> str:
+    """One sentence for an AnomalyEngine.score_live() answer. Its first six words are fixed: they are the alert's fingerprint."""
+    percentile, days = anomaly['percentile'], anomaly['days']
+    share = f"all of its {days}" if percentile == 1 else f"{whole_percent(percentile)}% of its {days}"
+    return (
+        f"An unusual day for this ticker: more unusual than {share} past days "
+        f"(price {anomaly['daily_return_pct']:+.1f}% today). Unusual does not mean bad."
+    )
 
 
 def stored_trigger_kinds(fingerprint: Optional[str]) -> Optional[FrozenSet[str]]:
@@ -154,8 +164,7 @@ class IntradayOrchestrator:
             query = f"""
                 SELECT s.ticker, s.company_name, s.currency, s.atr_stop_loss, s.last_updated, s.beta,
                        s.quote_type, s.top_holdings, s.sector, ap.industry,
-                       CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score,
-                       q.rsi_14, q.sma_50, q.hist_vol_20
+                       CASE WHEN q.ml_scored_at >= ? THEN q.ml_confidence_score END AS ml_confidence_score
                 FROM stock_signals s
                 LEFT JOIN asset_profiles ap ON ap.ticker = s.ticker
                 LEFT JOIN quant_signals q ON s.ticker = q.ticker
@@ -184,9 +193,6 @@ class IntradayOrchestrator:
                     'var_95': var.get('var_95'),
                     'cvar_95': var.get('cvar_95'),
                     'sentiment_score': sentiment.get(row['ticker']),
-                    'rsi_14': row['rsi_14'],
-                    'sma_50': row['sma_50'],
-                    'hist_vol_20': row['hist_vol_20'],
                 }
             return metadata
         finally:
@@ -926,7 +932,9 @@ class IntradayOrchestrator:
         # Check correct config paths for enablement (SCHEDULING, not NOTIFICATIONS)
         crash_enabled = self.config.get("SCHEDULING", {}).get("CRASH_ALERTS", {}).get("ENABLED", False)
         moonshot_enabled = self.config.get("SCHEDULING", {}).get("MOONSHOT_ALERTS", {}).get("ENABLED", False)
-        anomaly_enabled = self.config.get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {}).get("ENABLED", False)
+        anomaly_cfg = self.config.get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {})
+        anomaly_enabled = anomaly_cfg.get("ENABLED", False)
+        anomaly_min_percentile = float(anomaly_cfg.get("MIN_PERCENTILE", 0.98))
         risk_orch_alerts_enabled = self.config.get("NOTIFICATIONS", {}).get("RISK_ORCHESTRATOR_ALERTS", {}).get("ENABLED", False)
         volume_coverage = self._volume_coverage(tickers, metadata) if (crash_enabled or moonshot_enabled or anomaly_enabled) else {}
 
@@ -1052,63 +1060,26 @@ class IntradayOrchestrator:
 
                 if anomaly_enabled and projected_volume is not None:
                     try:
-                        vol_ma20 = df_hist['Volume'].tail(20).mean()
-                        if vol_ma20 > 0:
-                            prev_close_hist = float(df_hist['Close'].iloc[-1])
-                            sma_50 = asset_meta.get('sma_50') or current_price
-                            feature_vector = [
-                                projected_volume / vol_ma20,
-                                float(asset_meta.get('rsi_14') or 50.0),
-                                ((current_price - prev_close_hist) / prev_close_hist) * 100,
-                                ((current_price - sma_50) / sma_50) * 100,
-                                float(asset_meta.get('hist_vol_20') or 0.2),
-                                clamp_beta(asset_meta.get('beta')),
-                            ]
-                            anomaly_result = self.anomaly_engine.score(ticker, feature_vector)
-                            anomaly_score = anomaly_result['score'] if anomaly_result is not None else None
-                            if anomaly_score is not None:
-                                today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-                                try:
-                                    conn.execute(
-                                        "UPDATE quant_signals SET anomaly_score = ? "
-                                        "WHERE ticker = ? AND date = ?",
-                                        (anomaly_score, ticker, today_str),
-                                    )
-                                    conn.commit()
-                                except Exception as db_err:
-                                    logger.warning("anomaly_score DB write failed for %s: %s", ticker, db_err)
-
-                                threshold = float(
-                                    self.config.get("NOTIFICATIONS", {})
-                                    .get("ANOMALY_ALERTS", {})
-                                    .get("THRESHOLD", 0.7)
+                        anomaly = self.anomaly_engine.score_live(ticker, df_hist, current_price, projected_volume, latest_dt)
+                        if anomaly is not None:
+                            try:
+                                conn.execute(
+                                    "UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ?",
+                                    (anomaly['percentile'], ticker, latest_dt.strftime("%Y-%m-%d")),
                                 )
-                                if anomaly_score > threshold:
-                                    corroborated = False
-                                    for i, (t, alert, *_) in enumerate(crash_alerts_to_send):
-                                        if t == ticker:
-                                            crash_alerts_to_send[i][1]['reason'] += (
-                                                f"\n🤖 *Anomaly Score: {anomaly_score:.2f}* (Isolation Forest)"
-                                            )
-                                            corroborated = True
-                                            break
-                                    if not corroborated:
-                                        anomaly_alert = {
-                                            'price': current_price,
-                                            'reason': (
-                                                f"Isolation Forest score {anomaly_score:.2f} "
-                                                f"exceeds threshold {threshold:.2f}"
-                                            ),
-                                            'anomaly_score': anomaly_score,
-                                            'threshold': threshold,
-                                        }
-                                        if not self._evaluate_alert_gate(
-                                            "Anomaly", ticker, current_price,
-                                            anomaly_alert['reason'], conn,
-                                        ):
-                                            anomaly_alerts_to_send.append(
-                                                (ticker, anomaly_alert, currency, asset_meta)
-                                            )
+                                conn.commit()
+                            except Exception as db_err:
+                                logger.warning("anomaly_score DB write failed for %s: %s", ticker, db_err)
+
+                            if anomaly['percentile'] >= anomaly_min_percentile and anomaly['days'] >= ANOMALY_ALERT_MIN_PAST_DAYS:
+                                reason = anomaly_reason(anomaly)
+                                crash_alert = next((alert for t, alert, *_ in crash_alerts_to_send if t == ticker), None)
+                                if crash_alert is not None:
+                                    crash_alert['reason'] += f"\n🤖 *Anomaly Score:* {reason}"
+                                elif not self._evaluate_alert_gate("Anomaly", ticker, current_price, reason, conn):
+                                    anomaly_alerts_to_send.append(
+                                        (ticker, {'price': current_price, 'reason': reason}, currency, asset_meta)
+                                    )
                     except Exception:
                         logger.error("Anomaly evaluation failed for %s", ticker, exc_info=True)
 
@@ -1194,9 +1165,7 @@ class IntradayOrchestrator:
             lambda t, p, a, ml, v, s, u: (
                 f"⚠️ **ANOMALY ALERT: {t}** ⚠️\n\n"
                 f"**Price:** {p}\n"
-                f"**Anomaly Score:** {a.get('anomaly_score', 0):.2f} / 1.00 "
-                f"(Threshold: {a.get('threshold', 0.7):.2f})\n"
-                f"**Trigger:** Isolation Forest detected a multi-dimensional statistical outlier.\n\n"
+                f"**Anomaly Score:** {a['reason']}\n\n"
                 f"📊 **Context:**\n"
                 f"• AI Confidence: {ml}\n"
                 f"• Downside Log-Return VaR: {v}\n"
@@ -1204,7 +1173,7 @@ class IntradayOrchestrator:
                 f"🔗 [View Breakdown]({u})"
             ),
             lambda t, p, a: (
-                f"Anomaly Score: {a.get('anomaly_score', 0):.2f} detected for {t} at {p}"
+                f"{t} at {p}: {a['reason']}"
             ),
         )
         self._dispatch_alerts(

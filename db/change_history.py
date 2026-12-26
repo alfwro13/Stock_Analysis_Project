@@ -84,7 +84,7 @@ _WINDOW_TABLES = {
     "account_value_history": ("account_id", "snapshot_date", ("total_value",), "total_value IS NOT NULL"),
     "market_regimes": (None, "date", ("us_regime_label", "uk_regime_label"), "(us_regime_label IS NOT NULL OR uk_regime_label IS NOT NULL)"),
     "price_hmm_states": (None, "date", ("label",), None),
-    "market_stress_states": (None, "date", ("score",), None),
+    "vix_percentiles": (None, "date", ("close", "percentile"), "percentile IS NOT NULL"),
     "fear_greed_history": (None, "date", ("value",), None),
 }
 

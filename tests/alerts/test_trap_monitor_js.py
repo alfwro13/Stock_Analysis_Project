@@ -1,5 +1,6 @@
 """The Trap Monitor situation card and signal strips, run in Node against stubbed page elements and responses."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,7 +23,7 @@ const element = id => elements[id] ??= {
 const bodies = {
     '/api/trap-monitor/results': { status: 'success', results: scenario.trap, portfolio_tickers: [], watchlist_tickers: [] },
     '/api/market-regime/current': { status: 'success', current: scenario.hmm, last_change: null },
-    '/api/market-stress': { status: 'success', current: scenario.stress, alert_level: scenario.alert_level, regime_is_current: scenario.regime_is_current },
+    '/api/vix-percentile': { status: 'success', current: scenario.vix, elevated_level: scenario.elevated_level, alert_level: scenario.alert_level, regime_is_current: scenario.regime_is_current },
     '/api/trap-monitor/accuracy': { status: 'error' },
 };
 // The page's own .catch turns a rendering error into a "not known" input, so record what reaches it.
@@ -50,41 +51,70 @@ def _hmm(label="Bull"):
     return {"label": label, "probability": 0.9, "as_of": "2026-03-02"}
 
 
-def _stress(score, is_current=True):
-    return {"score": score, "features": {}, "date": "2026-03-03", "is_current": is_current}
+def _vix(percentile, is_current=True, percentile_1y=0.5):
+    return {"date": "2026-03-03", "close": 21.34, "percentile": percentile, "percentile_1y": percentile_1y,
+            "history_from": "1990-01-02", "is_current": is_current}
 
 
-def _render(hmm, stress, *, trap=(), alert_level=0.75, regime_is_current=True):
+def _render_many(scenarios):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for the Trap Monitor script checks")
-    scenario = {"hmm": hmm, "stress": stress, "trap": list(trap), "alert_level": alert_level, "regime_is_current": regime_is_current}
-    result = subprocess.run([node, "-e", _HARNESS, str(_SCRIPT), json.dumps(scenario)], text=True, capture_output=True, timeout=30)
-    assert result.returncode == 0, result.stderr
-    page = json.loads(result.stdout)
-    assert page["errors"] == []
-    return page
+    pages = []
+    for scenario in scenarios:
+        result = subprocess.run([node, "-e", _HARNESS, str(_SCRIPT), json.dumps(scenario)], text=True, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        page = json.loads(result.stdout)
+        assert page["errors"] == []
+        pages.append(page)
+    return pages
+
+
+def _scenario(hmm, vix, *, trap=(), elevated_level=0.80, alert_level=0.95, regime_is_current=True):
+    return {"hmm": hmm, "vix": vix, "trap": list(trap), "elevated_level": elevated_level,
+            "alert_level": alert_level, "regime_is_current": regime_is_current}
+
+
+def _render(hmm, vix, **kwargs):
+    return _render_many([_scenario(hmm, vix, **kwargs)])[0]
 
 
 def _card(page):
     return page["sit-severity-label"]["text"], page["sit-title"]["text"], page["sit-narrative"]["text"]
 
 
-@pytest.mark.parametrize("label, trap", [
-    ("Bull", []),
-    ("Chop", []),
-    ("Chop", [{"ticker": "ZZTRAP", "phase": "BULL_TRAP_RISK"}]),
+@pytest.mark.parametrize("percentile, severity, title, strip", [
+    (0.50, "CALM", "Clear conditions — bull market, no active traps", "USUAL RANGE"),
+    (0.7999, "CALM", "Clear conditions — bull market, no active traps", "USUAL RANGE"),
+    (0.80, "CAUTION", "VIX higher than usual in a Bull regime", "HIGHER THAN USUAL"),
+    (0.9499, "CAUTION", "VIX higher than usual in a Bull regime", "HIGHER THAN USUAL"),
+    (0.95, "DANGER", "Very high VIX in a Bull regime", "VERY HIGH"),
 ])
-def test_a_raised_stress_score_is_a_caution_and_never_reads_as_calm(label, trap):
-    severity, title, narrative = _card(_render(_hmm(label), _stress(0.60), trap=trap))
+def test_the_usual_higher_and_very_high_readings(percentile, severity, title, strip):
+    page = _render(_hmm(), _vix(percentile))
+    assert _card(page)[:2] == (severity, title)
+    assert page["strip-vix-label"]["text"] == strip
+    assert page["strip-vix-percentile"]["text"] == f"{int(percentile * 100 + 1e-9)}%"
+
+
+def test_the_reading_is_stated_with_the_close_the_history_and_the_past_year():
+    page = _render(_hmm(), _vix(0.97, percentile_1y=0.88))
+    assert "The VIX closed at 21.3, higher than on 97% of trading days since 1990." in _card(page)[2]
+    assert page["strip-vix-details"]["text"] == "VIX 21.3 · past year: higher than on 88% of days · history since 1990"
+    assert "past year" not in _render(_hmm(), _vix(0.97, percentile_1y=None))["strip-vix-details"]["text"]
+
+
+@pytest.mark.parametrize("label, trap", [("Bull", []), ("Chop", []), ("Chop", [{"ticker": "ZZTRAP", "phase": "BULL_TRAP_RISK"}])])
+def test_a_higher_than_usual_vix_is_a_caution_and_never_reads_as_calm(label, trap):
+    severity, title, narrative = _card(_render(_hmm(label), _vix(0.85), trap=trap))
     assert severity == "CAUTION"
-    assert title == f"Raised macro stress in a {label} regime"
+    assert title == f"VIX higher than usual in a {label} regime"
     assert "calm" not in narrative
 
 
 def test_a_flagged_phase_without_its_own_bull_reading_is_not_called_clear():
     for phase in ("ACTIVE_SELLOFF", "CAPITULATION_FORMING", "BEAR_TRAP_RISK"):
-        severity, title, narrative = _card(_render(_hmm(), _stress(0.30), trap=[{"ticker": "ZZTRAP", "phase": phase}]))
+        severity, title, narrative = _card(_render(_hmm(), _vix(0.30), trap=[{"ticker": "ZZTRAP", "phase": phase}]))
         assert severity == "WATCH", phase
         assert "no active traps" not in title
         assert "No trap" not in narrative
@@ -92,28 +122,21 @@ def test_a_flagged_phase_without_its_own_bull_reading_is_not_called_clear():
 
 @pytest.mark.parametrize("phase", ["ACTIVE_SELLOFF", "BEAR_TRAP_RISK"])
 def test_a_dominant_phase_in_high_volatility_is_named(phase):
-    _, title, narrative = _card(_render(_hmm("High Volatility"), _stress(0.30), trap=[{"ticker": "ZZTRAP", "phase": phase}]))
+    _, title, narrative = _card(_render(_hmm("High Volatility"), _vix(0.30), trap=[{"ticker": "ZZTRAP", "phase": phase}]))
     label = phase.replace("_", " ")
     assert label in title
     assert label in narrative
     assert "no single dominant" not in narrative
 
 
-def test_a_quiet_bull_market_stays_calm():
-    severity, title, narrative = _card(_render(_hmm(), _stress(0.30)))
-    assert severity == "CALM"
-    assert title.startswith("Clear conditions")
-    assert "Macro conditions are calm" in narrative
-
-
-@pytest.mark.parametrize("stress, strip", [(None, "NOT KNOWN"), (_stress(0.20, is_current=False), "OUT OF DATE: 2026-03-03")])
-def test_a_missing_or_old_stress_score_is_reported_as_not_known(stress, strip):
-    page = _render(_hmm(), stress)
+@pytest.mark.parametrize("vix, strip", [(None, "NOT KNOWN"), (_vix(0.99, is_current=False), "OUT OF DATE: 2026-03-03")])
+def test_a_missing_or_old_vix_percentile_is_reported_as_not_known(vix, strip):
+    page = _render(_hmm(), vix)
     severity, title, narrative = _card(page)
     assert severity == "WATCH"
-    assert title == "Bull regime — macro stress not known"
-    assert "Macro conditions are calm" not in narrative
-    assert page["strip-stress-label"]["text"] == strip
+    assert title == "Bull regime — VIX percentile not known"
+    assert "higher than on" not in narrative
+    assert page["strip-vix-label"]["text"] == strip
 
 
 @pytest.mark.parametrize("hmm, regime_is_current, strip_id, strip", [
@@ -121,7 +144,7 @@ def test_a_missing_or_old_stress_score_is_reported_as_not_known(stress, strip):
     (_hmm(), False, "strip-hmm-change", "Out of date: last reading 2026-03-02"),
 ])
 def test_a_missing_or_old_regime_is_reported_as_not_known(hmm, regime_is_current, strip_id, strip):
-    page = _render(hmm, _stress(0.30), regime_is_current=regime_is_current)
+    page = _render(hmm, _vix(0.30), regime_is_current=regime_is_current)
     severity, title, narrative = _card(page)
     assert severity == "WATCH"
     assert title == "Market regime not known"
@@ -129,10 +152,31 @@ def test_a_missing_or_old_regime_is_reported_as_not_known(hmm, regime_is_current
     assert page[strip_id]["text"] == strip
 
 
-def test_an_alert_level_from_the_server_moves_the_stress_alert():
-    page = _render(_hmm(), _stress(0.65), alert_level=0.60)
+def test_levels_from_the_server_move_the_readings():
+    page = _render(_hmm(), _vix(0.65), elevated_level=0.50, alert_level=0.60)
     severity, title, _ = _card(page)
-    assert severity == "DANGER"
-    assert title.startswith("Macro stress alert")
-    assert page["strip-stress-label"]["text"] == "STRESS ALERT"
-    assert page["strip-stress-alert-level"]["text"] == "0.6"
+    assert (severity, title) == ("DANGER", "Very high VIX in a Bull regime")
+    assert page["strip-vix-label"]["text"] == "VERY HIGH"
+    assert (page["strip-vix-elevated-level"]["text"], page["strip-vix-alert-level"]["text"]) == ("50%", "60%")
+
+
+_REMOVED_INPUTS = re.compile(r"systemic|credit|HYG|10-year", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("label", ["Bull", "Chop", "High Volatility", None])
+def test_no_reading_mentions_an_input_the_page_does_not_have(label):
+    phases = [None, "ACTIVE_SELLOFF", "BULL_TRAP_RISK", "CAPITULATION_FORMING", "BEAR_TRAP_RISK", "ACCUMULATION"]
+    scenarios = [
+        _scenario(_hmm(label) if label else None, vix, trap=[{"ticker": "ZZTRAP", "phase": phase}] if phase else [])
+        for vix in (None, _vix(0.30), _vix(0.85), _vix(0.97))
+        for phase in phases
+    ]
+    for page in _render_many(scenarios):
+        for element in page.values():
+            if isinstance(element, dict):
+                assert not _REMOVED_INPUTS.search(element["text"] + element["html"])
+
+
+def test_the_page_text_mentions_no_input_it_does_not_have():
+    template = _SCRIPT.parents[2] / "templates/trap_monitor.html"
+    assert not _REMOVED_INPUTS.search(template.read_text())

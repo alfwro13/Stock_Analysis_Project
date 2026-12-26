@@ -43,7 +43,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "risk_orchestrator_phi_critical": {"label": "Risk Orchestrator — PHI Critical", "job_id": "risk_orchestrator_job",     "alert_type": "PhiCritical", "default": dict(_ON)},
     "risk_orchestrator_correlation_spike": {"label": "Risk Orchestrator — Correlation Spike", "job_id": "risk_orchestrator_job", "alert_type": "CorrelationSpike", "default": dict(_ON)},
     "hmm_regime_alert":      {"label": "Market Regime Change (HMM)",   "job_id": "quant_analysis_job",        "alert_type": "HMM Regime", "default": dict(_NO_TALK)},
-    "market_stress_alert":   {"label": "Market Stress Alert",          "job_id": "quant_analysis_job",        "alert_type": "Market Stress", "default": dict(_NO_TALK)},
+    "market_stress_alert":   {"label": "VIX Percentile Alert",         "job_id": "quant_analysis_job",        "alert_type": "VIX Percentile", "default": dict(_NO_TALK)},
     "ai_contagion_alert":    {"label": "AI Sector Contagion Alert",    "job_id": "ai_contagion_job",          "alert_type": "AIContagion", "default": dict(_NO_TALK)},
     "trap_monitor_alert":    {"label": "Market Trap & Recovery Alert", "job_id": "trap_monitor_job",          "alert_type": "TrapMonitor", "default": dict(_NO_TALK)},
     "bubble_radar_alert":    {"label": "Bubble Radar Alert",           "job_id": "bubble_radar_job",          "default": dict(_NO_TALK)},

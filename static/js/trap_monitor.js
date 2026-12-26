@@ -4,7 +4,7 @@
     var countdownTimer = null;
 
     // ── Shared state: populated by each fetch, narrative builds once all three arrive ──
-    var _state = { hmm: null, stress: null, trap: null };
+    var _state = { hmm: null, vix: null, trap: null };
 
     // ── Scope filter: applies to the table and the alert strip; the situation card's
     // narrative/severity and the lifecycle arc highlighting stay market-wide by design ──
@@ -43,8 +43,6 @@
     var CAP_STYLE   = { 'CAPITULATION_FORMING': { color: '#ff8888', label: 'FORMING' }, 'WATCH': { color: '#ffcc00', label: 'WATCH' }, 'NONE': { color: '#444', label: '—' } };
     var WYK_STYLE   = { 'ACCUMULATION_PHASE': { color: '#00ffcc', label: 'ACTIVE' }, 'SQUEEZE_FORMING': { color: '#00ccaa', label: 'SQUEEZE' }, 'NONE': { color: '#444', label: '—' } };
 
-    var MSI_FEATURE_LABELS = { vix_level: 'VIX', vix_ma_ratio: 'VIX/MA', hyg_return: 'HYG', tnx_change: '10Y Δ', spy_vol_zscore: 'Vol Z', spy_return: 'SPY' };
-
     // ── Utility ─────────────────────────────────────────────────────────────────────────
     function pill(style, label) {
         return '<span style="display:inline-block;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700;background:' + style.bg + ';color:' + style.color + ';border:1px solid ' + style.border + ';">' + label + '</span>';
@@ -61,32 +59,19 @@
         if (val == null) return '#888';
         return val < 25 ? '#ff4d4d' : val < 35 ? '#ffaa00' : val > 70 ? '#00ccff' : '#aaa';
     }
-    // Overwritten by the alert level the server sends.
-    var STRESS_ELEVATED = 0.50;
-    var _stressAlertLevel = 0.75;
+    // Overwritten by the levels the server sends.
+    var _vixElevatedLevel = 0.80;
+    var _vixAlertLevel = 0.95;
     var _regimeIsCurrent = true;
-    function msiColor(s) {
-        return s >= _stressAlertLevel ? '#ff4d4d' : s >= STRESS_ELEVATED ? '#ffaa00' : '#00cc44';
+    function vixColor(p) {
+        return p >= _vixAlertLevel ? '#ff4d4d' : p >= _vixElevatedLevel ? '#ffaa00' : '#00cc44';
     }
-    function msiLabel(s) {
-        return s >= _stressAlertLevel ? 'STRESS ALERT' : s >= STRESS_ELEVATED ? 'ELEVATED' : 'NORMAL';
+    function vixLabel(p) {
+        return p >= _vixAlertLevel ? 'VERY HIGH' : p >= _vixElevatedLevel ? 'HIGHER THAN USUAL' : 'USUAL RANGE';
     }
-    function msiFeatureColor(k, v) {
-        if (v == null) return '#888';
-        if (k === 'vix_level')      return v > 30 ? '#ff4d4d' : v > 20 ? '#ffaa00' : '#4caf50';
-        if (k === 'vix_ma_ratio')   return v > 1.5 ? '#ff4d4d' : v > 1.2 ? '#ffaa00' : '#aaa';
-        if (k === 'hyg_return')     return v < -1.0 ? '#ff4d4d' : v < -0.3 ? '#ffaa00' : '#aaa';
-        if (k === 'tnx_change')     return Math.abs(v) > 0.1 ? '#ffaa00' : '#aaa';
-        if (k === 'spy_vol_zscore') return v > 2 ? '#ff4d4d' : v > 1 ? '#ffaa00' : '#aaa';
-        if (k === 'spy_return')     return v < -1.5 ? '#ff4d4d' : v < -0.5 ? '#ffaa00' : '#aaa';
-        return '#aaa';
-    }
-    function msiFeatureDisplay(k, v) {
-        if (v == null) return '—';
-        if (k === 'hyg_return' || k === 'spy_return') return (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
-        if (k === 'vix_ma_ratio') return v.toFixed(2) + '×';
-        if (k === 'tnx_change') return (v >= 0 ? '+' : '') + v.toFixed(2);
-        return v.toFixed(1);
+    // Rounded down, so a value just under a level never shows as the level.
+    function wholePercent(p) {
+        return Math.floor(p * 100 + 1e-9) + '%';
     }
 
     // ── Dominant phase helper ────────────────────────────────────────────────────────────
@@ -111,218 +96,207 @@
     var SEV_LABELS  = ['CALM', 'WATCH', 'CAUTION', 'DANGER'];
     var SEV_BG      = ['rgba(0,204,68,.06)', 'rgba(77,166,255,.06)', 'rgba(255,170,0,.07)', 'rgba(255,77,77,.08)'];
 
-    function buildSituation(hmm, stress, trapRows) {
+    function buildSituation(hmm, vix, trapRows) {
         var hmmLabel  = hmm && _regimeIsCurrent && HMM_PILL_STYLE[hmm.label] ? hmm.label : null;
-        var stressVal = stress && stress.is_current ? stress.score : null;
+        var vixValue  = vix && vix.is_current ? vix.percentile : null;
         var dom       = dominantPhase(trapRows);
-        var alerts    = alertCount(trapRows);
-        var stressUnknown  = stressVal === null;
-        var stressAlert    = !stressUnknown && stressVal >= _stressAlertLevel;
-        var stressElevated = !stressUnknown && stressVal >= STRESS_ELEVATED;
+        var vixUnknown  = vixValue === null;
+        var vixVeryHigh = !vixUnknown && vixValue >= _vixAlertLevel;
+        var vixHigh     = !vixUnknown && vixValue >= _vixElevatedLevel;
+        var vixText     = vixUnknown ? '' : 'The VIX closed at ' + vix.close.toFixed(1) + ', higher than on ' + wholePercent(vixValue) + ' of trading days since ' + vix.history_from.slice(0, 4) + '. ';
+        var watchVix    = 'VIX percentile — ' + wholePercent(_vixElevatedLevel) + ' or above is higher than usual, ' + wholePercent(_vixAlertLevel) + ' or above is very high';
         var hmmHighVol  = hmmLabel === 'High Volatility';
         var hmmChop   = hmmLabel === 'Chop';
         var hmmBull   = hmmLabel === 'Bull';
 
         var sev, title, narrative, watch;
 
-        // Unknown inputs first: every later branch states something about both the regime and the stress score.
+        // Unknown inputs first: every later branch states something about both the regime and the VIX.
         if (!hmmLabel) {
-            sev = stressAlert ? 3 : stressElevated ? 2 : 1;
-            title = stressAlert ? 'Macro stress alert — market regime not known'
-                : stressElevated ? 'Raised macro stress — market regime not known'
+            sev = vixVeryHigh ? 3 : vixHigh ? 2 : 1;
+            title = vixVeryHigh ? 'Very high VIX — market regime not known'
+                : vixHigh ? 'VIX higher than usual — market regime not known'
                 : 'Market regime not known';
             narrative = 'There is no up-to-date Market Regime (HMM) reading, so this page cannot say whether SPY is in a Bull, Chop or High Volatility regime. '
-                + (stressUnknown ? 'There is no up-to-date stress score either, so macro conditions are not known. '
-                    : stressAlert ? 'The macro stress model is at its alert level: VIX, credit, the 10-year yield and SPY together are far from their usual pattern. '
-                    : stressElevated ? 'The macro stress model reads above its normal range, but below its alert level. '
-                    : 'The macro stress score is in its normal range. ')
+                + (vixUnknown ? 'There is no up-to-date VIX percentile either. ' : vixText)
                 + 'The ticker table below does not depend on either reading.';
             watch = ['The next Market Regime (HMM) run — it brings the regime back',
                      'The date shown under each reading in the strip below'];
 
-        } else if (stressUnknown) {
+        } else if (vixUnknown) {
             sev = hmmHighVol ? 2 : 1;
-            title = hmmLabel + ' regime — macro stress not known';
-            narrative = 'SPY is in a ' + hmmLabel + ' regime (HMM), but there is no up-to-date stress score, so this page cannot say whether macro conditions are calm. '
-                + 'Treat the ticker signals below without assuming a supportive backdrop.';
-            watch = ['The next Quantamental Analysis Engine run — it brings the stress score back',
-                     'VIX and HYG (credit ETF) — the two readings to check by hand meanwhile'];
+            title = hmmLabel + ' regime — VIX percentile not known';
+            narrative = 'SPY is in a ' + hmmLabel + ' regime (HMM), but there is no up-to-date VIX percentile, so this page cannot say how nervous the options market is. '
+                + 'Read the ticker signals below without assuming a calm market.';
+            watch = ['The next Quantamental Analysis Engine run — it brings the VIX percentile back',
+                     'The VIX itself on the Markets page meanwhile'];
 
         // Priority waterfall — most severe first
-        } else if (hmmHighVol && stressAlert) {
+        } else if (hmmHighVol && vixVeryHigh) {
             sev = 3;
-            title = 'Systemic crisis — both market structure and macro are broken';
-            narrative = 'The broad market is in a confirmed High Volatility regime (HMM) and the macro stress model is simultaneously in alert territory. '
-                + 'The stress model reads VIX, credit, the 10-year yield and SPY together, and finds them far from their usual pattern. '
-                + 'Both the market regime and the stress model are at their warning level. Defensive positioning is strongly warranted.';
-            watch = ['HYG (credit ETF) daily return — accelerating spread widening is the most dangerous leading signal',
-                     'VIX term structure — backwardation (near-term VIX above long-term) signals acute fear',
-                     'Watch for capitulation volume signatures in the ticker table — that would mark the final flush'];
+            title = 'High Volatility regime and a very high VIX';
+            narrative = 'SPY is in a High Volatility regime (HMM): its recent daily moves are large. ' + vixText
+                + 'So both the past moves and the moves the options market expects are unusually large. '
+                + 'Neither reading says which way prices go next, and losses and rebounds are both larger than usual in such markets.';
+            watch = [watchVix,
+                     'Capitulation signatures in the ticker table — heavy selling with a very low RSI',
+                     'HMM state — a change to Chop would show that daily moves are getting smaller'];
 
-        } else if (hmmHighVol && stressElevated) {
+        } else if (hmmHighVol && vixHigh) {
             sev = 3;
-            title = 'High Volatility regime with rising macro stress';
-            narrative = 'SPY is in a confirmed High Volatility regime and macro conditions are deteriorating but not yet at full-alert levels. '
-                + 'The stress model is reading elevated readings across VIX and/or credit. This is a worsening picture that warrants reduced risk exposure. '
-                + 'The key question is whether macro stress continues to build toward a full systemic event.';
-            watch = ['Stress score trajectory — ' + _stressAlertLevel.toFixed(2) + ' or above would turn this card into the systemic crisis reading',
-                     'HYG and 10Y yield — if both are moving adversely simultaneously, credit is the driver',
-                     'An HMM transition back to Chop would be the first sign of stabilisation'];
+            title = 'High Volatility regime with a VIX higher than usual';
+            narrative = 'SPY is in a High Volatility regime (HMM). ' + vixText
+                + 'The options market expects larger moves than on most days, but not extreme ones.';
+            watch = [watchVix,
+                     'HMM state — a change to Chop would show that daily moves are getting smaller'];
 
         } else if (hmmHighVol && dom === 'BULL_TRAP_RISK') {
             sev = 3;
             title = 'Bull Trap risk inside a High Volatility regime — high danger';
-            narrative = 'SPY volatility is in High Volatility territory and individual stocks are bouncing on low volume — the most dangerous pattern on this page. '
-                + 'A Bull Trap forming within a confirmed High Volatility regime can come before a second leg down. '
-                + 'The bounce lacks institutional conviction: down-day volume significantly exceeds up-day volume. '
-                + 'Crucially, macro conditions are not yet acutely stressed, suggesting this is a market-structure correction rather than a credit event — which means recovery is possible, but not yet signalled.';
-            watch = ['Volume on the next up-day — any increase would be the first sign of genuine buying interest',
-                     'VIX level — needs to start falling to confirm the High Volatility regime is easing',
-                     'Stress score — if it rises above 0.50, the macro backdrop is worsening into this weakness'];
+            narrative = 'SPY is in a High Volatility regime and individual stocks are bouncing on low volume. '
+                + 'A Bull Trap in such a regime can come before a second leg down: volume on down days is clearly higher than on up days. '
+                + vixText + 'That is within its usual range, so the options market does not expect extreme moves.';
+            watch = ['Volume on the next up-day — an increase would be the first sign of real buying interest',
+                     watchVix];
 
         } else if (hmmHighVol && dom === 'CAPITULATION_FORMING') {
             sev = 2;
-            title = 'Possible true bottom — capitulation forming in a High Volatility regime';
-            narrative = 'The market is in a confirmed High Volatility regime and multiple monitored tickers are showing capitulation volume signatures: panic-selling climaxes with RSI below 30. '
-                + 'When this occurs while the macro plumbing is intact (credit spreads fine, VIX not spiking to extremes), it can be the last wave of selling before a bottom, or a step in a longer fall. '
-                + 'This is not a buy signal yet — confirmation requires the volume to dry up in subsequent sessions.';
-            watch = ['Wick patterns — a candle closing in the upper half of its range signals absorption',
-                     'Volume in subsequent sessions — the Wyckoff pattern requires volume to contract after the flush',
-                     'Stress score — if it remains below 0.50, credit is not in distress and recovery is more likely'];
+            title = 'Capitulation signs in a High Volatility regime';
+            narrative = 'SPY is in a High Volatility regime and some tickers show capitulation signs: very heavy selling with a low RSI. '
+                + 'This can be the last wave of selling before a low, or a step in a longer fall. '
+                + 'It is not a buy signal; volume drying up in the next sessions would support a low.';
+            watch = ['Wick patterns — a candle closing in the upper half of its range shows buyers stepping in',
+                     'Volume in the next sessions — the Wyckoff pattern needs it to shrink after the heavy selling',
+                     watchVix];
 
         } else if (hmmHighVol && dom === 'ACCUMULATION') {
             sev = 2;
             title = 'High Volatility regime, but bases are quietly forming';
-            narrative = 'SPY volatility is elevated (High Volatility regime) while individual tickers are entering Wyckoff accumulation patterns: Bollinger Bands squeezing, ATR contracting, volume drying up. '
-                + 'A base that forms in a High Volatility regime can come before a recovery, as buyers absorb the supply, but it can also fail and break lower. '
-                + 'Macro conditions are not acutely stressed, which is supportive of a genuine base forming.';
-            watch = ['Volume-confirmed breakout above the squeeze range — this is the entry signal',
-                     'HMM — a transition to Chop is the first confirmation of regime stabilisation',
-                     'Stress score — keep it below 0.50 to maintain confidence in the base'];
+            narrative = 'SPY is in a High Volatility regime while some tickers show Wyckoff accumulation patterns: Bollinger Bands squeezing, ATR shrinking, volume drying up. '
+                + 'A base that forms in such a regime can come before a recovery, but it can also fail and break lower.';
+            watch = ['A breakout above the squeeze range on higher volume',
+                     'HMM — a change to Chop would show that daily moves are getting smaller',
+                     watchVix];
 
         } else if (hmmHighVol) {
             sev = 2;
             title = dom ? 'High Volatility regime — ' + PHASE_STYLE[dom].label + ' leads the ticker signals'
-                : 'High Volatility regime — elevated volatility, no ticker signals';
-            narrative = 'SPY is in a confirmed High Volatility regime with high realised volatility. '
+                : 'High Volatility regime — no ticker signals';
+            narrative = 'SPY is in a High Volatility regime: its recent daily moves are large. '
                 + (dom ? 'The most common lifecycle phase among the flagged tickers is ' + PHASE_STYLE[dom].label + '. '
                     : 'No monitored ticker is in an alert phase. ')
-                + 'Macro conditions remain relatively calm, suggesting this is a market-structure correction rather than a macro-driven crisis. '
-                + 'The range of outcomes from here is wide.';
-            watch = ['Watch for changes in the ticker table — a new dominant phase would clarify the next move',
-                     'VIX — a sustained decline below 20 would signal regime transition is beginning',
-                     'Any rise in the stress score would indicate the correction is feeding into macro'];
+                + vixText + 'The range of outcomes from here is wide.';
+            watch = ['Changes in the ticker table — a new leading phase would add information',
+                     'HMM state — a change to Chop would show that daily moves are getting smaller',
+                     watchVix];
 
-        } else if (stressAlert) {
+        } else if (vixVeryHigh) {
             sev = 3;
-            title = 'Macro stress alert — market structure hasn\'t broken yet';
-            narrative = 'The macro stress model is detecting statistically abnormal conditions: the joint reading of VIX, credit, the 10-year yield and SPY is far from its usual pattern. '
-                + 'Crucially, SPY itself has not yet transitioned into a High Volatility regime — meaning the macro warning is leading the market reaction, not confirming it. '
-                + 'A stress reading that comes before a High Volatility regime can leave time to reduce exposure, but it can also pass without one.';
-            watch = ['HMM state — a transition to High Volatility would confirm the macro stress is feeding into equities',
-                     'HYG daily return — the most sensitive real-time credit indicator',
-                     'Individual ticker phases — any widespread ACTIVE_SELLOFF signals would confirm broadening'];
+            title = 'Very high VIX in a ' + hmmLabel + ' regime';
+            narrative = vixText
+                + 'The options market expects unusually large S&P 500 moves, while SPY itself is not in a High Volatility regime. '
+                + 'Such a reading can come before larger falls, and it can also pass without one. It is not a sell signal.';
+            watch = [watchVix,
+                     'HMM state — a change to High Volatility would show that the large moves have arrived',
+                     'Ticker phases — many ACTIVE SELLOFF signals would show that selling is broad'];
 
-        } else if (stressElevated) {
+        } else if (vixHigh) {
             sev = 2;
-            title = 'Raised macro stress in a ' + hmmLabel + ' regime';
-            narrative = 'SPY is in a ' + hmmLabel + ' regime, but the macro stress model reads above its normal range: VIX, credit, the 10-year yield and SPY together are further from their usual pattern than on most days. '
-                + 'It is below the alert level. The score measures how unusual conditions are, not their direction, so this is a reason for care rather than a forecast of a fall.';
-            watch = ['Stress score — ' + _stressAlertLevel.toFixed(2) + ' or above is the alert level; below ' + STRESS_ELEVATED.toFixed(2) + ' is the normal range',
-                     'The coloured readings in the Macro Stress strip — they show which inputs are unusual',
-                     'HMM state — a transition to High Volatility would confirm the stress is feeding into equities'];
+            title = 'VIX higher than usual in a ' + hmmLabel + ' regime';
+            narrative = 'SPY is in a ' + hmmLabel + ' regime. ' + vixText
+                + 'The options market expects larger moves than on most days. That is a reason for care, not a forecast of a fall.';
+            watch = [watchVix,
+                     'HMM state — a change to High Volatility would show that the large moves have arrived'];
 
         } else if (hmmChop && dom === 'BULL_TRAP_RISK') {
             sev = 1;
-            title = 'Sector correction — caution on low-volume bounces';
-            narrative = 'The broad market (HMM) is in Chop — no clear directional trend, elevated realised volatility, but no confirmed breakdown. '
-                + 'Individual stocks are bouncing after a sell-off, but the bounce volume is significantly below sell-off volume. '
-                + 'This is the classic Bull Trap setup: smart money is not buying the dip. '
-                + 'Critically, the macro plumbing is intact — VIX is calm, credit spreads are tight, yields are stable. This is a sector-specific or stock-specific event, not a systemic crisis.';
-            watch = ['Volume on the next up-session — a meaningful increase would signal genuine demand returning',
-                     'HMM state — a transition to High Volatility would deepen this picture significantly',
-                     'Stress score — if it rises above 0.50, the macro backdrop is joining the weakness'];
+            title = 'Caution on low-volume bounces';
+            narrative = 'SPY is in a Chop regime: daily moves are larger than in a calm market, without a High Volatility reading. '
+                + 'Some stocks are bouncing after a sell-off on clearly lower volume than the sell-off had. That is the classic Bull Trap setup. '
+                + 'The VIX is in its usual range, so the weakness looks limited to these names so far.';
+            watch = ['Volume on the next up-session — a clear increase would show real demand',
+                     'HMM state — a change to High Volatility would make this weakness weigh more',
+                     watchVix];
 
         } else if (hmmChop && dom === 'CAPITULATION_FORMING') {
             sev = 1;
-            title = 'Capitulation signatures in a choppy market — possible local bottom';
-            narrative = 'The broad market is in a Chop regime with no clear trend, while some tickers are hitting capitulation volume: extreme selling climaxes with oversold RSI. '
-                + 'Capitulation during a Chop regime (rather than full High Volatility) can recover faster — the broader tape has not broken down, providing a supportive backdrop. '
-                + 'Macro conditions are calm, which further reduces the risk of a more serious leg down.';
-            watch = ['Wick patterns and closing prices to confirm institutional absorption',
-                     'Volume dry-up in subsequent sessions — the prerequisite for a Wyckoff base'];
+            title = 'Capitulation signs in a choppy market';
+            narrative = 'SPY is in a Chop regime, while some tickers show very heavy selling with a low RSI. '
+                + 'This can mark a local low in these names, or a step in a longer fall. '
+                + 'The VIX is in its usual range.';
+            watch = ['Wick patterns and closing prices — they show whether buyers step in',
+                     'Volume drying up in the next sessions — a Wyckoff base needs it'];
 
         } else if (hmmChop && dom === 'ACCUMULATION') {
             sev = 1;
-            title = 'Accumulation bases forming — pre-breakout setup in choppy market';
-            narrative = 'Individual tickers are forming Wyckoff accumulation bases (tight Bollinger squeeze, contracting ATR) while the broader market drifts in a Chop regime. '
-                + 'A base can come before a directional breakout. The neutral macro backdrop provides no headwind. '
-                + 'The open question is whether the breakout comes to the upside or downside — HMM direction will be the confirming signal.';
-            watch = ['Volume surge on breakout above the squeeze range — this is the entry signal',
-                     'SPY — an HMM transition to Bull would provide the strongest confirmation'];
+            title = 'Accumulation bases forming in a choppy market';
+            narrative = 'Some tickers are forming Wyckoff accumulation bases (tight Bollinger squeeze, shrinking ATR) while SPY is in a Chop regime. '
+                + 'A base can come before a breakout in either direction. The VIX is in its usual range.';
+            watch = ['A breakout from the squeeze range on higher volume',
+                     'HMM state — a change to Bull would support a breakout upwards'];
 
         } else if (hmmChop && dom === 'BEAR_TRAP_RISK') {
             sev = 1;
-            title = 'False breakdown — short sellers may be caught offside';
-            narrative = 'The market is in a Chop regime and some tickers are showing Bear Trap patterns: brief support breaks on low volume that immediately recover. '
-                + 'This is a classic short-seller trap — momentum traders who broke support are now holding losing positions as price reverses. '
-                + 'The macro environment is calm and the broader market has not broken down, supporting a continued recovery.';
-            watch = ['Volume on the recovery — increasing volume confirms the trap has sprung',
-                     'SPY support levels — if SPY also holds cleanly, the tape is supportive'];
+            title = 'False breakdowns in some tickers';
+            narrative = 'SPY is in a Chop regime and some tickers show Bear Trap patterns: short breaks below support on low volume that recover at once. '
+                + 'Traders who sold on the break are holding losing positions as the price turns back up. '
+                + 'The VIX is in its usual range.';
+            watch = ['Volume on the recovery — higher volume supports it',
+                     'SPY support levels — a break there would work against these recoveries'];
 
         } else if (hmmChop && dom === 'ACTIVE_SELLOFF') {
             sev = 2;
             title = 'Active selling pressure in a choppy market';
-            narrative = 'Multiple tickers are in an active selloff phase while the broad market regime is choppy rather than trending. '
-                + 'The selloff is concentrated in specific names rather than being market-wide — SPY has not broken down and macro conditions are intact. '
-                + 'However, concentrated selling that starts in a few names can broaden if the HMM transitions toward High Volatility.';
-            watch = ['Whether the selling is spreading to other sectors or remaining contained',
-                     'Stress score — any rise toward 0.50 would indicate the macro backdrop is worsening',
-                     'HMM state — watch for transition to High Volatility as the key escalation signal'];
+            narrative = 'Several tickers are in an active selloff while SPY is in a Chop regime. '
+                + 'The VIX is in its usual range, so the selling is not showing up in what the options market expects for the whole S&P 500. '
+                + 'Selling that starts in a few names can still spread.';
+            watch = ['Whether the selling spreads to other sectors',
+                     watchVix,
+                     'HMM state — a change to High Volatility would show that the whole market is moving more'];
 
         } else if (hmmChop) {
             sev = 0;
-            title = 'Directionless market — no dominant signal, elevated vol';
-            narrative = 'The market is in a Chop regime: realised volatility is elevated but no clear directional trend has emerged. '
-                + 'No trap, capitulation, or accumulation patterns are dominating the ticker table. '
-                + 'Macro conditions are calm. This is a holding pattern — the market is digesting recent moves without committing to a direction.';
-            watch = ['Volume-confirmed range breakout — up or down — would signal the next trend',
-                     'Any Bull Trap patterns forming after a local pullback would suggest resolution is downward'];
+            title = 'Choppy market with no leading signal';
+            narrative = 'SPY is in a Chop regime: daily moves are larger than in a calm market, without a High Volatility reading. '
+                + 'No trap, capitulation or accumulation pattern leads the ticker table. '
+                + 'The VIX is in its usual range.';
+            watch = ['A breakout from the recent range on higher volume, up or down',
+                     'Bull Trap patterns after a pullback'];
 
         } else if (hmmBull && dom === 'BULL_TRAP_RISK') {
             sev = 0;
-            title = 'Healthy market with pockets of weakness';
-            narrative = 'The broad market is in a Bull regime, but some individual tickers are showing Bull Trap patterns after local sell-offs. '
-                + 'This is selective weakness within an overall healthy market — likely sector rotation or stock-specific news. '
-                + 'The macro backdrop and broad SPY trend remain constructive. Individual stock weakness is normal in a bull market.';
-            watch = ['Whether the weakness stays contained to specific names or begins broadening',
-                     'SPY relative strength — if the index itself starts lagging, regime transition may be approaching'];
+            title = 'Bull market with pockets of weakness';
+            narrative = 'SPY is in a Bull regime, but some tickers show Bull Trap patterns after local sell-offs. '
+                + 'Weakness in single names is common in a calm market. '
+                + 'The VIX is in its usual range.';
+            watch = ['Whether the weakness stays in a few names or spreads',
+                     'SPY itself — if it starts to weaken too, the regime may change'];
 
         } else if (hmmBull && dom === 'ACCUMULATION') {
             sev = 0;
-            title = 'Bull market with base-building — setup phase';
-            narrative = 'The broad market is in a Bull regime and individual tickers are forming Wyckoff accumulation bases. '
-                + 'This is the textbook setup: a healthy macro environment supporting quiet institutional accumulation before the next leg. '
-                + 'No macro stress is present.';
-            watch = ['Volume-confirmed breakouts from the squeeze range — the entry signal',
-                     'RSI crossing above 50 on the breakout confirms momentum is following price'];
+            title = 'Bull market with bases forming';
+            narrative = 'SPY is in a Bull regime and some tickers are forming Wyckoff accumulation bases. '
+                + 'A base can come before a breakout in either direction. '
+                + 'The VIX is in its usual range.';
+            watch = ['Breakouts from the squeeze range on higher volume',
+                     'RSI above 50 on the breakout — momentum is following the price'];
 
         } else if (dom) {
             sev = 1;
             title = 'Bull market with ' + PHASE_STYLE[dom].label + ' signals in some tickers';
-            narrative = 'The broad market is in a Bull regime and the stress score is in its normal range, but some monitored tickers are flagged. '
+            narrative = 'SPY is in a Bull regime and the VIX is in its usual range, but some monitored tickers are flagged. '
                 + 'The most common lifecycle phase among them is ' + PHASE_STYLE[dom].label + '. '
                 + 'These are signals in single names, not a reading of the whole market.';
             watch = ['The ticker table — whether more names join the same phase',
-                     'HMM state — a transition to Chop or High Volatility would make these signals weigh more'];
+                     'HMM state — a change to Chop or High Volatility would make these signals weigh more'];
 
         } else {
             sev = 0;
             title = 'Clear conditions — bull market, no active traps';
-            narrative = 'The broad market is in a Bull regime with low realised volatility. No trap, capitulation, or lifecycle signals are active across the monitored tickers. '
-                + 'Macro conditions are calm. Risk-on positioning is supported by the current environment.';
-            watch = ['Complacency: a sudden VIX spike or HYG drop would be the first macro warning',
-                     'Any Bull Trap patterns emerging after a local pullback would signal a crack in the uptrend'];
+            narrative = 'SPY is in a Bull regime with small daily moves, and the VIX is in its usual range. '
+                + 'No trap, capitulation or lifecycle signal is active across the monitored tickers.';
+            watch = ['A sudden rise of the VIX',
+                     'Bull Trap patterns after a pullback'];
 
         }
 
@@ -372,9 +346,9 @@
     }
 
     function tryRenderSituation() {
-        if (_state.hmm === undefined || _state.stress === undefined || _state.trap === undefined) return;
-        buildSituation(_state.hmm, _state.stress, _state.trap);
-        renderStressStrip(_state.stress);
+        if (_state.hmm === undefined || _state.vix === undefined || _state.trap === undefined) return;
+        buildSituation(_state.hmm, _state.vix, _state.trap);
+        renderVixStrip(_state.vix);
         renderHmmStrip(_state.hmm);
         renderTrapStrip(_state.trap);
     }
@@ -402,33 +376,26 @@
         }
     }
 
-    function renderStressStrip(stress) {
-        document.getElementById('strip-stress-alert-level').textContent = String(_stressAlertLevel);
-        var lbl = document.getElementById('strip-stress-label');
-        if (!stress) {
-            lbl.textContent = 'NOT KNOWN';
+    function renderVixStrip(vix) {
+        document.getElementById('strip-vix-elevated-level').textContent = wholePercent(_vixElevatedLevel);
+        document.getElementById('strip-vix-alert-level').textContent = wholePercent(_vixAlertLevel);
+        var label = document.getElementById('strip-vix-label');
+        if (!vix) {
+            label.textContent = 'NOT KNOWN';
             return;
         }
-        var s = stress.score;
-        var col = stress.is_current ? msiColor(s) : '#888';
-        document.getElementById('strip-stress-score').textContent = s.toFixed(2);
-        document.getElementById('strip-stress-score').style.color = col;
-        document.getElementById('strip-stress-fill').style.width  = Math.round(s * 100) + '%';
-        document.getElementById('strip-stress-fill').style.background = col;
-        lbl.textContent = stress.is_current ? msiLabel(s) : 'OUT OF DATE: ' + stress.date;
-        lbl.style.color = col;
-
-        var feats = stress.features || {};
-        var keys  = ['vix_level', 'vix_ma_ratio', 'hyg_return', 'tnx_change', 'spy_vol_zscore', 'spy_return'];
-        var html  = '';
-        keys.forEach(function (k) {
-            var v  = feats[k] != null ? feats[k] : null;
-            var fc = msiFeatureColor(k, v);
-            html += '<span style="font-size:10px;white-space:nowrap;">' +
-                '<span style="color:#444;">' + MSI_FEATURE_LABELS[k] + ' </span>' +
-                '<span style="color:' + fc + ';font-family:monospace;">' + msiFeatureDisplay(k, v) + '</span></span>';
-        });
-        document.getElementById('strip-features').innerHTML = html;
+        var color = vix.is_current ? vixColor(vix.percentile) : '#888';
+        var value = document.getElementById('strip-vix-percentile');
+        value.textContent = wholePercent(vix.percentile);
+        value.style.color = color;
+        var fill = document.getElementById('strip-vix-fill');
+        fill.style.width = wholePercent(vix.percentile);
+        fill.style.background = color;
+        label.textContent = vix.is_current ? vixLabel(vix.percentile) : 'OUT OF DATE: ' + vix.date;
+        label.style.color = color;
+        document.getElementById('strip-vix-details').textContent = 'VIX ' + vix.close.toFixed(1)
+            + (vix.percentile_1y == null ? '' : ' · past year: higher than on ' + wholePercent(vix.percentile_1y) + ' of days')
+            + ' · history since ' + vix.history_from.slice(0, 4);
     }
 
     function renderTrapStrip(rows) {
@@ -522,19 +489,20 @@
             .catch(function () { _state.hmm = null; tryRenderSituation(); });
     }
 
-    function fetchStress() {
-        fetch('/api/market-stress')
+    function fetchVix() {
+        fetch('/api/vix-percentile')
             .then(function (r) { return r.json(); })
             .then(function (data) {
-                if (data && data.status === 'success') {
-                    _stressAlertLevel = data.alert_level;
+                var ok = data && data.status === 'success';
+                if (ok) {
+                    _vixElevatedLevel = data.elevated_level;
+                    _vixAlertLevel = data.alert_level;
                     _regimeIsCurrent = data.regime_is_current;
                 }
-                if (!data || data.status !== 'success' || !data.current) { _state.stress = null; tryRenderSituation(); return; }
-                _state.stress = data.current;
+                _state.vix = ok ? data.current : null;
                 tryRenderSituation();
             })
-            .catch(function () { _state.stress = null; tryRenderSituation(); });
+            .catch(function () { _state.vix = null; tryRenderSituation(); });
     }
 
     function fetchResults() {
@@ -643,12 +611,12 @@
 
     // Mark state as "not arrived yet" using undefined so tryRenderSituation knows to wait
     _state.hmm    = undefined;
-    _state.stress = undefined;
+    _state.vix = undefined;
     _state.trap   = undefined;
 
     fetchResults();
     fetchRegime();
-    fetchStress();
+    fetchVix();
     fetchAccuracy();
     startCountdown();
 })();

@@ -68,13 +68,13 @@ MACRO_RELEASE_MIN_MOVES     = 5     # measured SPY moves before a release type s
 PRICE_HMM_N_STATES          = 3     # hidden states ordered by volatility: 0=Bull, 1=Chop, 2=High Volatility
 PRICE_HMM_N_ITER            = 100   # EM iterations for GaussianHMM.fit()
 
-# ── Market Stress Isolation Forest ───────────────────────────────────────────
-IF_STRESS_N_ESTIMATORS    = 200    # trees in the market-wide IsolationForest
-IF_STRESS_CONTAMINATION   = 0.05   # expected anomalous fraction of training data
-IF_STRESS_MIN_ROWS        = 100    # minimum aligned rows required to fit/score
-IF_STRESS_VOL_WINDOW      = 20     # rolling window for VIX MA and SPY volume z-score
-IF_STRESS_ALERT_THRESHOLD = 0.75   # score in [0,1] above which the alert check runs
-IF_STRESS_ALERT_DAYS      = 2      # consecutive days above threshold before firing
+# ── Anomaly percentile and VIX percentile ────────────────────────────────────
+ANOMALY_MIN_PAST_DAYS = 60            # earlier days a day needs before its Anomaly Score (a percentile) is stored
+ANOMALY_ALERT_MIN_PAST_DAYS = 100     # earlier days an Anomaly alert needs: with fewer, the top 2% is one or two days
+VIX_YEAR_SESSIONS = 252               # sessions in the past-year VIX percentile, and the fewest any VIX percentile rests on
+VIX_ELEVATED_PERCENTILE = 0.80
+VIX_ALERT_PERCENTILE = 0.95
+VIX_ALERT_SESSIONS = 2                # sessions in a row at the alert percentile, over which the S&P 500 must also have fallen
 
 # ── Position Target alerts (HoldingLimit) ─────────────────────────────────────
 HOLDING_LIMIT_REARM_PCT  = 0.01   # a fired target re-arms once price is back inside it by this fraction (oscillation at the target stays quiet)
@@ -444,7 +444,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.334" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.335" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -466,7 +466,7 @@ ML_MIN_BARS = 253  # bars before Daily ML Inference can score a ticker: its feat
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 VAR_MAX_AGE_DAYS = 14  # universe-only tickers get VaR once a week (Universe Deep Sync Pipeline); two weeks keeps the last figure over the trading days after one missed run
 REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
-REGIME_INPUT_MAX_AGE_TRADING_DAYS = 5  # an older HMM regime or market stress score does not count as current
+REGIME_INPUT_MAX_AGE_TRADING_DAYS = 5  # an older HMM regime or VIX percentile does not count as current
 REPORT_LIQUIDITY_WINDOW_ROWS = 20  # newest quant_signals rows per ticker the Mean Reversion and Momentum Leaders liquidity floor reads
 REPORT_MIN_AVG_VALUE_TRADED = 100_000  # average close*volume over that window in the ticker's major unit; below it a thin stock's RSI says nothing about a tradable setup
 REPORT_MIN_DISTINCT_CLOSES = 10  # distinct closes in that window; a near-constant series is an untraded or stale quote whose RSI and SMAs are artefacts

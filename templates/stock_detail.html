@@ -844,23 +844,17 @@
         </div>
 
         <div id="anomaly-section">
-            <h2>Isolation Forest Anomaly Score
-                {% if anomaly_percentile is not none %}
-                <span class="anomaly-pct-badge {% if anomaly_percentile >= 90 %}anomaly-pct-badge-high{% elif anomaly_percentile >= 60 %}anomaly-pct-badge-mid{% else %}anomaly-pct-badge-low{% endif %}">
-                    {{ anomaly_percentile }}th pct (90d)
-                </span>
-                {% endif %}
+            <h2>Anomaly Score
             </h2>
             <div class="chart-wrapper" id="anomaly-wrapper">
                 <button class="fullscreen-btn" onclick="toggleFullscreen('anomaly-wrapper')">&#9638; Fullscreen</button>
                 {{ anomaly_chart_html | safe }}
             </div>
             <p class="chart-explainer">
-                <strong>How to read this chart:</strong> The top panel shows the Isolation Forest anomaly score (0–1) for the last 90 trading days.
-                The score measures how statistically unusual this stock's behaviour is across five measures at once — volume, RSI, daily return, SMA50 distance and volatility.
-                <strong>Cyan dots</strong> indicate normal trading; <strong>red dots</strong> indicate the score has crossed the alert threshold (dotted gold line), meaning the combination of signals is rare for this specific ticker.
-                A sustained red period does not predict direction — it signals a structural regime change that often precedes a significant price move in either direction.
-                The bottom panel shows the closing price for context; look for correlation between anomaly spikes and subsequent price action.
+                <strong>How to read this chart:</strong> The top panel shows, for each of the last 90 trading days, the share of this ticker's earlier days that were less unusual. It weighs five measures at once: volume, RSI, daily return, distance from the 50-day average and volatility.
+                <strong>Red dots</strong> are days at or above the alert level (dotted line).
+                Unusual does not mean bad, and it does not say which way the price goes next.
+                The bottom panel shows the closing price.
             </p>
             {% if anomaly_radar_html %}
             <div class="anomaly-radar-flex">
@@ -869,16 +863,13 @@
                 </div>
                 <div class="anomaly-radar-desc">
                     <strong>Feature Snapshot</strong><br>
-                    Each axis shows one Isolation Forest input, normalised to a typical market range. A polygon pushed toward the outer edge on <em>multiple axes simultaneously</em> signals the compound anomaly the model is most sensitive to.
+                    The latest stored day on the five measures the model compares, each drawn on a typical market range. A measure without a value is left out.
                     <br><br>
-                    <span class="text-white">Volume Ratio</span> — today's volume ÷ 20-day average. Values above 1.5× indicate a surge.<br>
+                    <span class="text-white">Volume Ratio</span> — the day's volume ÷ its 20-day average.<br>
                     <span class="text-white">RSI (14)</span> — Relative Strength Index over 14 days. &gt;70 overbought, &lt;30 oversold.<br>
-                    <span class="text-white">Daily Return %</span> — today's percentage price change from previous close.<br>
-                    <span class="text-white">SMA50 Dist %</span> — how far price sits above or below the 50-day simple moving average.<br>
-                    <span class="text-white">Hist Vol 20d</span> — 20-day annualised historical volatility from log returns.<br>
-                    <span class="text-white">Beta</span> — market sensitivity vs the benchmark; clamped to [0.1, 3.0].<br>
-                    <br>
-                    <em>Values are reconstructed from stored signals and may differ slightly from the intraday scoring vector.</em>
+                    <span class="text-white">Daily Return %</span> — price change from the previous close.<br>
+                    <span class="text-white">SMA50 Dist %</span> — how far the price sits above or below its 50-day simple moving average.<br>
+                    <span class="text-white">Hist Vol 20d</span> — 20-day annualised volatility from daily returns.<br>
                 </div>
             </div>
             {% endif %}

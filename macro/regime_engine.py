@@ -1,19 +1,16 @@
 # GUI name: "Market Regime (HMM)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
-import json
 import logging
 from datetime import date, datetime, timezone
 from typing import Dict, Any, List, Optional
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import IsolationForest
 
 import time_engine
 from db.database import get_connection, get_auction_summary
-from helpers.cpu_helpers import compute_threads
 from helpers.macro_indicator_helpers import latest_macro_values
-from ml.model_compatibility_engine import dump_sklearn_artifact
 from config import HISTORICAL_DIR
+from macro.vix_percentile import update_vix_percentile
 from markets.gilt_engine import GiltDataService
 from news.sentiment_engine import get_latest_fear_greed
 from utils import write_parquet_atomic
@@ -24,8 +21,6 @@ from constants import (
     REGIME_INPUT_MAX_AGE_TRADING_DAYS,
     PRICE_HMM_N_ITER, PRICE_HMM_N_STATES, REGIME_EXTREME_VOL, REGIME_RAISED_VOL,
     HMM_CACHE_MAX_ABS_LOG_RETURN, HMM_CACHE_MAX_GAP_DAYS, HMM_CACHE_MIN_ROWS, HMM_MIN_STATE_FRACTION,
-    IF_STRESS_N_ESTIMATORS, IF_STRESS_CONTAMINATION, IF_STRESS_MIN_ROWS,
-    IF_STRESS_VOL_WINDOW, IF_STRESS_ALERT_THRESHOLD, IF_STRESS_ALERT_DAYS,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,9 +36,6 @@ _HMM_CACHE_PATH = HISTORICAL_DIR / "SPY_hmm.parquet"
 _HMM_LABEL_MAP = {0: "Bull", 1: "Chop", 2: "High Volatility"}
 _HMM_EWMA_LAMBDA = 0.94
 
-_IF_MODEL_PATH = HISTORICAL_DIR / "market_stress_if.joblib"
-_IF_TICKERS = ["^VIX", "HYG", "^TNX", "SPY"]
-_IF_FEATURE_COLS = ["vix_level", "vix_ma_ratio", "hyg_return", "tnx_change", "spy_vol_zscore", "spy_return"]
 
 
 def _hmm_close_problem(df_spy: pd.DataFrame) -> Optional[str]:
@@ -232,138 +224,6 @@ def run_price_regime_hmm() -> dict:
     }
 
 
-def _build_if_features(df: pd.DataFrame) -> pd.DataFrame:
-    # Input: vix_close, hyg_close, tnx_close, spy_close, spy_volume; output: _IF_FEATURE_COLS (NaN rows dropped by caller)
-    out = pd.DataFrame(index=df.index)
-    vix_ma = df["vix_close"].rolling(IF_STRESS_VOL_WINDOW).mean()
-    out["vix_level"]     = df["vix_close"]
-    out["vix_ma_ratio"]  = df["vix_close"] / vix_ma.replace(0, np.nan)
-    out["hyg_return"]    = df["hyg_close"].pct_change() * 100.0
-    out["tnx_change"]    = df["tnx_close"].diff()
-    spy_vol_mean = df["spy_volume"].rolling(IF_STRESS_VOL_WINDOW).mean()
-    spy_vol_std  = df["spy_volume"].rolling(IF_STRESS_VOL_WINDOW).std()
-    out["spy_vol_zscore"] = (df["spy_volume"] - spy_vol_mean) / spy_vol_std.replace(0, np.nan)
-    out["spy_return"]    = df["spy_close"].pct_change() * 100.0
-    return out[_IF_FEATURE_COLS]
-
-
-def run_market_stress_if() -> dict:
-    # IsolationForest on the 2y canonical daily history of ^VIX/HYG/^TNX/SPY; returns {score [0–1], features, alert, date} or {} on failure
-    from daily_history_writer import fetch_daily_history
-    from data_engine import daily_history_is_stale, load_or_fetch_daily_history
-
-    frames = {}
-    for ticker in _IF_TICKERS:
-        # SPY and HYG are outside the nightly fetch set (the universe step writes SPY only after this run), so a stale file is refetched here.
-        if daily_history_is_stale(ticker):
-            try:
-                fetch_daily_history(ticker, force_refresh=True)
-            except Exception as e:
-                logger.warning("Market stress IF: %s daily history refresh failed, using the stored bars: %s", ticker, e)
-        df = load_or_fetch_daily_history(ticker, read_only=True)
-        if df is None or "Close" not in df.columns:
-            logger.error("Market stress IF: no daily history for %s.", ticker)
-            return {}
-        frames[ticker] = df
-    if "Volume" not in frames["SPY"].columns:
-        logger.error("Market stress IF: SPY daily history has no Volume column.")
-        return {}
-
-    # Sessions where every input has a bar: Yahoo sends ^VIX bars on US holidays, and one row with a gap would blank the next session's returns.
-    df_raw = pd.DataFrame({
-        "vix_close": frames["^VIX"]["Close"],
-        "hyg_close": frames["HYG"]["Close"],
-        "tnx_close": frames["^TNX"]["Close"],
-        "spy_close": frames["SPY"]["Close"],
-        "spy_volume": frames["SPY"]["Volume"],
-    }).dropna().sort_index()
-
-    feature_df = _build_if_features(df_raw).dropna()
-    if len(feature_df) < IF_STRESS_MIN_ROWS:
-        logger.warning(
-            "Market stress IF: only %d clean rows after NaN-drop (need %d).",
-            len(feature_df), IF_STRESS_MIN_ROWS,
-        )
-        return {}
-
-    X = feature_df.values
-    model = IsolationForest(
-        n_estimators=IF_STRESS_N_ESTIMATORS,
-        contamination=IF_STRESS_CONTAMINATION,
-        random_state=42,
-        n_jobs=compute_threads(),
-    )
-    model.fit(X)
-    raw_scores = model.decision_function(X)
-    score_min, score_max = float(raw_scores.min()), float(raw_scores.max())
-
-    if score_max == score_min:
-        logger.warning("Market stress IF: degenerate score range — skipping.")
-        return {}
-
-    # Normalise: raw decision_function higher = more normal → invert to [0,1] anomaly scale
-    norm_scores = np.clip(1.0 - (raw_scores - score_min) / (score_max - score_min), 0.0, 1.0)
-    today_score = float(norm_scores[-1])
-    today_date  = feature_df.index[-1].strftime("%Y-%m-%d")
-    today_features = {col: round(float(feature_df.iloc[-1][col]), 4) for col in _IF_FEATURE_COLS}
-
-    dump_sklearn_artifact({"model": model, "score_min": score_min, "score_max": score_max,
-                 "trained_at": datetime.now(timezone.utc).isoformat()}, _IF_MODEL_PATH)
-
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """INSERT INTO market_regimes (date, market_stress_score, market_stress_features)
-               VALUES (?, ?, ?)
-               ON CONFLICT(date) DO UPDATE SET
-                   market_stress_score    = excluded.market_stress_score,
-                   market_stress_features = excluded.market_stress_features""",
-            (today_date, round(today_score, 4), json.dumps(today_features)),
-        )
-        cursor.executemany(
-            "INSERT OR IGNORE INTO market_stress_states (date, score) VALUES (?, ?)",
-            [(d.strftime("%Y-%m-%d"), round(float(v), 4)) for d, v in zip(feature_df.index, norm_scores)],
-        )
-        cursor.execute(
-            """INSERT INTO market_stress_states (date, score) VALUES (?, ?)
-               ON CONFLICT(date) DO UPDATE SET score = excluded.score""",
-            (today_date, round(today_score, 4)),
-        )
-
-        cursor.execute(
-            "SELECT market_stress_score FROM market_regimes "
-            "WHERE market_stress_score IS NOT NULL ORDER BY date DESC LIMIT ?",
-            (IF_STRESS_ALERT_DAYS,),
-        )
-        recent_scores = [r["market_stress_score"] for r in cursor.fetchall()]
-        alert = (
-            len(recent_scores) >= IF_STRESS_ALERT_DAYS
-            and all(s >= IF_STRESS_ALERT_THRESHOLD for s in recent_scores)
-        )
-        conn.commit()
-    except Exception as e:
-        if conn:
-            conn.rollback()
-        logger.error("Market stress IF: DB write failed: %s", e)
-        return {}
-    finally:
-        if conn:
-            conn.close()
-
-    logger.info(
-        "Market stress IF: score=%.3f | alert=%s | %s",
-        today_score, alert, today_date,
-    )
-    return {
-        "score": today_score,
-        "features": today_features,
-        "alert": alert,
-        "date": today_date,
-    }
-
-
 def calculate_market_regime() -> Optional[dict]:
     """Fetches 1y of SPY/VIX/FTSE, computes RiskMetrics EWMA vol, classifies regimes, and persists to market_regimes."""
     logger.info("Initiating daily Dual-Region Market Regime calculation...")
@@ -457,8 +317,12 @@ def calculate_market_regime() -> Optional[dict]:
         logger.error("Fatal error calculating market regime: %s", e)
 
     hmm_result = run_price_regime_hmm()
-    stress_result = run_market_stress_if()
-    return {"hmm": hmm_result, "market_stress": stress_result}
+    vix_result = {}
+    try:
+        vix_result = update_vix_percentile()
+    except Exception as e:
+        logger.error("VIX Percentile failed: %s", e)
+    return {"hmm": hmm_result, "vix": vix_result}
 
 def _any(*conditions: Optional[bool]) -> Optional[bool]:
     return True if True in conditions else None if None in conditions else False
@@ -571,7 +435,7 @@ def classify_macro_regime() -> None:
             conn.close()
 
 
-def _is_current_input(day: str) -> bool:
+def is_current_input(day: str) -> bool:
     return time_engine.trading_days_since(date.fromisoformat(day), time_engine.now_local().date()) <= REGIME_INPUT_MAX_AGE_TRADING_DAYS
 
 
@@ -583,7 +447,7 @@ def regime_is_current() -> bool:
         row = conn.execute(
             "SELECT date, price_hmm_label FROM market_regimes WHERE price_hmm_state IS NOT NULL ORDER BY date DESC LIMIT 1"
         ).fetchone()
-        return bool(row) and row["price_hmm_label"] is not None and _is_current_input(row["date"])
+        return bool(row) and row["price_hmm_label"] is not None and is_current_input(row["date"])
     except Exception as e:
         logger.error("Failed to read the regime date: %s", e)
         return False
@@ -593,7 +457,7 @@ def regime_is_current() -> bool:
 
 
 def current_hmm_regime() -> Dict[str, Any]:
-    """Latest HMM regime row that has a state (the newest market_regimes row may hold only a stress score) plus the most recent label change from price_hmm_states, since market_regimes holds only the nights each job ran."""
+    """Latest HMM regime row that has a state (the newest market_regimes row may hold only volatility levels) plus the most recent label change from price_hmm_states, since market_regimes holds only the nights each job ran."""
     conn = None
     try:
         conn = get_connection()
@@ -655,42 +519,6 @@ def latest_volatility_levels() -> Dict[str, Optional[Dict[str, Any]]]:
             ).fetchone()
             result[market] = dict(row) if row else None
         return result
-    finally:
-        if conn:
-            conn.close()
-
-
-def market_stress_snapshot() -> Dict[str, Any]:
-    """Latest Isolation Forest market stress score with its feature values, and up to 30 daily scores oldest first."""
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT date, market_stress_score, market_stress_features "
-            "FROM market_regimes WHERE market_stress_score IS NOT NULL ORDER BY date DESC LIMIT 30"
-        )
-        rows = cursor.fetchall()
-        if not rows:
-            return {"current": None, "history": []}
-
-        latest = rows[0]
-        try:
-            features = json.loads(latest["market_stress_features"] or "{}")
-        except ValueError:
-            features = {}
-
-        current = {
-            "score": round(float(latest["market_stress_score"]), 4),
-            "features": features,
-            "date": latest["date"],
-            "is_current": _is_current_input(latest["date"]),
-        }
-        history = [
-            {"date": r["date"], "score": round(float(r["market_stress_score"]), 4)}
-            for r in reversed(rows)
-        ]
-        return {"current": current, "history": history}
     finally:
         if conn:
             conn.close()

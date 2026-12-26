@@ -452,7 +452,7 @@ class NotificationItemConfig(FiniteModel):
     SMA_GAP_PERCENT: Optional[float] = None
     SPIKE_PERCENT: Optional[float] = None
     SPIKE_DAYS: Optional[int] = None
-    THRESHOLD: Optional[float] = Field(default=None, ge=0, le=1)
+    MIN_PERCENTILE: Optional[float] = Field(default=None, ge=0.5, lt=1)
     COOLDOWN_MINUTES: Optional[float] = None
     RETRIGGER_PERCENT: Optional[float] = None
     REARM_PERCENT: Optional[float] = None

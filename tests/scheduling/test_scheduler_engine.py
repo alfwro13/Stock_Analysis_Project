@@ -1634,23 +1634,6 @@ class TestModelRetrainingQueue:
             assert modify_job.call_count == 2
 
 
-    def test_quant_analysis_is_only_notified_never_queued_or_paused(self):
-        with (
-            patch.dict(_sched_module._MODEL_RETRAIN_RUNNERS, {"quant_analysis_job": MagicMock()}, clear=True),
-            patch.object(_sched_module.scheduler, "get_job", return_value=MagicMock()),
-            patch.object(_sched_module.scheduler, "modify_job") as modify_job,
-            patch.object(_sched_module.scheduler, "pause_job") as pause_job,
-            patch.object(_sched_module, "notify") as notify,
-        ):
-            _sched_module.queue_model_retraining("quant_analysis_job", "/tmp/stress.joblib", "1.9.0")
-
-        assert _sched_module._model_retraining_queue == []
-        assert _sched_module._model_retraining_current is None
-        modify_job.assert_not_called()
-        pause_job.assert_not_called()
-        assert notify.call_count == 1
-        assert "next scheduled run" in notify.call_args.args[2]
-
     def test_held_dispatch_waits_then_runs_the_shortest_family_first(self):
         durations = {"ml_training_job": {"avg_duration_sec": 9000.0}, "anomaly_training_job": {"avg_duration_sec": 120.0}, "ml_backfill_job": {}}
         runners = {job_id: MagicMock() for job_id in durations}

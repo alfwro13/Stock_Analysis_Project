@@ -202,31 +202,32 @@ def create_macro_chart(df, df_baseline, ticker):
     return fig.to_html(full_html=False, include_plotlyjs=False, config=clean_config)
 
 
-def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, threshold: float = 0.7) -> str:
+def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, min_percentile: float) -> str:
     # df must have ['anomaly_score', 'close_price'] with DatetimeIndex; uses one continuous line with per-point marker colours so the series is never visually split.
     fig = make_subplots(
         rows=2, cols=1,
         shared_xaxes=True,
         row_heights=[0.6, 0.4],
         vertical_spacing=0.06,
-        subplot_titles=(f"{ticker} — Isolation Forest Anomaly Score (90d)", "Close Price"),
+        subplot_titles=(f"{ticker} — Anomaly Score (90d)", "Close Price"),
     )
 
     fig.add_hrect(
-        y0=threshold, y1=1.01,
+        y0=min_percentile * 100, y1=101,
         fillcolor="#ff4d4d", opacity=0.08,
         line_width=0,
         row=1, col=1,
     )
 
     marker_colors = [
-        '#ff4d4d' if s > threshold else '#00ffcc'
+        '#ff4d4d' if s >= min_percentile else '#00ffcc'
         for s in df['anomaly_score']
     ]
     fig.add_trace(
         go.Scatter(
             x=df.index,
-            y=df['anomaly_score'],
+            y=df['anomaly_score'] * 100,
+            hovertemplate='More unusual than %{y:.0f}% of earlier days<extra></extra>',
             mode='lines+markers',
             name='Anomaly Score',
             line=dict(color='#888888', width=1.5),
@@ -236,10 +237,10 @@ def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, threshold: float =
     )
 
     fig.add_hline(
-        y=threshold,
+        y=min_percentile * 100,
         line_dash="dot",
         line_color="#ffaa00",
-        annotation_text=f"Alert Threshold ({threshold})",
+        annotation_text=f"Alert level ({min_percentile * 100:g}%)",
         annotation_position="top right",
         annotation_font_color="#ffaa00",
         row=1, col=1,
@@ -264,7 +265,7 @@ def create_anomaly_score_chart(df: pd.DataFrame, ticker: str, threshold: float =
         hoverlabel=dict(align="left"),
         legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5),
     )
-    fig.update_yaxes(title_text="Anomaly Score", range=[0, 1], automargin=True, row=1, col=1)
+    fig.update_yaxes(title_text="Less unusual days (%)", range=[0, 101], automargin=True, row=1, col=1)
     fig.update_yaxes(title_text="Close Price", automargin=True, row=2, col=1)
     fig.update_xaxes(rangeslider_visible=False)
 
@@ -416,23 +417,24 @@ def create_price_targets_chart(price: float, high: float, median: float, low: fl
     return fig.to_html(full_html=False, include_plotlyjs=False, config={'responsive': True, 'displaylogo': False})
 
 
-def create_anomaly_feature_radar(features: dict, ticker: str) -> str:
-    # features: {volume_ratio, rsi_14, daily_return_pct, sma50_dist_pct, hist_vol_20, beta} normalised to [0, 1] against typical market bounds.
+def create_anomaly_feature_radar(features: dict, ticker: str) -> Optional[str]:
+    # features: any of volume_ratio, rsi_14, daily_return_pct, sma50_dist_pct, hist_vol_20, normalised to [0, 1] against typical market bounds; None when too few are known to draw an area.
     AXES = [
         ('Volume Ratio',   'volume_ratio',     0.0,   3.0),
         ('RSI (14)',       'rsi_14',           0.0, 100.0),
         ('Daily Return %', 'daily_return_pct', -10.0, 10.0),
         ('SMA50 Dist %',   'sma50_dist_pct',  -20.0, 20.0),
         ('Hist Vol 20d',   'hist_vol_20',       0.0,   0.8),
-        ('Beta',           'beta',              0.0,   3.0),
     ]
+    known = [axis for axis in AXES if features.get(axis[1]) is not None]
+    if len(known) < 3:
+        return None
 
     labels, norm_vals, hover = [], [], []
-    for label, key, lo, hi in AXES:
-        raw = float(features.get(key) or 0.0)
-        n = max(0.0, min(1.0, (raw - lo) / (hi - lo))) if hi != lo else 0.0
+    for label, key, lo, hi in known:
+        raw = float(features[key])
         labels.append(label)
-        norm_vals.append(round(n, 3))
+        norm_vals.append(round(max(0.0, min(1.0, (raw - lo) / (hi - lo))), 3))
         hover.append(f"{label}: {raw:.3f}")
 
     labels += [labels[0]]

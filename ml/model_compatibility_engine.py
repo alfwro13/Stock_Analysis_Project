@@ -11,7 +11,7 @@ import joblib
 from sklearn import __version__ as sklearn_version
 from sklearn.exceptions import InconsistentVersionWarning
 
-from config import ANOMALY_MODELS_DIR, BASE_DIR, HISTORICAL_DIR
+from config import ANOMALY_MODELS_DIR, BASE_DIR
 from constants import ML_FEATURES, ML_LABEL
 
 logger = logging.getLogger(__name__)
@@ -164,10 +164,6 @@ def scan_model_compatibility() -> None:
                 models_dir / "quantile_q10.joblib",
                 models_dir / "quantile_q90.joblib",
             ],
-        ),
-        (
-            "quant_analysis_job",
-            [HISTORICAL_DIR / "market_stress_if.joblib"],
         ),
     ]
     anomaly_model = next(ANOMALY_MODELS_DIR.glob("*.joblib"), None)

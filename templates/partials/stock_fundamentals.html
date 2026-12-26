@@ -31,11 +31,10 @@
             </span>
         </div>
         <div class="data-row">
-            <span class="data-label"><abbr title="How unusual the day is for this ticker, from 0 (most ordinary) to 1 (most unusual); unusual does not mean bad. Scores above 0.70 trigger a pre-alert.">Anomaly Score:</abbr></span>
+            <span class="data-label"><abbr title="Share of this ticker's past days that were less unusual than the latest one. Unusual does not mean bad: it can be a rise or a fall.">Anomaly Score:</abbr></span>
             <span class="data-value">
                 {% if stock.anomaly_score is not none %}
-                    {% set anom_class = 'metric-poor' if stock.anomaly_score > 0.7 else ('metric-neutral' if stock.anomaly_score > 0.4 else 'metric-excellent') %}
-                    <span class="{{ anom_class }}">{{ "{:,.2f}".format(stock.anomaly_score) }}</span>
+                    <span class="{{ 'metric-neutral' if stock.anomaly_score >= anomaly_min_percentile else '' }}">{{ (stock.anomaly_score * 100 + 1e-9) | int }}%</span>
                 {% else %}N/A{% endif %}
             </span>
         </div>

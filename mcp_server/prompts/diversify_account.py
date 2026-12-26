@@ -24,7 +24,7 @@ def diversify_account(
         "3. Call get_heat_index() for the Portfolio Heat Index and its top risk contributors (it always covers all accounts combined).\n"
         f'4. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch, lowest correlation with the portfolio first; the sector_weight of each row shows whether its sector fills a gap. '
         f"Call it again with scope=\"watchlist\" for tickers I watch but do not hold. {POLICY_FLOORS_TEXT}\n"
-        "5. Call get_market_regime() for the market regime and stress the candidates would enter.\n"
+        "5. Call get_market_regime() for the market regime and VIX percentile the candidates would enter.\n"
         "6. Call get_ticker_snapshot(ticker=<candidate>) and get_news(ticker=<candidate>) for the three best candidates.\n\n"
         "Then answer with these sections, in this order:\n"
         "1. Gaps: the concentrations and missing exposures in the X-ray, each with the figure, as_of and the policy limit it touches or \"no policy\". \"None\" is a valid answer.\n"

@@ -35,7 +35,7 @@ def what_changed(
         "3. Signals: Quant Score Band flips and the largest score moves on tickers I hold or watch.\n"
         "4. Big moves: each move with its size against the ticker's normal move (sigma), and the likely reason where get_news gives one. "
         "A move with a null sigma has no volatility figure: say so instead of judging it.\n"
-        "5. Market backdrop: changes in the market regime, market stress and Fear & Greed.\n"
+        "5. Market backdrop: changes in the market regime, the VIX and Fear & Greed.\n"
         "6. Alerts and housekeeping: alert counts by type and the notable ones, and Watchlist or Position Target changes with who made them (source).\n"
         "7. What to look at next: at most three follow-ups, such as a prompt to run (Explain this alert, Pre-trade check, Clean up targets) or a level to watch. \"Nothing\" is a valid answer.\n"
         f"8. {DATA_GAPS_SECTION}"

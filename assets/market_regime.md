@@ -91,3 +91,13 @@ The system maintains this context completely hands-free via the APScheduler back
 3.  **Manual Override Rebuilding:**
     
     If a hard reset occurs, selecting **"↻ Force Update Analysis Models"** on the dashboard safely triggers `DataEngine.update_all_data()`, updates macro baselines, and forces immediate structural re-indexing across your relational tables.
+
+* * *
+
+## 6. VIX Percentile
+
+The VIX is worked out from S&P 500 option prices: it shows how large the swings are that the options market expects over about a month, not their direction. The **VIX Percentile** (`macro/vix_percentile.py`) compares the latest VIX close with every S&P 500 session since 1990 and, as context, with the past year. From 80% it is higher than usual, from 95% very high. A very high reading has come both before further falls and near lows.
+
+The Quantamental Analysis Engine stores each new session in `vix_percentiles`. The next run takes the newest stored close again, because the VIX is calculated until 16:15 New York time, after the stock market's close; older days never change. It is shown on `/trap-monitor` and in the MCP tools `get_market_regime` and `get_changes`.
+
+**VIX Percentile Alert** (notification source `market_stress_alert`): the last two sessions are both at or above 95% and the S&P 500 (SPY) closed lower than two sessions earlier. It is not a sell signal. One alert per episode: it stays quiet while the condition keeps holding, and can fire again once the condition has not held for more than 7 days (the Intraday Orchestrator clears old alert states, so this needs its scan to run). `NOTIFICATIONS.MARKET_STRESS_ALERTS.COOLDOWN_MINUTES` does not change this: the alert carries no price, so the shared dedup gate never reaches its cooldown check.
