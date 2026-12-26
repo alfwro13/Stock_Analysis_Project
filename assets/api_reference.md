@@ -25,7 +25,7 @@
 15. [Alert Testing](#15-alert-testing)
 16. [AI Sector Contagion Monitor](#16-ai-sector-contagion-monitor)
 17. [Market Trap & Recovery Monitor](#17-market-trap--recovery-monitor)
-18. [Market Regime (HMM + Market Stress IF)](#18-market-regime-hmm--market-stress-if)
+18. [Market Regime (HMM) and VIX Percentile](#19-market-regime-hmm-and-vix-percentile)
 19. [Accounts](#19-accounts)
 24. [Markets](#24-markets)
 25. [Glossary Learning](#25-glossary-learning)
@@ -111,7 +111,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | MCP report arguments | `observed` and `why` of the MCP tool `report_data_issue`: at most 4000 characters each (`MCP_REPORT_ARG_MAX_CHARS`); `field` at most 64 (`MCP_REPORT_FIELD_MAX_CHARS`); stored clipped to one line | MCP tool `report_data_issue` |
 | Timeline schedule overrides | `overrides` at most 4,000 characters (`TIMELINE_OVERRIDES_MAX_CHARS`), a JSON object of job id to `HH:MM` (`422`) | `GET /api/workflow-monitor/timeline` |
 | Insider Activity report | `days` 1 to 365 (`INSIDER_ACTIVITY_MAX_DAYS`), `min_value` 0 to 1e12, `txn_type` at most 40 characters of letters and spaces (`422`) | `GET /api/reports/insider-activity` |
-| Anomaly alert threshold | `NOTIFICATIONS.ANOMALY_ALERTS.THRESHOLD` from 0 to 1 (`422`) | `POST /api/settings` |
+| Anomaly alert level | `NOTIFICATIONS.ANOMALY_ALERTS.MIN_PERCENTILE` from 0.5 up to, not including, 1 (`422`) | `POST /api/settings` |
 | MCP public host | 253 characters (`MCP_PUBLIC_HOST_MAX_CHARS`); allowed networks 16 (`MCP_REMOTE_CIDRS_MAX`) (`422`) | `POST /api/settings` |
 | Column lists | 200 keys per list (the registry holds about 100 per page), key 64 characters | `POST /api/ui-preferences/columns`, a View's `columns`/`column_order` |
 | Watchlist column keys | `keys` at most 12,800 characters (`TABLE_COLUMN_KEYS_MAX` x `TABLE_COLUMN_KEY_MAX_CHARS`, `422`) | `GET /api/watchlist/columns` |
@@ -945,7 +945,7 @@ Full one-time initialisation sequence:
 1. Sync the calendar from the external feed, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Fetch all macro indicators from FRED and UK data sources
 3. Compute the US and UK yield threat levels and the Macro Regime label
-4. Run the Price HMM and the market stress score
+4. Run the Price HMM and the VIX Percentile
 
 `POST /api/macro/run-pipeline` (the Settings "Run Now" button) runs the same steps.
 
@@ -1011,7 +1011,7 @@ Standard macro update (after initialisation is complete):
 1. Sync macro calendar events, fill the actuals of released events and, once, add the past releases for the release history (while LSE Data is on)
 2. Refresh FRED and UK macro indicators
 3. Compute the US and UK yield threat levels and the Macro Regime label
-4. Run the Price HMM and the market stress score
+4. Run the Price HMM and the VIX Percentile
 
 **Request body:** none  
 **Response:** standard background task response
@@ -3593,9 +3593,9 @@ Triggers an immediate background Bubble Radar scan across all portfolio and watc
 
 ---
 
-## 19. Market Regime (HMM + Market Stress IF)
+## 19. Market Regime (HMM) and VIX Percentile
 
-Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranked by each state's mean EWMA volatility within the fitted window) fitted on 5-year SPY returns and EWMA volatility, plus a market-wide Isolation Forest stress score. The model is refitted on every run from the SPY history cache `data/historical/SPY_hmm.parquet`, which is the previous cache plus a repaired one-month Yahoo tail. The history is checked before every fit and the cache is replaced by a full repaired 5-year fetch when it has fewer than `constants.HMM_CACHE_MIN_ROWS` bars, a gap above `HMM_CACHE_MAX_GAP_DAYS` calendar days, a non-positive Close, or a one-day log return above `HMM_CACHE_MAX_ABS_LOG_RETURN`; a full fetch that fails the same check is not stored. A fit in which any state covers under `HMM_MIN_STATE_FRACTION` of the days is refused. In both cases the run stores nothing, reports no result and is recorded as an error, so readers keep the last stored regime and its `as_of` date. Both are updated daily as part of the quant pipeline. The IF score (`market_stress_score`, REAL [0,1]) and contributing features (`market_stress_features`, JSON) are stored in the `market_regimes` table alongside the HMM columns.
+Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranked by each state's mean EWMA volatility within the fitted window) fitted on 5-year SPY returns and EWMA volatility, and the VIX Percentile. The HMM is refitted on every run from the SPY history cache `data/historical/SPY_hmm.parquet`, which is the previous cache plus a repaired one-month Yahoo tail. The history is checked before every fit and the cache is replaced by a full repaired 5-year fetch when it has fewer than `constants.HMM_CACHE_MIN_ROWS` bars, a gap above `HMM_CACHE_MAX_GAP_DAYS` calendar days, a non-positive Close, or a one-day log return above `HMM_CACHE_MAX_ABS_LOG_RETURN`; a full fetch that fails the same check is not stored. A fit in which any state covers under `HMM_MIN_STATE_FRACTION` of the days is refused. In both cases the run stores nothing, reports no result and is recorded as an error, so readers keep the last stored regime and its `as_of` date. Both are updated daily as part of the quant pipeline.
 
 ### `GET /api/market-regime/current`
 
@@ -3626,31 +3626,32 @@ Returns full Viterbi history, empirical transition matrix, and per-regime return
 
 Triggers `run_price_regime_hmm()` as a background task (job id `market_regime_hmm_source`, label "Market Regime (HMM)"). Returns `{"status": "success"}` immediately, or `409` with `"status": "busy"` while a run is in progress. A run that produces no result is recorded as an error.
 
-### `GET /api/market-stress`
+### `GET /api/vix-percentile`
 
-Returns the latest market-wide Isolation Forest stress score and the last 30 daily values. The score is fitted on the canonical daily histories of `^VIX`, `HYG`, `^TNX` and `SPY` (a stale file is refetched through the single-ticker daily-history writer) over the sessions on which all four have a bar. Used by the Market Stress panel on `/trap-monitor`.
+Returns the newest stored VIX close with its percentiles. Session only; limited to 30 requests a minute. Used by the VIX Percentile panel on `/trap-monitor`.
 
-`current.is_current` is `false` when the score is older than 5 trading days (`constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS`); `current` is still returned. `regime_is_current` says the same of the Market Regime (HMM) reading, and is `false` when there is none. `alert_level` is the score that counts as an alert on `/trap-monitor`: 0.75, the Market Stress alert threshold.
+The percentile is the share (0-1) of earlier S&P 500 sessions since 1990 with a lower VIX close; `percentile_1y` is the same against the 252 sessions before. `history_from` is the first day of the stored history. The Quantamental Analysis Engine stores each new session and takes the newest stored close again on its next run; older days never change.
+
+`current.is_current` is `false` when the day is older than 5 trading days (`constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS`); `current` is still returned. `regime_is_current` says the same of the Market Regime (HMM) reading, and is `false` when there is none. `elevated_level` (0.8, higher than usual) and `alert_level` (0.95, very high) are the levels the page colours the reading by.
 
 **Response:**
 ```json
 {
   "status": "success",
   "current": {
-    "score": 0.42,
-    "features": {
-      "vix_level": 18.4, "vix_ma_ratio": 0.92, "hyg_return": -0.12,
-      "tnx_change": 0.02, "spy_vol_zscore": 0.8, "spy_return": -0.31
-    },
     "date": "2026-06-11",
+    "close": 18.4,
+    "percentile": 0.56,
+    "percentile_1y": 0.71,
+    "history_from": "1990-01-02",
     "is_current": true
   },
-  "history": [{ "date": "2026-05-13", "score": 0.38 }, "..."],
   "regime_is_current": true,
-  "alert_level": 0.75
+  "elevated_level": 0.8,
+  "alert_level": 0.95
 }
 ```
-`current` is `null` when no score has been computed yet (first run pending). `history` is ordered oldest-first, up to 30 entries.
+`current` is `null` before the first run has stored a percentile.
 
 ---
 

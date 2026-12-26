@@ -33,7 +33,7 @@ def explain_alert(
         ticker_steps = (
             "3. Read the alert's type and text. If it names a ticker, call get_alerts(ticker=<that ticker>, "
             f"days={MCP_ALERTS_MAX_DAYS}) for that ticker's other alerts, Trap Monitor phase, and use that ticker "
-            "in steps 4 to 6. If it is a market-wide alert (HMM Regime, Market Stress, Macro, Auction Weakness and the like), skip "
+            "in steps 4 to 6. If it is a market-wide alert (HMM Regime, VIX Percentile, Macro, Auction Weakness and the like), skip "
             "steps 4 and 6.\n"
         )
         snapshot = "<the alert's ticker>"

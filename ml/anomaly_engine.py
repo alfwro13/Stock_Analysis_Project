@@ -11,40 +11,49 @@ import ta
 from sklearn.ensemble import IsolationForest
 
 from config import ANOMALY_MODELS_DIR
+from constants import ANOMALY_MIN_PAST_DAYS
 from data_sources.bar_fills import first_open_days
 from db.database import get_connection
 from helpers.cpu_helpers import compute_threads
+from helpers.percentile_helpers import expanding_percentiles
+from helpers.price_history_helpers import dividend_adjusted, pending_dividend_adjustment
 from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
-from utils import clamp_beta, safe_ticker_filename
+from utils import safe_ticker_filename
 
 logger = logging.getLogger(__name__)
 
 # GUI name: "Isolation Forest Anomaly Detection". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 _N_ESTIMATORS = 100
-_CONTAMINATION = 0.05
-_MIN_ROWS = 50
 _RSI_WINDOW = 14
 _SMA_WINDOW = 50
 _VOL_WINDOW = 20
 _TRADING_DAYS = 252
 
-_FEATURE_COLS = ['volume_ratio', 'rsi_14', 'daily_return_pct',
-                 'sma50_dist_pct', 'hist_vol_20', 'beta']
-_REQUIRED_PAYLOAD_KEYS = {'model', 'score_min', 'score_max'}
+_FEATURE_COLS = ['volume_ratio', 'rsi_14', 'daily_return_pct', 'sma50_dist_pct', 'hist_vol_20']
+_REQUIRED_PAYLOAD_KEYS = {'model', 'days', 'normality', 'trained_at'}
 
 
 def _trained_at_path(model_path: Path) -> Path:
     return model_path.with_name(f"{model_path.name}.trained-at.json")
 
 
-def read_trained_at(model_path: Path) -> str | None:
-    """Reads the sidecar so the Diagnostics panel never has to unpickle a model to learn its age."""
+def _read_sidecar(model_path: Path) -> dict:
     try:
         sidecar = json.loads(_trained_at_path(model_path).read_text())
     except (OSError, ValueError):
-        return None
-    return sidecar.get("trained_at") if isinstance(sidecar, dict) else None
+        return {}
+    return sidecar if isinstance(sidecar, dict) else {}
+
+
+def read_trained_at(model_path: Path) -> str | None:
+    """Reads the sidecar so the Diagnostics panel never has to unpickle a model to learn its age."""
+    return _read_sidecar(model_path).get("trained_at")
+
+
+def _write_sidecar(model_path: Path, trained_at: str, stored_through: str) -> None:
+    """`stored_through` is the last day whose closing percentile is in the database."""
+    _trained_at_path(model_path).write_text(json.dumps({"trained_at": trained_at, "stored_through": stored_through}))
 
 
 def _ticker_file(directory: Path, ticker: str, suffix: str) -> Path | None:
@@ -59,38 +68,34 @@ def _flatten_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def build_features(df: pd.DataFrame) -> pd.DataFrame:
+    """The five Isolation Forest inputs of every day in a Close and Volume history."""
+    df = df[['Close', 'Volume']].copy()
+    vol_ma = df['Volume'].rolling(_VOL_WINDOW).mean()
+    traded_before = df['Volume'].shift(1).rolling(_VOL_WINDOW - 1).sum() > 0
+    df['volume_ratio'] = df['Volume'] / vol_ma.where(traded_before)
+    df['rsi_14'] = ta.momentum.RSIIndicator(close=df['Close'], window=_RSI_WINDOW).rsi()
+    df['daily_return_pct'] = df['Close'].pct_change() * 100
+    sma = ta.trend.SMAIndicator(close=df['Close'], window=_SMA_WINDOW).sma_indicator()
+    df['sma50_dist_pct'] = ((df['Close'] - sma) / sma.replace(0, np.nan)) * 100
+    log_ret = np.log(df['Close'] / df['Close'].shift(1))
+    df['hist_vol_20'] = log_ret.rolling(_VOL_WINDOW).std() * np.sqrt(_TRADING_DAYS)
+    return df[_FEATURE_COLS].replace([np.inf, -np.inf], np.nan)
+
+
 class AnomalyEngine:
     """
-    Per-ticker Isolation Forest anomaly detection.
+    Per-ticker Isolation Forest anomaly detection: how unusual one day is among the ticker's own days.
 
-    Training: call train_all() nightly after market close. Each ticker gets its own
-    IsolationForest fit on the stored daily OHLCV history (up to about two years), with
-    beta held at 1.0 so the model cannot split on it. The fitted model plus the
-    training-set score range are persisted to ANOMALY_MODELS_DIR/{ticker}.joblib.
-
-    Scoring: call score() during the intraday scan. Loads the cached model, builds a
-    1-row feature vector from live data, and returns a dict with the anomaly score
-    (float in [0, 1]) and the labeled feature values used. Returns None when no
-    trained model is available.
+    train_all() runs nightly and fits one forest per ticker on the stored daily history (up to about
+    two years). The model file keeps the forest's normality value of every training day, so a day is
+    expressed as its percentile: the share of earlier days that were less unusual.
+    backfill_all() stores the percentile of closed days once; score_live() ranks today's running bar.
     """
 
     def __init__(self) -> None:
         self.models_dir = ANOMALY_MODELS_DIR
         self._model_cache: dict[str, dict] = {}
-
-    def _build_features(self, df: pd.DataFrame, beta: float) -> pd.DataFrame:
-        """Compute the 6 Isolation Forest feature columns from an OHLCV DataFrame."""
-        df = df[['Open', 'High', 'Low', 'Close', 'Volume']].copy()
-        vol_ma = df['Volume'].rolling(_VOL_WINDOW).mean()
-        df['volume_ratio'] = df['Volume'] / vol_ma.replace(0, np.nan)
-        df['rsi_14'] = ta.momentum.RSIIndicator(close=df['Close'], window=_RSI_WINDOW).rsi()
-        df['daily_return_pct'] = df['Close'].pct_change() * 100
-        sma = ta.trend.SMAIndicator(close=df['Close'], window=_SMA_WINDOW).sma_indicator()
-        df['sma50_dist_pct'] = ((df['Close'] - sma) / sma.replace(0, np.nan)) * 100
-        log_ret = np.log(df['Close'] / df['Close'].shift(1))
-        df['hist_vol_20'] = log_ret.rolling(_VOL_WINDOW).std() * np.sqrt(_TRADING_DAYS)
-        df['beta'] = beta
-        return df[_FEATURE_COLS]
 
     @staticmethod
     def _validate_payload(payload: dict, ticker: str) -> None:
@@ -152,44 +157,25 @@ class AnomalyEngine:
                 skipped += 1
         logger.info("Anomaly training complete: %d trained, %d skipped.", trained, skipped)
 
-    def train_one(self, ticker: str, df_hist: pd.DataFrame, beta: float | None = None) -> None:
-        """
-        Compute a 6-feature matrix from df_hist, fit IsolationForest, and save the
-        model plus the training-score min/max needed for normalisation to disk.
-        """
+    def train_one(self, ticker: str, df_hist: pd.DataFrame) -> None:
+        """Fit the forest on df_hist and save it with the normality value of each training day."""
         df = _flatten_columns(df_hist.copy())
-
-        required = {'Open', 'High', 'Low', 'Close', 'Volume'}
-        if not required.issubset(df.columns):
-            logger.warning("Skipping %s: missing required OHLCV columns.", ticker)
+        if not {'Close', 'Volume'}.issubset(df.columns):
+            logger.warning("Skipping %s: missing required Close or Volume column.", ticker)
             self._discard_model(ticker)
             return
 
-        feature_df = self._build_features(df, clamp_beta(beta) if beta is not None else 1.0).dropna()
-
-        if len(feature_df) < _MIN_ROWS:
-            logger.info(
-                "Skipping %s: only %d clean rows after NaN-drop (need %d).",
-                ticker, len(feature_df), _MIN_ROWS,
-            )
+        feature_df = build_features(df).dropna()
+        if len(feature_df) <= ANOMALY_MIN_PAST_DAYS:
+            logger.info("Skipping %s: only %d clean rows (need more than %d).", ticker, len(feature_df), ANOMALY_MIN_PAST_DAYS)
             self._discard_model(ticker)
             return
 
-        X = feature_df.values
-        model = IsolationForest(
-            n_estimators=_N_ESTIMATORS,
-            contamination=_CONTAMINATION,
-            random_state=42,
-            n_jobs=compute_threads(),
-        )
-        model.fit(X)
-
-        raw_scores = model.decision_function(X)
-        score_min = float(raw_scores.min())
-        score_max = float(raw_scores.max())
-
-        if score_max == score_min:
-            logger.warning("Degenerate score range for %s — skipping save.", ticker)
+        model = IsolationForest(n_estimators=_N_ESTIMATORS, random_state=42, n_jobs=compute_threads())
+        model.fit(feature_df.values)
+        normality = model.score_samples(feature_df.values)
+        if normality.max() == normality.min():
+            logger.warning("Every day of %s looks the same to the model; skipping save.", ticker)
             self._discard_model(ticker)
             return
 
@@ -199,132 +185,79 @@ class AnomalyEngine:
             return
         payload = {
             'model': model,
-            'score_min': score_min,
-            'score_max': score_max,
+            'days': [day.strftime('%Y-%m-%d') for day in feature_df.index],
+            'normality': normality,
             'trained_at': datetime.now(timezone.utc).isoformat(),
         }
         dump_sklearn_artifact(payload, out_path)
-        _trained_at_path(out_path).write_text(json.dumps({'trained_at': payload['trained_at']}))
+        # Without a mark (the first run) only the newest day can hold a running value. backfill_all() moves the mark once its values are committed.
+        _write_sidecar(out_path, payload['trained_at'], _read_sidecar(out_path).get('stored_through') or payload['days'][-2])
         self._model_cache[ticker] = payload  # keep cache current
         logger.debug("Saved anomaly model for %s (%d rows) → %s", ticker, len(feature_df), out_path)
 
-    def backfill_all(self, tickers: list[str], parquet_dir: Path) -> None:
-        """
-        Score every existing quant_signals row for tickers that have a trained model
-        and write the result back to anomaly_score. Designed to run immediately after
-        train_all so the stock detail chart has data without waiting for a live scan.
-        """
-        if not tickers:
-            return
+    def backfill_all(self, tickers: list[str]) -> None:
+        """Store the percentile of every closed day that has none, and of the days since the last training."""
         conn = get_connection()
         try:
-            placeholders = ','.join('?' for _ in tickers)
-            beta_rows = conn.execute(
-                f"SELECT ticker, beta FROM stock_signals WHERE ticker IN ({placeholders})",
-                tickers,
-            ).fetchall()
-            beta_map = {r['ticker']: clamp_beta(r['beta']) for r in beta_rows}
-
-            scored, skipped = 0, 0
+            written, skipped = 0, 0
             for ticker in tickers:
                 model_path = _ticker_file(self.models_dir, ticker, ".joblib")
-                parquet_path = _ticker_file(parquet_dir, ticker, ".parquet")
-                if model_path is None or parquet_path is None or not model_path.exists():
-                    skipped += 1
-                    continue
-                if not parquet_path.exists():
+                if model_path is None or not model_path.exists():
                     skipped += 1
                     continue
                 try:
-                    df = _flatten_columns(pd.read_parquet(parquet_path))
-                    beta = beta_map.get(ticker, 1.0)
-                    rows_written = self._backfill_ticker(ticker, df, beta, conn, model_path)
-                    scored += rows_written
+                    written += self._backfill_ticker(ticker, conn, model_path)
+                    conn.commit()
+                    payload = self._load_model(ticker, model_path)
+                    _write_sidecar(model_path, payload['trained_at'], payload['days'][-1])
                 except Exception:
+                    conn.rollback()
                     logger.error("Backfill failed for %s", ticker, exc_info=True)
                     skipped += 1
-                finally:
-                    conn.commit()
-
-            logger.info(
-                "Anomaly backfill complete: %d scores written, %d tickers skipped.",
-                scored, skipped,
-            )
+            logger.info("Anomaly backfill complete: %d days written, %d tickers skipped.", written, skipped)
         finally:
             conn.close()
 
-    def _backfill_ticker(
-        self, ticker: str, df_hist: pd.DataFrame, beta: float, conn, model_path: Path
-    ) -> int:
-        """
-        Compute feature vectors for all rows in df_hist, score them, and bulk-UPDATE
-        quant_signals via executemany. Returns the number of rows updated.
-        """
-        df = _flatten_columns(df_hist.copy())
-
-        required = {'Open', 'High', 'Low', 'Close', 'Volume'}
-        if not required.issubset(df.columns):
-            return 0
-
-        feature_df = self._build_features(df, beta).dropna()
-        if feature_df.empty:
-            return 0
-
+    def _backfill_ticker(self, ticker: str, conn, model_path: Path) -> int:
         payload = self._load_model(ticker, model_path)
-        score_min: float = payload['score_min']
-        score_max: float = payload['score_max']
-        if score_max == score_min:
-            return 0
-
-        X = feature_df.values
-        raw_scores = payload['model'].decision_function(X)
-        anomaly_scores = np.clip(
-            1.0 - (raw_scores - score_min) / (score_max - score_min), 0.0, 1.0
-        )
-
+        days = payload['days']
+        stored_through = _read_sidecar(model_path).get('stored_through') or days[-2]
         rows = [
-            (float(s), ticker, pd.Timestamp(idx).strftime('%Y-%m-%d'))
-            for idx, s in zip(feature_df.index, anomaly_scores)
+            (percentile, ticker, day, day, stored_through)
+            for day, percentile in zip(days, expanding_percentiles(-payload['normality'], ANOMALY_MIN_PAST_DAYS))
+            if percentile is not None
         ]
-        cursor = conn.executemany(
-            "UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ?",
+        # A stored value of a closed day stays: ranking it again on each night's new forest would rewrite the past.
+        return conn.executemany(
+            "UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ? AND (anomaly_score IS NULL OR ? > ?)",
             rows,
-        )
-        return cursor.rowcount
+        ).rowcount
 
-    def score(self, ticker: str, feature_vector: list[float]) -> dict | None:
-        """
-        Score a live feature vector against the pre-trained model.
-
-        Returns {'score': float, 'features': dict[str, float]} where score is in [0.0, 1.0]
-        (1.0 = maximally anomalous), or None if no trained model exists for this ticker.
-
-        feature_vector order must match train_one():
-            [volume_ratio, rsi_14, daily_return_pct, sma50_dist_pct, hist_vol_20, beta]
-        """
+    def score_live(self, ticker: str, history: pd.DataFrame, price: float, volume: float, day: pd.Timestamp) -> dict | None:
+        """Percentile of today's running bar among the training days: {'percentile', 'days', 'daily_return_pct'}, or None without a model or with any input missing."""
         model_path = _ticker_file(self.models_dir, ticker, ".joblib")
         if model_path is None or not model_path.exists():
             logger.debug("No anomaly model for %s — skipping score.", ticker)
             return None
-
         try:
             payload = self._load_model(ticker, model_path)
-            score_min: float = payload['score_min']
-            score_max: float = payload['score_max']
-
-            if score_max == score_min:
-                logger.warning("Degenerate score range in model for %s — returning None.", ticker)
+            day = pd.Timestamp(day).normalize()
+            history = dividend_adjusted(history, pending_dividend_adjustment(ticker, history, day.date()))
+            earlier = history.loc[history.index.normalize() < day, ['Close', 'Volume']]
+            running = pd.DataFrame({'Close': [price], 'Volume': [volume]}, index=[day])
+            features = build_features(pd.concat([earlier, running])).iloc[-1]
+            if features.isna().any():
                 return None
-
-            X = np.array(feature_vector, dtype=float).reshape(1, -1)
-            raw = float(payload['model'].decision_function(X)[0])
-            anomaly_score = max(0.0, min(1.0, 1.0 - (raw - score_min) / (score_max - score_min)))
-
+            normality = payload['model'].score_samples(features.to_numpy(float).reshape(1, -1))[0]
+            past = payload['normality']
             return {
-                'score': anomaly_score,
-                'features': dict(zip(_FEATURE_COLS, feature_vector)),
+                'percentile': float((past > normality).mean()),
+                'days': len(past),
+                'daily_return_pct': float(features['daily_return_pct']),
             }
-
+        except ValueError as e:
+            logger.debug("No anomaly percentile for %s: %s", ticker, e)
+            return None
         except Exception:
             logger.error("Anomaly scoring failed for %s", ticker, exc_info=True)
             return None

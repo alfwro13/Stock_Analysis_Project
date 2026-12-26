@@ -76,30 +76,22 @@ def _ohlcv_df(n: int = 30) -> pd.DataFrame:
 
 class TestCreateAnomalyScoreChart:
 
-    def test_returns_html_string(self):
-        result = create_anomaly_score_chart(_anomaly_df(), "AAPL")
-        assert isinstance(result, str)
-        assert "<div" in result
+    def test_returns_html_string_naming_the_ticker(self):
+        result = create_anomaly_score_chart(_anomaly_df(), "NVDA", 0.98)
+        assert "<div" in result and "NVDA" in result
 
-    def test_ticker_appears_in_output(self):
-        result = create_anomaly_score_chart(_anomaly_df(), "NVDA")
-        assert "NVDA" in result
-
-    def test_high_score_uses_red_marker(self):
+    @pytest.mark.parametrize("score, colour, absent", [
+        (0.98, '"#ff4d4d","#ff4d4d"', '"#00ffcc","#00ffcc"'),
+        (0.9799, '"#00ffcc","#00ffcc"', '"#ff4d4d","#ff4d4d"'),
+    ])
+    def test_a_day_at_or_above_the_alert_level_is_red(self, score, colour, absent):
         df = _anomaly_df(n=5)
-        df["anomaly_score"] = [0.9, 0.9, 0.9, 0.9, 0.9]
-        result = create_anomaly_score_chart(df, "X", threshold=0.7)
-        assert "ff4d4d" in result
+        df["anomaly_score"] = score
+        result = create_anomaly_score_chart(df, "X", 0.98)
+        assert colour in result and absent not in result
 
-    def test_low_score_uses_green_marker(self):
-        df = _anomaly_df(n=5)
-        df["anomaly_score"] = [0.1, 0.1, 0.1, 0.1, 0.1]
-        result = create_anomaly_score_chart(df, "X", threshold=0.7)
-        assert "00ffcc" in result
-
-    def test_custom_threshold_in_output(self):
-        result = create_anomaly_score_chart(_anomaly_df(), "X", threshold=0.85)
-        assert "0.85" in result
+    def test_the_alert_level_is_shown_as_a_percentage(self):
+        assert "Alert level (85%)" in create_anomaly_score_chart(_anomaly_df(), "X", 0.85)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -114,7 +106,6 @@ class TestCreateAnomalyFeatureRadar:
         "daily_return_pct": 2.0,
         "sma50_dist_pct": 5.0,
         "hist_vol_20": 0.3,
-        "beta": 1.2,
     }
 
     def test_returns_html_string(self):
@@ -131,15 +122,18 @@ class TestCreateAnomalyFeatureRadar:
         result = create_anomaly_feature_radar(extreme, "X")
         assert "1.0" in result
 
-    def test_missing_key_defaults_to_zero(self):
-        partial = {"volume_ratio": 1.0}
-        result = create_anomaly_feature_radar(partial, "X")
-        assert isinstance(result, str)
-
-    def test_none_value_treated_as_zero(self):
-        features = {**self._BASE_FEATURES, "rsi_14": None}
+    @pytest.mark.parametrize("unknown", [{}, {"rsi_14": None}])
+    def test_a_measure_without_a_value_is_left_out(self, unknown):
+        features = {k: v for k, v in self._BASE_FEATURES.items() if k != "rsi_14"} | unknown
         result = create_anomaly_feature_radar(features, "X")
-        assert isinstance(result, str)
+        assert "Volume Ratio" in result and "RSI (14)" not in result
+
+    @pytest.mark.parametrize("features", [{}, {"volume_ratio": 1.0, "rsi_14": 50.0}])
+    def test_fewer_than_three_measures_draw_nothing(self, features):
+        assert create_anomaly_feature_radar(features, "X") is None
+
+    def test_beta_is_not_an_axis(self):
+        assert "Beta" not in create_anomaly_feature_radar({**self._BASE_FEATURES, "beta": 1.2}, "X")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

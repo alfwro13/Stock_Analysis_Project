@@ -11,7 +11,7 @@ from mcp_server.tools import get_market_regime as tool
 
 from .helpers import call, seasonal_card, seasonal_data, seasonal_stat, table_counts, tool_data, tool_description, tool_units
 
-_TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
+_TABLES = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states", "vix_percentiles")
 _PULSE = {"ZZMRA": "Test Index A", "ZZMRB": "Test Index B"}
 _NO_FEAR_GREED = {"value": None, "label": None, "as_of": None}
 _FRESH_FEED = {"newest": None, "stale": False, "stale_after_days": 7}
@@ -67,14 +67,10 @@ def _hmm(date, label="Bull", prob=0.87, state=0, us="Normal", uk="Raised"):
         conn.close()
 
 
-def _stress(date, score=0.42, features=None):
+def _vix(date, close=17.5, percentile=0.42, percentile_1y=0.6):
     conn = get_connection()
     try:
-        conn.execute(
-            "INSERT INTO market_regimes (date, market_stress_score, market_stress_features) VALUES (?, ?, ?) "
-            "ON CONFLICT(date) DO UPDATE SET market_stress_score = excluded.market_stress_score, market_stress_features = excluded.market_stress_features",
-            (date, score, json.dumps(features or {"vix_level": 17.5, "spy_return": 0.4})),
-        )
+        conn.execute("INSERT OR REPLACE INTO vix_percentiles (date, close, percentile, percentile_1y) VALUES (?, ?, ?, ?)", (date, close, percentile, percentile_1y))
         conn.commit()
     finally:
         conn.close()
@@ -129,7 +125,7 @@ def _pulse(ticker, price=5000.0, change_pct=0.5, updated=None, extended=None, ti
 def _seed_everything():
     today = _day()
     _hmm(today)
-    _stress(today)
+    _vix(today)
     _macro(today)
     _auction("ZZMRC1", today, 0)
     _pulse("ZZMRA")
@@ -145,7 +141,7 @@ class TestGetMarketRegime:
         with patch("macro.regime_engine.get_latest_fear_greed", return_value={"value": 61.0, "label": "Greed", "as_of": _day()}):
             body = self._regime(mcp_client)
         data = body["data"]
-        assert set(data) == {"market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse", "seasonal_windows"}
+        assert set(data) == {"market_regime", "vix", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse", "seasonal_windows"}
         assert body["missing"] == [] and body["stale"] is False
         assert body["freshness"]["status"] in ("current", "market_closed")
         assert [n for n, part in data.items() if n not in ("market_pulse", "seasonal_windows") and ("freshness" in part or "stale" in part)] == []
@@ -154,8 +150,9 @@ class TestGetMarketRegime:
             "market_volatility": {"us": "Normal", "uk": "Raised"},
             "market_volatility_as_of": {"us": _day(), "uk": _day()}, "last_change": None,
         }
-        assert data["market_stress"]["score"] == 0.42 and data["market_stress"]["features"]["vix_level"] == 17.5
-        assert data["market_stress"]["as_of"] == _day()
+        assert {k: v for k, v in data["vix"].items() if k != "next_update"} == {
+            "as_of": _day(), "close": 17.5, "percentile": 0.42, "percentile_1y": 0.6, "history_from": _day(),
+        }
         assert data["macro_threat"]["us"] == {"threat_level": "YELLOW", "yield_velocity_bps": 18.5, "yield_pct": {"10y": 4.3, "30y": 4.9}, "dollar_index": 104.2}
         assert data["macro_threat"]["uk"] == {"threat_level": "GREEN", "yield_velocity_bps": 4.2, "yield_pct": 4.1, "gbp_usd": 1.27}
         assert data["treasury_auctions"]["healthy"] is True and data["treasury_auctions"]["as_of"] == _day()
@@ -163,17 +160,16 @@ class TestGetMarketRegime:
         assert [t["ticker"] for t in data["market_pulse"]["tiles"]] == list(_PULSE)
         assert data["market_pulse"]["stale"] is False
 
-    def test_stress_tnx_change_is_in_basis_points(self, mcp_client):
-        _stress(_day(), features={"vix_level": 17.5, "tnx_change": -0.054, "spy_return": 0.4})
-        assert self._regime(mcp_client)["data"]["market_stress"]["features"] == {"vix_level": 17.5, "tnx_change": -5.4, "spy_return": 0.4}
-        _stress(_day(), features={"vix_level": 17.5, "tnx_change": None})
-        assert self._regime(mcp_client)["data"]["market_stress"]["features"]["tnx_change"] is None
+    def test_the_vix_history_starts_on_its_first_day_and_a_young_year_has_no_past_year_figure(self, mcp_client):
+        _vix("1990-01-02", percentile=None, percentile_1y=None)
+        _vix(_day(), percentile=0.97, percentile_1y=None)
+        part = self._regime(mcp_client)["data"]["vix"]
+        assert (part["history_from"], part["percentile"], part["percentile_1y"]) == ("1990-01-02", 0.97, None)
 
     def test_returns_conclusions_not_series(self, mcp_client):
         _seed_everything()
         body = self._regime(mcp_client)
-        assert "history" not in body["data"]["market_stress"]
-        assert set(body["data"]["market_stress"]) == {"as_of", "score", "features"} | ({"next_update"} & set(body["data"]["market_stress"]))
+        assert set(body["data"]["vix"]) == {"as_of", "close", "percentile", "percentile_1y", "history_from"} | ({"next_update"} & set(body["data"]["vix"]))
 
     def test_dollar_index_and_sterling_are_returned_next_to_the_yields(self, mcp_client):
         _seed_everything()
@@ -194,22 +190,31 @@ class TestGetMarketRegime:
         for label in ("US 30Y yield", "US Dollar Index (DXY)", "UK gilt yield and threat level", "GBP/USD"):
             assert f"{label} is not available for {_day()}" in body["missing"]
 
-    def test_nothing_computed_yet_lists_every_part_as_missing(self, mcp_client):
+    def test_a_vix_percentile_that_waits_for_its_first_run_is_pending_not_missing(self, mcp_client, monkeypatch):
+        entry = {"feature": "VIX Percentile", "reason": "new", "next_update": None}
+        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: entry if key == "vix_percentile" else None)
+        monkeypatch.setattr(tool, "pending", lambda key: entry if key == "vix_percentile" else None)
         body = self._regime(mcp_client)
-        assert {k: v for k, v in body["data"].items() if k != "seasonal_windows"} == {key: None for key in ("market_regime", "market_stress", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse")}
+        assert body["data"]["vix"] is None and tool._MISSING_VIX not in body["missing"]
+        assert entry in body["pending_features"]
+
+    def test_nothing_computed_yet_lists_every_part_as_missing(self, mcp_client, monkeypatch):
+        monkeypatch.setattr(tool, "pending", lambda key: None)
+        body = self._regime(mcp_client)
+        assert {k: v for k, v in body["data"].items() if k != "seasonal_windows"} == {key: None for key in ("market_regime", "vix", "macro_threat", "treasury_auctions", "fear_greed", "market_pulse")}
         assert body["data"]["seasonal_windows"]["rows"] == []
         assert body["as_of"] is None and body["incomplete"] is True
-        assert tool._MISSING_REGIME in body["missing"] and tool._MISSING_STRESS in body["missing"]
+        assert tool._MISSING_REGIME in body["missing"] and tool._MISSING_VIX in body["missing"]
         assert tool._MISSING_MACRO in body["missing"] and tool._NO_AUCTIONS_STORED in body["missing"]
         assert tool._MISSING_FEAR_GREED in body["missing"] and tool._NO_TILES in body["missing"]
         assert [m for m in body["missing"] if m.startswith("Market Pulse ZZMR")] == [f"Market Pulse {t}: no cached quote" for t in _PULSE]
 
     def test_hmm_comes_from_the_newest_row_that_has_a_state(self, mcp_client):
         _hmm(_day(3), label="Chop", state=1, prob=0.6)
-        _stress(_day(0), score=0.9)
+        _vix(_day(0), percentile=0.9)
         data = self._regime(mcp_client)["data"]
         assert data["market_regime"]["label"] == "Chop" and data["market_regime"]["as_of"] == _day(3)
-        assert data["market_stress"]["as_of"] == _day(0) and data["market_stress"]["score"] == 0.9
+        assert data["vix"]["as_of"] == _day(0) and data["vix"]["percentile"] == 0.9
 
     def test_last_change_is_reported(self, mcp_client):
         _hmm(_day(0), label="Chop", state=1)
@@ -227,14 +232,14 @@ class TestGetMarketRegime:
 
     def test_part_older_than_a_missed_nightly_run_is_stale_and_leaves_the_envelope_as_of_at_the_newest_part(self, mcp_client):
         _hmm(_day(9))
-        _stress(_day(0))
+        _vix(_day(0))
         body = self._regime(mcp_client)
         assert body["data"]["market_regime"]["stale"] is True
-        assert body["data"]["market_stress"]["stale"] is False
+        assert body["data"]["vix"]["stale"] is False
         assert body["as_of"] == f"{_day(0)}T00:00:00Z"
         assert body["stale"] is True and body["freshness"]["status"] == "behind"
         assert body["freshness"]["reason"].startswith("Behind: Market Regime")
-        assert "Market Stress" not in body["freshness"]["reason"].split(" (")[0]
+        assert "VIX Percentile" not in body["freshness"]["reason"].split(" (")[0]
         assert "each part's own freshness.reason says which run is late" in body["freshness"]["reason"]
         assert "Older than expected" in body["data"]["market_regime"]["freshness"]["reason"]
 
@@ -308,11 +313,11 @@ class TestGetMarketRegime:
         assert tool._MISSING_AUCTIONS.format(newest=_day(60)) in body["missing"]
         assert tool._NO_AUCTIONS_STORED not in body["missing"]
 
-    def test_a_stress_score_past_the_age_limit_is_shown_and_marked_stale(self, mcp_client):
-        _stress(_day(30), score=0.9)
+    def test_a_vix_reading_past_the_age_limit_is_shown_and_marked_stale(self, mcp_client):
+        _vix(_day(30), percentile=0.9)
         _hmm(_day(0))
         data = self._regime(mcp_client)["data"]
-        assert data["market_stress"]["score"] == 0.9 and data["market_stress"]["stale"] is True
+        assert data["vix"]["percentile"] == 0.9 and data["vix"]["stale"] is True
 
     def test_market_pulse_is_limited_to_the_registry_tiles(self, mcp_client):
         _pulse("ZZMRA")

@@ -162,30 +162,21 @@
             </div>
 
             <div class="term-box">
-                <span class="term-title">Isolation Forest Anomaly Score</span>
-                <p>Normal machine learning models learn from labelled data — "these past situations led to a 20% drop, those led to a 5% gain." The <strong>Isolation Forest</strong> is different: it is <em>unsupervised</em>, meaning it needs no labels. Instead of learning what a "bad" situation looks like, it simply learns what <em>normal</em> looks like for each ticker — and then flags anything that deviates significantly from that normal baseline.</p>
-                <p>The algorithm works by randomly selecting a feature and a random split value, then recursively splitting the data. Anomalous points (those that look unusual) get isolated in fewer splits than normal points — hence the name. An anomaly score is assigned based on how quickly the point was isolated: the faster it is isolated, the more anomalous it is.</p>
-                <p>The model looks at <strong>five changing measures</strong> for each ticker together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day SMA and 20-day historical volatility. (Beta is also passed in, but it is one constant per ticker, so it adds nothing.) A volume spike alone is common. A volume spike together with an extreme RSI and a break of the SMA, in a stock that rarely does any of those things, is unusual.</p>
-                <p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day in the stored price history (up to about two years). It is a relative scale, not a probability, and older scores can shift when a new extreme day arrives:</p>
-                <ul>
-                    <li><strong>0.00 – 0.40 (Normal):</strong> The day looks like most others for this ticker.</li>
-                    <li><strong>0.40 – 0.70 (Elevated):</strong> Some measures are unusual.</li>
-                    <li><strong>0.70 – 1.00 (Alert Zone):</strong> The combination is close to the most unusual in this ticker's history. The system sends an alert.</li>
-                </ul>
-                <div class="rule">Unusual does not mean bad. A very good day can score as high as a very bad one, and the score does not say why the day was unusual. Treat it as a prompt to look at the news and the chart.</div>
+                <span class="term-title">Anomaly Score</span>
+                <p>The <strong>Anomaly Score</strong> says how unusual a day is for one ticker, compared with that ticker's own past days. It is the share of earlier days that were less unusual: 90% means the day was more unusual than nine in ten of the days before it.</p>
+                <p>The model behind it is an <strong>Isolation Forest</strong>. It is <em>unsupervised</em>: it needs no labelled examples. It learns what is normal for each ticker, then judges how easily a day can be separated from the others. Days that are easy to separate are unusual.</p>
+                <p>It looks at <strong>five measures</strong> together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day average and 20-day volatility. Beta is not one of them. A volume spike alone is common. A volume spike together with an extreme RSI and a sharp break from the average is unusual for most stocks.</p>
+                <p>A day needs 60 earlier days before it gets a score, and the score of a closed day stays as it was stored. For the stocks you hold, today's score is worked out during market hours from the live price and the projected volume, and the nightly run replaces it after the close. An alert needs a day at the 98th percentile or above (you can change this level) and at least 100 past days.</p>
+                <div class="rule">Unusual does not mean bad, and it gives no direction. A very good day can score as high as a very bad one, and the score does not say why the day was unusual. Treat it as a prompt to look at the news and the chart.</div>
             </div>
 
             <div class="term-box">
-                <span class="term-title">Market Stress Score</span>
-                <p>Where the Isolation Forest Anomaly Score asks "is this individual stock behaving strangely?", the <strong>Market Stress Score</strong> asks "is the market environment itself behaving strangely?" It is a market-wide anomaly detection system, not a per-stock one.</p>
-                <p>It uses the same Isolation Forest algorithm but trains on six macro market features: the VIX volatility level, the VIX relative to its 20-day average (capturing spikes), the HYG high-yield credit ETF daily return (a proxy for credit market stress), the US 10-year Treasury yield daily change, the SPY volume z-score, and the SPY daily return. These six features capture different dimensions of market health simultaneously.</p>
-                <p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day of about the past two years. It is a relative scale, not a probability. Unusual does not always mean bad: a very calm or very good day can also score high.</p>
-                <ul>
-                    <li><strong>0.00 – 0.50 (Normal):</strong> The day looks like most others in that history.</li>
-                    <li><strong>0.50 – 0.75 (Elevated):</strong> The combination of signals is less common.</li>
-                    <li><strong>0.75 – 1.00 (Stress Alert):</strong> The combination is close to the most unusual in that history. An alert fires if the score is at or above 0.75 on two consecutive trading days.</li>
-                </ul>
-                <div class="rule">The Price HMM says <em>which regime</em> the market is in. The Market Stress Score says <em>how unusual</em> the day is. The two can disagree: a volatile day can be ordinary for a volatile period, and a day in a calm regime can still be unusual.</div>
+                <span class="term-title">VIX Percentile</span>
+                <p>The <strong>VIX</strong> is a number worked out from S&amp;P 500 option prices. It shows how large the price swings are that the market expects over about the next month. It does not say which direction prices will go.</p>
+                <p>The <strong>VIX Percentile</strong> says how high the latest VIX close is: the share of earlier S&amp;P 500 trading days since 1990 with a lower close. 90% means the VIX was lower on nine days in ten. A second figure compares it with the past year only, to show what has been usual lately.</p>
+                <p>From 80% the app calls the reading higher than usual, and from 95% very high. A very high reading has come both before further falls and near lows, so it is not a signal to sell or to buy.</p>
+                <p>An alert fires when the last two sessions were both at 95% or above and the S&amp;P 500 (SPY) is lower than two sessions earlier. You get one alert per episode, not one every night.</p>
+                <div class="rule">The Market Regime (HMM) looks at how the market <em>has been</em> moving. The VIX Percentile shows how much movement the options market <em>expects</em>. The two can disagree.</div>
             </div>
 
             <div class="term-box">

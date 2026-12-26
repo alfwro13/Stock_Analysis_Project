@@ -45,7 +45,7 @@ def pre_trade_review(
         f'3. Call get_holdings(account="{scope}", tickers=["{ticker}"]) for what I already hold of {ticker} (not_held means none).\n'
         f'4. Call get_xray(account="{scope}") for the total value of the holdings (portfolio_total_value) and the sector, currency, continent and concentration weights this trade would change.\n'
         "5. Call get_heat_index() for the current Portfolio Heat Index (all accounts combined).\n"
-        "6. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
+        "6. Call get_market_regime() for the market regime, VIX percentile and Fear & Greed.\n"
         f'7. Call get_alerts(ticker="{ticker}") for its recent alerts and Trap Monitor phase.\n'
         f'8. Call get_news(ticker="{ticker}") for recent headlines and sentiment.\n'
         f"9. Call pretrade_check({check_args}). A buy returns the Heat Index tier after the addition, its VaR, correlation and drawdown inputs and a smaller size that would help; "

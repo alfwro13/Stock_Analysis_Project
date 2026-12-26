@@ -674,7 +674,7 @@ async function saveSettings(silent = false) {
             "ANOMALY_ALERTS": {
                 "ENABLED": document.getElementById('ANOMALY_ALERTS_ENABLED').checked,
                 "TIME": document.getElementById('ANOMALY_ALERTS_TIME').value,
-                "THRESHOLD": parseFloat(document.getElementById('ANOMALY_ALERTS_THRESHOLD').value)
+                "MIN_PERCENTILE": (parseFloat(document.getElementById('ANOMALY_ALERTS_MIN_PERCENTILE').value) || 98) / 100
             },
             "MARKET_SENTIMENT": {
                 "ENABLED": document.getElementById('FNG_ENABLED').checked,

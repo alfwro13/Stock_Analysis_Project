@@ -3,11 +3,13 @@ from typing import Any
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
-from macro.regime_engine import current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot, market_stress_snapshot
+from macro.regime_engine import current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot
+from macro.vix_percentile import vix_snapshot
 from macro.treasury_auction_engine import feed_status as auction_feed_status
 from utils import NON_YAHOO_REGISTRY_TICKERS
 
-from ..envelope import PERCENT_PLACES, PRICE_PLACES, SCORE_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
+from ..envelope import PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, SCORE_PLACES, SEASONAL_FIGURES_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_utc, rounded, split_units
+from ..freshness import pending
 from ..seasonal import FEATURE as SEASONAL_FEATURE, seasonal_part
 from ..server import READ_ONLY, server
 
@@ -17,8 +19,8 @@ _REGIME_UNITS = {
     "market_regime.last_change": "the latest label change in the stored daily HMM history; null when it never changed",
     "market_regime.market_volatility": "Normal, Raised or Extreme: size, not direction, of recent daily moves of the S&P 500 (us) and FTSE 100 (uk); not the HMM label",
     "market_regime.market_volatility_as_of": "YYYY-MM-DD data date of each market's level; can be a session older than the HMM label",
-    "market_stress.score": "0-1 Isolation Forest anomaly score over VIX, high-yield credit, 10Y yield and S&P 500 (higher is more abnormal)",
-    "market_stress.features": "the six inputs: vix_level (index points), vix_ma_ratio (ratio to its 20-day average), hyg_return and spy_return (percent, one session), tnx_change (10Y yield, basis points, one session), spy_vol_zscore (z-score of SPY trading volume vs its 20-day average)",
+    "vix.percentile": "fraction 0-1: share of trading days since history_from with a lower VIX close (0.95 or more is very high; the VIX shows how large the expected S&P 500 swings are, not their direction)",
+    "vix.percentile_1y": "the same against the past year only: context for what is usual lately",
     "macro_threat.*.threat_level": "GREEN, YELLOW or RED from yield_velocity_bps and the yield level; US uses the 10Y (^TNX), UK the gilt",
     "macro_threat.*.yield_velocity_bps": "basis points: change since the newest close at least 4 calendar days earlier (UK gilt: a stored close 4-10 days earlier), not a one-day move",
     "macro_threat.*.yield_pct": "percent: the sovereign yield (us 10Y, us 30Y, uk gilt)",
@@ -35,7 +37,7 @@ _REGIME_UNITS = {
     "<part>.as_of": "dated parts: the data date (YYYY-MM-DD); Market Pulse: the oldest tile's as_of; treasury_auctions: the latest auction",
 }
 _MISSING_REGIME = "Market Regime (HMM) has not been computed yet"
-_MISSING_STRESS = "Market Stress score has not been computed yet"
+_MISSING_VIX = "VIX Percentile has not been computed yet"
 _MISSING_MACRO = "Macro threat levels have not been computed yet"
 _NO_AUCTIONS_STORED = "Treasury auction health is unknown: no Treasury auction result is stored"
 _MISSING_AUCTIONS = (
@@ -70,21 +72,17 @@ def _regime_part(missing, epochs):
     }, as_of=current["as_of"])
 
 
-def _features_with_tnx_bp(features):
-    # tnx_change is stored in percentage points (a model input); the answer states basis points
-    tnx = features.get("tnx_change")
-    return features if tnx is None else {**features, "tnx_change": round(tnx * 100, 1)}
-
-
-def _stress_part(missing, epochs):
-    current = market_stress_snapshot()["current"]
+def _vix_part(missing, epochs):
+    current = vix_snapshot()
     if current is None:
-        missing.append(_MISSING_STRESS)
+        if not pending("vix_percentile"):
+            missing.append(_MISSING_VIX)
         return None
     epoch = date_epoch(current["date"])
     epochs.append(epoch)
     return dated_part(epoch, {
-        "score": current["score"], "features": _features_with_tnx_bp(current["features"]),
+        "close": rounded(current["close"], PRICE_PLACES), "percentile": rounded(current["percentile"], PROBABILITY_PLACES),
+        "percentile_1y": rounded(current["percentile_1y"], PROBABILITY_PLACES), "history_from": current["history_from"],
     }, as_of=current["date"], job_id="quant_analysis_job")
 
 
@@ -179,7 +177,7 @@ def _pulse_part(missing, epochs):
     return {"as_of": None if oldest is None else iso_utc(oldest), "stale": any(t["stale"] for t in tiles), "tiles": tiles}
 
 
-_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK Market Volatility, Market Stress score, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed, open seasonal windows and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
+_DESCRIPTION_TEXT = "Market-wide context: Market Regime (HMM) with US/UK Market Volatility, the VIX with its percentile, US/UK sovereign-yield threat levels, Treasury auction health, Fear & Greed, open seasonal windows and the Market Pulse tiles. Each part has its own as_of and stale flag; a part that is not available is null and listed in missing."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _REGIME_UNITS)
 
 
@@ -188,21 +186,21 @@ def get_market_regime() -> dict[str, Any]:
     missing: list[str] = []
     epochs: list = []
     regime = _regime_part(missing, epochs)
-    stress = _stress_part(missing, epochs)
+    vix = _vix_part(missing, epochs)
     threat, treasury, sentiment = _macro_parts(macro_conditions_snapshot(), missing, epochs)
     pulse = _pulse_part(missing, epochs)
     seasonal = seasonal_part(missing, until_days=0, active_only=True)
     known = [e for e in epochs if e is not None]
     # Market Pulse tiles carry their own intraday stale flags; the answer is behind only when a nightly part is
-    nightly = {"Market Regime": regime, "Market Stress": stress, "Macro threat": threat, "Fear & Greed": sentiment}
+    nightly = {"Market Regime": regime, "VIX Percentile": vix, "Macro threat": threat, "Fear & Greed": sentiment}
     behind_parts = [name for name, part in nightly.items() if isinstance(part, dict) and part.get("stale")]
     return envelope(
         {
-            "market_regime": regime, "market_stress": stress, "macro_threat": threat,
+            "market_regime": regime, "vix": vix, "macro_threat": threat,
             "treasury_auctions": treasury, "fear_greed": sentiment, "market_pulse": pulse,
             "seasonal_windows": seasonal,
         },
-        as_of=max(known) if known else None, units=_INLINE_UNITS, missing=missing, features=(SEASONAL_FEATURE,),
+        as_of=max(known) if known else None, units=_INLINE_UNITS, missing=missing, features=(SEASONAL_FEATURE, "vix_percentile"),
         behind=bool(behind_parts),
         behind_reason=f"Behind: {', '.join(behind_parts)} (each part's own freshness.reason says which run is late)" if behind_parts else None,
     )

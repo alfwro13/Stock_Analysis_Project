@@ -238,8 +238,6 @@ _model_retraining_queue: list[str] = []
 _model_retraining_expected: dict[str, float] = {}
 # The startup scan queues every family before the shortest one is dispatched.
 _model_retraining_held = False
-# The market stress model is refitted by the Quantamental Analysis Engine run itself, so a queued extra run would only repeat the nightly pipeline.
-_RETRAINED_BY_OWN_RUN = frozenset({"quant_analysis_job"})
 _model_retraining_queued: set[str] = set()
 _model_retraining_current: str | None = None
 _model_retraining_lock = _threading.Lock()
@@ -276,15 +274,6 @@ def _dispatch_next_model_retraining() -> None:
 
 def queue_model_retraining(job_id: str, artifact_path, original_version: str) -> None:
     """Queue an affected training job once and run model families sequentially."""
-    if job_id in _RETRAINED_BY_OWN_RUN:
-        notify(
-            "system_update_status",
-            "Warning",
-            f"{job_label(job_id)} uses a model trained with {original_version}. Its next scheduled run retrains it.",
-            level="warning",
-        )
-        logger.warning("Incompatible model %s is retrained by the next scheduled %s run", artifact_path, job_id)
-        return
     expected = get_all_job_last_runs().get(job_id, {}).get("avg_duration_sec")
     with _model_retraining_lock:
         if job_id == _model_retraining_current or job_id in _model_retraining_queued:
@@ -1558,5 +1547,4 @@ from scheduling.scheduler_jobs import (
 _MODEL_RETRAIN_RUNNERS.update({
     "ml_training_job": run_ml_training,
     "anomaly_training_job": run_anomaly_training_job,
-    "quant_analysis_job": run_update_pipeline,
 })

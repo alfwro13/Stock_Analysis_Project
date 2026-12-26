@@ -401,19 +401,6 @@ def run_analyst_alert_job():
     finally:
         record_job_run('analyst_alert_job')
 
-def market_stress_alert_text(stress: dict) -> str:
-    # tnx_change is stored in percentage points (a stress-model input); the alert shows basis points
-    feats = stress.get("features", {})
-    return (
-        f"MARKET STRESS ALERT: Multivariate anomaly score {stress['score']:.2f}/1.00 "
-        f"— systemic conditions are statistically abnormal. "
-        f"VIX: {feats.get('vix_level', 0):.1f} | "
-        f"SPY: {feats.get('spy_return', 0):+.2f}% | "
-        f"HYG: {feats.get('hyg_return', 0):+.2f}% | "
-        f"10Y Δ: {feats.get('tnx_change', 0) * 100:+.1f} bp | {stress['date']}"
-    )
-
-
 class _BackgroundStep(_threading.Thread):
     """Runs fn on its own thread under the caller's job source; `error` holds what fn raised once the thread is joined."""
 
@@ -442,6 +429,7 @@ def run_update_pipeline():
         data_engine = DataEngine()
         data_engine.update_all_data(drip_feed=False)
         from macro.regime_engine import calculate_systemic_macro_threat, calculate_market_regime
+        from macro.vix_percentile import vix_alert_text
         calculate_systemic_macro_threat()
         regime_result = calculate_market_regime()
         pool = frozenset(data_engine.get_universe_history_pool())
@@ -482,19 +470,18 @@ def run_update_pipeline():
                     if conn_alert:
                         conn_alert.close()
 
-            # Fire notification when market stress IF detects sustained systemic anomaly
-            stress = (regime_result or {}).get("market_stress", {})
-            if stress and stress.get("alert"):
-                msg = market_stress_alert_text(stress)
+            vix = (regime_result or {}).get("vix", {})
+            if vix.get("alert"):
+                msg = vix_alert_text(vix)
                 orch = IntradayOrchestrator()
                 conn_alert = None
                 try:
                     conn_alert = get_connection()
-                    if not orch._evaluate_alert_gate("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert):
-                        notify("market_stress_alert", "Market Stress", msg, conn=conn_alert)
-                        orch.record_alert_fired("MarketStress", "MARKET", None, "STRESS_ELEVATED", conn_alert)
+                    if not orch._evaluate_alert_gate("MarketStress", "MARKET", None, "VIX_PERCENTILE_HIGH", conn_alert):
+                        notify("market_stress_alert", "VIX Percentile", msg, conn=conn_alert)
+                        orch.record_alert_fired("MarketStress", "MARKET", None, "VIX_PERCENTILE_HIGH", conn_alert)
                 except Exception as _e:
-                    logger.error("Market stress alert gate error: %s", _e)
+                    logger.error("VIX Percentile alert gate error: %s", _e)
                 finally:
                     if conn_alert:
                         conn_alert.close()
@@ -1011,7 +998,7 @@ def run_anomaly_training_job():
         all_tickers = DataEngine().get_all_tickers()
         engine = AnomalyEngine()
         engine.train_all(all_tickers, HISTORICAL_DIR)
-        engine.backfill_all(all_tickers, HISTORICAL_DIR)
+        engine.backfill_all(all_tickers)
         log_sched_notification("Success", f"{job_label('anomaly_training_job')} completed.")
     except Exception as e:
         logger.error("Anomaly Training job failed: %s", e)

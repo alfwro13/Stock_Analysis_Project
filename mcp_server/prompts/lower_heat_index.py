@@ -36,7 +36,7 @@ def lower_heat_index(
         "2. Call get_heat_index() for the Heat Index score and tier, its VaR, correlation and drawdown components and the top risk contributors (it always covers all accounts combined).\n"
         f'3. Call get_holdings(account="{scope}", tickers=[<the top risk contributors from step 2>]) for the size of each contributor and what trimming it would free (skip it when step 2 names none).\n'
         f'4. Call get_xray(account="{scope}") for the correlation findings and the sector and concentration weights.\n'
-        "5. Call get_market_regime() for the market regime and stress that the Heat Index is read in.\n"
+        "5. Call get_market_regime() for the market regime and VIX percentile that the Heat Index is read in.\n"
         f'6. Call find_candidates(goal="lower_heat", account="{scope}") for tickers I neither hold nor watch that would add the least risk to the portfolio (lowest risk_vs_portfolio). {POLICY_FLOORS_TEXT} '
         f'Call pretrade_check(ticker=<candidate>, side="buy", account="{scope}", amount={check_amount}) for the two or three best, and get_news(ticker=<candidate>) for each.\n\n'
         "Then answer with these sections, in this order:\n"

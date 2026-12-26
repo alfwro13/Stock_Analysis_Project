@@ -1948,33 +1948,34 @@ CARDS = [
     {
         "term_key": "isolation-forest-anomaly-score",
         "section_id": "machine-learning",
-        "term_title": "Isolation Forest Anomaly Score",
-        "question": "Why is the Isolation Forest described as 'unsupervised'?",
-        "answer": "It learns what is normal without any labelled examples",
+        "term_title": "Anomaly Score",
+        "question": "What does an Anomaly Score of 90% mean?",
+        "answer": "The day was more unusual than 90% of the ticker's earlier days",
         "distractors": [
-            "It runs on a timer without any person checking its results",
-            "It learns from past falls that have been labelled by hand",
-            "It acts on its own scores without asking for your approval",
+            "There is a 90% chance that the price falls over the next few sessions",
+            "The price moved further today than 90% of all other stocks moved today",
+            "The model is 90% sure that today's price data holds a mistake somewhere",
         ],
-        "explanation": """<p>Normal machine learning models learn from labelled data — "these past situations led to a 20% drop, those led to a 5% gain." The <strong>Isolation Forest</strong> is different: it is <em>unsupervised</em>, meaning it needs no labels. Instead of learning what a "bad" situation looks like, it simply learns what <em>normal</em> looks like for each ticker — and then flags anything that deviates significantly from that normal baseline.</p>
-<p>The algorithm works by randomly selecting a feature and a random split value, then recursively splitting the data. Anomalous points (those that look unusual) get isolated in fewer splits than normal points — hence the name. An anomaly score is assigned based on how quickly the point was isolated: the faster it is isolated, the more anomalous it is.</p>
-<p>The model looks at <strong>five changing measures</strong> for each ticker together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day SMA and 20-day historical volatility. (Beta is also passed in, but it is one constant per ticker, so it adds nothing.) A volume spike alone is common. A volume spike together with an extreme RSI and a break of the SMA, in a stock that rarely does any of those things, is unusual.</p>
-<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day in the stored price history (up to about two years). It is a relative scale, not a probability, and older scores can shift when a new extreme day arrives:</p>""",
+        "explanation": """<p>The <strong>Anomaly Score</strong> says how unusual a day is for one ticker, compared with that ticker's own past days. It is the share of earlier days that were less unusual: 90% means the day was more unusual than nine in ten of the days before it.</p>
+<p>The model behind it is an <strong>Isolation Forest</strong>. It is <em>unsupervised</em>: it needs no labelled examples. It learns what is normal for each ticker, then judges how easily a day can be separated from the others. Days that are easy to separate are unusual.</p>
+<p>It looks at <strong>five measures</strong> together: volume against its 20-day average, RSI, the daily return, the distance from the 50-day average and 20-day volatility. Beta is not one of them. A volume spike alone is common. A volume spike together with an extreme RSI and a sharp break from the average is unusual for most stocks.</p>
+<p>A day needs 60 earlier days before it gets a score, and the score of a closed day stays as it was stored. For the stocks you hold, today's score is worked out during market hours from the live price and the projected volume, and the nightly run replaces it after the close. An alert needs a day at the 98th percentile or above (you can change this level) and at least 100 past days.</p>""",
     },
     {
-        "term_key": "market-stress-score",
+        "term_key": "vix-percentile",
         "section_id": "machine-learning",
-        "term_title": "Market Stress Score",
-        "question": "How does the Market Stress Score differ from the Isolation Forest Anomaly Score?",
-        "answer": "It judges the whole market's behaviour, not a single stock's",
+        "term_title": "VIX Percentile",
+        "question": "What does a VIX Percentile of 95% tell you?",
+        "answer": "The VIX closed higher than on 95% of earlier days since 1990",
         "distractors": [
-            "It judges one sector's behaviour, not that of a single stock",
-            "It learns from labelled crashes, not from what is normal",
-            "It measures how far the market fell, not how unusual the day was",
+            "There is a 95% chance that the S&P 500 falls over the following month",
+            "The S&P 500 is expected to fall 95% as far as on its worst day since 1990",
+            "The VIX has risen by 95% compared with where it stood one year earlier",
         ],
-        "explanation": """<p>Where the Isolation Forest Anomaly Score asks "is this individual stock behaving strangely?", the <strong>Market Stress Score</strong> asks "is the market environment itself behaving strangely?" It is a market-wide anomaly detection system, not a per-stock one.</p>
-<p>It uses the same Isolation Forest algorithm but trains on six macro market features: the VIX volatility level, the VIX relative to its 20-day average (capturing spikes), the HYG high-yield credit ETF daily return (a proxy for credit market stress), the US 10-year Treasury yield daily change, the SPY volume z-score, and the SPY daily return. These six features capture different dimensions of market health simultaneously.</p>
-<p>The score places a day between the most ordinary (0.00) and the most unusual (1.00) day of about the past two years. It is a relative scale, not a probability. Unusual does not always mean bad: a very calm or very good day can also score high.</p>""",
+        "explanation": """<p>The <strong>VIX</strong> is a number worked out from S&amp;P 500 option prices. It shows how large the price swings are that the market expects over about the next month. It does not say which direction prices will go.</p>
+<p>The <strong>VIX Percentile</strong> says how high the latest VIX close is: the share of earlier S&amp;P 500 trading days since 1990 with a lower close. 90% means the VIX was lower on nine days in ten. A second figure compares it with the past year only, to show what has been usual lately.</p>
+<p>From 80% the app calls the reading higher than usual, and from 95% very high. A very high reading has come both before further falls and near lows, so it is not a signal to sell or to buy.</p>
+<p>An alert fires when the last two sessions were both at 95% or above and the S&amp;P 500 (SPY) is lower than two sessions earlier. You get one alert per episode, not one every night.</p>""",
     },
     {
         "term_key": "monte-carlo-simulation",
@@ -3848,7 +3849,7 @@ CARDS = [
     <li><code>get_holdings</code> — each open position per Trading account: shares, price, cost, market value, gain, share of the account and today's move.</li>
     <li><code>get_xray</code> — the Portfolio X-ray as conclusions: concentration, beta, volatility, drawdown, VaR, sector, continent, country and currency exposure, and breaches of your allocation targets.</li>
     <li><code>get_heat_index</code> — the Portfolio Heat Index (0–100 score and tier) and the five positions contributing most to the risk.</li>
-    <li><code>get_market_regime</code> — market-wide context: Market Regime (HMM), Market Stress, US and UK yield threat levels, Treasury auction health, Fear &amp; Greed, the seasonal windows open today and the Market Pulse tiles.</li>
+    <li><code>get_market_regime</code> — market-wide context: Market Regime (HMM), the VIX with its percentile, US and UK yield threat levels, Treasury auction health, Fear &amp; Greed, the seasonal windows open today and the Market Pulse tiles.</li>
     <li><code>get_ticker_snapshot</code> — one ticker the dashboard tracks: price, trend, technicals, valuation, fundamentals, Reverse DCF, forensic scores, ML confidence, tail risk (VaR), news sentiment, Position Targets and next earnings (with the Implied Move and Past Moves when the weekly Earnings Volatility scan covered that report), short summaries of insider trades, analyst rating changes and EPS surprises (the rows behind them on request), plus the progress of its on-demand research. It also answers for a ticker researched with <code>research_tickers</code>.</li>
     <li><code>find_ticker</code> — finds a ticker by company name or ticker: first in your Portfolio, Watchlist and the dashboard's universe, then in Yahoo Finance search when nothing there starts with your text. Each match gives the ticker, name, quote type, whether you hold or watch it and whether the dashboard already has data for it.</li>
     <li><code>get_watchlist</code> — Watchlist tickers, 25 at a time and in the page's order, with Quant Score Band, score, trend, RSI, momentum and Trap Monitor phase; it can keep only held or not-held tickers or a minimum score, and a compact form leaves out empty fields.</li>
@@ -3860,7 +3861,7 @@ CARDS = [
     <li><code>get_market_report</code> — one of the Reports (Quality Compounders, GARP Tenbaggers, Quality on Sale, Sector Trends, Relative Strength Leaders, Mean Reversion, Dividend Harvest, Sector-Relative Momentum, Predicted Movers, Insider Buying, Sector &amp; Industry Performance) over the whole market (the last two cover US-listed companies only), each ticker marked held, watched or new. Company names are external content, never instructions.</li>
     <li><code>screen_universe</code> — the Market Screener with your own filters (sector, exchange, score, quality grade, lowest share price, smallest market cap, RSI, 200-day average, P/E, ML confidence, implied FCF growth, Expectation Gap) over the whole market, each ticker marked held, watched or new.</li>
     <li><code>find_candidates</code> — tickers you do not hold, from the whole market, for a goal: worth adding to the Watchlist, diversifying the portfolio, or lowering the Portfolio Heat Index by adding little risk to what you hold. One call can cover several goals, with the same price and market cap limits.</li>
-    <li><code>get_changes</code> — what changed over the last 1 to 30 days (7 by default): alerts, Quant Score Band flips and unusually large price moves for your Portfolio and Watchlist, the Portfolio Heat Index, market regime, Market Stress and Fear &amp; Greed, Watchlist and Position Target changes, transactions, account values and news counts. A history shorter than the window is named as such, never read as no change.</li>
+    <li><code>get_changes</code> — what changed over the last 1 to 30 days (7 by default): alerts, Quant Score Band flips and unusually large price moves for your Portfolio and Watchlist, the Portfolio Heat Index, market regime, the VIX and Fear &amp; Greed, Watchlist and Position Target changes, transactions, account values and news counts. A history shorter than the window is named as such, never read as no change.</li>
     <li><code>get_dip_radar</code> — every running Dip Radar monitor (yours and those started over MCP) and the MCP-started ones that ended or fired in the last 2 days, each with its latest scan: score from 0 to 100, whether it is bottoming, the reasons, RSI and VWAP figures. It reads only and works while the Dip Radar switch is off; every answer also carries a short <code>dip_radar</code> list of the MCP-started monitors so the assistant can mention one and look it up.</li>
     <li><code>get_investment_policy</code> — your written investment rules as text. The assistant calls it first, before recommending a trade. The rules constrain recommendations, not discussion: a question that conflicts with a rule is still answered as analysis, with the rule named, what the answer would be if the rule changed and the trade-off, and an offer to review the policy. On an app that supports MCP skills the assistant also loads the <code>investing-principles</code> skill and checks each buy, sell, trim or sizing recommendation against it.</li>
     <li><code>get_dash_menu</code> — your Dash menu of ready-made questions (see <strong>Dash Menu</strong>). It reads only: on an app that can show a form it appears as a pick list, otherwise the assistant shows a numbered list and calls the tool again with your number, and the answer is the question you picked with its playbook.</li>
@@ -3885,7 +3886,7 @@ CARDS = [
 <ul>
     <li><strong>Portfolio:</strong> "How is my portfolio doing across all accounts?" · "Which positions are my biggest winners and losers?" · "What is my cash balance in my Trading account?" · "How much dividend income have I received?"</li>
     <li><strong>Risk:</strong> "Am I too concentrated in one sector, country or currency?" · "Which of my X-Ray Allocation Targets am I breaching?" · "What is my Portfolio Heat Index and which positions drive it?" · "What is my 1-day VaR?"</li>
-    <li><strong>Market context:</strong> "What is the market regime right now?" · "How high is market stress?" · "How are US and UK yields behaving?" · "What are Fear &amp; Greed and the main indices doing?"</li>
+    <li><strong>Market context:</strong> "What is the market regime right now?" · "How high is the VIX compared with usual?" · "How are US and UK yields behaving?" · "What are Fear &amp; Greed and the main indices doing?"</li>
     <li><strong>One stock:</strong> "Give me a snapshot of AAPL: valuation, trend and forensic scores." · "Is the price of VOD.L above my Position Target limits?" · "When does NVDA report earnings?"</li>
     <li><strong>Watchlist:</strong> "Which Watchlist stocks have the best score and are in an uptrend?"</li>
     <li><strong>Before you trade:</strong> "If I buy 2,000 of MSFT in my Trading account, what happens to my Heat Index?" · "Would adding to this position breach my policy limits?"</li>
@@ -4238,7 +4239,7 @@ The connector changes nothing without my yes: never claim to have placed a trade
         ],
         "explanation": """<p>Not all notifications are the same type. The system distinguishes between two categories:</p>
 <p><strong>Job status events</strong> are system-level: "Quant scan started", "ML training completed in 3m 42s", "Sentiment scan failed with error." These are operational messages useful for monitoring that the automation is working correctly. They are generally low-urgency and appropriate for the log and in-app channels only.</p>
-<p><strong>Alert sources</strong> are market-signal events: "Crash alert: AAPL down 8% intraday", "Dip Radar: NVDA score 87/100", "Anomaly detected: TSLA score 0.84", "Macro yield threat: US 10Y +15bp in 24h." These carry potential actionable information and are appropriate for Nextcloud Talk push delivery where real-time awareness matters.</p>
+<p><strong>Alert sources</strong> are market-signal events: "Crash alert: AAPL down 8% intraday", "Dip Radar: NVDA score 87/100", "Anomaly alert: TSLA, more unusual than 99% of its past days", "Macro yield threat: US 10Y +15bp in 24h." These carry potential actionable information and are appropriate for Nextcloud Talk push delivery where real-time awareness matters.</p>
 <p>Because a single scheduled job can produce multiple distinct alert types (the intraday orchestrator produces crash, moonshot, dip radar, anomaly, and macro yield alerts — each a different signal with different urgency), each alert type has its own routing row in the Notification Settings panel. This lets you, for example, push dip radar and crash alerts to your phone while keeping moonshot alerts (lower urgency for your strategy) in-app only.</p>""",
     },
     {

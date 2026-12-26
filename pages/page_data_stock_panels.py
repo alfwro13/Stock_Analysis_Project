@@ -8,6 +8,7 @@ from config import HISTORICAL_DIR, INTRADAY_DIR
 from db.database import get_connection
 from db.account_store import get_holding_price_limits_for_ticker
 from constants import DATA_SOURCE_UPCOMING_EARNINGS_MAX_AGE_DAYS, EPS_QUARTERS_SHOWN
+from data_engine import load_or_fetch_daily_history
 from data_sources import analyst, provenance
 from data_sources.earnings import TIMING_TEXT, eps_text
 from data_sources.types import Dataset
@@ -26,6 +27,7 @@ from visuals.ticker_charts import (
     create_anomaly_feature_radar,
     create_reverse_dcf_chart,
 )
+from ml.anomaly_engine import build_features
 from universe.reverse_dcf_engine import ANCHOR_FCF, VERDICT_CLASSES, get_reverse_dcf, main_view, reading
 from helpers import fundamentals_helpers as fh
 from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
@@ -320,61 +322,41 @@ def position_sizing_for(config_data, stock_data, user_asset):
     return position_sizing_context
 
 
-def anomaly_panel(ticker, stock_data, config_data):
+def anomaly_panel(ticker, min_percentile):
     chart_html = (
         "<div class='chart-ph chart-ph--lg'>"
         "<span class='chart-ph__icon'>📊</span>"
         "<span class='chart-ph__title'>No anomaly data yet</span>"
-        "<span class='chart-ph__hint'>Scores are written during market hours once models are trained.</span>"
+        "<span class='chart-ph__hint'>Scores are written once the nightly models are trained; a day needs 60 earlier days.</span>"
         "</div>"
     )
-    percentile = None
     radar_html = None
     conn = None
     try:
         conn = get_connection()
-        anomaly_rows = conn.execute(
+        rows = conn.execute(
             "SELECT date, anomaly_score, close_price FROM quant_signals "
             "WHERE ticker = ? AND anomaly_score IS NOT NULL "
             "ORDER BY date DESC LIMIT 90",
             (ticker,),
         ).fetchall()
-        if anomaly_rows:
-            df_anomaly = pd.DataFrame(
-                [(r["date"], r["anomaly_score"], r["close_price"]) for r in anomaly_rows],
-                columns=["date", "anomaly_score", "close_price"],
-            )
-            df_anomaly["date"] = pd.to_datetime(df_anomaly["date"])
-            df_anomaly.set_index("date", inplace=True)
-            df_anomaly.sort_index(inplace=True)  # DESC fetch → re-sort ASC for chart
-            anomaly_threshold = float(
-                config_data.get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {}).get("THRESHOLD", 0.7)
+        if rows:
+            frame = pd.DataFrame(
+                [(r["anomaly_score"], r["close_price"]) for r in reversed(rows)],
+                index=pd.to_datetime([r["date"] for r in reversed(rows)]),
+                columns=["anomaly_score", "close_price"],
             )
             with measure_request_stage("chart"):
-                chart_html = create_anomaly_score_chart(df_anomaly, ticker, threshold=anomaly_threshold)
-
-            latest_score = df_anomaly["anomaly_score"].iloc[-1]
-            history = df_anomaly["anomaly_score"]
-            percentile = round(float((history <= latest_score).mean() * 100), 1)
-
-            current_price = stock_data.get("current_price") or 0.0
-            sma_50 = stock_data.get("sma_50") or current_price
-            sma50_dist_pct = ((current_price - sma_50) / sma_50 * 100) if sma_50 else 0.0
-            radar_features = {
-                "volume_ratio":     stock_data.get("volume_surge") or 1.0,
-                "rsi_14":           stock_data.get("rsi_14") or 50.0,
-                "daily_return_pct": stock_data.get("mom_1m") or 0.0,
-                "sma50_dist_pct":   sma50_dist_pct,
-                "hist_vol_20":      stock_data.get("hist_vol_20") or 0.2,
-                "beta":             stock_data.get("beta") or 1.0,
-            }
-            radar_html = create_anomaly_feature_radar(radar_features, ticker)
+                chart_html = create_anomaly_score_chart(frame, ticker, min_percentile)
+            history = load_or_fetch_daily_history(ticker, read_only=True, columns=["Close", "Volume"])
+            if history is not None and not history.empty:
+                radar_html = create_anomaly_feature_radar(build_features(history).iloc[-1].dropna().to_dict(), ticker)
     except Exception:
-        pass  # fallback placeholder already set
+        logger.exception("Anomaly panel failed for %s", ticker)
     finally:
         if conn:
             conn.close()
-    return chart_html, percentile, radar_html
+    return chart_html, radar_html
 
 
 _ANCHOR_LABELS = {ANCHOR_FCF: "FCF CAGR", "revenue_cagr": "Revenue CAGR"}

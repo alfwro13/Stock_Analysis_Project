@@ -5,6 +5,7 @@ import logging
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
 import time_engine
+from constants import ANOMALY_MIN_PAST_DAYS
 from learn import learn_cards_seed
 from utils import contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
 
@@ -1587,6 +1588,15 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS vix_percentiles (
+                date          TEXT PRIMARY KEY,
+                close         REAL NOT NULL,
+                percentile    REAL,
+                percentile_1y REAL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS fear_greed_history (
                 date       TEXT PRIMARY KEY,
                 value      REAL NOT NULL,
@@ -2613,6 +2623,21 @@ def _correct_momentum_history(conn, cursor) -> None:
         raise StartupMigrationError("The 12-month momentum history could not be corrected") from e
 
 
+def _rank_anomaly_scores(cursor) -> int:
+    """Replaces each stored anomaly score by the share of the ticker's earlier stored days with a lower one, NULL with too few of them; returns the rows written."""
+    from helpers.percentile_helpers import expanding_percentiles
+    by_ticker: dict = {}
+    for row in cursor.execute("SELECT ticker, date, anomaly_score FROM quant_signals WHERE anomaly_score IS NOT NULL ORDER BY ticker, date").fetchall():
+        by_ticker.setdefault(row["ticker"], []).append((row["date"], row["anomaly_score"]))
+    updates = [
+        (percentile, ticker, day)
+        for ticker, series in by_ticker.items()
+        for (day, _), percentile in zip(series, expanding_percentiles([score for _, score in series], ANOMALY_MIN_PAST_DAYS))
+    ]
+    cursor.executemany("UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ?", updates)
+    return len(updates)
+
+
 def migrate_db(conn, cursor) -> None:
     _rename_freetrade_listings(cursor)
     # quant_scan_states PK normalization
@@ -3203,8 +3228,16 @@ def migrate_db(conn, cursor) -> None:
                 score REAL NOT NULL
             )
         ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS vix_percentiles (
+                date          TEXT PRIMARY KEY,
+                close         REAL NOT NULL,
+                percentile    REAL,
+                percentile_1y REAL
+            )
+        ''')
     except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to create market_stress_states: %s", e)
+        logger.error("[MIGRATION ERROR] Failed to create market_stress_states or vix_percentiles: %s", e)
 
     try:
         cursor.execute('''
@@ -4654,6 +4687,29 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to convert the stored score labels: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'anomaly_score_percentiles'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            ranked = _rank_anomaly_scores(cursor)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('anomaly_score_percentiles')")
+            conn.commit()
+            logger.info("[MIGRATION] Converted %d stored anomaly score(s) to percentiles of the ticker's earlier days.", ranked)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to convert the anomaly scores: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'market_stress_model_removed'")
+        if cursor.fetchone() is None:
+            from ml.model_compatibility_engine import remove_sklearn_artifact
+            remove_sklearn_artifact(HISTORICAL_DIR / "market_stress_if.joblib")
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('market_stress_model_removed')")
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to remove the unused market stress model file: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

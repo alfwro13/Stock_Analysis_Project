@@ -88,6 +88,7 @@ EXPECTED_TABLES = [
     "trap_monitor_results",
     "price_hmm_states",
     "market_stress_states",
+    "vix_percentiles",
     "etf_predictor_configs",
     "etf_predictor_predictions",
     "watchlist_items",

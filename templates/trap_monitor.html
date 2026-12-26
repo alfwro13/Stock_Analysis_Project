@@ -7,7 +7,7 @@
 <p class="page-subtitle mb-4">
     Synthesises three independent signals —
     <abbr title="5-year Hidden Markov Model on SPY daily log-returns and EWMA volatility. States: Bull (low vol), Chop (elevated vol), High Volatility (highest vol).">Market Regime (HMM)</abbr>,
-    <abbr title="Market-wide Isolation Forest on 6 daily macro features. Score 0–1; above 0.75 for two consecutive days triggers an alert.">Macro Stress (IF)</abbr>, and
+    <abbr title="How the latest VIX close (the size of the S&amp;P 500 swings the options market expects) compares with every trading day since 1990.">VIX Percentile</abbr>, and
     <abbr title="Per-ticker post-crash lifecycle detection: Bull Trap, Bear Trap, Capitulation, Wyckoff Accumulation.">Post-Crash Lifecycle</abbr>
     — into a single plain-English market read.
 </p>
@@ -43,19 +43,19 @@
         </div>
         <div class="tm-strip-cell tm-strip-cell-wide">
             <div class="tm-strip-cell-label">
-                <abbr title="Isolation Forest on VIX, HYG, 10Y yield, SPY vol and return. Score 0–1.">Macro Stress (IF)</abbr>
+                <abbr title="Share of trading days since 1990 with a lower VIX close. From 80%: higher than usual. From 95%: very high.">VIX Percentile</abbr>
             </div>
             <div class="tm-strip-gauge-row">
-                <span id="strip-stress-score" class="tm-strip-score"></span>
+                <span id="strip-vix-percentile" class="tm-strip-score"></span>
                 <div class="flex-fill">
-                    <div class="msi-gauge-track mb-1"><div id="strip-stress-fill" class="msi-gauge-fill"></div></div>
+                    <div class="msi-gauge-track mb-1"><div id="strip-vix-fill" class="msi-gauge-fill"></div></div>
                     <div class="tm-strip-gauge-labels">
-                        <span>0</span><span class="tm-gauge-warn">0.5</span><span class="tm-gauge-alert" id="strip-stress-alert-level">0.75</span><span>1</span>
+                        <span>0%</span><span class="tm-gauge-warn" id="strip-vix-elevated-level">80%</span><span class="tm-gauge-alert" id="strip-vix-alert-level">95%</span><span>100%</span>
                     </div>
                 </div>
-                <span id="strip-stress-label" class="tm-strip-label"></span>
+                <span id="strip-vix-label" class="tm-strip-label"></span>
             </div>
-            <div class="tm-strip-features" id="strip-features"></div>
+            <div class="tm-strip-features" id="strip-vix-details"></div>
         </div>
         <div class="tm-strip-cell tm-strip-cell-last">
             <div class="tm-strip-cell-label">

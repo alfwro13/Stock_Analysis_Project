@@ -219,9 +219,9 @@ All keys live under `config.json` / `config.py:DEFAULT_CONFIG`.
 
 The page renders a unified view of all four signals per ticker:
 
-**Situation card** — one reading of the Market Regime (HMM), the market stress score (`GET /api/market-stress`) and the ticker phases.
-- A regime or stress score that is missing, or older than 5 trading days (`current.is_current` or `regime_is_current` false in `GET /api/market-stress`), is reported as not known, and the card does not describe conditions it cannot see. The signal strips below it show an old value with its date, marked out of date.
-- The stress alert level is 0.75, the Market Stress alert threshold. A score from 0.50 up to that level in a Bull or Chop regime gives a CAUTION "Raised macro stress" reading.
+**Situation card** — one reading of the Market Regime (HMM), the VIX Percentile (`GET /api/vix-percentile`) and the ticker phases.
+- A regime or VIX Percentile that is missing, or older than 5 trading days (`current.is_current` or `regime_is_current` false in `GET /api/vix-percentile`), is reported as not known, and the card does not describe conditions it cannot see. The strip below it shows an old value with its date, marked out of date.
+- From the 80th percentile the VIX reads "higher than usual" and from the 95th "very high" (`constants.VIX_ELEVATED_PERCENTILE`, `VIX_ALERT_PERCENTILE`). Such a reading is described as the size of the swings the options market expects, never as a direction or a sell signal.
 - A Bull regime with flagged tickers never reads as clear conditions: the card speaks of the flagged tickers.
 
 **Lifecycle arc diagram** — a horizontal CSS stepper highlighting the dominant phase across all scanned tickers. Phases are colour-coded: red = ACTIVE_SELLOFF / BULL_TRAP_RISK, orange = CAPITULATION_FORMING, cyan = BEAR_TRAP_RISK, blue = ACCUMULATION.

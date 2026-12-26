@@ -1,5 +1,4 @@
 import tempfile
-from contextlib import contextmanager
 from datetime import date, datetime
 import numpy as np
 import pandas as pd
@@ -18,11 +17,8 @@ from macro.regime_engine import (
     regime_is_current,
     recompute_macro_regime_labels,
     classify_macro_regime,
-    _build_if_features,
     _hmm_close_problem,
     run_price_regime_hmm,
-    run_market_stress_if,
-    _IF_FEATURE_COLS,
 )
 from constants import REGIME_EXTREME_VOL, REGIME_RAISED_VOL
 from data_sources import gate as gate_module
@@ -111,7 +107,7 @@ class TestCalculateMarketRegime:
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
              patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("macro.regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
             calculate_market_regime()
         row = _newest_regime_row()
         assert row is not None
@@ -123,7 +119,7 @@ class TestCalculateMarketRegime:
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
              patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("macro.regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
             calculate_market_regime()
         row = _newest_regime_row()
         assert row is not None
@@ -134,7 +130,7 @@ class TestCalculateMarketRegime:
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}), \
-             patch("macro.regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
             calculate_market_regime()
         row = _newest_regime_row()
         assert row is not None
@@ -155,7 +151,7 @@ class TestCalculateMarketRegime:
 
 class TestCalculateMarketRegimeRerun:
 
-    def test_rerun_keeps_hmm_and_stress_columns_on_the_same_date(self):
+    def test_rerun_keeps_the_other_columns_of_the_same_date(self):
         spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
         dfs = {"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}
         latest = spy_df.index[-1].strftime("%Y-%m-%d")
@@ -171,7 +167,7 @@ class TestCalculateMarketRegimeRerun:
             conn.close()
         with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs), \
              patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
-             patch("macro.regime_engine.run_market_stress_if", return_value={}):
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
             calculate_market_regime()
         conn = database.get_connection()
         try:
@@ -726,75 +722,11 @@ class TestClassifyMacroRegime:
         assert result["yield_curve_inverted"] is None and result["days_inverted"] is None
 
 
-def _make_if_raw(n=60):
-    """Build a minimal merged raw-price DataFrame suitable for _build_if_features."""
-    dates = pd.date_range("2024-01-01", periods=n, freq="B")
-    np.random.seed(7)
-    return pd.DataFrame({
-        "vix_close": np.random.uniform(12, 30, n),
-        "hyg_close": np.random.uniform(70, 80, n),
-        "tnx_close": np.random.uniform(3.5, 5.0, n),
-        "spy_close": 400 * np.cumprod(1 + np.random.normal(0.0003, 0.008, n)),
-        "spy_volume": np.random.uniform(50e6, 120e6, n),
-    }, index=dates)
-
-
 def _make_spy_df(n=300):
     dates = pd.date_range("2023-01-01", periods=n, freq="B")
     np.random.seed(42)
     prices = 100 * np.cumprod(1 + np.random.normal(0.0003, 0.01, n))
     return pd.DataFrame({"Close": prices}, index=dates)
-
-
-def _make_if_ticker_dfs(n=300):
-    """Build mock Yahoo Finance response for _IF_TICKERS."""
-    dates = pd.date_range("2023-01-01", periods=n, freq="B")
-    np.random.seed(99)
-    return {
-        "^VIX": pd.DataFrame({"Close": np.random.uniform(12, 30, n)}, index=dates),
-        "HYG": pd.DataFrame({"Close": np.random.uniform(70, 80, n)}, index=dates),
-        "^TNX": pd.DataFrame({"Close": np.random.uniform(3.5, 5.0, n)}, index=dates),
-        "SPY": pd.DataFrame({
-            "Close": 400 * np.cumprod(1 + np.random.normal(0.0003, 0.008, n)),
-            "Volume": np.random.uniform(50e6, 120e6, n),
-        }, index=dates),
-    }
-
-
-class TestBuildIfFeatures:
-
-    def test_output_has_all_feature_cols(self):
-        df = _make_if_raw()
-        out = _build_if_features(df)
-        assert list(out.columns) == _IF_FEATURE_COLS
-
-    def test_vix_level_passthrough(self):
-        df = _make_if_raw()
-        out = _build_if_features(df)
-        pd.testing.assert_series_equal(out["vix_level"], df["vix_close"], check_names=False)
-
-    def test_hyg_return_is_pct_change(self):
-        df = _make_if_raw(n=5)
-        out = _build_if_features(df)
-        expected = df["hyg_close"].pct_change() * 100.0
-        pd.testing.assert_series_equal(out["hyg_return"], expected, check_names=False)
-
-    def test_spy_return_is_pct_change(self):
-        df = _make_if_raw(n=5)
-        out = _build_if_features(df)
-        expected = df["spy_close"].pct_change() * 100.0
-        pd.testing.assert_series_equal(out["spy_return"], expected, check_names=False)
-
-    def test_tnx_change_is_diff(self):
-        df = _make_if_raw(n=5)
-        out = _build_if_features(df)
-        expected = df["tnx_close"].diff()
-        pd.testing.assert_series_equal(out["tnx_change"], expected, check_names=False)
-
-    def test_output_index_matches_input(self):
-        df = _make_if_raw(n=40)
-        out = _build_if_features(df)
-        pd.testing.assert_index_equal(out.index, df.index)
 
 
 class TestRunPriceRegimeHmm:
@@ -934,9 +866,8 @@ def _history_by_period(full, tail):
 
 class TestHmmCacheValidation:
 
-    def test_regime_caches_are_not_the_real_historical_files(self):
+    def test_the_regime_cache_is_not_the_real_historical_file(self):
         assert regime_engine._HMM_CACHE_PATH.parent != config.HISTORICAL_DIR
-        assert regime_engine._IF_MODEL_PATH.parent != config.HISTORICAL_DIR
 
     @pytest.mark.parametrize("frame, expected", [
         (lambda: _make_spy_df(n=300), None),
@@ -1066,133 +997,6 @@ class TestHmmHistoryMigration:
             conn.close()
 
 
-@contextmanager
-def _if_history(frames, stale=(), fetch=None):
-    """Serve the four stress inputs from `frames` as the canonical daily history; `stale` names the tickers reported stale."""
-    fetch = fetch if fetch is not None else MagicMock()
-    with patch("data_engine.daily_history_is_stale", side_effect=lambda t: t in stale), \
-         patch("data_engine.load_or_fetch_daily_history", side_effect=lambda t, **kw: frames.get(t)), \
-         patch("daily_history_writer.fetch_daily_history", fetch):
-        yield fetch
-
-
-class TestRunMarketStressIf:
-
-    @pytest.fixture(autouse=True)
-    def _model_path(self, tmp_path):
-        with patch("macro.regime_engine._IF_MODEL_PATH", new=tmp_path / "if.joblib"):
-            yield
-
-    def test_missing_history_returns_empty_dict(self):
-        frames = _make_if_ticker_dfs(n=300)
-        del frames["HYG"]
-        with _if_history(frames):
-            assert run_market_stress_if() == {}
-
-    def test_missing_spy_volume_returns_empty_dict(self):
-        frames = _make_if_ticker_dfs(n=300)
-        frames["SPY"] = frames["SPY"][["Close"]]
-        with _if_history(frames):
-            assert run_market_stress_if() == {}
-
-    def test_insufficient_rows_returns_empty_dict(self):
-        with _if_history(_make_if_ticker_dfs(n=5)):
-            assert run_market_stress_if() == {}
-
-    def test_success_returns_expected_keys(self):
-        with _if_history(_make_if_ticker_dfs(n=300)):
-            result = run_market_stress_if()
-        assert set(result.keys()) == {"score", "features", "alert", "date"}
-
-    def test_score_in_unit_interval(self):
-        with _if_history(_make_if_ticker_dfs(n=300)):
-            result = run_market_stress_if()
-        assert 0.0 <= result["score"] <= 1.0
-
-    def test_features_has_all_if_feature_cols(self):
-        with _if_history(_make_if_ticker_dfs(n=300)):
-            result = run_market_stress_if()
-        assert set(result["features"].keys()) == set(_IF_FEATURE_COLS)
-
-    def test_alert_is_bool(self):
-        with _if_history(_make_if_ticker_dfs(n=300)):
-            result = run_market_stress_if()
-        assert isinstance(result["alert"], bool)
-
-    def test_vix_only_holiday_bar_does_not_stop_the_score_dating_the_next_session(self):
-        frames = _make_if_ticker_dfs(n=300)
-        last = frames["SPY"].index[-1]
-        holiday = last - pd.Timedelta(days=3)
-        for t in ("SPY", "HYG", "^TNX"):
-            frames[t] = frames[t].drop(holiday)
-        extra = frames["^VIX"].loc[[holiday]].rename(index={holiday: holiday + pd.Timedelta(days=1)})
-        frames["^VIX"] = pd.concat([frames["^VIX"], extra]).sort_index()
-        with _if_history(frames):
-            result = run_market_stress_if()
-        assert result["date"] == last.strftime("%Y-%m-%d")
-
-    def test_only_stale_tickers_are_refetched(self):
-        with _if_history(_make_if_ticker_dfs(n=300), stale=("HYG", "SPY")) as fetch:
-            run_market_stress_if()
-        assert sorted(c.args[0] for c in fetch.call_args_list) == ["HYG", "SPY"]
-        assert all(c.kwargs == {"force_refresh": True} for c in fetch.call_args_list)
-
-    def test_fresh_history_is_not_refetched(self):
-        with _if_history(_make_if_ticker_dfs(n=300)) as fetch:
-            run_market_stress_if()
-        fetch.assert_not_called()
-
-    def test_failed_refetch_scores_from_the_stored_bars(self):
-        with _if_history(_make_if_ticker_dfs(n=300), stale=("^VIX",), fetch=MagicMock(side_effect=RuntimeError("down"))) as fetch:
-            result = run_market_stress_if()
-        fetch.assert_called_once()
-        assert set(result.keys()) == {"score", "features", "alert", "date"}
-
-    def _run_stress(self, tmp_dir):
-        with _if_history(_make_if_ticker_dfs(n=300)), \
-             patch("macro.regime_engine._IF_MODEL_PATH", new=tmp_dir / "if.joblib"):
-            return run_market_stress_if()
-
-    def test_writes_the_whole_score_series_to_market_stress_states(self):
-        conn = database.get_connection()
-        try:
-            conn.execute("DELETE FROM market_stress_states")
-            conn.commit()
-        finally:
-            conn.close()
-        result = self._run_stress(Path(tempfile.mkdtemp()))
-        conn = database.get_connection()
-        try:
-            rows = conn.execute("SELECT date, score FROM market_stress_states ORDER BY date").fetchall()
-        finally:
-            conn.close()
-        assert len(rows) > 100
-        assert all(0.0 <= r["score"] <= 1.0 for r in rows)
-        assert rows[-1]["date"] == result["date"]
-        assert rows[-1]["score"] == pytest.approx(result["score"], abs=1e-4)
-
-    def test_rerun_keeps_an_existing_past_date_and_updates_the_latest(self):
-        tmp_dir = Path(tempfile.mkdtemp())
-        result = self._run_stress(tmp_dir)
-        conn = database.get_connection()
-        try:
-            past = conn.execute("SELECT date FROM market_stress_states ORDER BY date LIMIT 1").fetchone()[0]
-            conn.execute("UPDATE market_stress_states SET score = 0.777 WHERE date = ?", (past,))
-            conn.execute("UPDATE market_stress_states SET score = 0.888 WHERE date = ?", (result["date"],))
-            conn.commit()
-        finally:
-            conn.close()
-        self._run_stress(tmp_dir)
-        conn = database.get_connection()
-        try:
-            kept = conn.execute("SELECT score FROM market_stress_states WHERE date = ?", (past,)).fetchone()[0]
-            latest = conn.execute("SELECT score FROM market_stress_states WHERE date = ?", (result["date"],)).fetchone()[0]
-        finally:
-            conn.close()
-        assert kept == 0.777
-        assert latest == pytest.approx(result["score"], abs=1e-4)
-
-
 @pytest.fixture
 def isolated_regime_tables():
     tables = ("market_regimes", "macro_regimes", "treasury_auction_results", "price_hmm_states")
@@ -1231,6 +1035,16 @@ def _insert_regime_row(date, **columns):
         conn.close()
 
 
+def _insert_vix_row(day):
+    conn = database.get_connection()
+    try:
+        conn.execute("DELETE FROM vix_percentiles")
+        conn.execute("INSERT INTO vix_percentiles (date, close, percentile, percentile_1y) VALUES (?, 21.5, 0.6, 0.4)", (day,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _seed_hmm_states(*rows):
     conn = database.get_connection()
     try:
@@ -1249,20 +1063,20 @@ class TestSnapshotsSayWhetherTheReadingIsCurrent:
             yield
 
     @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
-    def test_the_stress_route_says_whether_the_regime_is_current_and_the_home_assistant_answer_keeps_its_keys(self, client, day, current):
+    def test_the_vix_route_says_whether_the_regime_is_current_and_the_home_assistant_answer_keeps_its_keys(self, client, day, current):
         _insert_regime_row(day, price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9)
-        assert client.get("/api/market-stress").json()["regime_is_current"] is current
+        assert client.get("/api/vix-percentile").json()["regime_is_current"] is current
         regime = client.get("/api/market-regime/current").json()["current"]
         assert set(regime) == {"state", "label", "probability", "as_of", "us_regime_label", "uk_regime_label"}
         assert (regime["label"], regime["as_of"]) == ("Bull", day)
 
+    @pytest.mark.restore_tables("vix_percentiles")
     @pytest.mark.parametrize("day, current", [(_AT_LIMIT, True), (_PAST_LIMIT, False)])
-    def test_a_stress_score_past_the_age_limit_is_marked_and_still_returned(self, day, current):
-        from macro.regime_engine import market_stress_snapshot
-        _insert_regime_row(day, market_stress_score=0.6)
-        result = market_stress_snapshot()["current"]
+    def test_a_vix_percentile_past_the_age_limit_is_marked_and_still_returned(self, client, day, current):
+        _insert_vix_row(day)
+        result = client.get("/api/vix-percentile").json()["current"]
         assert result["is_current"] is current
-        assert (result["score"], result["date"]) == (0.6, day)
+        assert (result["percentile"], result["date"]) == (0.6, day)
 
 
 class TestCurrentHmmRegime:
@@ -1310,25 +1124,6 @@ class TestCurrentHmmRegime:
         assert current_hmm_regime()["last_change"] is None
 
 
-class TestMarketStressSnapshot:
-    def test_empty_table(self, isolated_regime_tables):
-        from macro.regime_engine import market_stress_snapshot
-        assert market_stress_snapshot() == {"current": None, "history": []}
-
-    def test_current_and_history_oldest_first(self, isolated_regime_tables):
-        from macro.regime_engine import market_stress_snapshot
-        _insert_regime_row("2026-05-01", market_stress_score=0.11112, market_stress_features='{"vix_level": 14.0}')
-        _insert_regime_row("2026-05-02", market_stress_score=0.55556, market_stress_features='{"vix_level": 21.0}')
-        result = market_stress_snapshot()
-        assert result["current"] == {"score": 0.5556, "features": {"vix_level": 21.0}, "date": "2026-05-02", "is_current": False}
-        assert result["history"] == [{"date": "2026-05-01", "score": 0.1111}, {"date": "2026-05-02", "score": 0.5556}]
-
-    def test_unreadable_features_become_empty(self, isolated_regime_tables):
-        from macro.regime_engine import market_stress_snapshot
-        _insert_regime_row("2026-05-01", market_stress_score=0.2, market_stress_features="not json")
-        assert market_stress_snapshot()["current"]["features"] == {}
-
-
 class TestMacroConditionsSnapshot:
     HA_FIELDS = {
         "as_of", "us_threat_level", "uk_threat_level", "us_yield_velocity", "uk_yield_velocity",
@@ -1370,13 +1165,16 @@ class TestRegimeRoutesWrapTheSnapshots:
         assert set(body) == {"status", "current", "last_change"}
         assert body["current"]["label"] == "Bull" and body["current"]["us_regime_label"] is None
 
-    def test_market_stress(self, client, isolated_regime_tables):
-        _insert_regime_row("2026-05-01", market_stress_score=0.4, market_stress_features='{"vix_level": 15.0}')
-        body = client.get("/api/market-stress").json()
-        assert set(body) == {"status", "current", "history", "alert_level", "regime_is_current"}
-        assert body["alert_level"] == 0.75
-        assert body["current"] == {"score": 0.4, "features": {"vix_level": 15.0}, "date": "2026-05-01", "is_current": False}
-        assert body["history"] == [{"date": "2026-05-01", "score": 0.4}]
+    @pytest.mark.restore_tables("vix_percentiles")
+    def test_vix_percentile(self, client, isolated_regime_tables):
+        _insert_vix_row("2026-05-01")
+        body = client.get("/api/vix-percentile").json()
+        assert set(body) == {"status", "current", "elevated_level", "alert_level", "regime_is_current"}
+        assert (body["elevated_level"], body["alert_level"]) == (0.80, 0.95)
+        assert body["current"] == {
+            "date": "2026-05-01", "close": 21.5, "percentile": 0.6, "percentile_1y": 0.4,
+            "history_from": "2026-05-01", "is_current": False,
+        }
 
 
 class TestMarketStressHistoryMigration:

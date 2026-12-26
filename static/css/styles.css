@@ -1276,12 +1276,9 @@ table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .ma-cash-btn.active { border-color: #00ffcc; color: #00ffcc; background: #0d1f1a; }
 .ma-cash-btn.active-no { border-color: #ff4444; color: #ff4444; background: #1f0d0d; }
 
-/* ── Market Stress IF gauge (trap_monitor.html) ──────────────────────────── */
+/* ── VIX Percentile gauge (trap_monitor.html) ──────────────────────────── */
 .msi-gauge-track { width: 100%; height: 8px; background: #111; border-radius: 4px; overflow: hidden; margin: 10px 0 2px 0; }
 .msi-gauge-fill { height: 100%; border-radius: 4px; transition: width 0.6s ease; }
-.msi-feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 20px; margin-top: 10px; }
-.msi-feature-label { font-size: var(--font-size-badge); color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
-.msi-feature-value { font-size: var(--font-size-secondary); font-family: monospace; margin-top: 1px; }
 
 /* ── News reader — font-size controls ───────────────────────────────────── */
 .news-font-group { display: flex; gap: 4px; align-items: center; }
@@ -1544,10 +1541,6 @@ details[open] > .trap-accuracy-summary::before { transform: rotate(90deg); }
 .anomaly-radar-flex  { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-top: 16px; }
 .anomaly-radar-chart { flex: 0 0 320px; }
 .anomaly-radar-desc  { flex: 1; min-width: 220px; font-size: var(--font-size-secondary); color: #aaa; line-height: 1.7; padding-top: 8px; }
-.anomaly-pct-badge      { font-size: var(--font-size-secondary); font-weight: 400; margin-left: 10px; padding: 3px 9px; border-radius: 12px; }
-.anomaly-pct-badge-high { background: rgba(255,77,77,.25); color: #ff4d4d; }
-.anomaly-pct-badge-mid  { background: rgba(255,170,0,.2); color: #ffaa00; }
-.anomaly-pct-badge-low  { background: rgba(0,255,204,.15); color: #00ffcc; }
 .sd-anchor-nav a     { color: #4da6ff; }
 .bubble-detail-panel  { background: #0a0a0a; border: 1px solid #1e1e1e; border-radius: 8px; padding: 16px 18px; margin-top: 14px; display: none; }
 .bubble-tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid #1e1e1e; padding-bottom: 0; }

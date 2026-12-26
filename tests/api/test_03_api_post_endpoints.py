@@ -588,25 +588,25 @@ def test_post_settings_with_risk_orchestrator(client, step_up_headers):
 
 @pytest.mark.api
 def test_post_settings_anomaly_alerts_round_trips(client, step_up_headers):
-    """NOTIFICATIONS.ANOMALY_ALERTS ENABLED and THRESHOLD must persist without dropping sibling keys."""
+    """NOTIFICATIONS.ANOMALY_ALERTS ENABLED and MIN_PERCENTILE must persist without dropping sibling keys."""
     import config as _config
     original = _config.load_config().get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {})
     try:
-        resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "TIME": "23:15", "THRESHOLD": 0.55}}}, headers=step_up_headers)
+        resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "TIME": "23:15", "MIN_PERCENTILE": 0.5}}}, headers=step_up_headers)
         assert resp.status_code == 200, resp.text
         saved = _config.load_config()["NOTIFICATIONS"]
         assert saved["ANOMALY_ALERTS"]["ENABLED"] is False
-        assert saved["ANOMALY_ALERTS"]["THRESHOLD"] == 0.55
+        assert saved["ANOMALY_ALERTS"]["MIN_PERCENTILE"] == 0.5
         assert saved["ANOMALY_ALERTS"]["TIME"] == "23:15"
         assert "CRASH_ALERTS" in saved
     finally:
-        client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {k: original[k] for k in ("ENABLED", "TIME", "THRESHOLD") if k in original}}}, headers=step_up_headers)
+        client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {k: original[k] for k in ("ENABLED", "TIME", "MIN_PERCENTILE") if k in original}}}, headers=step_up_headers)
 
 
 @pytest.mark.api
-@pytest.mark.parametrize("value", [1.5, -0.1])
-def test_post_settings_rejects_out_of_range_anomaly_threshold(client, step_up_headers, value):
-    resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"THRESHOLD": value}}}, headers=step_up_headers)
+@pytest.mark.parametrize("value", [1.0, 0.49, 1.5, -0.1])
+def test_post_settings_rejects_out_of_range_anomaly_percentile(client, step_up_headers, value):
+    resp = client.post("/api/settings", json={"NOTIFICATIONS": {"ANOMALY_ALERTS": {"MIN_PERCENTILE": value}}}, headers=step_up_headers)
     assert resp.status_code == 422, resp.text
 
 

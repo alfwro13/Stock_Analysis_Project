@@ -22,7 +22,7 @@ def suggest_watchlist_additions(
         f"1. {policy_step()}\n"
         "2. Call get_watchlist(scope=\"watchlist_only\", compact=true, order=\"lowest_score\", limit=10) for the weakest of the tickers I already watch, to judge which no longer deserve a place.\n"
         f'3. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights, so the ideas can fill gaps.\n'
-        "4. Call get_market_regime() for the market regime, stress and Fear & Greed.\n"
+        "4. Call get_market_regime() for the market regime, VIX percentile and Fear & Greed.\n"
         f'5. Call find_candidates(goal="add_to_watchlist", account="{scope}") for tickers I neither hold nor watch, ranked by how many of the dashboard\'s reports list them and then by composite score. '
         'Call it again with scope="watchlist", limit=5 for the strongest of the tickers I already watch, ranked the same way. '
         f"{POLICY_FLOORS_TEXT}\n"

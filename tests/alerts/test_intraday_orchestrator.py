@@ -22,6 +22,7 @@ import time_engine
 from db.database import create_account, get_connection, get_performance_cache
 from db.helpers import get_intraday_volume_coverage, save_intraday_volume_coverage
 from alerts.intraday_orchestrator import IntradayOrchestrator, build_stock_url
+from ml.anomaly_engine import AnomalyEngine
 
 pytestmark = [pytest.mark.restore_tables("account_benchmark_tickers", "account_performance_cache", "alert_state", "asset_profiles", "intraday_volume_coverage", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -391,19 +392,104 @@ class TestQuoteSettlementGating:
     def test_anomaly_is_not_scored_while_projected_volume_is_none(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=None), \
-             patch("ml.anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
+             patch("ml.anomaly_engine.AnomalyEngine.score_live", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
         mock_score.assert_not_called()
 
     @pytest.mark.db
-    def test_anomaly_volume_feature_is_projected_volume_over_20d_mean(self, tmp_path):
+    def test_anomaly_is_scored_on_the_live_price_and_projected_volume(self, tmp_path):
         with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
              patch.object(IntradayOrchestrator, "_projected_volume", return_value=25000.0), \
-             patch("ml.anomaly_engine.AnomalyEngine.score", return_value=None) as mock_score:
+             patch("ml.anomaly_engine.AnomalyEngine.score_live", return_value=None) as mock_score:
             self._run_with_ticker(tmp_path, ticker="AAPL", currency="USD", is_settled=True, anomaly=True)
-        mock_score.assert_called_once()
-        assert mock_score.call_args.args[0] == "AAPL"
-        assert mock_score.call_args.args[1][0] == pytest.approx(2.5)
+        ticker, history, price, volume, day = mock_score.call_args.args
+        assert (ticker, price, volume) == ("AAPL", 102.0, 25000.0)
+        assert len(history) == 25
+        assert day.date() == self._intraday_df().index[-1].date()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("alert_state", "asset_profiles", "intraday_volume_coverage", "market_pulse_cache", "quant_signals", "stock_signals", "system_notifications", "data_source_call_log", "data_source_call_stats")
+class TestAnomalyAlert:
+    TICKER = "ZZANOM"
+
+    def _scan(self, tmp_path, anomaly, crash=None):
+        """One scan with score_live() answering `anomaly`; returns the sent (alert type, Talk text) pairs, leaving out the Macro alert the shared fake ^TYX bars raise."""
+        runner = TestQuoteSettlementGating()
+        with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None if crash is None else dict(crash)), \
+             patch.object(IntradayOrchestrator, "_projected_volume", return_value=25000.0), \
+             patch("ml.anomaly_engine.AnomalyEngine.score_live", return_value=anomaly), \
+             patch("alerts.intraday_orchestrator._DISPATCH_SLEEP_SECONDS", 0), \
+             patch("alerts.intraday_orchestrator.notify") as notify:
+            runner._run_with_ticker(tmp_path, ticker=self.TICKER, currency="USD", is_settled=True, anomaly=True)
+        return [(c.args[1], c.kwargs["nextcloud_text"]) for c in notify.call_args_list if c.args[1] != "Macro"]
+
+    @staticmethod
+    def _answer(percentile, days=400):
+        return {"percentile": percentile, "days": days, "daily_return_pct": -4.25}
+
+    @pytest.mark.parametrize("percentile, days, fires", [
+        (0.98, 400, True), (0.9799, 400, False), (0.98, 100, True), (1.0, 99, False),
+    ])
+    def test_alert_levels(self, tmp_path, percentile, days, fires):
+        sent = self._scan(tmp_path, self._answer(percentile, days))
+        assert [kind for kind, _ in sent] == (["Anomaly"] if fires else [])
+
+    def test_the_percentile_is_stored_on_todays_row(self, tmp_path):
+        day = TestQuoteSettlementGating._intraday_df().index[-1].strftime("%Y-%m-%d")
+        conn = get_connection()
+        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date) VALUES (?, ?)", (self.TICKER, day))
+        conn.commit()
+        self._scan(tmp_path, self._answer(0.42))
+        row = conn.execute("SELECT anomaly_score FROM quant_signals WHERE ticker = ? AND date = ?", (self.TICKER, day)).fetchone()
+        assert row["anomaly_score"] == 0.42
+
+    def test_the_same_condition_does_not_fire_again_when_the_wording_changes(self, tmp_path):
+        [(_, first)] = self._scan(tmp_path, self._answer(0.985))
+        assert "more unusual than 98% of its 400 past days (price -4.2% today)" in first
+        conn = get_connection()
+        conn.execute("UPDATE alert_state SET last_fired_utc = '2000-01-01 00:00:00' WHERE engine = 'Anomaly'")
+        conn.commit()
+
+        assert self._scan(tmp_path, self._answer(0.985)) == []
+        assert self._scan(tmp_path, self._answer(1.0)) == []
+
+    def test_a_crash_alert_takes_the_sentence_instead(self, tmp_path):
+        crash = {"price": 102.0, "reason": "SESSION CRASH", "kinds": ["session_crash"], "context": lambda: ""}
+        sent = self._scan(tmp_path, self._answer(1.0), crash=crash)
+        [(kind, text)] = sent
+        assert kind == "Crash"
+        assert "more unusual than all of its 400 past days" in text
+
+    def test_a_trained_model_scores_the_running_bar(self, tmp_path):
+        """No stand-in for score_live(): a date or type mismatch inside it would only be logged."""
+        today = pd.Timestamp(self._day())
+        index = pd.date_range(end=today - pd.Timedelta(days=1), periods=200, freq="D")
+        history = pd.DataFrame(
+            {"Close": [95.0 + (i % 7) for i in range(200)], "Volume": [10000.0 + 137 * (i % 11) for i in range(200)]},
+            index=index,
+        )
+        with patch("ml.anomaly_engine.ANOMALY_MODELS_DIR", tmp_path / "models"):
+            (tmp_path / "models").mkdir()
+            engine = AnomalyEngine()
+            engine.train_one(self.TICKER, history)
+            expected = engine.score_live(self.TICKER, history, 102.0, 25000.0, today)
+            conn = get_connection()
+            conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date) VALUES (?, ?)", (self.TICKER, self._day()))
+            conn.commit()
+            runner = TestQuoteSettlementGating()
+            with patch("alerts.crash_engine.CrashEngine.evaluate", return_value=None), \
+                 patch.object(IntradayOrchestrator, "_projected_volume", return_value=25000.0), \
+                 patch.object(TestQuoteSettlementGating, "_hist_df", return_value=history), \
+                 patch("alerts.intraday_orchestrator._DISPATCH_SLEEP_SECONDS", 0), \
+                 patch("alerts.intraday_orchestrator.notify"):
+                runner._run_with_ticker(tmp_path, ticker=self.TICKER, currency="USD", is_settled=True, anomaly=True)
+        row = conn.execute("SELECT anomaly_score FROM quant_signals WHERE ticker = ? AND date = ?", (self.TICKER, self._day())).fetchone()
+        assert row["anomaly_score"] == pytest.approx(expected["percentile"])
+
+    @staticmethod
+    def _day():
+        return TestQuoteSettlementGating._intraday_df().index[-1].strftime("%Y-%m-%d")
 
 
 class TestAssetMetadataPeerGroupAndEtfName:

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.deps import FiniteModel, job_busy_response, limiter, _error_500
-from constants import ACCOUNT_SCOPE_MAX_CHARS, ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION, IF_STRESS_ALERT_THRESHOLD
+from constants import ACCOUNT_SCOPE_MAX_CHARS, ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION, VIX_ALERT_PERCENTILE, VIX_ELEVATED_PERCENTILE
 
 from config import HISTORICAL_DIR, load_config
 from db.database import get_connection
@@ -21,7 +21,8 @@ from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
 from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
-from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot, regime_is_current
+from macro.regime_engine import current_hmm_regime, is_current_input, macro_conditions_snapshot, regime_is_current
+from macro.vix_percentile import vix_snapshot
 from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker, sanitize_floats
 from data_sources.yahoo_engine import yahoo_engine
@@ -716,19 +717,23 @@ def get_market_regime_current(request: Request):
         return _error_500(e)
 
 
-@analysis_router.get("/market-stress")
+@analysis_router.get("/vix-percentile")
 @limiter.limit("30/minute")
-def get_market_stress(request: Request):
-    """Returns the latest market-wide Isolation Forest stress score, the last 30 daily values, the score that counts as an alert and whether the regime reading is current."""
+def get_vix_percentile(request: Request):
+    """Returns the newest VIX close with its percentiles, the levels the page colours it by and whether the regime reading is current."""
     try:
+        current = vix_snapshot()
+        if current is not None:
+            current["is_current"] = is_current_input(current["date"])
         return JSONResponse(content={
             "status": "success",
-            **market_stress_snapshot(),
+            "current": current,
             "regime_is_current": regime_is_current(),
-            "alert_level": IF_STRESS_ALERT_THRESHOLD,
+            "elevated_level": VIX_ELEVATED_PERCENTILE,
+            "alert_level": VIX_ALERT_PERCENTILE,
         })
     except Exception as e:
-        logger.error("market-stress endpoint failed: %s", e)
+        logger.error("vix-percentile endpoint failed: %s", e)
         return _error_500(e)
 
 

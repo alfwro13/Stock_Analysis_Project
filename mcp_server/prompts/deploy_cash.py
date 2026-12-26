@@ -28,7 +28,7 @@ def deploy_cash(
         f'3. Call get_holdings(account="{scope}") for the positions I could top up and their weights.\n'
         f'4. Call get_xray(account="{scope}") for the sector, currency, continent and concentration weights and the target breaches the cash could ease.\n'
         "5. Call get_heat_index() for the current Portfolio Heat Index (it always covers all accounts combined).\n"
-        "6. Call get_market_regime() for the market regime, stress, Fear & Greed and the seasonal windows open now (a Significant one may argue for buying in stages, never for a buy on its own).\n"
+        "6. Call get_market_regime() for the market regime, VIX percentile, Fear & Greed and the seasonal windows open now (a Significant one may argue for buying in stages, never for a buy on its own).\n"
         "7. Call screen_universe(scope=\"watchlist\", min_quality_grade=\"B\", sort_by=\"expectation_gap\") for the good-quality companies I already watch, those priced for modest growth first, "
         "and find_candidates(goal=\"add_to_watchlist\", scope=\"watchlist\", asset_type=\"ETF\", min_composite_score=-100) for the funds I watch. Leave out a ticker marked split_suspect.\n"
         f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio. {POLICY_FLOORS_TEXT}\n'

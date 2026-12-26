@@ -160,6 +160,8 @@ def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df:
     try:
         conn = get_connection()
         conn.executemany(_QUANT_HISTORY_UPSERT, records)
+        # The nightly anomaly run fills only empty scores, so clearing them makes it rank the corrected bars again.
+        conn.execute("UPDATE quant_signals SET anomaly_score = NULL WHERE ticker = ? AND date >= ?", (ticker, records[0][1]))
         stamp_scores_from_history(conn, ticker, records[0][1])
         conn.commit()
     finally:
