@@ -796,7 +796,8 @@ class QuantEngine:
                         short_interest=excluded.short_interest, institutional_ownership=excluded.institutional_ownership,
                         beta=excluded.beta, yield_correlation=excluded.yield_correlation,
                         composite_score=excluded.composite_score, overall_signal=excluded.overall_signal,
-                        educational_notes=excluded.educational_notes, setup_tags=excluded.setup_tags
+                        educational_notes=excluded.educational_notes, setup_tags=excluded.setup_tags,
+                        score_method='HARDCODED'
                 '''
 
                 timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
