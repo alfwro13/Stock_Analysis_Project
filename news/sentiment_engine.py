@@ -87,7 +87,8 @@ def _save_fear_greed_history(fng_df: pd.DataFrame) -> None:
             conn = get_connection()
             conn.executemany(
                 """INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, ?, ?)
-                   ON CONFLICT(date) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at""",
+                   ON CONFLICT(date) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at
+                   WHERE value != excluded.value""",
                 params,
             )
             conn.commit()

@@ -247,6 +247,16 @@ class TestFetchFearGreedPersistence:
         assert rows[0][1] == 70.0
         assert rows[0][2] != "2026-06-30 00:00:00"
 
+    def test_an_unchanged_value_keeps_the_time_it_was_first_fetched(self):
+        _fg_insert("2026-06-29", 40.0)
+        _fg_insert("2026-06-30", 50.0)
+        payload = _cnn_payload([("2026-06-29", 40.0), ("2026-06-30", 50.04)])
+        with patch("news.sentiment_engine.requests.get", return_value=_fake_response(payload)):
+            sentiment_engine.fetch_fear_greed_data("2026-06-01")
+        unchanged, changed = _fg_rows()
+        assert unchanged == ("2026-06-29", 40.0, "2026-06-30 00:00:00")
+        assert changed[1] == 50.04 and changed[2] != "2026-06-30 00:00:00"
+
     def test_request_exception_leaves_rows_untouched(self):
         _fg_insert("2026-06-30", 40.0)
         with patch("news.sentiment_engine.requests.get", side_effect=RuntimeError("boom")):
