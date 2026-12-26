@@ -46,7 +46,7 @@ def yahoo_type(text: str) -> str:
 
 
 def yahoo_rows(frame: Optional[pd.DataFrame]) -> list[tuple]:
-    """Yahoo's insider_transactions frame as insider_transactions rows (trade_date, insider, txn_type, shares, relationship, price, value, shares_after, filed_at, filing_url); a row without a date, name, action or share count is skipped."""
+    """Yahoo's insider_transactions frame as insider_transactions rows (trade_date, insider, txn_type, shares, relationship, price, value, shares_after, filed_at, filing_url); a row without a date, name, action or share count is skipped. Yahoo gives London prices and values in US dollars too; about 1% of its London rows are in pounds, with nothing that marks them."""
     if frame is None or frame.empty:
         return []
     frame = frame.reset_index()

@@ -346,4 +346,10 @@ def test_a_london_alert_shows_the_trade_in_dollars_and_the_quote_in_pounds():
     trade = {"trade_date": "2026-12-01", "insider": "Jane Doe", "relationship": "CEO", "shares": 1000.0, "price": 1.35, "value": 1350.0}
     text = insider_engine._message("ZZ.L", trade, {"composite_score": 30.0, "atr_stop_loss": 100.0, "current_price": 108.0, "currency": "GBp"})
     assert "Price (£1.08)" in text and "Floor (£1.00)" in text
+    assert "Value: US$1,350.00" in text and "Price: US$1.35" in text
+
+
+def test_a_dollar_quoted_share_keeps_the_plain_dollar_sign():
+    trade = {"trade_date": "2026-12-01", "insider": "Jane Doe", "relationship": "CEO", "shares": 1000.0, "price": 1.35, "value": 1350.0}
+    text = insider_engine._message("ZZZ", trade, {"currency": "USD"})
     assert "Value: $1,350.00" in text and "Price: $1.35" in text
