@@ -14,12 +14,12 @@ import config
 from db import mcp_oauth as db_mcp_oauth
 from constants import (
     MCP_AUTH_FAILURES_MAX, MCP_OAUTH_ACCESS_TOKEN_SECONDS, MCP_OAUTH_CACHE_MAX_ENTRIES, MCP_OAUTH_PENDING_MAX,
-    MCP_OAUTH_REFRESH_RETRY_GRACE_SECONDS, MCP_OAUTH_REQUESTS_PER_HOUR, MCP_OAUTH_USER_AGENT_MAX_CHARS,
+    MCP_OAUTH_REFRESH_RETRY_GRACE_SECONDS, MCP_OAUTH_REQUESTS_PER_HOUR, MCP_OAUTH_USER_AGENT_MAX_CHARS, MCP_RESEARCH_LIMIT_DEFAULTS,
 )
 from db.database import get_connection
-from mcp_server import keys, limits, oauth
+from mcp_server import keys, limits, oauth, research
 
-from .helpers import MCP_KEY, rpc
+from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, call, error_text, rpc, tool_data
 
 PUBLIC_HOST = "localhost"
 LAN_HOST = {"Host": "127.0.0.1"}
@@ -673,6 +673,20 @@ class TestVerificationOnMcp:
         used = sql("SELECT last_used_at, last_address FROM mcp_oauth_grants")[0]
         assert used["last_used_at"] == "2026-10-21 12:00:00" and used["last_address"] == "testclient"
         assert body["access_token"] not in str(sql("SELECT * FROM mcp_audit_log"))
+
+    @pytest.mark.restore_tables("mcp_write_log")
+    def test_a_grant_researches_only_with_its_own_flag_and_is_logged_as_oauth(self, remote, monkeypatch):
+        monkeypatch.setattr(research, "load_config", lambda: {"MCP_RESEARCH_ENABLED": True, "MCP_RESEARCH_LIMITS": dict(MCP_RESEARCH_LIMIT_DEFAULTS)})
+        monkeypatch.setattr(research, "_executor", SimpleNamespace(submit=lambda *args: None))
+        monkeypatch.setattr(research, "_runs", {})
+        token = tokens(remote)["access_token"]
+        grant_id = sql("SELECT id FROM mcp_oauth_grants")[0]["id"]
+        ask = lambda: call(remote.http, "research_tickers", {"tickers": ["ZZOAR"]}, key=token)
+        assert error_text(ask()) == RESEARCH_NOT_ENABLED
+        assert oauth.set_grant_research_allowed(grant_id, True)
+        assert tool_data(ask())["data"]["tickers"][0]["status"] == "queued"
+        logged = sql("SELECT credential_kind, credential_id, kind FROM mcp_write_log WHERE ticker = 'ZZOAR'")
+        assert logged == [{"credential_kind": "oauth", "credential_id": grant_id, "kind": "research_ticker"}]
 
     def test_last_used_is_written_at_most_once_a_minute(self, remote):
         body = tokens(remote)

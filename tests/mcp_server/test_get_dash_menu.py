@@ -80,11 +80,9 @@ class TestLegacyClient:
     def test_a_choice_beyond_the_menu_is_an_error(self, mcp_client, menu):
         assert "from 1 to 4" in error_text(call(mcp_client, "get_dash_menu", {"choice": 5}))
 
-    @pytest.mark.parametrize("choice", [0, 11])
-    def test_a_choice_outside_the_bounds_is_refused(self, mcp_client, menu, choice):
-        response = call(mcp_client, "get_dash_menu", {"choice": choice})
-        body = response.json()
-        assert "error" in body or body["result"]["isError"] is True
+    @pytest.mark.parametrize("choice", [-1, 0, 11])
+    def test_any_number_outside_the_menu_names_the_menus_own_range(self, mcp_client, menu, choice):
+        assert "from 1 to 4" in error_text(call(mcp_client, "get_dash_menu", {"choice": choice}))
 
     def test_an_empty_menu_says_so(self, mcp_client):
         with patch("mcp_server.dash_menu.load_config", return_value={"MCP_DASH_MENU": []}):

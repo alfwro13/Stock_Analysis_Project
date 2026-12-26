@@ -1,18 +1,21 @@
 """research_tickers: the gates, the caps, validation, the queued reply, the research thread's outcome rows, reuse and in-flight skips, cancel, credential binding and the snapshot's research part."""
+import contextvars
 import json
 import math
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from constants import MCP_RESEARCH_LIMIT_DEFAULTS
+from constants import MCP_RESEARCH_LIMIT_BOUNDS, MCP_RESEARCH_LIMIT_DEFAULTS
 from db import mcp_write_log as log
 from db.database import get_connection
 from mcp_server import caller, keys, research, writes
 
-from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, call, error_text, tool_data, tool_units
+from .helpers import MCP_KEY, RESEARCH_NOT_ENABLED, call, error_text, rpc, tool_data, tool_units
 
 pytestmark = [
     pytest.mark.usefixtures("offline_yahoo"),
@@ -168,6 +171,46 @@ class TestCaps:
         settings["MCP_RESEARCH_LIMITS"][limit] = 0
         assert error_text(research_call(mcp_client, [A])) == "Research is turned off (a limit is 0) in Settings → MCP Server → MCP Research."
         assert rows() == [] and thread.pending == []
+
+
+    def test_the_schema_accepts_as_many_tickers_as_the_highest_limit_that_can_be_saved(self, mcp_client):
+        tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]
+        schema = next(tool["inputSchema"] for tool in tools if tool["name"] == "research_tickers")
+        assert schema["properties"]["tickers"]["maxItems"] == MCP_RESEARCH_LIMIT_BOUNDS["tickers_per_call"][1]
+
+    def test_more_tickers_than_any_saved_limit_allows_are_refused(self, mcp_client, thread, settings):
+        settings["MCP_RESEARCH_LIMITS"] = {key: high for key, (_, high) in MCP_RESEARCH_LIMIT_BOUNDS.items()}
+        response = research_call(mcp_client, [f"ZZRSM{n}" for n in range(MCP_RESEARCH_LIMIT_BOUNDS["tickers_per_call"][1] + 1)])
+        body = response.json()
+        assert "error" in body or body["result"]["isError"] is True
+        assert rows() == []
+
+    @pytest.mark.parametrize("cap, credentials", [("tickers_per_hour", [1] * 8), ("tickers_per_day", range(1, 9))])
+    def test_simultaneous_calls_never_pass_a_cap(self, thread, settings, monkeypatch, cap, credentials):
+        """The slow count lets eight calls race: without one locked step for count and write, all would be queued."""
+        settings["MCP_RESEARCH_LIMITS"][cap] = 3
+        monkeypatch.setattr(research, "_allowed", lambda who: True)
+        real = log.research_count
+
+        def slow(*args):
+            used = real(*args)
+            time.sleep(0.05)
+            return used
+
+        monkeypatch.setattr(log, "research_count", slow)
+
+        def run(credential_id, ticker):
+            caller.current.set(caller.Caller("key", credential_id, "192.0.2.1"))
+            try:
+                research.start([ticker])
+                return "queued"
+            except Exception as e:
+                return str(e)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(lambda n, credential: contextvars.copy_context().run(run, credential, f"ZZRSP{n}"), range(8), credentials))
+        assert outcomes.count("queued") == 3 and len(rows()) == 3
+        assert sum("Research limit reached: 3 tickers" in text for text in outcomes) == 5
 
 
 class TestValidation:
