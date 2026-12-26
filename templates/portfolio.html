@@ -178,6 +178,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
         </tr>
     </thead>
     <tbody>
+        {% set base_sym = {'USD': '$', 'GBP': '£', 'EUR': '€'}.get(config.BASE_CURRENCY, config.BASE_CURRENCY ~ ' ') %}
         {% for item in portfolio %}
         {% set cp = cached_pulse.get(item.ticker) %}
         <tr class="live-asset-row"
@@ -254,7 +255,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             <td data-sort="{{ item.global_market_value if item.global_market_value is not none else -999 }}" class="num-cell">
                 <span id="gv-{{ item.ticker }}">
                 {% if item.global_market_value is not none %}
-                    {% set base_sym = '£' if config.BASE_CURRENCY == 'GBP' else ('€' if config.BASE_CURRENCY == 'EUR' else '$') %}
                     {{ base_sym }}{{ "{:,.2f}".format(item.global_market_value) }}
                 {% else %}N/A{% endif %}
                 </span>
@@ -262,7 +262,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             <td data-sort="{{ item.global_unrealized_pnl if item.global_unrealized_pnl is not none else -999999 }}" class="num-cell">
                 <span id="gpnl-{{ item.ticker }}">
                 {% if item.global_unrealized_pnl is not none %}
-                    {% set base_sym = '£' if config.BASE_CURRENCY == 'GBP' else ('€' if config.BASE_CURRENCY == 'EUR' else '$') %}
                     {% set pnl_class = 'trend-up' if item.global_unrealized_pnl >= 0 else 'trend-down' %}
                     {% set pnl_sign = '+' if item.global_unrealized_pnl >= 0 else '' %}
                     <span class="{{ pnl_class }}">{{ pnl_sign }}{{ base_sym }}{{ "{:,.2f}".format(item.global_unrealized_pnl) }}</span>
@@ -308,7 +307,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
                 {% if item.var_95 is not none %}
                     {% set var_class = 'metric-poor' if item.var_95 > 0.05 else 'metric-neutral' %}
                     {% set cvar_pct = '{:,.2f}'.format(item.cvar_95 * 100) ~ '%' if item.cvar_95 is not none else 'N/A' %}
-                    {% set base_sym = '£' if config.BASE_CURRENCY == 'GBP' else ('€' if config.BASE_CURRENCY == 'EUR' else '$') %}
                     {% if item.market_value_base %}
                         {% set dar = item.var_95 * item.market_value_base %}
                         {% set cdar = item.cvar_95 * item.market_value_base if item.cvar_95 is not none else none %}

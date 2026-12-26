@@ -138,7 +138,7 @@ def _price_targets_chart(ticker, price, currency):
     targets = [info.get(key) for key in ("targetHighPrice", "targetMedianPrice", "targetLowPrice")]
     if not price or not all(targets):
         return {"html": None}
-    return {"html": create_price_targets_chart(price, *targets, lambda value: format_currency(value, currency) if currency else f"{value:,.2f}"),
+    return {"html": create_price_targets_chart(price, *targets, lambda value: format_currency(value, currency)),
             "analysts": info.get("numberOfAnalystOpinions")}
 
 
