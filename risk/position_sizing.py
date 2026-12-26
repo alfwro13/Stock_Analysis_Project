@@ -273,10 +273,8 @@ def size_ticker_in_account(ticker: str, scope: str, config_data: dict, risk_pct:
     result = account.size(ticker, price, fx_rate, atr_pct, sizing)
     result.update(price=price, currency=currency, atr_pct=atr_pct, account_value=account.value, cash=account.cash)
 
-    notes = []
+    notes = [f"No live price, so this uses the close of {scan['date']}."] if from_scan else []
     if result["problem"] is None:
-        if from_scan:
-            notes.append(f"No live price, so this uses the close of {scan['date']}.")
         if result["is_index_fund"]:
             others = [t for t in unmarked_funds(account, quote_types) if t != ticker]
             if others:

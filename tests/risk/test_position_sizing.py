@@ -122,6 +122,8 @@ def test_a_ticker_known_only_from_the_market_scan_uses_its_last_close_and_says_s
     result = ps.size_ticker_in_account("ZZSCAN.L", accounts[0], config())
     assert (result["price"], result["currency"], result["amount"], result["shares"]) == (500.0, "GBp", 500.0, 100)
     assert result["notes"] == ["No live price, so this uses the close of 2026-01-06."]
+    unsized = ps.size_ticker_in_account("ZZSCAN.L", "all", config())
+    assert unsized["problem"] == "choose_account" and unsized["notes"] == result["notes"]
 
 
 def test_an_unmarked_fund_follows_the_share_rules_and_says_so(accounts):
