@@ -6,6 +6,9 @@ ordering) plus the per-fmt-type formatting logic.
 """
 
 
+import re
+from pathlib import Path
+
 import pytest
 
 from helpers import table_columns_helpers as tch
@@ -35,11 +38,29 @@ def test_core_columns_have_a_known_fmt(core_columns):
     every core column needs one even though _format_value() never touches this list."""
     known_fmts = {
         "pct_from_fraction", "pp_from_fraction", "pct_raw", "ratio2", "price", "price_raw",
-        "currency_usd", "volume", "date", "text", "bool01", "int", "client",
+        "money_quote", "money_reported", "volume", "date", "text", "bool01", "int", "client",
     }
     for col in core_columns:
         assert "fmt" in col, f"{col['key']} missing fmt"
         assert col["fmt"] in known_fmts, f"{col['key']} has unknown fmt {col['fmt']!r}"
+
+
+@pytest.mark.config
+@pytest.mark.parametrize("page", ["portfolio", "watchlist"])
+def test_every_column_fmt_is_known_to_the_advanced_filter(page):
+    """A fmt missing from FMT_FAMILY leaves that column without filter operators."""
+    script = (Path(__file__).resolve().parents[2] / "static/js/advanced_filter.js").read_text()
+    families = re.search(r"var FMT_FAMILY = \{(.*?)\};", script, re.S).group(1)
+    known = set(re.findall(r"(\w+):", families))
+    unknown = {c["key"]: c["fmt"] for c in tch.all_columns_for_page(page) if c.get("fmt") and c["fmt"] not in known}
+    assert not unknown
+
+
+@pytest.mark.config
+def test_format_value_money_takes_the_currency_of_its_kind():
+    assert tch._format_value(2.5e9, "money_quote", "GBp", "USD") == (2.5e9, "£2.50B")
+    assert tch._format_value(-3e8, "money_reported", "GBp", "USD") == (-3e8, "-$300.0M")
+    assert tch._format_value(3e8, "money_reported", "GBp", None) == (3e8, "300.0M")
 
 
 @pytest.mark.config
@@ -126,7 +147,7 @@ def test_format_value_date_unknown_becomes_placeholder():
 
 @pytest.mark.config
 def test_format_value_missing_returns_placeholder():
-    for fmt in ("ratio2", "pct_from_fraction", "price", "currency_usd", "volume", "int"):
+    for fmt in ("ratio2", "pct_from_fraction", "price", "money_quote", "money_reported", "volume", "int"):
         sort, display = tch._format_value(None, fmt, None)
         assert display == "N/A"
 

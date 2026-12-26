@@ -715,14 +715,14 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🪖 Three White Soldiers (3-Candle)",
         "question": "What distinguishes Three White Soldiers from a simple three-day rally?",
-        "answer": "Each candle opens within the prior body and closes near its high",
+        "answer": "Each candle opens within the prior body and closes above the prior close",
         "distractors": [
             "Each candle opens below the prior day's low and closes near its own high",
             "Each candle opens within the prior body and closes near its session low",
-            "Each candle has a long upper wick but still closes above the one before",
+            "Each candle opens above the prior close, leaving a gap, and closes higher",
         ],
-        "explanation": """<p>The <strong>Three White Soldiers</strong> pattern is three consecutive large bullish candles where: each opens within the prior candle's body, and each closes near its session high (short upper wicks). This structure indicates sustained buying across three full sessions — not a single frenzied day followed by profit-taking.</p>
-<p>The key distinction from a simple three-day rally: the <em>open within the prior body</em> requirement. If Day 2 opens far above Day 1's close (a large gap), it could signal exhaustion and overnight buyers who might sell during the day. When each day opens modestly and then buys throughout the session to close near the high, it demonstrates consistent, methodical institutional accumulation rather than retail-driven gap-and-fade behaviour.</p>
+        "explanation": """<p>The <strong>Three White Soldiers</strong> pattern is three consecutive large bullish candles where: each opens within the prior candle's body, each closes above the prior close, and each body fills more than 40% of the day's range. The classic definition also wants every close near the session high (short upper wicks); the scan does not check that, so look at the chart. This structure indicates sustained buying across three full sessions — not a single frenzied day followed by profit-taking.</p>
+<p>The key distinction from a simple three-day rally: the <em>open within the prior body</em> requirement. If Day 2 opens far above Day 1's close (a large gap), it could signal exhaustion and overnight buyers who might sell during the day. When each day opens modestly and then buys through the session to close higher, it demonstrates consistent, methodical institutional accumulation rather than retail-driven gap-and-fade behaviour.</p>
 <p>The pattern is most significant after a prolonged decline or at an important technical support level. After a long trend higher, Three White Soldiers can be an <em>overbought</em> warning rather than a continuation signal — context matters.</p>""",
         "candle_html": """<div class="candle-display">
                     <div class="candle-group">
@@ -742,7 +742,7 @@ CARDS = [
                             <div class="wick h-10 t-90"></div>
                         </div>
                     </div>
-                    <div class="candle-explanation">Three consecutive strong green candles, each opening within the prior body and closing at or near its high. Sustained institutional buying — not a one-day spike.</div>
+                    <div class="candle-explanation">Three consecutive strong green candles, each opening within the prior body and closing above the prior close. Sustained institutional buying — not a one-day spike.</div>
                 </div>""",
     },
     {

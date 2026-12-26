@@ -8,8 +8,8 @@ PORTFOLIO_CORE_COLUMNS = [
     {"key": "company_name", "label": "Company Name", "pinned": False, "fmt": "text"},
     {"key": "price", "label": "Price", "pinned": False, "fmt": "price"},
     {"key": "change", "label": "Change", "pinned": False, "fmt": "pct_raw"},
-    {"key": "global_value", "label": "Global Value", "pinned": False, "fmt": "currency_usd"},
-    {"key": "global_pnl", "label": "Global P&L", "pinned": False, "fmt": "currency_usd"},
+    {"key": "global_value", "label": "Global Value", "pinned": False, "fmt": "money_quote"},
+    {"key": "global_pnl", "label": "Global P&L", "pinned": False, "fmt": "money_quote"},
     {"key": "trend_50d", "label": "50D", "pinned": False, "fmt": "text"},
     {"key": "trend_200d", "label": "200D", "pinned": False, "fmt": "text"},
     {"key": "pl_peg", "label": "PL PEG", "pinned": False, "fmt": "ratio2"},
@@ -54,7 +54,7 @@ WATCHLIST_CORE_COLUMNS = [
 
 _BOTH = ("portfolio", "watchlist")
 
-# fmt values: pct_from_fraction, pp_from_fraction (fraction shown as signed percentage points, sorted in pp), pct_raw, ratio2, price, price_raw, currency_usd,
+# fmt values: pct_from_fraction, pp_from_fraction (fraction shown as signed percentage points, sorted in pp), pct_raw, ratio2, price, price_raw, money_quote (quote currency), money_reported (company reporting currency),
 # volume, date, text, bool01, int. "client" columns have no server-computed
 # sort/display — they're rendered by renderPositionSizing() in portfolio.js/watchlist.js.
 # Core columns carry the same fmt vocabulary purely so static/js/advanced_filter.js can
@@ -66,13 +66,13 @@ OPTIONAL_COLUMNS = [
     {"key": "forward_pe", "label": "Forward P/E", "category": "Fundamentals", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "price_to_book", "label": "Price/Book", "category": "Fundamentals", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "price_to_sales", "label": "Price/Sales", "category": "Fundamentals", "pages": _BOTH, "fmt": "ratio2"},
-    {"key": "free_cash_flow", "label": "Free Cash Flow", "category": "Fundamentals", "pages": _BOTH, "fmt": "currency_usd"},
+    {"key": "free_cash_flow", "label": "Free Cash Flow", "category": "Fundamentals", "pages": _BOTH, "fmt": "money_reported"},
     {"key": "roe", "label": "ROE", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
     {"key": "debt_to_equity", "label": "Debt/Equity", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_raw"},
     {"key": "profit_margin", "label": "Profit Margin", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
     {"key": "revenue_growth", "label": "Revenue Growth", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
     {"key": "current_ratio", "label": "Current Ratio", "category": "Fundamentals", "pages": _BOTH, "fmt": "ratio2"},
-    {"key": "operating_cash_flow", "label": "Operating Cash Flow", "category": "Fundamentals", "pages": _BOTH, "fmt": "currency_usd"},
+    {"key": "operating_cash_flow", "label": "Operating Cash Flow", "category": "Fundamentals", "pages": _BOTH, "fmt": "money_reported"},
     {"key": "dividend_yield", "label": "Dividend Yield", "category": "Fundamentals", "pages": _BOTH, "fmt": "pct_from_fraction"},
     {"key": "ex_dividend_date", "label": "Ex-Dividend Date", "category": "Fundamentals", "pages": _BOTH, "fmt": "date"},
     {"key": "beta", "label": "Beta", "category": "Fundamentals", "pages": _BOTH, "fmt": "ratio2"},
@@ -91,7 +91,7 @@ OPTIONAL_COLUMNS = [
     {"key": "quote_type", "label": "Quote Type", "category": "Classification", "pages": _BOTH, "fmt": "text"},
     {"key": "industry", "label": "Industry", "category": "Classification", "pages": _BOTH, "fmt": "text"},
     {"key": "index_membership", "label": "Index Membership", "category": "Classification", "pages": _BOTH, "fmt": "text"},
-    {"key": "market_cap", "label": "Market Cap", "category": "Classification", "pages": _BOTH, "fmt": "currency_usd"},
+    {"key": "market_cap", "label": "Market Cap", "category": "Classification", "pages": _BOTH, "fmt": "money_quote"},
 
     # Technicals / Risk
     {"key": "macd", "label": "MACD", "category": "Technicals", "pages": _BOTH, "fmt": "price_raw"},
@@ -215,7 +215,7 @@ _DCF_KEYS = frozenset({"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dc
 _DCF_VERDICT_STYLED_KEYS = frozenset({"expectation_gap", "dcf_verdict"})
 
 
-def _format_value(raw, fmt: str, currency: Optional[str]):
+def _format_value(raw, fmt: str, currency: Optional[str], reporting_currency: Optional[str] = None):
     """Returns (sort, display) for one cell."""
     if fmt == "client":
         return "", ""
@@ -241,8 +241,8 @@ def _format_value(raw, fmt: str, currency: Optional[str]):
         return float(raw), _fmt_price(raw, currency)
     if fmt == "price_raw":
         return float(raw), _fmt_price(raw, currency, decimals=3, with_symbol=False)
-    if fmt == "currency_usd":
-        return float(raw), _fmt_currency(raw)
+    if fmt in ("money_quote", "money_reported"):
+        return float(raw), _fmt_currency(raw, currency if fmt == "money_quote" else reporting_currency)
     if fmt == "volume":
         return float(raw), _fmt_volume(raw)
     if fmt == "date":
@@ -287,7 +287,7 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
             cells.append({"key": key, "deferred": True})
             continue
         raw = row_dict.get(key)
-        sort, display = _format_value(raw, col["fmt"], currency)
+        sort, display = _format_value(raw, col["fmt"], currency, row_dict.get("reporting_currency"))
         cells.append({
             "key": key, "sort": sort, "display": display, "client": col["fmt"] == "client",
             "css": verdict_css if key in _DCF_VERDICT_STYLED_KEYS else "",

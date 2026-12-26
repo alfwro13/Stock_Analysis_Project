@@ -52,5 +52,5 @@ def test_yahoo_values_carry_no_mark(client):
 def test_the_yahoo_dump_wins_over_the_stored_market_cap():
     from pages import page_helpers
     with patch.object(page_helpers, "cached_fundamentals_extra", return_value={"market_cap": 5e9, "ex_dividend_date": None}):
-        shown = page_helpers._load_fundamentals_extra("ZZBDG4", {"market_cap": 6e9, "ex_dividend_date": "2031-02-03"})
+        shown = page_helpers._load_fundamentals_extra("ZZBDG4", {"market_cap": 6e9, "ex_dividend_date": "2031-02-03", "currency": "USD"})
     assert shown["market_cap_fmt"] == "$5.00B" and shown["ex_dividend_date_fmt"] == "2031-02-03"

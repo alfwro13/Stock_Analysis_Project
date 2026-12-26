@@ -61,12 +61,16 @@ $(document).ready(function() {
                 if (data == null) return '—';
                 return data.toFixed(2);
             } },
-            { data: 'market_cap', render: function(data, type) {
+            { data: 'market_cap', render: function(data, type, row) {
                 if (data == null) return '—';
                 if (type === 'sort' || type === 'type') return data;
-                if (data >= 1e12) return `$${(data / 1e12).toFixed(2)}T`;
-                if (data >= 1e9)  return `$${(data / 1e9).toFixed(2)}B`;
-                return `$${(data / 1e6).toFixed(0)}M`;
+                // Company figures come in pounds, also for a share quoted in pence.
+                const currency = ['GBp', 'GBX'].includes(row.currency) ? 'GBP' : row.currency;
+                const symbol = { USD: '$', GBP: '£', EUR: '€' }[currency] || '';
+                const suffix = currency && !symbol ? ' ' + escapeHtml(currency) : '';
+                if (data >= 1e12) return `${symbol}${(data / 1e12).toFixed(2)}T${suffix}`;
+                if (data >= 1e9)  return `${symbol}${(data / 1e9).toFixed(2)}B${suffix}`;
+                return `${symbol}${(data / 1e6).toFixed(0)}M${suffix}`;
             } },
             { data: 'ml_confidence_score', render: function(data) {
                 if (data == null) return '<span class="text-secondary">—</span>';

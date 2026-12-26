@@ -225,7 +225,7 @@
         {% endif %}
         <div class="data-row">
             <span class="data-label">Operating Cash Flow:</span>
-            <span class="data-value">{% if stock.operating_cash_flow %}{{ "{:,.0f}".format(stock.operating_cash_flow) }} {{ stock.currency or '' }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{{ fundamentals_extra.operating_cash_flow_fmt or 'N/A' }}</span>
         </div>
         {% if fundamentals_extra.free_cash_flow_fmt %}
         <div class="data-row">

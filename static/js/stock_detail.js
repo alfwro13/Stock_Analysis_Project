@@ -109,13 +109,13 @@
                 '</div>' +
                 '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px;margin-bottom:9px;">' +
                   tile('RSI 14',    rsi != null ? rsi.toFixed(1) : null, rsiPts, rsiFired, rsiSub, TIP_RSI) +
-                  tile('BB Lower',  data.bb_lower  != null ? '$' + data.bb_lower.toFixed(2)  : null, bbFired   ? 25 : 0, bbFired,   bbFired   ? 'Price &lt; 2.5&sigma; band' : '', TIP_BB) +
-                  tile('VWAP &minus;2.5&sigma;', data.vwap_lower != null ? '$' + data.vwap_lower.toFixed(2) : null, vwapFired ? 20 : 0, vwapFired, vwapFired ? 'VWAP deviation' : '', TIP_VWAP) +
+                  tile('BB Lower',  data.bb_lower  != null ? formatCurrency(data.bb_lower, window.STOCK_CURRENCY)  : null, bbFired   ? 25 : 0, bbFired,   bbFired   ? 'Price &lt; 2.5&sigma; band' : '', TIP_BB) +
+                  tile('VWAP &minus;2.5&sigma;', data.vwap_lower != null ? formatCurrency(data.vwap_lower, window.STOCK_CURRENCY) : null, vwapFired ? 20 : 0, vwapFired, vwapFired ? 'VWAP deviation' : '', TIP_VWAP) +
                   tile('Vol Climax', volFired ? 'YES' : (data.vol_climax != null ? 'No' : null), volFired ? 25 : 0, volFired, volFired ? 'High-vol down-bar' : '', TIP_VOL) +
                 '</div>' +
                 '<div style="color:#555;font-size:11px;border-top:1px solid #222;padding-top:6px;">' +
-                  'Price: <span style="color:#bbb;">' + (price != null ? price : '&mdash;') + '</span>' +
-                  (data.vwap != null ? ' &nbsp;&middot;&nbsp; VWAP: <span style="color:#bbb;">' + data.vwap + '</span>' : '') +
+                  'Price: <span style="color:#bbb;">' + (price != null ? formatCurrency(price, window.STOCK_CURRENCY) : '&mdash;') + '</span>' +
+                  (data.vwap != null ? ' &nbsp;&middot;&nbsp; VWAP: <span style="color:#bbb;">' + formatCurrency(data.vwap, window.STOCK_CURRENCY) + '</span>' : '') +
                   ' &nbsp;&middot;&nbsp; Scan: <span style="color:#bbb;">' + (data.scan_ts || '&mdash;') + '</span>' +
                 '</div>';
         } catch (e) { console.error('DipRadar poll error:', e); }

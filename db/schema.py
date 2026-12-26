@@ -4567,6 +4567,24 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to rename Yahoo insider trade types: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'index_signal_currency_from_profile'")
+        if cursor.fetchone() is None:
+            # Yahoo sends no currency for some foreign indices, and their rows were stored as USD.
+            cursor.execute(
+                "UPDATE stock_signals SET currency = (SELECT p.currency FROM asset_profiles p WHERE p.ticker = stock_signals.ticker) "
+                "WHERE ticker LIKE '^%' AND EXISTS (SELECT 1 FROM asset_profiles p WHERE p.ticker = stock_signals.ticker "
+                "AND p.currency IS NOT NULL AND p.currency <> '' AND p.currency IS NOT stock_signals.currency)"
+            )
+            corrected = cursor.rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('index_signal_currency_from_profile')")
+            conn.commit()
+            if corrected:
+                logger.info("[MIGRATION] Took the currency of %d index row(s) from the profile.", corrected)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to correct the currency of index rows: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_models_removed'")
         if cursor.fetchone() is None:
             from macro.regime_engine import recompute_macro_regime_labels

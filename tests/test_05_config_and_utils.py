@@ -1654,8 +1654,8 @@ class TestCachedFundamentalsExtra:
 
     def test_page_formatter_stays_all_null_without_a_dump_and_formats_with_one(self, tmp_path, monkeypatch):
         from pages import page_helpers
-        self._dump(tmp_path, monkeypatch, "ZZFX", {"marketCap": 2.5e9, "totalCash": 900, "totalDebt": 400, "averageVolume": 6772679, "fullTimeEmployees": 1200})
-        shown = page_helpers._load_fundamentals_extra("ZZFX")
+        self._dump(tmp_path, monkeypatch, "ZZFX", {"marketCap": 2.5e9, "totalCash": 900, "totalDebt": 400, "averageVolume": 6772679, "fullTimeEmployees": 1200, "financialCurrency": "USD"})
+        shown = page_helpers._load_fundamentals_extra("ZZFX", {"currency": "USD"})
         assert (shown["market_cap_fmt"], shown["net_cash_fmt"], shown["average_volume_fmt"], shown["full_time_employees_fmt"]) == ("$2.50B", "$500", "6.8M", "1,200")
         assert all(value is None for value in page_helpers._load_fundamentals_extra("ZZNOFILE").values())
 
@@ -2014,6 +2014,17 @@ def test_listing_identity_passes_present_values_through():
         assert listing_identity({"quoteType": "ETF", "currency": "GBp"}, ticker) == ("ETF", "GBp")
     assert listing_identity({"currency": "EUR"}, "ABC.DE") == (None, "EUR")
     assert listing_identity({"quoteType": "ETF"}, "ABC") == ("ETF", "USD")
+
+
+def test_listing_identity_gives_an_index_no_default_currency():
+    from utils import listing_identity
+    assert listing_identity({}, "^KS11") == ("EQUITY", None)
+    assert listing_identity({"quoteType": "INDEX", "currency": ""}, "^KS11") == ("INDEX", None)
+
+
+def test_listing_identity_keeps_the_currency_yahoo_sends_for_an_index():
+    from utils import listing_identity
+    assert listing_identity({"quoteType": "INDEX", "currency": "KRW"}, "^KS11") == ("INDEX", "KRW")
 
 
 def test_listing_identity_treats_empty_string_as_missing():
