@@ -6,10 +6,10 @@ from typing import Optional
 
 from db import account_store
 from db.account_store import (
-    add_transaction, confirm_treasury_bill_ytm, create_treasury_bill, delete_transaction,
+    add_transaction, close_treasury_bill, create_treasury_bill, delete_transaction,
     get_account, get_treasury_bill, get_treasury_bill_by_ticker, get_treasury_bills_for_account,
     get_treasury_bills_pending_ytm_confirmation, get_open_treasury_bills_due,
-    mark_treasury_bill_matured, reopen_treasury_bill, update_transaction,
+    save_treasury_bill_valuation, update_transaction,
 )
 from notifications.notification_engine import notify
 
@@ -145,25 +145,6 @@ def current_price_for_ticker(ticker: str) -> Optional[tuple]:
     return (accreted_price(bill, today), acc["currency"])
 
 
-def _close_bill(bill: dict, close_date: str, notes: str, rolled_into_bill_id: Optional[int] = None) -> bool:
-    acc = get_account(bill["account_id"])
-    if not acc:
-        return False
-    sell_txn_id = add_transaction(
-        bill["account_id"], "Sell", close_date, ticker=bill["ticker"],
-        company_name="UK Treasury Bill", currency=acc["currency"], quantity=1,
-        unit_price=bill["face_value"], update_cash=True, price_in_pence=False, notes=notes,
-    )
-    if sell_txn_id is None:
-        logger.error("Failed to post maturity payout for treasury bill %s", bill["id"])
-        return False
-    if not mark_treasury_bill_matured(bill["id"], sell_txn_id, rolled_into_bill_id):
-        logger.error("Failed to mark treasury bill %s matured; removing its payout txn %s", bill["id"], sell_txn_id)
-        delete_transaction(sell_txn_id)
-        return False
-    return True
-
-
 def _same_amount(a: float, b: float) -> bool:
     return round(a, 2) == round(b, 2)
 
@@ -171,7 +152,7 @@ def _same_amount(a: float, b: float) -> bool:
 def _pay_out_if_due(bill_id: int) -> None:
     bill = get_treasury_bill(bill_id)
     if bill and bill["status"] == "Open" and bill["maturity_date"] <= datetime.now(timezone.utc).date().isoformat():
-        _close_bill(bill, bill["maturity_date"], _MATURITY_NOTE)
+        close_treasury_bill(bill["id"], bill["maturity_date"], _MATURITY_NOTE)
 
 
 def close_rolled_over_bills(account_id: int) -> int:
@@ -192,7 +173,7 @@ def close_rolled_over_bills(account_id: int) -> int:
             if b["purchase_date"][:10] < ordered < b["maturity_date"][:10] <= latest_maturity
             and _same_amount(b["face_value"], new_bill["purchase_price"])
         ), None)
-        if old_bill and _close_bill(old_bill, ordered, "Treasury Bill payout rolled into a new bill", new_bill["id"]):
+        if old_bill and close_treasury_bill(old_bill["id"], ordered, "Treasury Bill payout rolled into a new bill", new_bill["id"]):
             open_bills.remove(old_bill)
             closed += 1
     return closed
@@ -215,7 +196,7 @@ def sweep_matured_bills() -> dict:
     matured = 0
     reminders = 0
     for bill in get_open_treasury_bills_due(today.isoformat()):
-        if not _close_bill(bill, bill["maturity_date"], _MATURITY_NOTE):
+        if not close_treasury_bill(bill["id"], bill["maturity_date"], _MATURITY_NOTE):
             continue
         matured += 1
         resnapshot_account(bill["account_id"])
@@ -271,16 +252,10 @@ def confirm_ytm(bill_id: int, confirmed_ytm: Optional[float] = None, face_value:
     if new_face_value <= bill["purchase_price"]:
         return {"error": "Face value must be greater than the amount paid — a Treasury Bill is bought at a discount."}
 
-    if not confirm_treasury_bill_ytm(bill_id, new_face_value, new_indicative_ytm):
-        return {"error": "Failed to update the Treasury Bill."}
-
     new_bill = get_treasury_bill(bill["rolled_into_bill_id"]) if bill["rolled_into_bill_id"] else None
     no_longer_matches = new_bill is not None and not _same_amount(new_face_value, new_bill["purchase_price"])
-    if no_longer_matches:
-        if not reopen_treasury_bill(bill_id):
-            return {"error": "Failed to reopen the rolled-over Treasury Bill."}
-    elif bill["status"] == "Matured" and bill["maturity_txn_id"]:
-        update_transaction(bill["maturity_txn_id"], unit_price=new_face_value)
+    if not save_treasury_bill_valuation(bill_id, new_face_value, new_indicative_ytm, reopen=no_longer_matches):
+        return {"error": "Failed to update the Treasury Bill."}
     close_rolled_over_bills(bill["account_id"])
     if no_longer_matches:
         _pay_out_if_due(bill_id)
