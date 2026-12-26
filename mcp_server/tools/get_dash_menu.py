@@ -4,8 +4,6 @@ from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field, create_model
 
-from constants import MCP_DASH_MENU_MAX_ITEMS
-
 from ..dash_menu import playbook_payload, stored_menu
 from ..envelope import envelope, split_units
 from ..server import READ_ONLY, can_ask_form, server
@@ -44,7 +42,7 @@ _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 @server.tool(name="get_dash_menu", annotations=READ_ONLY, description=_DESCRIPTION)
 def get_dash_menu(
-    choice: Annotated[Optional[int], Field(ge=1, le=MCP_DASH_MENU_MAX_ITEMS)] = None,
+    choice: Optional[int] = None,
     asked: Annotated[ElicitationResult[BaseModel], Resolve(_ask_choice)] = None,
 ) -> dict[str, Any]:
     entries = stored_menu()
@@ -56,7 +54,7 @@ def get_dash_menu(
         choice = _option_labels(entries).index(asked.data.question) + 1
     if choice is None:
         return envelope({"menu": _menu_rows(entries), "picked": None, "closed": False}, as_of=None, units=_INLINE_UNITS, missing=missing, behind=False)
-    if choice > len(entries):
+    if not 1 <= choice <= len(entries):
         raise ToolError(f"choice must be a menu number from 1 to {len(entries)}." if entries else _EMPTY)
     entry = entries[choice - 1]
     picked = {"number": choice, "question": entry["question"], "playbook": playbook_payload(entry["playbook"])}
