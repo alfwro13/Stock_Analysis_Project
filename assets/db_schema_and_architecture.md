@@ -536,7 +536,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Ticker format:** writers refuse a ticker that fails `utils.is_valid_ticker()` (1-64 characters from `A-Za-z0-9^.=_-`, case kept) — the stored value becomes a file name in the per-ticker engines, which also build every path through `utils.safe_ticker_filename()`.
 
 #### `intraday_monitor_results`
-* **Purpose:** Latest scan result per ticker so the dip-radar UI can poll without waiting for the next orchestrator cycle. Written through the deferred-write queue; a replayed write never replaces a newer `scan_ts`.
+* **Purpose:** Latest scan result per ticker so the dip-radar UI can poll without waiting for the next orchestrator cycle. Written through the deferred-write queue; a replayed write never replaces a newer `scan_ts`. Starting a monitor on a ticker that has none running deletes its row; extending one, or undoing a stop, keeps it.
 * **Key Columns:** `ticker` (PK), `scan_ts`, `current_price`, `reversal_score`, `is_bottoming`, `reasons_json`, `rsi`, `vwap`, `vwap_deviation`.
 
 #### `model_training_log`
