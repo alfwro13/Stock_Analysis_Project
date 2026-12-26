@@ -57,11 +57,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Stocks & Shares — What You Actually Own",
         "question": "What does owning a share of a company actually give you?",
-        "answer": "A proportional slice of ownership in the company, including a claim on its assets",
+        "answer": "A small slice of ownership in the company, in proportion to your shares",
         "distractors": [
-            "A guaranteed fixed interest payment from the company each year",
-            "The right to demand a refund of your investment at any time",
-            "A management role in how the company is run day-to-day",
+            "A loan to the company, which it has to pay back to you with interest",
+            "A fixed yearly payment from the company, whatever profit it makes",
+            "A say in how the company's business is run from day to day",
         ],
         "explanation": """<p>A <strong>stock</strong> (also called a <strong>share</strong>) represents a tiny slice of ownership in a company. When a company like Apple or Tesco wants to raise money to grow, it can divide itself into millions of tiny ownership pieces and sell them to the public on a stock exchange. Each piece is a share. If you own 100 shares of a company that has issued 1,000,000 shares in total, you own 0.01% of that company.</p>
 <p>This matters because: as the company earns more profit and grows in value, each share becomes worth more. If the company struggles, each share is worth less. As a shareholder you also have a legal claim on a proportional slice of the company's remaining assets if it ever winds down — you rank below creditors (the people it owes money to), but above having nothing.</p>
@@ -72,11 +72,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Bonds — Government and Corporate IOUs",
         "question": "Why do bond prices fall when interest rates rise?",
-        "answer": "A bond's fixed coupon becomes less attractive compared to new bonds paying the higher prevailing rate",
+        "answer": "New bonds pay a higher rate, so the old fixed coupon is less attractive",
         "distractors": [
-            "Governments automatically reduce the face value of existing bonds when rates rise",
-            "Rising rates increase the coupon paid on already-issued bonds, so buyers pay more upfront",
-            "Bond maturities shorten automatically when interest rates increase",
+            "The old bond's coupon is cut to match the new, higher interest rates",
+            "New bonds pay less, so investors sell their old bonds to buy them",
+            "The amount repaid at maturity is reduced when interest rates go up",
         ],
         "explanation": """<p>A <strong>bond</strong> is a loan you make to a government or company. Instead of asking a bank, the borrower issues bonds and sells them to thousands of investors. In return, they promise to pay you a fixed annual interest payment (called the <strong>coupon</strong>) and return your original money (the <strong>face value</strong> or <strong>principal</strong>) when the bond matures — typically in 2, 5, 10, or 30 years.</p>
 <p>Example: You buy a UK government bond (called a <strong>Gilt</strong>) with a £1,000 face value, 5% coupon, and 10-year maturity. You receive £50 per year for 10 years, then get your £1,000 back. Simple. The complication comes when you want to sell the bond before it matures — other buyers will only pay what makes the yield competitive with current interest rates. If rates rise, your old 5% bond is less attractive, so its market price falls. If rates fall, your bond is more attractive, so its market price rises. This is why <strong>bond prices and interest rates move in opposite directions</strong> — one of the most important relationships in all of finance.</p>
@@ -87,11 +87,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Yield vs Nominal GDP",
         "question": "According to the Yield vs Nominal GDP rule of thumb, when are rising bond yields considered less of a warning sign?",
-        "answer": "While the 10-year yield stays below nominal GDP growth (real growth plus inflation)",
+        "answer": "While the 10-year yield stays below nominal GDP growth",
         "distractors": [
-            "Only once the 10-year yield has climbed above nominal GDP growth",
-            "Whenever real GDP growth is negative for two quarters in a row",
-            "As long as the 2-year yield is higher than the 10-year yield",
+            "While nominal GDP growth is below the 10-year yield",
+            "While the 2-year yield stays above the 10-year bond yield",
+            "While the 10-year yield is below its recent average",
         ],
         "explanation": """<p><strong>Yield vs Nominal GDP</strong> compares the 10-year government bond yield with <strong>nominal GDP growth</strong> — the year-on-year growth of the economy's total output in current prices, which is real growth plus inflation. Some market strategists use it as a rule of thumb: rising bond yields are not a warning sign while the 10-year yield stays <em>below</em> nominal GDP growth, because the economy is expanding faster than the cost of borrowing. When the yield climbs <em>above</em> nominal growth, debt becomes harder to carry and higher yields are more likely to weigh on stocks.</p>
 <p>The Market Sentiment page charts it for the US (10-year Treasury yield vs US nominal GDP growth) and the UK (10-year Gilt yield vs UK nominal GDP growth), shading the gap green while the yield is below growth and red once it is above. The US Treasury and UK Gilt warning boxes on the Portfolio and Market Sentiment pages carry the same comparison as one line. GDP is published quarterly: a new estimate arrives roughly 30 days after quarter end for the US and 6 weeks for the UK. The chart joins one estimate to the next with a straight line and holds the latest one flat. When no new estimate has arrived for more than 200 days, the growth line and the shading end and the warning-box line is left out.</p>
@@ -104,9 +104,9 @@ CARDS = [
         "question": "A release type has mostly come in above forecast in the past. What does that tell you?",
         "answer": "It is a base rate from past releases, not a forecast of the next one",
         "distractors": [
-            "The next release is certain to come in above forecast",
-            "The news is good for the economy every time it happens",
-            "The S&P 500 will rise in the 30 minutes after the next release",
+            "The next release is now more likely than usual to come in below forecast",
+            "It shows that the news from these releases has been good for the economy",
+            "It shows that the S&P 500 has mostly risen just after these releases",
         ],
         "explanation": """<p>Before a big economic release, economists publish a <strong>forecast</strong>. <strong>Release history</strong> shows how often past releases with the same name came in above, in line with or below their forecast over the last 3 years. It is shown only with at least 12 results.</p>
 <p>It also shows the median and range of the largest move of SPY (an S&amp;P 500 fund), in either direction, in the 30 minutes after the release. This needs at least 5 measured releases. Releases at the same time share the move.</p>
@@ -117,11 +117,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "ETFs — Exchange-Traded Funds",
         "question": "What is the main advantage of a passive ETF over an actively managed fund?",
-        "answer": "It tracks an index automatically, keeping fees far lower than most actively managed funds that fail to beat the index anyway",
+        "answer": "Much lower fees, because it simply tracks an index automatically",
         "distractors": [
-            "It guarantees a fixed annual return regardless of market conditions",
-            "It only holds a single company, reducing complexity",
-            "It cannot be bought or sold during market hours, reducing volatility",
+            "Much higher returns, because a manager picks the best shares",
+            "No risk of losing money, because it holds a large basket of shares",
+            "A fixed return each year, because it simply follows an index",
         ],
         "explanation": """<p>An <strong>ETF</strong> is a single security you can buy on a stock exchange that holds a <em>basket</em> of other assets inside it — stocks, bonds, commodities, or a mix. When you buy one share of the FTSE 100 ETF (ticker: ISF.L), you instantly own a proportional slice of all 100 largest UK companies at once, without buying 100 separate stocks.</p>
 <p>ETFs exist for almost everything: the S&P 500 index (SPY), global small-cap stocks, government bonds, gold, oil, technology companies, dividend-focused stocks, and hundreds more. Most are <strong>passive</strong> — they simply track an index automatically — which keeps fees extremely low (often 0.03%–0.20% per year). This is the key advantage over actively managed funds, which charge 1–2% per year for a fund manager to pick stocks, most of whom fail to beat the index anyway.</p>
@@ -132,11 +132,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Market Capitalisation (Market Cap)",
         "question": "How is a company's market capitalisation calculated?",
-        "answer": "Share price multiplied by the total number of outstanding shares",
+        "answer": "Share price multiplied by the total number of shares in issue",
         "distractors": [
-            "Total annual revenue minus total operating costs",
-            "The book value of all the company's assets minus liabilities",
-            "Share price multiplied by average daily trading volume",
+            "Share price multiplied by the number of shares traded each day",
+            "Share price times the number of shares, plus the company's debts",
+            "Yearly profit multiplied by the total number of shares",
         ],
         "explanation": """<p>Market cap is the total market value of a company's outstanding shares, calculated as: <strong>share price × total number of shares</strong>. It tells you how much it would cost to buy the entire company at today's price.</p>
 <p>Companies are broadly grouped by size:</p>
@@ -147,11 +147,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Markets Page — Region & Tile Status",
         "question": "What does a tile with a diagonal-stripe overlay on the Markets page indicate?",
-        "answer": "The tile's market should be open but its price data hasn't refreshed as expected — worth a manual check",
+        "answer": "The market should be open, but the price has not refreshed",
         "distractors": [
-            "The instrument has been permanently delisted",
-            "The tile's region status is \"Some Open\"",
-            "The price shown is from a currency-converted future contract",
+            "The market is closed, and the tile shows the last available price",
+            "The region is Some Open, so only some of its exchanges are trading",
+            "The price comes from a futures contract and not the cash index",
         ],
         "explanation": """<p>The <strong>Markets</strong> page (global indexes, commodities, and FX) groups tiles by region — Europe, US, Asia, and Commodities &amp; FX — and gives each region a status badge: <strong>Open</strong> (every exchange in that region is currently trading), <strong>Some Open</strong> (at least one is trading but not all — e.g. Hong Kong is still open while Tokyo has already closed for the day), <strong>Pre-Market</strong>, or <strong>Closed</strong>.</p>
 <p>Individual tiles are judged separately from their region badge, since a region can be "Some Open" while any one tile within it is fully live. A tile whose own market is closed is shown greyed out with its last available price — this is expected, not an error. If a tile's market <em>should</em> be open but its price hasn't refreshed as expected, it's shown greyed out with a diagonal-stripe overlay — a distinct signal that the data itself may be stuck, worth a manual refresh or a check of the background fetch.</p>""",
@@ -177,11 +177,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Bid, Ask & Spread — The Hidden Cost of Every Trade",
         "question": "If you buy at the ask and immediately sell at the bid, what have you lost?",
-        "answer": "The spread — the gap between the bid and ask price — before the stock even moves",
+        "answer": "The spread, which is the gap between the two prices",
         "distractors": [
-            "Nothing, since bid and ask are always identical for liquid stocks",
-            "A regulatory transaction tax charged only on same-day trades",
-            "The stock's average daily volatility",
+            "Nothing, as long as the share price has not moved in between",
+            "The amount that the share price usually moves in one day",
+            "The gap between the highest and lowest prices traded that day",
         ],
         "explanation": """<p>When you look up a stock price, you see two numbers: the <strong>bid</strong> and the <strong>ask</strong> (sometimes called the <strong>offer</strong>).</p>
 <p>Example: Bid = £9.98, Ask = £10.02, Spread = £0.04 (4 pence). If you buy immediately (a "market order"), you pay £10.02. If you then immediately sell, you get £9.98. You've lost 4 pence per share before the stock even moves — that's the spread cost. On a 1,000-share trade, that's a £40 immediate loss.</p>
@@ -224,11 +224,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Dividends & Dividend Yield",
         "question": "Why can a rising dividend yield be a warning sign rather than good news?",
-        "answer": "A rising yield often means the share price has fallen, which can signal the dividend is about to be cut",
+        "answer": "It often rises because the share price has fallen, which can hint at a cut",
         "distractors": [
-            "A rising yield always means the company has just raised its dividend payment",
-            "Dividend yield only rises when a company issues new shares",
-            "A rising yield means the company has stopped paying corporate tax",
+            "It often rises because the share price has climbed ahead of the profits",
+            "It often rises because more of the profit is being kept back for growth",
+            "It often rises because investors expect growth and pay more for the shares",
         ],
         "explanation": """<p>A <strong>dividend</strong> is a cash payment a company makes to its shareholders, typically from its profits. Not all companies pay dividends — fast-growing companies (like many tech companies) reinvest all profits back into the business instead. Mature, cash-generative companies (utilities, banks, consumer staples) tend to pay regular dividends, often quarterly.</p>
 <p>The <strong>dividend yield</strong> is the annual dividend payment divided by the current share price, expressed as a percentage. If a stock is at £10 and pays £0.50 per year in dividends, the yield is 5%. A high yield sounds attractive, but beware: a rising yield often means the <em>share price has fallen</em>, which can signal the dividend is about to be cut. A "dividend trap" is when a company looks like it's offering 8–10% yield but then cuts its dividend as profits deteriorate.</p>
@@ -240,11 +240,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Stock Market Indices — S&P 500, FTSE 100, and Others",
         "question": "Why does the S&P 500 move more from Apple, Microsoft, and NVIDIA than from smaller constituents?",
-        "answer": "The index is weighted by market capitalisation, so larger companies have more influence",
+        "answer": "The index is weighted by market value, so larger companies count for more",
         "distractors": [
-            "Those three companies are excluded from the FTSE 100 for tax reasons",
-            "The index only includes each company's most recent IPO price",
-            "Smaller companies are removed from the index calculation during volatile periods",
+            "The index is weighted by share price, so more expensive shares count for more",
+            "The index is weighted by trading volume, so busier shares count for more",
+            "The index weights all companies equally, but large ones swing the most",
         ],
         "explanation": """<p>An <strong>index</strong> is a calculated number that tracks the combined performance of a specific group of stocks. It gives you a single number to answer "how did the market do today?" without having to check every stock individually.</p>
 <p>Index performance is tracked as a <strong>total return</strong> (including reinvested dividends) or as a <strong>price return</strong> (price movement only). Most quoted index numbers are price return — the actual investor return is higher once dividends are included.</p>""",
@@ -254,11 +254,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Dynamic View — \"Follow the Sun\" Ordering",
         "question": "What does Dynamic View do on the Markets page?",
-        "answer": "Reorders regional sections by which region's trading session is currently most relevant",
+        "answer": "Reorders the regions by which trading session matters most right now",
         "distractors": [
-            "Permanently hides regions whose markets are closed",
-            "Converts all prices into the user's home currency",
-            "Randomises tile order to reduce visual bias toward any one region",
+            "Reorders the tiles so that the biggest price moves of the day come first",
+            "Hides the regions whose markets are closed at this time of the day",
+            "Keeps the regions in one fixed order that starts with Europe each day",
         ],
         "explanation": """<p>The <a href="/markets">Markets page</a> can order its regional sections (Europe, US, Asia-Pacific, Commodities &amp; FX) two ways. <strong>Static view</strong> is a fixed order — Europe, then US, then Asia, then Commodities &amp; FX — that never changes. <strong>Dynamic view</strong> (the default) reorders those sections by which region's trading session is most relevant right now: at 5am UK time, Asia-Pacific ranks first while Europe (still closed) sits below it; by mid-morning UK time, Europe ranks first as its markets open; around UK lunchtime, the US moves to the top as New York opens. Commodities &amp; FX trade near-continuously, so in dynamic view that section always sits directly beneath whichever region currently ranks first, rather than being buried at the bottom.</p>
 <p>The same dynamic-view concept is also available for the Market Pulse tiles shown on Portfolio, Watchlist, and Stock Detail pages (Settings → Markets &amp; Market Pulse) — on by default; with it switched off, Market Pulse keeps a fixed tile set.</p>""",
@@ -281,11 +281,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Spot/Futures Tiles",
         "question": "How does the Markets page show an index's cash and futures prices, compared to the Market Pulse widget?",
-        "answer": "The Markets page shows both as two adjacent tiles, while Market Pulse shows only one, auto-swapping to futures when the cash market is closed",
+        "answer": "Markets shows both; Market Pulse shows one, using futures when cash is closed",
         "distractors": [
-            "Both surfaces always show only the futures price, never the cash price",
-            "The Markets page hides the futures tile entirely until the cash market closes",
-            "Market Pulse shows both tiles side by side, the same as the Markets page",
+            "Markets shows one, using futures when cash is closed; Market Pulse shows both",
+            "Markets shows both; Market Pulse shows only the cash price, even when it is closed",
+            "Markets shows futures only while cash is closed; Market Pulse always shows both",
         ],
         "explanation": """<p>Some major indexes — the S&amp;P 500, Nasdaq 100, Dow Jones, Russell 2000, and Nikkei 225 — trade two ways: a <strong>cash/spot</strong> price only available while that exchange's regular session is open, and a <strong>futures</strong> contract that trades almost continuously, including outside regular hours. The Markets page shows both as two adjacent tiles, labeled "Index" and "Futures", so it's never ambiguous which instrument a price belongs to — the futures tile is colored purely by how fresh its own data is (it has no "market closed" state of its own, since it trades near-continuously), while the index tile still greys out while its cash market is shut. A "Hide Futures" checkbox in the United States section header (saved in a cookie, so it stays hidden on your next visit) drops the four US futures tiles (S&amp;P 500, Nasdaq 100, Dow, Russell 2000) if you'd rather only see the cash indexes — it has no effect on the Nikkei 225 futures tile in the Asia section. The compact Market Pulse widget (Portfolio/Watchlist/Stock Detail) is different: it shows only one of the two, automatically swapping to the futures price and label whenever the cash market is closed or in pre-market, since it has room for a single summary tile per index rather than a pair.</p>""",
     },
@@ -294,11 +294,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Sector & Industry Performance",
         "question": "Why can the sector returns in the Sector & Industry Performance panel differ from a sector fund such as XLK over longer periods?",
-        "answer": "The panel covers every company listed on the NYSE, NASDAQ and AMEX, while the fund holds only S&P 500 companies",
+        "answer": "The panel covers all NYSE, NASDAQ and AMEX firms, not just S&P 500 ones",
         "distractors": [
-            "The panel uses closing prices from a different year than the fund",
-            "The panel leaves out the biggest companies in each sector",
-            "The fund pays out its profits while the panel does not",
+            "The panel counts every company equally, while the fund weights them by size",
+            "The panel covers only S&P 500 firms, while the fund holds firms from all of the US",
+            "The panel shows the middle company's return, while the fund adds them all up",
         ],
         "explanation": """<p>The <strong>Sector &amp; Industry Performance</strong> panel on the <a href="/markets#sector-performance">Markets page</a> shows how the 11 US <strong>sectors</strong> (broad groups of companies such as Technology or Energy) and 144 <strong>industries</strong> (narrower groups inside a sector, such as Semiconductors) have moved. It reads the figures from Finviz, which counts every company listed on the NYSE, NASDAQ and AMEX and gives bigger companies more weight. Sector funds such as XLK (Technology) hold only companies in the S&amp;P 500, an index of about 500 large US companies, so over weeks and months their returns differ from these figures.</p>
 <p>Three views are available. The <strong>Heatmap</strong> is a patchwork of boxes: a bigger box is a group with a larger total market value, green means it rose over the period you pick (a day, week, month, quarter, half year, year or the year so far) and red means it fell; click a sector to see its industries. The <strong>Rotation</strong> view is the <a href="#sector-rotation-map">Sector Rotation Map</a>. The <strong>Table</strong> lists sectors or industries with their returns, number of stocks, total market value, the forward P/E (the share price divided by the profit analysts expect next year), the average analyst rating from 1 (strong buy) to 5 (strong sell) and short interest (the share of shares that traders have borrowed to bet on a fall). The panel remembers the view, period and table rows you last chose.</p>
@@ -309,11 +309,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Insider Activity",
         "question": "What does the Insider Activity page list?",
-        "answer": "Insider trades across the whole US market from Finviz, not only your own tickers",
+        "answer": "Company insiders' trades across the whole US market, taken from Finviz",
         "distractors": [
-            "Only the trades of companies in your Portfolio and Watchlist",
-            "The trades of professional fund managers filed each quarter",
-            "Price forecasts that company insiders publish for their own shares",
+            "Company insiders' trades in your own Portfolio and Watchlist tickers only",
+            "Fund managers' trades across the whole US market, filed once each quarter",
+            "Companies' buybacks of their own shares across the whole US market",
         ],
         "explanation": """<p>The <strong>Insider Activity</strong> page (Reports menu) lists trades that company insiders made in their own company's shares, taken from Finviz's market-wide insider lists for the whole US market. An <strong>insider</strong> is a director, an officer or an owner of more than 10% of a company; they must report each trade to the SEC on <strong>Form 4</strong> within two business days, and the page links each trade to its filing.</p>
 <p>Each row shows the ticker, the insider and their role, the type of trade, the date, the price, the number of shares and the value. Choose a period (1 to 365 days, 7 by default), a type and a minimum value to narrow the list. Tickers you hold or watch are marked Portfolio or Watchlist, and a <a href="#cluster-buy">cluster buy</a> is highlighted. Open-market buys and sales are stored by default; option exercises and Form 144 proposed sales (a notice of an intended sale, filed before it happens) can be switched on in Settings &rarr; Data Sources under Insider Activity. Insiders sell for many private reasons, so a sale says little; a purchase with their own money is the stronger signal.</p>
@@ -326,9 +326,9 @@ CARDS = [
         "question": "What does the Insider Buying card on the Markets page show?",
         "answer": "The 10 largest insider buys of the last 7 days across the US market",
         "distractors": [
-            "The 10 US stocks that rose the most after an insider sold shares",
-            "Every insider purchase of the last 24 hours in your Portfolio",
-            "The 10 stocks with the highest number of shares held by insiders",
+            "The 10 largest insider sales of the last 7 days across the US market",
+            "The 10 largest insider buys of the last 365 days in your own Portfolio",
+            "The 10 latest insider buys of any size among your Watchlist tickers",
         ],
         "explanation": """<p>The <strong>Insider Buying</strong> card on the <a href="/markets#insider-buying">Markets page</a> lists the 10 largest <strong>insider buys</strong> (open-market purchases by a company's own directors and officers, reported on SEC Form 4) of the last 7 days across the US market, ranked by the dollar value of the trade. Each row shows the ticker, the insider's role, the value and the date, and the card links to the <a href="#insider-activity">Insider Activity</a> page for the full list with filters.</p>
 <p>A large purchase means an insider put a lot of their own money into the company, which some investors read as confidence; it is a hint to research the company, not a reason to buy. The card is empty until the Data Source Collector has stored buys, which needs Finviz switched on and Buys selected under Insider Activity in Settings &rarr; Data Sources.</p>""",
@@ -338,11 +338,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Cluster Buy",
         "question": "What makes an insider purchase a cluster buy?",
-        "answer": "Two or more different insiders bought the same stock within 7 days of each other",
+        "answer": "Two or more different insiders buy the same company's shares within 7 days",
         "distractors": [
-            "One insider bought the same stock on two days in a row",
-            "An insider bought shares in two different companies in one week",
-            "An insider bought more than 10% of the company's shares in one trade",
+            "One insider buys shares in the same company twice or more within 7 days",
+            "Insiders at two or more different companies all buy within the same 7 days",
+            "One insider buys more than 10% of the company's shares within 7 days",
         ],
         "explanation": """<p>A <strong>cluster buy</strong> is when two or more different insiders of the same company buy its shares within 7 days of each other. The <a href="#insider-activity">Insider Activity</a> page highlights these buys and shows how many insiders are in the cluster.</p>
 <p>Several people who know the company well putting in their own money at about the same time is seen as a stronger sign than a single purchase, which can be routine or driven by one person's circumstances. It is still no guarantee: insiders can be wrong, and the trade is reported up to two business days after it happens.</p>""",
@@ -352,11 +352,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Sector Rotation Map",
         "question": "On the Sector Rotation Map, what does a sector in the Weakening corner mean?",
-        "answer": "It did better than the market over the last quarter but has fallen behind the market over the last month",
+        "answer": "Ahead of the market over the last quarter, but behind over the last month",
         "distractors": [
-            "It did worse than the market over the last quarter but has beaten it over the last month",
-            "It has done worse than the market over both the last quarter and the last month",
-            "It has beaten the market over both the last quarter and the last month",
+            "Behind the market over the last quarter, but ahead over the last month",
+            "Behind the market over both the last quarter and also over the last month",
+            "Ahead of the market over the last quarter, and further ahead over the last month",
         ],
         "explanation": """<p>The <strong>Sector Rotation Map</strong> shows which parts of the US market are gaining or losing strength compared with the market as a whole. Each bubble is one sector. How far to the right it sits is the sector's return over the last quarter minus the market's return over the same quarter; how high it sits is the same difference for the last month. The market's return is the sectors' returns added together, with each sector counting in proportion to its size at the start of the period.</p>
 <p>The map has four corners. <strong>Leading</strong> (top right) is a sector doing better than the market over both periods. <strong>Weakening</strong> (bottom right) did better over the quarter but has slipped behind this month. <strong>Lagging</strong> (bottom left) is behind over both periods. <strong>Improving</strong> (top left) is behind over the quarter but doing better than the market this month. Sectors tend to drift around the map clockwise, from Improving through Leading and Weakening to Lagging, but that is a habit, not a rule. A thin trail behind each bubble shows where the sector stood over the last 20 finished trading days; it grows longer as the app stores more days. The map describes what has already happened and does not predict what comes next.</p>""",
@@ -366,11 +366,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Pre-Market / After-Hours Price",
         "question": "How does this app decide whether a price shown is the regular closing price or a pre-market/after-hours tick?",
-        "answer": "It reads Yahoo Finance's own marketState flag directly — it never guesses the session from the time of day",
+        "answer": "It reads Yahoo Finance's own marketState flag, not the time of day",
         "distractors": [
-            "It compares the price against yesterday's close and assumes any big move must be extended-hours",
-            "It infers the session from the server's local wall-clock time",
-            "It always treats the most recent tick as the regular closing price, whatever session it came from",
+            "It reads the time on the server's clock and works out the session from that",
+            "It compares the price with the last close and treats big moves as extended",
+            "It checks the trading volume and treats thin trading as extended hours",
         ],
         "explanation": """<p>US exchanges trade a stock two extra ways outside the regular 9:30am–4pm ET session: <strong>pre-market</strong> (before the open) and <strong>after-hours</strong> (after the close). These extended sessions have far lower trading volume than the regular session, so a pre-market or after-hours price can move sharply on relatively little volume and often settles back once the regular session resumes — it's a genuine, real trade, but not yet a broad consensus price the way the regular session's close is.</p>
 <p>Because of that, this app treats extended-hours prices as <strong>display-only, never as market data</strong>: your <strong>Market Price</strong> column, P&amp;L, and portfolio totals always use the last completed regular-session price — never a pre-market or after-hours tick — sourced directly from Yahoo Finance's own <code>marketState</code> flag rather than guessed from the time of day, so it's never ambiguous which one you're looking at. On the <strong>Stock Detail</strong> page, whenever Yahoo reports an active pre-market or after-hours session for that ticker, its price is shown on its own line labeled "Pre-Market" or "After Hours". On the <strong>Portfolio</strong> page, a "Show After Market Data" switch next to the Change Period buttons reveals the same figure in brackets under each holding's Market Price when available, purely for information.</p>""",
@@ -380,11 +380,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Futures Contracts — Obligations, Not Options",
         "question": "What is the key difference between a futures contract and an options contract?",
-        "answer": "A futures contract is a binding obligation for both parties, while an option only gives the holder the right, not the obligation, to act",
+        "answer": "A future binds both sides, but an option lets its holder choose",
         "distractors": [
-            "Futures can only be traded on weekends, options only on weekdays",
-            "Options always cost more upfront than an equivalent futures contract",
-            "Futures have no expiration date, unlike options",
+            "An option binds both sides, but a future lets its holder choose",
+            "A future is a private deal, but an option is only traded on an exchange",
+            "A future caps your loss at the deposit, but an option holder's loss has no cap",
         ],
         "explanation": """<p>A <strong>futures contract</strong> — like the ones shown alongside spot indexes in the Spot/Futures Tiles above — is an agreement to buy or sell an asset at a fixed price on a specific future date. The critical difference from an option: a future is a binding <em>obligation</em> for both sides, not a right one side can choose to walk away from. Futures are exchange-traded and standardised (unlike a private, customised <strong>forward contract</strong>), and gains/losses are settled daily against the account (<strong>mark-to-market</strong>) rather than only at expiry.</p>
 <p>Futures trade on margin — a relatively small deposit controls a much larger contract value, so price moves are amplified into much larger percentage gains or losses on the capital actually posted. <strong>Hedgers</strong> use futures to lock in a price and offset a real, existing exposure (an airline locking in fuel costs); <strong>speculators</strong> use them purely to bet on price direction without ever wanting the underlying asset delivered; <strong>arbitrageurs</strong> trade the gap between the futures price and the spot price itself.</p>
@@ -395,11 +395,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Short Selling & Leverage",
         "question": "Why is a short seller's potential loss described as theoretically unlimited?",
-        "answer": "There is no ceiling on how high a share price can rise before the short seller is forced to buy it back",
+        "answer": "There is no ceiling on how high the price can go before you buy back",
         "distractors": [
-            "Short sellers are required to hold the position for at least one year",
-            "Brokers charge an unlimited fee for every short position",
-            "Short selling is only available on stocks with unlimited trading volume",
+            "There is no floor on how far the share price can fall after the sale",
+            "The lender can set any price it likes when the shares are returned",
+            "The share price can fall below zero, leaving the seller owing even more",
         ],
         "explanation": """<p><strong>Short selling</strong> bets on a price decline by reversing the usual buy-then-sell order: borrow shares (via your broker), sell them immediately at today's price, then later buy them back to return to the lender — profiting if the buyback price is lower than the original sale price. Unlike a normal long position, where the most you can lose is what you paid, a short position's loss is theoretically unlimited, because there's no ceiling on how high a share price can rise before you're forced to buy it back.</p>
 <p>A <strong>short squeeze</strong> is what happens when a heavily-shorted stock starts rising: short sellers facing mounting losses rush to buy back shares to close their positions, and that forced buying itself pushes the price higher still, forcing yet more shorts to cover — a self-reinforcing spiral upward. This is the mechanic behind every Bull Trap and Bear Trap pattern described in the Trading Strategies section: both are, at their core, a batch of short sellers or recent buyers being forced out of a crowded position.</p>
@@ -410,11 +410,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "What Is a Portfolio?",
         "question": "Why does diversification often fail during a market crash, exactly when you need it most?",
-        "answer": "During crashes, most asset correlations converge toward 1.0 as panic selling hits everything simultaneously",
+        "answer": "Correlations move towards 1.0, as panic selling hits everything at once",
         "distractors": [
-            "Diversification rules are suspended by regulators during a declared market crash",
-            "Crashes only affect single-asset portfolios, not diversified ones",
-            "Correlation between assets always reaches exactly 0 during a crash",
+            "Correlations move towards 0, so the holdings stop offsetting one another",
+            "Correlations move towards -1.0, so gains and losses no longer cancel out",
+            "Each company's own bad news grows, while market-wide risk fades away",
         ],
         "explanation": """<p>A <strong>portfolio</strong> is your complete collection of investments — every stock, ETF, bond, and cash position you hold. The concept of portfolio management is about more than picking good individual stocks; it is about how all your holdings interact with each other to produce a combined risk and return profile.</p>
 <p><strong>Diversification</strong> is the central principle: spreading holdings across different companies, sectors, geographies, and asset classes so that a single bad event does not devastate everything at once. When oil companies fall because of an oversupply shock, utility companies or gold holdings might hold steady or rise. This non-correlation between assets is what makes a diversified portfolio less volatile than any individual holding within it. As a rule of thumb, around 15–20 well-spread stocks eliminates most of the risk that's specific to individual companies (the remaining risk is the market-wide risk no amount of stock-picking diversifies away); beyond that, adding more holdings keeps diversifying but with rapidly diminishing returns. Diversifying by <strong>factor</strong> — blending value, growth, momentum, quality, and small/large-cap exposure — is a deeper layer of the same idea, since these factors also tend to take turns outperforming and underperforming each other.</p>
@@ -425,11 +425,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Modern Portfolio Theory — Risk-Return Tradeoff",
         "question": "What does it mean for a portfolio to sit 'below' the Efficient Frontier?",
-        "answer": "It's taking on more risk than necessary for its expected return, or getting less return than possible for its risk level — free improvement is available",
+        "answer": "Another mix could give more return for its risk, or less risk for its return",
         "distractors": [
-            "The portfolio contains only bonds and no equities",
-            "The portfolio has underperformed the S&P 500 for at least one calendar year",
-            "The portfolio's total value has fallen below its original cost basis",
+            "Its total value has dropped below the amount that was first paid for its holdings",
+            "Its return has been lower than that of the S&P 500 over the last full calendar year",
+            "It takes less risk than any other mix that could be expected to earn the same return",
         ],
         "explanation": """<p><strong>Modern Portfolio Theory (MPT)</strong> is the foundational idea behind treating a portfolio as a single system rather than a pile of separate bets: total portfolio risk isn't just the average of each holding's own volatility, it also depends heavily on how those holdings move <em>relative to each other</em> (their correlation, see "What Is a Portfolio?" above). Because of this, combining assets that don't move in lockstep can lower the portfolio's overall risk without necessarily lowering its expected return — sometimes called diversification's "free lunch," since you're not giving anything up to get it. For example, two holdings that each swing 20% a year, held in equal parts, swing 20% together if they always move in step, but only about 14% if their moves are unrelated.</p>
 <p>Plotting every possible portfolio's risk against its expected return traces out the <strong>Efficient Frontier</strong> — the set of portfolios offering the best possible return for a given level of risk (or the lowest risk for a given return). Any portfolio sitting below that frontier is leaving free return on the table for the risk it's taking. This is exactly what this app's Portfolio Optimizer tool computes directly from your own holdings — see its own glossary section for the Min-Variance portfolio (Steadiest Mix) it derives from the frontier.</p>
@@ -440,11 +440,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Portfolio Rebalancing",
         "question": "Why does a portfolio drift away from its target allocation even without you making any trades?",
-        "answer": "Winning positions grow as a share of the portfolio and losing ones shrink, purely through market price movement",
+        "answer": "Price moves make winners a bigger share and losers a smaller one",
         "distractors": [
-            "Brokers automatically adjust allocations every quarter without notice",
-            "Target allocations are legally required to change every year",
-            "Dividends are automatically reinvested into a different asset class",
+            "Price moves make losers a bigger share and winners a smaller one",
+            "Brokers move money between your holdings to keep to their own model mix",
+            "Inflation shrinks each holding's share of the portfolio at a different rate",
         ],
         "explanation": """<p>Over time, winning positions grow as a share of a portfolio and losing ones shrink, so even a portfolio built to a careful target allocation drifts away from it purely through market movement — a 60/40 stock/bond split can silently become 75/25 after a strong few years for stocks. <strong>Rebalancing</strong> is periodically selling some of what's grown and buying more of what's shrunk to bring the mix back to target, which mechanically enforces a "sell high, buy low" discipline regardless of what the market is doing at the time.</p>
 <p>Two common triggers: <strong>calendar-based</strong> rebalancing (review and reset on a fixed schedule — monthly, quarterly, annually) is simple and predictable, while <strong>threshold-based</strong> rebalancing (reset only once an allocation has drifted beyond a set band, e.g. ±5% from target) trades that predictability for reacting only when drift has become meaningful, generating less unnecessary trading.</p>
@@ -455,11 +455,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Position Sizing — How Much to Risk Per Trade",
         "question": "Why does this app's Position Sizing tool give a volatile stock a smaller position than a calm one, for the same risk percentage?",
-        "answer": "Because sizing is volatility-adjusted (ATR-based) — a wider stop distance on a volatile stock means fewer shares are needed to risk the same fixed amount of money",
+        "answer": "Its wider ATR stop means that fewer shares put the same amount of money at risk",
         "distractors": [
-            "Volatile stocks are excluded from position sizing entirely",
-            "The tool always assigns exactly the same number of shares regardless of price",
-            "Volatile stocks require a higher percentage of the account to be risked",
+            "Its narrower ATR stop means more shares are needed to put that money at risk",
+            "The tool lowers the risk percentage for any stock with large daily swings",
+            "The tool expects a lower return from it, so it puts less money into the stock",
         ],
         "explanation": """<p><strong>Position sizing</strong> answers a different question from "should I buy this stock" — it answers "how many shares." Two positions in the same stock can have wildly different risk depending purely on size: a £500 position and a £5,000 position in an identical stock that falls 10% lose £50 and £500 respectively, from the exact same decision. Sizing, not stock-picking, is often the single biggest lever an investor actually controls trade-by-trade.</p>
 <p>This app's own Position Sizing tool (Settings → Position Sizing Defaults) uses a <strong>fixed-fractional, volatility-adjusted</strong> method: you set a fixed percentage of your account to risk per trade (e.g. 1%), and the number of shares is sized so that if the stock falls to its <a href="#technicals">ATR Stop-Loss</a>, the loss equals exactly that fixed percentage — a volatile stock (wide ATR) gets a smaller position, a calm stock (narrow ATR) gets a larger one, for the same amount of pounds at risk either way. This is a deliberately more conservative, easier-to-reason-about relative of the famous <strong>Kelly Criterion</strong> (<code>f = (bp − q) / b</code>, sizing a bet as a fraction of capital based on your edge and win probability) — Kelly's theoretically "optimal" full-size bet is aggressive enough that most practitioners only ever risk a fraction of it ("half-Kelly" or smaller), because Kelly assumes your edge estimate is exactly correct, and real-world edge estimates rarely are.</p>
@@ -470,11 +470,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Value Investing — Margin of Safety",
         "question": "What is the purpose of Benjamin Graham's 'margin of safety' concept?",
-        "answer": "Buying well below estimated intrinsic value so that being somewhat wrong, or an unexpected setback, doesn't turn into a loss",
+        "answer": "To buy cheaply enough that a wrong estimate or setback need not lose money",
         "distractors": [
-            "Guaranteeing a fixed minimum annual return on every purchase",
-            "Ensuring a stock's price never falls below its purchase price",
-            "A legal requirement brokers must disclose before executing a trade",
+            "To sell automatically at a set price so that any loss on a share stays small",
+            "To hold enough different shares that the failure of one does little harm",
+            "To keep spare cash aside so that you can buy more of a share after it falls",
         ],
         "explanation": """<p><strong>Value investing</strong> means buying a stock for meaningfully less than what the underlying business is actually worth, then waiting for the market to notice. The central idea, popularised by Benjamin Graham, is the <strong>margin of safety</strong>: only buy when the price sits well below your estimate of intrinsic value — often 30–50% below — so that being somewhat wrong about that estimate, or an unexpected setback, doesn't turn into a loss. Graham imagined the market as "Mr. Market," a manic-depressive business partner who quotes you a wildly different price every day; a value investor's job is to buy from him when he's fearful and sell to him when he's euphoric, not to trust his mood as information about what the business is actually worth.</p>
 <p>Warren Buffett extended Graham's purely numbers-driven screen (low P/E, low P/B, years of consistent earnings) toward business quality: his preference shifted to "a wonderful company at a fair price" over "a mediocre company at a bargain price," placing heavy weight on durable competitive advantages (see Economic Moats) and staying within his own circle of competence.</p>
@@ -485,11 +485,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Growth Investing",
         "question": "Why are growth stocks more sensitive to rising interest rates than value stocks?",
-        "answer": "More of their valuation comes from profits expected far in the future, and higher rates discount those distant profits more heavily",
+        "answer": "More of their value rests on distant profits, which higher rates discount more",
         "distractors": [
-            "Growth stocks are legally required to hold more cash reserves",
-            "Growth companies always carry more short-term debt than value companies",
-            "Interest rates only affect companies that pay a dividend",
+            "More of their value rests on current profits, which higher rates reduce at once",
+            "They usually pay larger dividends, which look poor next to higher savings rates",
+            "They usually hold more long-term bonds, which lose value when interest rates rise",
         ],
         "explanation": """<p>Where value investing pays a low price for the business as it is today, <strong>growth investing</strong> pays a premium price for what the business is expected to become — accepting a high P/E (often 30–50+) in exchange for revenue growing well above the market average, a large addressable market still to capture, and a business model that scales (margins improve as revenue grows, rather than staying flat).</p>
 <p>The trade-off is asymmetric risk: because so much of a growth stock's valuation rests on future growth actually materialising, even a modest earnings miss or a slowdown in growth rate can trigger an outsized price decline — the market isn't just repricing one disappointing quarter, it's repricing the whole growth story. Growth stocks are also more sensitive to interest rates than value stocks, since a larger share of their value comes from profits far in the future, and higher rates discount those distant profits more heavily.</p>
@@ -500,11 +500,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Common Stock vs Preferred Stock",
         "question": "What do preferred shareholders typically get in exchange for giving up voting rights?",
-        "answer": "A fixed dividend that must be paid before common shareholders, and priority over common stock in a liquidation",
+        "answer": "A fixed dividend paid first and a higher claim if the company is wound up",
         "distractors": [
-            "A guarantee that the share price can never fall below its issue price",
-            "Automatic conversion into bonds if the company's share price declines",
-            "The right to override the board of directors on major decisions",
+            "A dividend that grows with profits and a bigger share of any gain in value",
+            "A fixed price at which they can sell the shares back whenever they choose",
+            "A fixed interest payment and a claim that ranks ahead of the bondholders",
         ],
         "explanation": """<p>Almost every share this app tracks is <strong>common stock</strong> — the standard form of ownership described above: voting rights on major company decisions, a dividend only if and when the board declares one, and the lowest-ranking claim on assets if the company is wound up (behind every creditor and behind preferred shareholders).</p>
 <p><strong>Preferred stock</strong> is a hybrid instrument, part share and part bond. It pays a fixed dividend that must be paid before common shareholders receive anything, and it sits ahead of common stock (though behind bonds and other debt) in a liquidation. In exchange for that priority, preferred shares usually carry no voting rights, and many are <strong>callable</strong> — the company can buy them back at a set price — which caps how much their price can rise even if the business does very well.</p>
@@ -515,11 +515,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Order Types — Market, Limit & Stop",
         "question": "What is the main trade-off of using a limit order instead of a market order?",
-        "answer": "You get control over the execution price, but risk the order never filling if the market doesn't reach your price",
+        "answer": "You control the price you get, but the order may never be filled",
         "distractors": [
-            "Limit orders always execute faster than market orders",
-            "Limit orders guarantee the best price available anywhere in the market",
-            "Limit orders can only be used to sell, never to buy",
+            "You are sure of a fill, but you cannot control the price you get",
+            "You control the price, but the order turns into a market order at once",
+            "You are sure of a fill, but only once the market has closed for the day",
         ],
         "explanation": """<p>A <strong>market order</strong> says "buy/sell right now, at whatever the current price is." It fills almost instantly during trading hours but gives you no control over the exact price — on a fast-moving or illiquid stock, the fill can be noticeably worse than the price you saw a second earlier.</p>
 <p>A <strong>limit order</strong> says "buy/sell, but only at this price or better." A buy limit only fills at your price or lower; a sell limit only fills at your price or higher. You get certainty on price, at the cost of certainty on execution — if the market never reaches your limit, the order simply never fills.</p>
@@ -530,11 +530,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Market Regulation & Investor Protection",
         "question": "What do investor protection schemes like the US SIPC or UK FSCS actually cover?",
-        "answer": "Losses if your broker/custodian fails financially — not losses from your investments simply falling in value",
+        "answer": "Losses if your broker or custodian fails, not falls in investment value",
         "distractors": [
-            "Any loss on an investment, including normal market declines",
-            "Only losses caused by a company you're invested in going bankrupt",
-            "Losses from poor investment decisions made on the advice of a regulated broker",
+            "Losses if a company whose shares you hold goes bust, up to a set limit",
+            "Losses if your investments fall in value, up to a set limit per person",
+            "Losses from false accounts published by a company whose shares you own",
         ],
         "explanation": """<p>Stock markets are regulated to keep them fair and to make sure investors get accurate information. In the US, the <strong>Securities and Exchange Commission (SEC)</strong> is the primary regulator — it requires public companies to file regular disclosures (an annual <strong>10-K</strong>, quarterly <strong>10-Q</strong>s, and an <strong>8-K</strong> within days of any material event) and enforces rules against fraud and insider trading. <strong>FINRA</strong>, a self-regulatory body, oversees the brokers and dealers who execute trades. In the UK, the equivalent role is split between the <strong>Financial Conduct Authority (FCA)</strong>, which regulates firms and market conduct, and the London Stock Exchange's own listing rules for disclosure.</p>
 <p>If a broker itself fails financially, investor protection schemes step in — the US <strong>SIPC</strong> covers up to $500,000 per customer, and the UK <strong>FSCS</strong> covers up to £85,000. Crucially, neither scheme protects you against your investments simply losing value — they only protect against the broker/custodian going bust while holding your assets.</p>
@@ -545,11 +545,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Compound Growth — Why Time Is Your Biggest Edge",
         "question": "Why does starting to invest earlier often beat investing larger amounts later?",
-        "answer": "Earlier money has more years for its returns to generate their own returns, so the compounding base keeps growing for longer",
+        "answer": "Earlier money has more years in which its returns can earn returns of their own",
         "distractors": [
-            "Stock markets always perform better in the years further in the past",
-            "Brokers charge lower fees to investors with a longer account history",
-            "Tax rules only apply to investments held for less than 20 years",
+            "Earlier money earns the same flat sum each year, which adds up much faster",
+            "Money invested early stops paying fees once it has been held for many years",
+            "The first years of investing tend to earn a higher yearly rate than later ones",
         ],
         "explanation": """<p><strong>Compounding</strong> is what happens when investment returns start earning returns of their own. £1,000 growing at 5% a year under <em>simple</em> interest earns a flat £50 every year. Under <em>compound</em> growth, year one still earns £50 — but year two earns 5% of £1,050 (£52.50), year three earns 5% of £1,102.50, and so on. The gap between simple and compound growth is small at first and enormous after two or three decades, because the base amount doing the compounding keeps growing.</p>
 <p>Two variables drive the outcome: <strong>time</strong> and <strong>rate of return</strong>. Time matters more than most people expect — someone who invests £200/month starting at 25 can end up with more at retirement than someone investing double that (£400/month) starting at 45, purely because the earlier money had more years to compound. Rate matters too: £1,000 held for 30 years grows to roughly £4,300 at 5%, but to roughly £17,400 at 10% — a doubling of the rate more than quadruples the outcome over that horizon.</p>
@@ -560,11 +560,11 @@ CARDS = [
         "section_id": "market-fundamentals",
         "term_title": "Risk Tolerance — How Much Volatility Can You Stomach?",
         "question": "Why can someone's financial capacity for risk and their psychological willingness to take risk disagree?",
-        "answer": "Financial capacity depends on objective factors like time horizon and income stability, while willingness is an emotional reaction to seeing losses — the two don't always move together",
+        "answer": "Capacity rests on facts such as income and time, but willingness is emotional",
         "distractors": [
-            "They never disagree — financial capacity and psychological willingness are the same thing by definition",
-            "Financial capacity is fixed at birth while willingness changes every year automatically",
-            "Only professional investors have a psychological willingness component at all",
+            "Capacity rests on how you feel about losses, but willingness rests on income",
+            "Capacity rests on recent market returns, but willingness rests on your age alone",
+            "Capacity is set by a risk questionnaire, but willingness is set by your broker",
         ],
         "explanation": """<p><strong>Risk tolerance</strong> is how much portfolio volatility and drawdown you can handle without abandoning your plan — a mix of psychological willingness (can you emotionally sit through a 30% decline without panic-selling?) and financial capacity (can you actually afford one, given your time horizon, income stability, and emergency savings?). The two don't always agree: someone with a long time horizon and stable income may have high financial capacity for risk but low emotional tolerance for watching their balance swing, or vice versa. Planning around the lower of the two is usually the safer default.</p>
 <p>Risk tolerance sits on a spectrum, from <strong>risk-averse</strong> (capital preservation first — cash, short-dated bonds) through <strong>conservative</strong> and <strong>moderate</strong> (a blended stock/bond split, often used as a default balanced allocation) to <strong>aggressive</strong> and <strong>speculative</strong> (equity-heavy or concentrated positions accepting large swings for higher expected return). A longer time horizon, stable income, and a solid emergency fund generally support sitting further along the aggressive end, since there's less chance of being forced to sell at a bad moment.</p>
@@ -575,11 +575,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "Reading a Candlestick — The Basics",
         "question": "What does a long lower wick on a candlestick suggest?",
-        "answer": "Sellers pushed the price down sharply intraday, but buyers forcefully rejected that low before the close",
+        "answer": "Sellers pushed the price down, but buyers drove it back up",
         "distractors": [
-            "The stock traded at the same price for the entire session",
-            "The company announced a stock split during that session",
-            "Trading volume was below the 20-day average for that session",
+            "Buyers pushed the price up, but sellers drove it back down",
+            "Sellers pushed the price down, and it closed at the low of the session",
+            "The price opened with a sharp gap down from the previous day's close",
         ],
         "explanation": """<p>Every bar on a price chart represents a single time period (one day for daily charts). A <strong>candlestick</strong> encodes four data points in a single visual element: the <strong>open</strong> (price at the start of the period), the <strong>close</strong> (price at the end), the <strong>high</strong> (highest price reached), and the <strong>low</strong> (lowest price reached).</p>
 <p>The thick rectangular <strong>body</strong> spans from open to close. If the close was <em>above</em> the open, the body is green (or white in older charts) — a bullish candle, the price went up. If the close was <em>below</em> the open, the body is red (or black) — a bearish candle, the price went down.</p>
@@ -591,11 +591,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🔨 The Hammer (Bullish Rejection)",
         "question": "What makes a Hammer pattern more significant?",
-        "answer": "It appears after a multi-day downtrend, with above-average volume and next-day follow-through above its body",
+        "answer": "It follows a multi-day fall, with high volume and a strong next day",
         "distractors": [
-            "It appears in the middle of a sideways, rangebound market with no trend",
-            "It has a long upper wick and a small body near the bottom of its range",
-            "It occurs on unusually low trading volume with no confirmation needed",
+            "It follows a multi-day rise, with high volume and a weak next day",
+            "It follows a one-day dip, with low volume and no need to check the next day",
+            "It forms in a sideways range, with a long upper wick and high volume",
         ],
         "explanation": """<p>The Hammer is a single-candle pattern with a small body near the top of its range and a lower wick at least twice the length of the body. It appears after a decline. The interpretation: at some point during the session, sellers took control and drove the price significantly lower — but then buyers overwhelmed them and pushed the price back up to near the open. This intraday rejection of the lows is a real-time signal that demand is entering at these prices.</p>
 <p>A Hammer is more significant when: (1) it appears after a multi-day downtrend, not a random single-day dip; (2) the volume on the Hammer day is above average, confirming the buying was genuine and broad; (3) the next day opens and closes above the Hammer's body, providing follow-through confirmation. A Hammer with no volume and no follow-through is much weaker.</p>
@@ -616,11 +616,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🐂 Bullish Engulfing",
         "question": "What defines a Bullish Engulfing pattern?",
-        "answer": "Day 2's green body completely swallows Day 1's red body after opening lower",
+        "answer": "A green body that opens lower, then covers the whole prior red body",
         "distractors": [
-            "Two consecutive candles of identical size and colour",
-            "A single candle with a very long upper wick and small body",
-            "Day 2 gaps up and closes without any wicks at all",
+            "A red body that opens higher, then covers the whole prior green body",
+            "A small green body that opens and closes wholly inside the prior red body",
+            "A green body that opens lower, then closes just past the middle of the red one",
         ],
         "explanation": """<p>The <strong>Bullish Engulfing</strong> is a two-candle pattern. Day 1 is a red (bearish) candle continuing the existing downtrend. Day 2 opens <em>below</em> Day 1's close (a gap down, making the opening look even weaker), then reverses so powerfully that it closes <em>above</em> Day 1's open — the green body "engulfs" the entire red body.</p>
 <p>This pattern is powerful because of what it reveals about the balance of buyers and sellers. Day 1 shows sellers in control. Day 2 opens even lower, suggesting sellers are still pressing the advantage — but then buyers reverse the entire move and add more. The sellers who aggressively pushed it down on both days are now trapped in losing short positions, and many of them will cover (buy) when it keeps rising, adding fuel to the rally.</p>
@@ -645,11 +645,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🐻 Bearish Engulfing",
         "question": "What defines a Bearish Engulfing pattern?",
-        "answer": "Day 2's red body completely swallows Day 1's green body after opening higher",
+        "answer": "A red body that opens higher, then covers the whole prior green body",
         "distractors": [
-            "Two consecutive candles of identical size and colour",
-            "A single candle with a very long lower wick and small body",
-            "Day 2 gaps down and closes without any wicks at all",
+            "A green body that opens lower, then covers the whole prior red body",
+            "A small red body that opens and closes wholly inside the prior green body",
+            "A red body that opens higher, then closes just past the middle of the green one",
         ],
         "explanation": """<p>The <strong>Bearish Engulfing</strong> is the mirror image of the Bullish Engulfing. Day 1 is a green (bullish) candle continuing the existing uptrend. Day 2 opens <em>above</em> Day 1's close (a gap up, making the opening look even stronger), then reverses so powerfully that it closes <em>below</em> Day 1's open — the red body "engulfs" the entire green body.</p>
 <p>The logic mirrors the bullish version: Day 1 shows buyers in control, Day 2 opens even higher suggesting the advance is continuing — but then sellers reverse the entire move and add more. Traders who bought the gap-up on Day 2 are now trapped in losing long positions, and many will sell as the price keeps falling, adding fuel to the decline.</p>
@@ -674,11 +674,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🌠 Shooting Star (Bearish Rejection)",
         "question": "What makes a Shooting Star pattern more significant?",
-        "answer": "It appears after a multi-day uptrend, with above-average volume and next-day follow-through below its body",
+        "answer": "It follows a multi-day rise, with high volume and a weak day after it",
         "distractors": [
-            "It appears in the middle of a sideways, rangebound market with no trend",
-            "It has a long lower wick and a small body near the top of its range",
-            "It occurs on unusually low trading volume with no confirmation needed",
+            "It follows a multi-day fall, with high volume and a strong next day",
+            "It follows a one-day spike, with low volume and no need to check the next day",
+            "It forms in a sideways range, with a long lower wick and high volume",
         ],
         "explanation": """<p>The <strong>Shooting Star</strong> is the bearish mirror of the Hammer: a single-candle pattern with a small body near the bottom of its range and an upper wick at least twice the length of the body. It appears after an advance. The interpretation: at some point during the session, buyers took control and drove the price significantly higher — but then sellers overwhelmed them and pushed the price back down to near the open. This intraday rejection of the highs is a real-time signal that supply is entering at these prices.</p>
 <p>A Shooting Star is more significant when: (1) it appears after a multi-day uptrend, not a random single-day spike; (2) the volume on the day is above average, confirming the selling was genuine and broad; (3) the next day opens and closes below the Shooting Star's body, providing follow-through confirmation. A Shooting Star with no volume and no follow-through is much weaker.</p>
@@ -698,11 +698,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🌅 Morning Star (3-Candle)",
         "question": "What is the sequence of the three candles in a Morning Star pattern?",
-        "answer": "A large red body (panic), a small indecision candle like a Doji, then a large green body closing above Day 1's midpoint",
+        "answer": "A large red candle, a small indecision candle, then a large green one",
         "distractors": [
-            "Three consecutive large green candles each closing at a new high",
-            "A Doji, followed by two large red candles",
-            "A large green candle followed by two small red candles of decreasing size",
+            "A large green candle, a small indecision candle, then a large red one",
+            "A large red candle, then two large green candles that each close higher",
+            "A small indecision candle, a large red candle, then a large green one",
         ],
         "explanation": """<p>The <strong>Morning Star</strong> is the highest-conviction three-candle bullish reversal pattern in Japanese candlestick analysis. It requires three specific candles in sequence, each playing a role in the transition from panic to recovery.</p>
 <p><strong>Day 1 (The Panic):</strong> A large red body closes near the low of its range, representing aggressive selling and no sign of recovery. The trend appears fully intact.</p>
@@ -715,11 +715,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🪖 Three White Soldiers (3-Candle)",
         "question": "What distinguishes Three White Soldiers from a simple three-day rally?",
-        "answer": "Each candle opens within the prior candle's body and closes near its session high, showing sustained buying rather than gap-driven moves",
+        "answer": "Each candle opens within the prior body and closes near its high",
         "distractors": [
-            "Each candle must gap up significantly above the prior day's close",
-            "The pattern requires declining volume across all three sessions",
-            "Each candle must have a long lower wick",
+            "Each candle opens below the prior day's low and closes near its own high",
+            "Each candle opens within the prior body and closes near its session low",
+            "Each candle has a long upper wick but still closes above the one before",
         ],
         "explanation": """<p>The <strong>Three White Soldiers</strong> pattern is three consecutive large bullish candles where: each opens within (or above) the prior candle's body, and each closes near its session high (short upper wicks). This structure indicates sustained buying across three full sessions — not a single frenzied day followed by profit-taking.</p>
 <p>The key distinction from a simple three-day rally: the <em>open within the prior body</em> requirement. If Day 2 opens far above Day 1's close (a large gap), it could signal exhaustion and overnight buyers who might sell during the day. When each day opens modestly and then buys throughout the session to close near the high, it demonstrates consistent, methodical institutional accumulation rather than retail-driven gap-and-fade behaviour.</p>
@@ -750,11 +750,11 @@ CARDS = [
         "section_id": "candlesticks",
         "term_title": "🌱 Bullish Harami Cross / 🕸️ Bearish Harami Cross (2-Candle)",
         "question": "What makes the Harami Cross variant stronger than a regular Harami?",
-        "answer": "The second candle is a Doji, showing the prior trend was completely stalled with no net movement",
+        "answer": "Its second candle is a Doji, showing the trend has fully stalled",
         "distractors": [
-            "The second candle must be larger than the first candle's entire body",
-            "It requires three additional candles of confirmation before it counts",
-            "The pattern only occurs on weekly charts, never daily",
+            "Its second candle is large, showing the old trend is still going strong",
+            "Its second candle engulfs the first, showing the trend has fully turned",
+            "Its second candle gaps beyond the first, showing the trend is speeding up",
         ],
         "explanation": """<p>The word <strong>Harami</strong> means "pregnant" in Japanese — the pattern is a large candle "carrying" a small one inside it, like a mother carrying a child. The Harami Cross is the strongest variant: the second candle is a <strong>Doji</strong> (the open and close are nearly identical, producing a cross shape rather than a body), and it fits entirely within the range of the prior large candle's body.</p>
 <p>A <strong>Doji</strong> by itself signals complete indecision — the session opened, went up and down, and ended where it started. When this Doji forms inside the previous large candle's body, the message is amplified: the dominant trend (represented by the large candle) has been so thoroughly halted that the entire session produced no net movement whatsoever. The battle between buyers and sellers produced a draw.</p>
@@ -769,9 +769,9 @@ CARDS = [
         "question": "What threshold must Day 2 close above for a Piercing Line pattern?",
         "answer": "The midpoint of Day 1's red candle body",
         "distractors": [
-            "Day 1's opening price exactly",
-            "The 200-day moving average",
-            "Day 1's highest intraday wick",
+            "The opening price of Day 1's red candle",
+            "The highest price reached on Day 1",
+            "The midpoint of Day 2's own high-low range",
         ],
         "explanation": """<p>The <strong>Piercing Line</strong> is a two-candle bullish reversal pattern. Day 1 is a bearish candle (red) that continues the downtrend. Day 2 opens below Day 1's close — initially looking like the weakness is extending — but then buyers step in and push it back up, closing above the midpoint of Day 1's body (i.e., the Day 2 close "pierces" halfway or more into Day 1's red body).</p>
 <p>The key threshold is the <em>midpoint</em> of Day 1's body. Closing just above Day 1's low is not meaningful; closing above the midpoint shows that buyers covered more than half of the prior day's selling — that is real counter-trend force. If Day 2 instead closed above <em>all</em> of Day 1's body, it would be a full Bullish Engulfing (a stronger signal).</p>
@@ -796,11 +796,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Moving Averages (5D, 10D, 21D, 50D, 200D)",
         "question": "What is a 'Golden Cross'?",
-        "answer": "When the 50-day moving average crosses above the 200-day moving average",
+        "answer": "The 50-day moving average crossing above the 200-day one",
         "distractors": [
-            "When price crosses above the 21-day EMA for the first time",
-            "When the 5-day MA crosses below the 10-day MA",
-            "When RSI crosses above 70 while price is above the 200-day MA",
+            "The 50-day moving average crossing below the 200-day one",
+            "The share price crossing above its own 200-day moving average",
+            "The 14-day RSI crossing above 70 while the share price is rising",
         ],
         "explanation": """<p>A <strong>Moving Average (MA)</strong> smooths out day-to-day price noise to reveal the underlying trend direction. It is computed by averaging the closing price over the last N days, then recalculating that average each new trading day as the oldest data point drops out and the newest comes in — the "window" moves forward through time.</p>
 <p>Different time periods serve different purposes:</p>
@@ -825,11 +825,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "RSI (Relative Strength Index)",
         "question": "What does RSI Divergence signal when price makes a new high but RSI makes a lower high?",
-        "answer": "The new price high was achieved on declining momentum — a warning the uptrend may be weakening",
+        "answer": "Momentum is fading, which is a warning that the uptrend may be weakening",
         "distractors": [
-            "The stock is guaranteed to reverse within the next trading session",
-            "Trading volume has definitely increased on the new high",
-            "The company is about to announce an earnings beat",
+            "Momentum is building, a sign that the uptrend is likely to speed up",
+            "Volume is fading, a warning that fewer shares are being bought and sold",
+            "The stock is oversold, a sign that a bounce in the price is likely soon",
         ],
         "explanation": """<p>The <strong>Relative Strength Index</strong> measures the <em>velocity</em> of recent price changes — how quickly and decisively a stock has been rising or falling over the last 14 trading days. It is displayed as a number between 0 and 100. Developed by J. Welles Wilder in 1978, it remains one of the most widely used momentum indicators in the world.</p>
 <p>The calculation: RSI compares the average gain on up-days to the average loss on down-days over 14 periods. If a stock went up on 12 of the last 14 days with large gains, the RSI will be very high (near 100). If it fell on 12 of 14 days with large losses, the RSI will be very low (near 0).</p>
@@ -841,11 +841,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "ATR Stop-Loss (Average True Range)",
         "question": "Why use ATR rather than a fixed percentage to set a stop-loss?",
-        "answer": "ATR makes the stop adaptive to the stock's own typical volatility, rather than applying the same fixed percentage to every position",
+        "answer": "It fits the width of the stop to how much that particular stock usually moves",
         "distractors": [
-            "ATR guarantees the stop-loss will never be triggered by normal price action",
-            "ATR is only usable for stocks with beta above 1.5",
-            "ATR removes the need to ever review a position once it's set",
+            "It shows which way the stock is heading and places the stop to match",
+            "It keeps the stop the same percentage below the price for every stock",
+            "It fits the width of the stop to how much the whole market has been moving",
         ],
         "explanation": """<p>The <strong>Average True Range (ATR)</strong> measures a stock's average daily price range — how much it typically moves from high to low in a single session. It accounts for overnight gaps by using "true range" (the greatest of: today's high minus today's low, today's high minus yesterday's close, yesterday's close minus today's low). ATR is purely a volatility measure — it tells you how much a stock moves, not which direction.</p>
 <p>A high ATR means the stock is volatile and makes big daily moves — stop-losses need to be wider to avoid being triggered by normal noise. A low ATR means the stock is calm — tighter stops are viable. Using ATR to set stop-losses makes them <em>adaptive</em> to the stock's own behaviour rather than applying the same fixed percentage to every position.</p>
@@ -857,11 +857,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Volume Profile & POC (Point of Control)",
         "question": "What is the Point of Control (POC) in a Volume Profile?",
-        "answer": "The single price level with the highest accumulated trading volume over the period",
+        "answer": "The price level where the most shares traded over the period",
         "distractors": [
-            "The current live trading price at this exact moment",
-            "The average of the day's high and low prices",
-            "The price level with the lowest trading volume, signalling weak interest",
+            "The day in the period on which the most shares were traded",
+            "The price range that holds 70% of all the volume in the period",
+            "The average closing price over the period, weighted by daily volume",
         ],
         "explanation": """<p>Most price charts show volume as a bar at the bottom of the chart aligned with time — you can see that Monday had more trading than Tuesday. A <strong>Volume Profile</strong> turns this on its side: instead of volume-by-time, it shows volume-by-price. It builds a histogram of the last 180 days of trading, showing at which price levels the most shares changed hands.</p>
 <p>The <strong>Point of Control (POC)</strong> is the single price level with the highest accumulated volume over the period — the price where the most shares changed hands. This level has special significance: because so many transactions occurred here, many investors have cost bases near the POC. They tend to defend it (buying when price approaches from above) and it can act as a ceiling (those who bought here and broke even sell to get out when price returns from below). Institutions also re-enter near the POC because it represents collective market agreement on fair value.</p>
@@ -888,11 +888,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "ML Quantile Price Bands (Q10 / Q90)",
         "question": "What does the Q90 band represent?",
-        "answer": "The price is expected to finish the 10 trading days below it in about 9 of 10 similar setups",
+        "answer": "The 10-day close should be below it in about 9 of 10 similar setups",
         "distractors": [
-            "The price is expected to reach or pass it in about 9 of 10 similar setups",
-            "The price is not expected to touch it at any time during the 10 trading days",
-            "The price is expected to finish the 10 trading days within 90% of it",
+            "The 10-day close should be above it in about 9 of 10 similar setups",
+            "The price should stay below it for all 10 days in 9 of 10 similar setups",
+            "The average 10-day close of the best 9 out of every 10 similar setups",
         ],
         "explanation": """<p>Standard ML models output a single probability ("a 54% chance of beating the median of its exchange"). The <strong>Quantile Price Bands</strong> go further: instead of predicting the most likely outcome, they predict the <em>distribution</em> of outcomes — specifically, a low and a high estimate of where the price will be in 10 trading days.</p>
 <p>Two <strong>XGBoost Quantile Regressors</strong> are trained on the same 18 features as the confidence score model, but with different objectives. The <strong>Q10 model</strong> is trained to predict the 10th percentile of outcomes — the level that only 10% of similar historical setups fell below over 10 days. The <strong>Q90 model</strong> predicts the 90th percentile — the level that only 10% of similar setups exceeded. This gives you a statistically grounded range rather than a single point forecast.</p>
@@ -905,11 +905,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "What Is Technical Analysis?",
         "question": "What are the three core assumptions technical analysis rests on?",
-        "answer": "Price already reflects known information, prices move in identifiable trends, and chart patterns recur because human reactions to fear and greed repeat",
+        "answer": "Price reflects known news, prices trend, and patterns recur with human emotion",
         "distractors": [
-            "That company earnings are irrelevant to a stock's future price under all circumstances",
-            "That every stock's price is completely random and cannot be studied usefully",
-            "That only the last single day of trading data matters for any forecast",
+            "Price lags company value, prices trend, and company profits drive the patterns",
+            "Price reflects known news, prices move at random, and patterns arise by chance",
+            "Price follows profits, prices return to fair value, and old patterns fade away",
         ],
         "explanation": """<p><strong>Technical analysis</strong> studies a stock's own price and volume history to judge where it might go next, rather than studying the business behind it. It rests on three assumptions: that the current price already reflects everything publicly known about the company (so the chart itself is a summary of collective opinion); that prices move in identifiable trends rather than randomly; and that recurring chart patterns work because human reactions to fear and greed repeat fairly consistently across different stocks and eras.</p>
 <p>It's a complement to fundamental analysis, not a replacement for it — fundamentals help answer <em>what</em> to own, technicals help answer <em>when</em> to enter, exit, or size a position. Every indicator in this section (moving averages, RSI, ATR, volume profile, and the rest) is a different lens on the same two raw inputs: price and volume.</p>""",
@@ -919,11 +919,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Stock Chart Types — Line, Bar & Candlestick",
         "question": "What is the main advantage of a candlestick chart over a simple line chart?",
-        "answer": "It shows the open, high, low, and close for each period, not just the closing price, revealing intraday and session-by-session detail",
+        "answer": "It shows the open, high, low and close of each period, not just the close",
         "distractors": [
-            "It uses a completely different price scale that is more accurate",
-            "It can only be used for stocks priced above $100",
-            "It automatically removes days with low trading volume from the chart",
+            "It shows the traded volume for each period as well as the closing price",
+            "It smooths out daily noise, so the long-term trend is easier to see",
+            "It shows how many shares traded at each price level over the period",
         ],
         "explanation": """<p>Every price chart plots time along the bottom (horizontal) axis and price up the left (vertical) axis — the differences between chart types are purely about how much detail each bar of time shows. A <strong>line chart</strong> is the simplest: it plots only the closing price each period and connects the dots, which is easy to read for a long-term trend but hides everything that happened intraday.</p>
 <p>A <strong>bar chart (OHLC)</strong> shows all four data points for each period — open, high, low, close — as a single vertical tick with small horizontal notches for the open (left) and close (right). A <strong>candlestick chart</strong> encodes the exact same four numbers, open/high/low/close, but as a filled body (open-to-close) with thin wicks above and below (the session's high and low) — see the Candlestick Anatomy section for the full detail on reading one. Candlesticks are the most widely used format because the coloured body makes it instantly obvious, at a glance across many bars, whether each session closed up or down.</p>
@@ -934,11 +934,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Support & Resistance",
         "question": "What often happens to a resistance level after price breaks decisively above it?",
-        "answer": "It frequently flips and becomes a new support level, since the same trader psychology that defended it now works in the opposite direction",
+        "answer": "It often flips over and starts to act as a new level of support",
         "distractors": [
-            "It permanently disappears and never affects price again",
-            "It automatically becomes the new all-time high for the stock",
-            "It converts into a dividend payment date for the company",
+            "It remains a ceiling, so the price is unlikely to climb any further",
+            "It stops having any effect, as the sellers there have gone",
+            "It becomes the highest price the stock is likely to reach next",
         ],
         "explanation": """<p><strong>Support</strong> is a price level where buying pressure has historically been strong enough to halt or reverse a decline — a "floor." <strong>Resistance</strong> is the mirror image, a price level where selling pressure has historically capped an advance — a "ceiling." Both exist because of market memory: traders who watched a stock bounce from £40 before tend to buy again if it revisits £40, and traders who watched it stall at £60 before tend to sell into that level again.</p>
 <p>These levels are best thought of as <em>zones</em>, not exact lines — price rarely reverses at the precise same tick twice. They're identified from prior swing highs/lows, from trendlines connecting a series of highs or lows, and from widely-watched moving averages (the 50-day and 200-day are common dynamic support/resistance levels in their own right, see Moving Averages below).</p>
@@ -949,11 +949,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Momentum Investing & Trend Following",
         "question": "What is the main risk of momentum-based trading strategies?",
-        "answer": "A momentum crash — because many participants chase the same crowded trend, the eventual reversal can be sharp and violent",
+        "answer": "A crowded trend can reverse in a fast and violent way",
         "distractors": [
-            "Momentum strategies are illegal to use in most stock markets",
-            "Momentum only works on bonds, never on individual stocks",
-            "Momentum strategies always require holding a position for at least 10 years",
+            "A stock bought early can lag for years before it is noticed",
+            "A cheap stock can stay cheap because its business is failing",
+            "A margin call, since these trades have to use borrowed money",
         ],
         "explanation": """<p><strong>Momentum</strong> is the observation that stocks which have performed well recently tend to keep performing well for a while longer, and vice versa for losers — the opposite of what a purely efficient market would predict, but one of the most persistently documented patterns in market history. Every indicator in this section (moving averages, RSI, MACD, the Stochastic Oscillator) is, at its core, a different way of measuring the same underlying thing: is this stock's momentum currently positive or negative, and how strong is it?</p>
 <p>The behavioural explanation for why momentum persists rather than getting arbitraged away instantly: investors <strong>under-react</strong> to new information at first (it takes time for good or bad news to fully sink in and be repriced), large institutions tend to build or unwind big positions gradually rather than all at once (creating sustained directional flow), and <strong>herding</strong> — investors following the crowd rather than acting independently — reinforces whichever direction is already moving.</p>
@@ -964,11 +964,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Stochastic Oscillator",
         "question": "What does the Stochastic Oscillator's %K line actually measure?",
-        "answer": "Where the current close sits relative to the high-low trading range of the last 14 periods",
+        "answer": "Where the latest close sits within the high-low range of the last 14 periods",
         "distractors": [
-            "The average trading volume over the last 14 periods",
-            "The percentage change in price since the previous single session",
-            "The number of consecutive up-days in the last 14 periods",
+            "How large recent gains are against recent losses over the last 14 periods",
+            "How much the closing price has changed in percent over the last 14 periods",
+            "Where the average of the highs and lows has been over the last 14 periods",
         ],
         "explanation": """<p>Where RSI measures the speed of recent gains vs losses, the <strong>Stochastic Oscillator</strong> measures something slightly different: where the current close sits relative to the high-low range of the last 14 periods. The main line, <strong>%K</strong>, is <code>(Close − Lowest Low) ÷ (Highest High − Lowest Low) × 100</code> — a value of 90 means the close is near the top of its recent range, 10 means it's near the bottom. <strong>%D</strong> is a 3-period moving average of %K, plotted alongside it as a signal line.</p>
 <p>Readings above 80 are considered overbought, below 20 oversold — similar thresholds to RSI's 70/30, just on a different underlying calculation. The most common trading signal is a <strong>%K/%D crossover</strong> while both lines are in extreme territory: %K crossing above %D below the 20 line is read as a potential bullish turn, %K crossing below %D above the 80 line as a potential bearish turn. Like RSI, it can stay pinned at an extreme through a strong trend, so it's best combined with a trend filter (such as the 50-day or 200-day moving average) rather than traded in isolation.</p>""",
@@ -978,11 +978,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Bollinger Bands",
         "question": "How do Bollinger Bands differ from the Keltner Channel used elsewhere in this app?",
-        "answer": "Bollinger Bands set their width using the statistical standard deviation of recent closing prices, while Keltner Channels use ATR (actual bar-to-bar range)",
+        "answer": "Bollinger uses the standard deviation of closes, while Keltner uses ATR",
         "distractors": [
-            "Bollinger Bands can only be applied to ETFs, not individual stocks",
-            "Bollinger Bands never widen or narrow — their width is fixed",
-            "Keltner Channels require options data while Bollinger Bands do not",
+            "Bollinger uses ATR for its width, while Keltner uses standard deviation",
+            "Bollinger uses a fixed percentage width, while Keltner uses trading volume",
+            "Bollinger uses the 14-day high-low range, while Keltner uses closing prices",
         ],
         "explanation": """<p><strong>Bollinger Bands</strong> are the other widely-used volatility envelope alongside the Keltner Channel above, and it's worth knowing how they differ. A middle band (typically a 20-day simple moving average) sits between an upper and lower band, each set 2 <strong>standard deviations</strong> of recent closing prices away from that middle band. Because the bands are built from statistical dispersion of price rather than ATR, they widen and narrow purely based on how scattered recent closes have been.</p>
 <p>A <strong>band squeeze</strong> — the upper and lower bands pulling close together — signals unusually low volatility and often precedes a sharp directional move once volatility returns, though it says nothing about which direction that move will be. Price touching or briefly poking outside a band isn't automatically a reversal signal; in a strong trend, price can "walk the band," repeatedly touching the upper band on the way up (or the lower band on the way down) for an extended period.</p>
@@ -993,11 +993,11 @@ CARDS = [
         "section_id": "technicals",
         "term_title": "Classic Chart Patterns — Reversal & Continuation",
         "question": "What confirms a Head and Shoulders pattern as complete?",
-        "answer": "Price breaking below the neckline joining the two troughs between the three peaks",
+        "answer": "Price breaking below the neckline that joins the two troughs",
         "distractors": [
-            "The formation of a third shoulder identical in height to the head",
-            "Trading volume falling to zero for three consecutive sessions",
-            "The stock's RSI reading exactly 50 at the pattern's midpoint",
+            "Price breaking above the highest point reached by the head",
+            "Price forming a right shoulder at the same height as the left one",
+            "Price falling back below the peak of the left shoulder after the head",
         ],
         "explanation": """<p>Beyond the single- and multi-candle patterns in the Candlestick Anatomy section, technical analysts also look for larger shapes that form over many sessions or weeks. <strong>Reversal patterns</strong> signal an existing trend is ending: a <strong>Head and Shoulders</strong> (three peaks, the middle one highest) marks a top and completes on a break below the "neckline" joining the two troughs between the peaks; its mirror image, the <strong>Inverse Head and Shoulders</strong>, marks a bottom. A <strong>Double Top</strong> (two roughly equal peaks) or <strong>Double Bottom</strong> (two roughly equal troughs) is a simpler, more common version of the same idea — confirmed when price breaks the level between the two extremes.</p>
 <p><strong>Continuation patterns</strong> signal a pause within an ongoing trend before it resumes. A <strong>triangle</strong> forms as the trading range narrows — an <strong>ascending triangle</strong> (flat resistance, rising support) leans bullish, a <strong>descending triangle</strong> (falling resistance, flat support) leans bearish, and a <strong>symmetrical triangle</strong> (both lines converging) is directionally neutral until it breaks. A <strong>flag</strong> or <strong>pennant</strong> is a brief, tight consolidation right after a sharp move (the "pole"), usually resolving in the same direction the pole was heading. A <strong>Cup and Handle</strong> is a longer, U-shaped consolidation (the cup) followed by a shallow pullback (the handle) before a bullish breakout.</p>
@@ -1008,11 +1008,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "What Fundamental Valuation Means",
         "question": "How does fundamental analysis differ from technical analysis?",
-        "answer": "Fundamental analysis asks what a company is actually worth based on financial performance, rather than looking at price charts and momentum",
+        "answer": "It judges what a company is worth from its finances, not price charts",
         "distractors": [
-            "Fundamental analysis only applies to bonds, never to individual stocks",
-            "Fundamental analysis relies exclusively on candlestick patterns",
-            "Fundamental analysis and technical analysis always produce identical buy/sell signals",
+            "It judges where a share price is heading from its past trends and momentum",
+            "It judges a company by how investors feel about it in the news",
+            "It judges whether the whole market is cheap, not any single company",
         ],
         "explanation": """<p><strong>Fundamental analysis</strong> asks: what is this company actually worth, based on its financial performance and business quality? It is the opposite of technical analysis, which looks at price charts and momentum. A fundamentally focused investor might buy a stock when its price falls far below its estimated intrinsic value, regardless of what the chart looks like — and sell when the price rises far above it.</p>
 <p>The two metrics used in this section — PEG ratio and financial safety indicators — are among the most widely used fundamental filters. They are simple enough to apply consistently across thousands of stocks, yet powerful enough to separate genuinely cheap stocks from cheap-looking ones that are heading into trouble.</p>""",
@@ -1022,11 +1022,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Peter Lynch Fair Value — PEG Ratio",
         "question": "What does a PEG ratio of 1.0 represent under Peter Lynch's framework?",
-        "answer": "\"Fair value\" — you are paying exactly in line with the company's earnings growth rate",
+        "answer": "Fair value: the price is in line with the company's earnings growth",
         "distractors": [
-            "The stock is definitely overvalued regardless of growth",
-            "The company has zero earnings growth",
-            "The P/E ratio exceeds 30",
+            "A bargain: the price is low compared with the company's earnings growth",
+            "Overpriced: the price is twice what the company's earnings growth supports",
+            "Payback: one year of earnings is enough to cover the whole share price",
         ],
         "explanation": """<p>The <strong>P/E ratio</strong> (Price-to-Earnings) is the most widely-known valuation metric: it measures how many pounds (or dollars) you are paying for each pound of annual earnings. A P/E of 20 means you are paying 20× the current year's earnings for the stock. Higher P/E = more expensive, usually because investors expect faster growth. Lower P/E = cheaper, usually reflecting lower expected growth or higher risk.</p>
 <p>The problem with a standalone P/E ratio: it ignores growth. A company with a P/E of 30 growing earnings at 30% per year is potentially much cheaper than a company with a P/E of 15 growing earnings at 3% per year. You are paying proportionally for the future, not just the present. P/E also only makes sense within a sector — capital-intensive industries (utilities, banks) structurally trade on lower P/E multiples than asset-light, high-growth ones (software), so comparing across sectors rather than against peers or the company's own history is a common mistake. It's undefined or meaningless for a loss-making company, since a negative or near-zero earnings figure produces a nonsensical ratio.</p>
@@ -1038,11 +1038,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Financial Safety — Debt & Liquidity",
         "question": "What does a Current Ratio below 1.0 indicate?",
-        "answer": "The company cannot cover its near-term obligations with its near-term resources",
+        "answer": "Its short-term assets do not cover what it owes within a year",
         "distractors": [
-            "The company has no debt on its balance sheet",
-            "The company's dividend yield exceeds its P/E ratio",
-            "The company is guaranteed to file for bankruptcy within a year",
+            "Its total debts are larger than the money its shareholders have put in",
+            "Its yearly profit does not cover the interest due on its borrowings",
+            "Its short-term assets easily cover everything it owes within a year",
         ],
         "explanation": """<p>A company can look like a bargain on earnings-based metrics while quietly building up dangerous levels of debt. When interest rates are low, debt is cheap — but as rates rise (as dramatically happened in 2022–2023), companies with high debt burdens suddenly face a much larger annual interest expense. Companies that could comfortably service debt at 2% interest rates sometimes cannot at 5–6%.</p>
 <p>The <strong>Debt-to-Equity ratio (D/E)</strong> compares total liabilities to shareholders' equity — the amount of the company funded by debt versus the amount funded by owners. A D/E above 2.0 means the company has more than twice as much debt as equity — for every £1 of owner-funded value, creditors have lent £2. In a rising-rate or recession environment, this level of leverage creates meaningful bankruptcy risk. Sectors like utilities and real estate naturally carry more debt (because assets are stable and cash flows are predictable); for technology or consumer companies, a D/E above 2.0 is more alarming.</p>
@@ -1054,11 +1054,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Quality Grade (A–D)",
         "question": "What combination of factors earns a stock an 'A' Quality Grade?",
-        "answer": "High ROE (>15%), low debt (<50% D/E), and a reasonable valuation (P/E <25 or Peter Lynch PEG of 1.0 or less)",
+        "answer": "ROE above 15%, debt below 50% of equity and a reasonable valuation",
         "distractors": [
-            "The highest dividend yield in its sector",
-            "The largest market capitalisation in its index",
-            "Zero analyst coverage, indicating an under-the-radar opportunity",
+            "ROE above 10%, debt below 100% of equity and a P/E below 35",
+            "ROE above 15%, debt above 200% of equity and a very low valuation",
+            "A high dividend yield, a large market value and a rising share price",
         ],
         "explanation": """<p>A single-letter grade shown on the Watchlist page, combining ROE, debt-to-equity, and valuation (P/E or Peter Lynch PEG) into one quick quality signal. <strong>A</strong> = high ROE (&gt;15%), low debt (&lt;50% D/E), and reasonable valuation (P/E &lt;25 or Peter Lynch PEG of 1.0 or less). <strong>B</strong> = solid ROE (&gt;10%), moderate debt (&lt;100% D/E), and a P/E below 35. <strong>D</strong> = loss-making (negative ROE) or over-leveraged (D/E &gt;200%). Everything else is graded <strong>C</strong>. ETFs and mutual funds, and tickers with no ROE, debt or valuation figures, get no grade.</p>""",
     },
@@ -1067,11 +1067,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Watchlist Report-Screen Tags",
         "question": "What does the 'Quality on Sale' tag indicate?",
-        "answer": "The stock is within 15% of its 52-week low despite having solid fundamentals",
+        "answer": "It is within 15% of its 52-week low despite solid fundamentals",
         "distractors": [
-            "The stock has just cut its dividend payment",
-            "The stock is trading at an all-time high with strong momentum",
-            "The stock has failed the Beneish M-Score manipulation check",
+            "It has a low PEG ratio together with strong growth, Peter Lynch style",
+            "It is oversold on RSI while its longer-term trend is still upwards",
+            "It has high ROE, low debt, steady growth and a reasonable P/E",
         ],
         "explanation": """<p>The Watchlist page tags each ticker with any Market Reports screen it currently qualifies for, so you don't need to cross-reference the Market Reports page manually. <strong>Quality Compounder</strong>: ROE &gt;15%, low debt, steady growth, reasonable P/E. <strong>Quality on Sale</strong>: within 15% of its 52-week low despite solid fundamentals. <strong>GARP Tenbagger</strong>: low PEG (&le;1.0) with strong growth, Peter Lynch style. <strong>Mean Reversion Setup</strong>: oversold RSI within a longer-term uptrend, in a stock liquid enough to pass the report's liquidity floor. <strong>Dividend Harvest</strong>: solid yield combined with a healthy composite score and an ex-dividend date that is today or later. Each tag also needs data as recent as its report requires, and Dividend Harvest needs a closing price.</p>""",
     },
@@ -1080,11 +1080,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Earnings Per Share (EPS)",
         "question": "Why can a share buyback raise EPS without the underlying business actually improving?",
-        "answer": "EPS is profit divided by share count, so shrinking the share count mechanically raises the result even if total profit stays flat",
+        "answer": "The same profit is divided among fewer shares",
         "distractors": [
-            "Buybacks are legally required to be accompanied by a matching profit increase",
-            "Buybacks directly increase a company's net income figure",
-            "Buybacks only affect the balance sheet, never the EPS calculation",
+            "The cash spent on the shares is added to net income",
+            "A buyback lowers the tax due, so total profit rises",
+            "Dividends saved on those shares count as extra income",
         ],
         "explanation": """<p><strong>EPS</strong> is the slice of a company's profit that belongs to each individual share: <code>(Net Income − Preferred Dividends) ÷ Weighted Average Shares Outstanding</code>. It's the "per share" building block that the P/E ratio (share price ÷ EPS) and most other valuation metrics are built on — without it, you can only compare companies' total profits, not how much of that profit each of your shares actually represents.</p>
 <p>There are two common versions. <strong>Basic EPS</strong> uses the shares currently outstanding. <strong>Diluted EPS</strong> is the more conservative figure — it assumes every option, warrant, and convertible bond that could turn into new shares actually does, spreading the same profit over a larger share count. Diluted EPS is normally slightly lower, and it's the more honest number when a company has issued a lot of stock-based compensation.</p>
@@ -1124,11 +1124,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Reading a Balance Sheet — Assets, Liabilities & Equity",
         "question": "Why does a balance sheet always balance, by definition?",
-        "answer": "Everything a company holds (assets) was funded either by borrowing (liabilities) or by shareholders' money and retained profit (equity), so Assets = Liabilities + Equity",
+        "answer": "Everything owned was funded by either borrowing or the owners' equity",
         "distractors": [
-            "Regulators manually adjust the figures each quarter to force a balance",
-            "It only balances for companies that are currently profitable",
-            "Non-current assets are excluded from the calculation entirely",
+            "All profit is paid out each year until money in matches money out",
+            "Assets are revalued at each period end to match the debts owed",
+            "Every sale recorded is matched by an equal cost in the same period",
         ],
         "explanation": """<p>Where the income statement covers a period (a quarter, a year), the <strong>balance sheet</strong> is a snapshot at a single point in time — everything the company owns, owes, and the owners' remaining stake, all on one date. It always balances by definition: <code>Assets = Liabilities + Equity</code>, because everything the company holds was funded either by borrowing (liabilities) or by shareholders' money and retained profit (equity).</p>
 <p><strong>Assets</strong> split into current (cash, receivables, inventory — convertible to cash within a year) and non-current (property, equipment, intangibles like patents and goodwill). <strong>Liabilities</strong> split the same way: current (accounts payable, short-term loans, due within a year) and non-current (long-term debt). <strong>Equity</strong> is what's left over — share capital raised from investors plus retained earnings accumulated over the company's life, minus any shares the company has bought back.</p>
@@ -1139,11 +1139,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "The Cash Flow Statement — Where the Real Cash Went",
         "question": "Why do many investors trust Free Cash Flow more than net income?",
-        "answer": "It strips out non-cash accounting items and timing effects, tracking only actual cash the business generated after capital spending — much harder to flatter with accounting choices",
+        "answer": "It tracks actual cash, so it is much harder to flatter",
         "distractors": [
-            "Free Cash Flow is always a larger number than net income",
-            "Free Cash Flow is required by regulators to be audited twice",
-            "Free Cash Flow excludes revenue from the calculation entirely",
+            "It includes non-cash items such as depreciation, so it is fuller",
+            "It is measured before capital spending, so it shows more cash",
+            "It is a forecast of future cash, so it looks further ahead",
         ],
         "explanation": """<p>Net income (from the income statement) is an accounting figure — it includes non-cash items like depreciation and can be shifted by the timing of invoices and payments. The <strong>cash flow statement</strong> strips all of that out and tracks only actual cash moving in and out of the business, split into three buckets: <strong>operating</strong> (cash generated by the core business — the one that matters most), <strong>investing</strong> (capital spent on or raised from long-term assets, e.g. buying equipment or making acquisitions), and <strong>financing</strong> (cash raised or returned via debt, share issuance, buybacks, and dividends).</p>
 <p><strong>Free Cash Flow (FCF)</strong> — operating cash flow minus capital expenditure — is what's genuinely left over to pay down debt, pay dividends, buy back shares, or reinvest, after keeping the business running. It's one of the hardest numbers to fake, which is why many investors trust it more than net income. When Yahoo Finance's trailing figure is above the operating cash flow the two contradict each other, so no Free Cash Flow figure is shown.</p>
@@ -1154,11 +1154,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Profitability & Efficiency Ratios — ROA, ROIC & Margins",
         "question": "Why is ROA useful alongside ROE, even though both measure profitability?",
-        "answer": "ROA measures profit against total assets regardless of financing, so it can't be inflated simply by taking on more debt the way ROE can",
+        "answer": "Extra borrowing cannot pump it up in the way it can ROE",
         "distractors": [
-            "ROA and ROE always produce identical results for any company",
-            "ROA only applies to companies with no debt at all",
-            "ROA is calculated using next year's forecast earnings instead of actual results",
+            "It leaves out assets bought with debt, so only owners' money counts",
+            "It compares profit with the share price, so it shows if shares are cheap",
+            "It compares profit with sales, so it shows the company's pricing power",
         ],
         "explanation": """<p>Beyond ROE (used in the Quality Grade below), a few other ratios round out the profitability picture. <strong>Return on Assets (ROA)</strong> (net income ÷ average total assets) shows how efficiently the company turns its total asset base into profit, regardless of how much of that base is debt-funded — useful alongside ROE because a company can pump up ROE just by taking on more debt, without actually running the business any better. <strong>Return on Invested Capital (ROIC)</strong> goes further, comparing after-tax operating profit to the total capital (debt + equity) invested in the business; a company earning ROIC consistently above its cost of capital is genuinely creating value, not just growing for growth's sake.</p>
 <p><strong>Gross margin</strong> ((revenue − cost of goods sold) ÷ revenue) reflects pricing power and production efficiency. <strong>Operating margin</strong> (operating income ÷ revenue) reflects cost control after operating expenses. <strong>Net margin</strong> (net income ÷ revenue) is the final, all-in profitability figure. Comparing all three over time reveals where a company's profitability is actually coming from — rising gross margin but falling operating margin, for instance, means the cost problem is in overheads, not production.</p>""",
@@ -1168,11 +1168,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Valuation Methods — DCF, Comparables & Dividend Discount",
         "question": "What is the main weakness of a Discounted Cash Flow (DCF) valuation?",
-        "answer": "The result is extremely sensitive to the growth and discount rate assumptions, so a small change in either can swing the estimated value significantly",
+        "answer": "Small changes in its assumptions can swing the value a lot",
         "distractors": [
-            "DCF can only be applied to companies that pay a dividend",
-            "DCF ignores the company's future cash flows entirely",
-            "DCF always produces a lower value than comparable company analysis",
+            "It follows the market's mood, so overpriced peers inflate the value",
+            "It only works for mature companies that pay a steady dividend",
+            "It relies on past cash flows only, so future growth is left out",
         ],
         "explanation": """<p>A <strong>Discounted Cash Flow (DCF)</strong> model estimates intrinsic value directly: forecast the company's free cash flow for several years, add a terminal value for everything beyond that, then discount it all back to today's money using a discount rate (typically the weighted average cost of capital). It's the most theoretically rigorous method, but the output is extremely sensitive to the growth and discount rate assumptions — a small change in either can swing the answer by a large margin, so a DCF is only as good as its inputs.</p>
 <p><strong>Comparable company analysis ("comps")</strong> is the pragmatic alternative: instead of forecasting anything, value the company using the multiples (P/E, EV/EBITDA, P/S) that similar publicly traded peers currently trade at. It's fast and reflects real current market pricing, but it inherits whatever the market currently believes — including bubbles, if the whole peer group is overvalued together.</p>
@@ -1183,11 +1183,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Reverse DCF (Implied FCF Growth)",
         "question": "What does the Reverse DCF's Implied FCF Growth tell you?",
-        "answer": "The yearly free cash flow growth the current market cap needs over the next 10 years to be fair value at the stock's cost of equity",
+        "answer": "The yearly cash flow growth that today's market value assumes",
         "distractors": [
-            "The growth rate the company's management has guided for next year",
-            "The price the stock should trade at once its free cash flow doubles",
-            "The average free cash flow growth the company achieved over the last three years",
+            "The yearly cash flow growth the company achieved over three years",
+            "The yearly cash flow growth that analysts forecast for ten years",
+            "The yearly cash flow growth that management has guided for next year",
         ],
         "explanation": """<p>An ordinary DCF starts from assumed growth and outputs a value. A <strong>Reverse DCF</strong> runs it backwards: it takes today's market cap as given and solves for the one number the market must be assuming, the <strong>Implied FCF Growth</strong> — the yearly free cash flow growth over the next 10 years that makes the discounted cash flows equal the market cap. After year 10 the cash flow grows at a terminal rate of 2.5% a year.</p>
 <p>The formula is <code>Market cap = Σ FCF₀ × (1+g)ᵗ ÷ (1+ke)^(t−0.5)</code> for t = 1 to 10, <code>+ FCF₀ × (1+g)¹⁰ × (1+gₜ) ÷ ((ke − gₜ) × (1+ke)¹⁰)</code>, solved for g. Cash flows are discounted at mid-year, because they arrive through the year rather than on 31 December. The discount rate <code>ke</code> is the cost of equity: the risk-free rate (UK 10-year gilt for sterling reporters, US 10-year Treasury for dollar reporters, or, when the stored yield is more than 10 days old, LSE Data's 10-year close while LSE Data is on and the close is at most 5 days old, else the configured risk-free rate) plus beta (limited to 0.6–2.0) × a 5% equity risk premium, limited to 6.5%–15%.</p>
@@ -1202,11 +1202,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Long-Term and Recent Verdicts",
         "question": "A stock's DCF Reading is Needs a recovery. What does that mean?",
-        "answer": "The company's long-term record supports the growth the price implies, but its recent trend does not",
+        "answer": "The long-term record supports the price, but recent growth does not",
         "distractors": [
-            "The recent trend supports the implied growth, but the long-term record does not",
-            "The share price has to climb back to its 52-week high before the verdict applies",
-            "The company's free cash flow is negative and has to turn positive before it can be computed",
+            "Recent growth supports the price, but the long-term record does not",
+            "Neither the long-term record nor recent growth supports the price",
+            "The price already assumes that cash flow will shrink from here",
         ],
         "explanation": """<p>The <strong>Long-Term and Recent Verdicts</strong> measure the same Implied FCF Growth against two records of what the company has delivered, with the same verdict tiers. The <strong>recent trend</strong> runs from the first to the last of the 4 to 5 years of statements Yahoo Finance gives. The <strong>long-term</strong> view uses up to 10 years of LSE Data statements and runs from the average of the first three years to the average of the last three, so that one unusually good or bad year at either end does not set the whole growth rate. Each uses free cash flow, or revenue when cash flow gives no growth rate.</p>
 <p>The long-term view exists only for US and UK Portfolio and Watchlist companies while LSE Data is on, and has three safeguards: at least 7 unbroken fiscal years, figures in the company's reporting currency, and no fiscal year where LSE Data and Yahoo Finance differ by more than 10% on the figure used as the yardstick (free cash flow or revenue). When the two sources disagree on free cash flow, revenue is not used in its place. Without a long-term view, Stock Detail gives the reason.</p>
@@ -1218,11 +1218,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Expectation Gap",
         "question": "A stock has an Expectation Gap of +8 points. What does that mean?",
-        "answer": "The market price assumes free cash flow will grow 8 percentage points a year faster than the company managed over the history it is measured against",
+        "answer": "The price assumes yearly growth 8 points above the company's past record",
         "distractors": [
-            "The stock is trading 8% above its 52-week average price",
-            "The company's free cash flow grew 8% faster than its sector this year",
-            "Analysts expect the share price to rise 8 points over the next year",
+            "The price assumes yearly growth 8 points below the company's past record",
+            "The company's cash flow is growing 8 points a year faster than its sector",
+            "The share price is 8% above the value a Reverse DCF puts on the company",
         ],
         "explanation": """<p>The <strong>Expectation Gap</strong> is the Implied FCF Growth minus a <strong>historical anchor</strong>, in percentage points. The anchor is the company's yearly free cash flow growth; when that cannot be calculated it falls back to the revenue growth rate, and with neither there is no anchor and no gap. The recent-trend anchor is the compound annual growth rate over Yahoo Finance's annual statements (at least 3 years, with positive first and last values). The long-term anchor, where available, uses up to 10 years of LSE Data statements and compares three-year averages. The panel states which anchor and years were used.</p>
 <p>A <strong>positive gap</strong> means the market is paying for faster growth than the company has delivered, so the price needs an acceleration to pay off: a gap above +5 points reads as Stretched and above +10 points as Priced for Perfection. A <strong>negative gap</strong> means the price needs less than the record shows; at −3 points or lower the verdict is Low Hurdle. A gap near zero means the price roughly assumes the past continues.</p>
@@ -1233,11 +1233,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Implied Revenue Growth (Fallback)",
         "question": "When is Implied Revenue Growth shown instead of Implied FCF Growth?",
-        "answer": "When free cash flow is negative, so there is no positive cash flow to grow; it solves for the revenue growth the price needs if the free cash flow margin ramps up to a target margin",
+        "answer": "When free cash flow is negative, leaving nothing positive to grow",
         "distractors": [
-            "When the company pays no dividend and has no earnings forecast",
-            "When the stock trades in pence rather than pounds",
-            "When the market cap is too small for the free cash flow model to run",
+            "When the company pays no dividend, leaving no payout to grow",
+            "When the company is a bank, where debt is part of daily business",
+            "When revenue is falling, making cash flow growth hard to trust",
         ],
         "explanation": """<p>A company burning cash has no positive free cash flow for the Reverse DCF to grow, so the Implied FCF Growth is not computed. The <strong>Implied Revenue Growth</strong> fallback asks a different question: what yearly revenue growth over 10 years justifies the market cap if the free cash flow margin (free cash flow ÷ revenue) rises in a straight line from today's level to a <strong>target margin</strong> by year 10, then holds?</p>
 <p>The target margin is the company's own best positive free cash flow margin over its last 3 annual statements; when it has none, it is the median positive margin of at least 5 peers in the same sector. The panel names which source was used. The valuation and discount rate are the same as for the Reverse DCF.</p>
@@ -1248,11 +1248,11 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Economic Moats — Sustainable Competitive Advantage",
         "question": "What does a 'switching cost' moat actually protect a company from?",
-        "answer": "Customers leaving for a cheaper competitor, because the disruption or expense of switching outweighs the potential savings",
+        "answer": "Losing customers to rivals, as changing supplier is costly or disruptive",
         "distractors": [
-            "Government regulators imposing new taxes on the industry",
-            "Currency exchange rate fluctuations affecting overseas revenue",
-            "Employees leaving to join a competing company",
+            "Rivals copying its products, as patents and licences make that hard",
+            "Rivals undercutting its prices, as its own costs are far lower than theirs",
+            "Rivals catching up, as each new user makes its product more useful",
         ],
         "explanation": """<p>An <strong>economic moat</strong> is whatever protects a company's profits from being competed away — the reason it can keep earning high returns on capital for years without a rival simply copying it and undercutting the price. Warren Buffett popularised the term as a castle-and-moat metaphor: the wider the moat, the harder it is for competitors to storm the castle.</p>
 <p>Four common sources of moat: <strong>network effects</strong> (the product gets more valuable as more people use it — a card payment network, a marketplace); <strong>switching costs</strong> (leaving is expensive or disruptive enough that customers stay even when a cheaper option exists — enterprise software, a bank you've used for years); <strong>cost advantages</strong> (structurally lower costs from scale or a proprietary process let the company underprice rivals and still be profitable); and <strong>intangible assets</strong> (a strong brand, patents, or a regulatory licence that a competitor can't simply replicate).</p>
@@ -1263,11 +1263,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "⚡ MACD Reversal",
         "question": "What does it mean when the MACD line crosses above the Signal line?",
-        "answer": "Short-term momentum is turning upward — the pace of a recent decline has slowed",
+        "answer": "Short-term momentum is starting to turn upward",
         "distractors": [
-            "The stock has definitively bottomed and will not fall further",
-            "Trading volume has tripled compared to the 20-day average",
-            "The company has just reported positive earnings",
+            "The share price has climbed above its long-term average",
+            "The stock has become overbought and is due to fall",
+            "The lowest price has been reached and the fall is over",
         ],
         "explanation": """<p><strong>MACD</strong> (Moving Average Convergence Divergence) is a momentum indicator built from the difference between two exponential moving averages of price — typically the 12-day EMA minus the 26-day EMA. This difference (the MACD line) is then compared against its own 9-day EMA (the Signal line). When the MACD line crosses above the Signal line, it signals that short-term momentum is turning upward — a reversal of the recent downtrend.</p>
 <p>The strategy tag <strong>⚡ MACD Reversal</strong> is used for <em>bottom-fishing</em>: identifying stocks that have been in a downtrend where the selling momentum has mathematically exhausted itself. The crossover doesn't mean the decline is definitely over — it means the pace of decline has slowed and the early momentum of a recovery is detectable.</p>
@@ -1278,11 +1278,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🔥 VCP Breakout (Volatility Contraction Pattern)",
         "question": "What does the 'coiling' price action in a VCP represent?",
-        "answer": "Weak holders being shaken out on shrinking dips while institutional buyers quietly absorb supply",
+        "answer": "Weak holders being shaken out while patient big buyers absorb shares",
         "distractors": [
-            "A company preparing to announce a stock buyback",
-            "Retail investors panic-selling ahead of an earnings report",
-            "Random noise with no informational content",
+            "Big holders quietly selling their shares to eager small buyers",
+            "Short sellers closing their positions while few new buyers appear",
+            "Sellers gaining strength as each price dip gets deeper than the last",
         ],
         "explanation": """<p>The <strong>Volatility Contraction Pattern</strong> was popularised by trader Mark Minervini and describes a recurring price structure seen before major breakouts. After a strong upward move, a stock enters a period of controlled consolidation where the price trades in progressively tighter ranges — each correction is smaller in amplitude and the volume steadily dries up. This "coiling" action reflects a specific market dynamic: the remaining weak, nervous holders are being shaken out on each dip, while strong, patient institutional buyers are quietly absorbing the supply without driving the price higher.</p>
 <p>Eventually, the supply of sellers is exhausted. When institutional buyers then step in more aggressively, even a small new wave of demand causes an outsized price move because there is very little stock available at current prices. This is the breakout — and because it was preceded by volume dry-up, it tends to be explosive and sustained.</p>
@@ -1293,11 +1293,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🎭 Bull Trap / Dead Cat Bounce",
         "question": "What is the key volume tell that distinguishes a Bull Trap from a genuine recovery?",
-        "answer": "A bull trap's bounce occurs on low volume, driven by short-covering rather than new committed buyers",
+        "answer": "The bounce comes on low volume, with few new committed buyers",
         "distractors": [
-            "A bull trap always occurs on higher volume than the original decline",
-            "Bull traps only happen in stocks with negative beta",
-            "The price must close above the 200-day moving average to qualify",
+            "The bounce comes on high volume, as many new committed buyers step in",
+            "The bounce starts with an extreme volume spike and a long lower wick",
+            "The bounce has higher volume than the fall that came just before it",
         ],
         "explanation": """<p>A <strong>Bull Trap</strong> is one of the most frustrating setups in markets: a stock falls sharply, then bounces convincingly — appearing to have found its bottom. Retail buyers who missed the selloff rush in to "buy the dip", expecting the recovery to continue. Instead, the bounce fails and a second, often sharper leg down follows. The optimistic buyers are left "trapped" in a position that immediately moved against them.</p>
 <p>The <strong>Dead Cat Bounce</strong> is the colourful Wall Street nickname for this pattern, derived from the dark observation that "even a dead cat will bounce if it falls from high enough." The bounce looks real — price is going up — but it is driven by short-term mechanics (short sellers covering their positions, creating artificial demand) rather than genuine investors who believe in the stock's future.</p>
@@ -1308,11 +1308,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🪤 Bear Trap / False Breakdown",
         "question": "What signals a Bear Trap rather than a genuine breakdown below support?",
-        "answer": "The breakdown occurs on relatively low volume, and price closes back above the broken support level the same day",
+        "answer": "A break on low volume, then a close back above support",
         "distractors": [
-            "The stock gaps down more than 10% on the breakdown day",
-            "Short interest falls to zero immediately after the breakdown",
-            "The breakdown is confirmed by RSI rising above 70",
+            "A break on high volume, with selling speeding up afterwards",
+            "A break on low volume, with the price then staying below support",
+            "A bounce on low volume that fails below the 20-day average",
         ],
         "explanation": """<p>The <strong>Bear Trap</strong> is the mirror-image of the Bull Trap. Instead of a false recovery, it is a false breakdown. A stock falls through an important support level — the lower Bollinger Band, a key swing low, a round number — triggering stop-loss orders and attracting short sellers who expect the decline to continue. Then the price violently reverses back above the broken level, "trapping" the shorts in a losing position.</p>
 <p>Bear traps occur because support levels are visible to everyone. Professional traders and algorithms know exactly where stop orders cluster and where short sellers will pile in after a support break. A brief engineered breakdown — sometimes just an intraday move that closes back above support — can flush out the nervous holders, collect their stop-loss sales at low prices, and set up a sharp move higher when the trap springs.</p>
@@ -1323,11 +1323,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "💥 Capitulation (The Final Flush)",
         "question": "Why is capitulation often bullish in its aftermath?",
-        "answer": "Forced sellers have been flushed out, leaving mostly long-term holders and new buyers, so even modest demand can cause a sharp bounce",
+        "answer": "Most forced sellers are gone, so modest buying can lift the price",
         "distractors": [
-            "Capitulation guarantees the stock will return to its prior all-time high within a week",
-            "Capitulation only happens when a company reports a profit warning",
-            "Trading is automatically halted for the rest of the session",
+            "Company insiders must then buy back the shares that others sold",
+            "The heavy volume shows that company profits have begun to recover",
+            "The price has fallen so far that it cannot go any lower from there",
         ],
         "explanation": """<p><strong>Capitulation</strong> is the moment in a decline when the last reluctant holders give up and sell at any price. Before capitulation, you have orderly selling — investors selling in stages as the stock declines, with hope that it will recover. Capitulation is the end of that hope: forced selling (margin calls, stop-losses triggering, panic) floods the market simultaneously, creating a volume spike and an often violent, fast price drop.</p>
 <p>Paradoxically, capitulation is bullish in its aftermath. After capitulation, there are almost no more forced sellers left. The only remaining participants are long-term investors who survived the panic (they weren't selling), and new buyers who see value at depressed prices. With selling pressure exhausted, even modest buying demand can cause a sharp bounce.</p>
@@ -1338,11 +1338,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🏗️ Wyckoff Accumulation Phase",
         "question": "Why does Smart Money accumulate shares slowly during the Wyckoff Accumulation Phase?",
-        "answer": "Large institutions can't buy millions of shares without moving the price significantly, so they buy slowly to avoid revealing their hand",
+        "answer": "Buying fast would move the price and reveal their intentions",
         "distractors": [
-            "Regulations require institutional purchases to be spread over at least six months",
-            "Slow accumulation avoids capital gains tax on the eventual sale",
-            "It allows the company to issue new shares at a discount",
+            "They must wait for company results before they are allowed to buy",
+            "Buying fast would push the price down and trigger their own stop-losses",
+            "Spreading purchases over months cuts the tax due on later gains",
         ],
         "explanation": """<p>Richard Wyckoff was a 1930s stock market analyst who described the market as a battleground between large professional operators ("Smart Money") and the uninformed public. His most important observation: after a capitulation bottom, Smart Money doesn't immediately push prices higher. Instead, it quietly accumulates shares over weeks or months in a "trading range" where prices move sideways in a narrow band with declining volume. This is the <strong>Accumulation Phase</strong>.</p>
 <p>Why so quiet? Large institutions can't buy millions of shares without moving the price significantly. So they buy slowly — absorbing supply whenever sellers emerge, without revealing their hand. The price goes nowhere (frustrating everyone watching), volume dries up (fewer and fewer sellers are left), and volatility contracts. This specific pattern — Bollinger Band squeeze, declining ATR, drying volume — is the quantitative fingerprint of accumulation in progress.</p>
@@ -1353,11 +1353,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📊 Trap Phase History & Prediction Accuracy",
         "question": "Why does the system require at least 5 resolved predictions per phase before showing an accuracy percentage?",
-        "answer": "To avoid statistically meaningless figures from very small sample sizes",
+        "answer": "Percentages from very small samples are statistically meaningless",
         "distractors": [
-            "Because regulations require a minimum sample size for financial claims",
-            "Because fewer than 5 predictions would take too long to compute",
-            "Because the Trap Monitor only scans 5 tickers per day",
+            "Each prediction takes 30 days, so only five can be resolved a month",
+            "Five correct results are enough to prove that a phase label works",
+            "A phase must be seen on five days running before it counts as real",
         ],
         "explanation": """<p>Each time the Trap Monitor scan runs (typically once per day), the detected lifecycle phase for every ticker is saved to a persistent database table. This creates a timestamped history: "On 2024-10-15, ticker XYZ was classified as Wyckoff Accumulation."</p>
 <p>A background job then looks up the actual closing price of each ticker 14 and 30 calendar days after each phase was detected, and compares it to the price on the detection date. If the price moved in the direction predicted by the phase classification (lower for Bull Trap, higher for Capitulation / Accumulation / Bear Trap), the prediction is marked "correct." This builds an accuracy record for each phase label based on real outcomes — not backtested simulations.</p>
@@ -1398,11 +1398,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📉 Double Top Pattern",
         "question": "What confirms a Double Top candidate detected by Pattern Detection?",
-        "answer": "A close below the support level formed by the trough between the two peaks",
+        "answer": "A close below the trough between the two peaks",
         "distractors": [
-            "A second detector agreeing on the same ticker within 24 hours",
-            "The stock's RSI crossing below 30",
-            "A dividend cut announcement",
+            "A close above the higher of the two peaks",
+            "A second peak formed on heavier volume than the first",
+            "An RSI reading below 30 after the second peak",
         ],
         "explanation": """<p>A <strong>Double Top</strong> is a topping reversal pattern formed by two peaks of near-equal height separated by one qualifying trough — simpler than Head &amp; Shoulders' three-peak shape, but built from the same underlying idea: buying pressure twice fails to push price to a meaningfully new high. The trough between the two peaks acts as a <strong>support level</strong>; a decisive close below it confirms the pattern and signals sellers have taken control.</p>
 <p>Pattern Detection finds this shape using the same rolling-window swing-point detection as Head &amp; Shoulders, then applies its own geometric rules: the two peaks must be within a configurable balance tolerance of each other, the trough must sit a meaningful distance below their average (a real pull-back, not noise), and the pattern must be preceded by a genuine prior uptrend before the first peak.</p>
@@ -1428,11 +1428,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🚩 Bull Flag Pattern",
         "question": "What must the flagpole's return exceed for a Bull Flag candidate to even be considered?",
-        "answer": "A multiple of the ticker's own recent daily volatility, scaled to the length of the lookback",
+        "answer": "A multiple of the stock's own daily volatility, scaled to the period",
         "distractors": [
-            "A fixed 20% gain regardless of the ticker's normal volatility",
-            "The S&P 500's return over the same period",
-            "The ticker's average trading volume for the month",
+            "A fixed percentage gain that is the same for every stock and period",
+            "The gain made by the whole market index over the same period",
+            "A multiple of the stock's average daily volume over the same period",
         ],
         "explanation": """<p>A <strong>Bull Flag</strong> is a bullish continuation pattern: a brief pause after a sharp rally, rather than a reversal. It has two parts — the <strong>flagpole</strong>, a sharp price increase, and the <strong>flag</strong>, a short consolidation where price drifts gently sideways-to-down in a narrow, roughly parallel channel while trading volume dries up. The idea is that early buyers are taking profit and the market is quietly digesting the move, while genuine demand remains intact — a decisive close back above the upper channel line signals the pause is over and the uptrend is resuming.</p>
 <p>Pattern Detection requires the flagpole's return over a configurable lookback to exceed a multiple of the ticker's own recent daily volatility, scaled to the lookback length (so a 10-day move is judged against 10 days' worth of normal volatility, not one day's) — this is what separates a genuine sharp move from ordinary daily noise. The flag itself is validated by fitting a separate straight line through the consolidation's swing highs and through its swing lows: both lines must slope flat-to-down within a configurable bound, and the two lines must be close enough to parallel to look like a real channel rather than two unrelated trends.</p>
@@ -1443,11 +1443,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🏳️ Bear Flag Pattern",
         "question": "What does the consolidation channel look like in a valid Bear Flag?",
-        "answer": "Two roughly parallel lines both sloping flat-to-up, mirroring the Bull Flag's flat-to-down channel",
+        "answer": "Two roughly parallel lines sloping flat to upwards",
         "distractors": [
-            "A single flat horizontal line with no slope at all",
-            "Two lines converging to a single point (an apex)",
-            "A channel that must slope steeply downward, matching the flagpole",
+            "Two roughly parallel lines sloping flat to downwards",
+            "Two lines that converge as the price range narrows",
+            "Two roughly parallel lines sloping steeply downwards",
         ],
         "explanation": """<p>The <strong>Bear Flag</strong> is the bearish mirror image of the Bull Flag: a sharp decline (the flagpole) followed by a brief consolidation that drifts gently sideways-to-up (the flag) before the downtrend resumes. The shallow bounce reflects short-covering and bargain-hunting rather than a genuine change in direction — a decisive close back below the lower channel line signals sellers have regained control.</p>
 <p>Detection mirrors the Bull Flag exactly with every rule inverted: the flagpole must be a sharp decline exceeding the same time-scaled volatility threshold, and the consolidation's two channel lines must both slope flat-to-up (rather than flat-to-down) within the same parallel tolerance.</p>
@@ -1458,11 +1458,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🚀 Bull Pennant Pattern",
         "question": "How does a Bull Pennant's consolidation differ from a Bull Flag's?",
-        "answer": "It's a short converging symmetrical mini-triangle (falling resistance, rising support) rather than a parallel channel",
+        "answer": "Its lines converge into a small triangle instead of running parallel",
         "distractors": [
-            "It has no consolidation at all — it confirms the instant the pole ends",
-            "It requires a flat resistance line and a rising support line, like an Ascending Triangle",
-            "It requires two separate flagpoles instead of one",
+            "Its resistance line stays flat while its support line rises towards it",
+            "Its lines both slope downwards as they draw closer together",
+            "Its lines run parallel and drift upwards in the direction of the rally",
         ],
         "explanation": """<p>A <strong>Bull Pennant</strong> shares the same prerequisite as a Bull Flag — a sharp, explosive rally (the flagpole) measured against the ticker's own recent volatility — but the pause afterward has a different shape: instead of a parallel channel, the consolidation is a short symmetrical mini-triangle, with a falling resistance line and a rising support line converging together. The idea is the same as a Flag — early profit-taking against still-intact underlying demand — but the range compresses rather than drifting; a decisive close back above the resistance line signals the pause is over and the uptrend is resuming.</p>
 <p>Pattern Detection reuses the exact same pole test as Flag (the same sigma-multiplier, lookback, and volatility-window settings), then validates the consolidation with the same converging-lines test Symmetrical Triangle uses: the resistance line fit through the consolidation's swing highs must have a clearly negative slope, and the support line fit through its swing lows must have a clearly positive slope, both exceeding a configurable minimum. Unlike Symmetrical Triangle, direction is not unknown — it's fixed by the pole itself, so only a breakout in the pole's own direction (upward) counts as confirmation.</p>
@@ -1473,11 +1473,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🪂 Bear Pennant Pattern",
         "question": "What confirms a Bear Pennant candidate detected by Pattern Detection?",
-        "answer": "A close below the rising support line of the converging consolidation triangle",
+        "answer": "A close below the rising support line of the triangle",
         "distractors": [
-            "A close above the falling resistance line",
-            "The stock's RSI crossing below 30",
-            "A second detector agreeing on the same ticker within 24 hours",
+            "A close above the falling resistance line of the triangle",
+            "The two lines meeting while the price stays between them",
+            "An RSI reading below 30 during the consolidation",
         ],
         "explanation": """<p>The <strong>Bear Pennant</strong> is the bearish mirror image of the Bull Pennant: the same sharp decline (the flagpole) followed by a short converging mini-triangle rather than a parallel channel, before the downtrend resumes. The shallow, narrowing consolidation reflects short-covering and bargain-hunting rather than a genuine change in direction — a decisive close back below the support line signals sellers have regained control.</p>
 <p>Detection mirrors the Bull Pennant exactly: the same pole test (a sharp decline exceeding the same time-scaled volatility threshold) and the same converging resistance/support test, but only a breakout below the support line — matching the pole's own downward direction — counts as confirmation.</p>
@@ -1488,11 +1488,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📐 Ascending Triangle Pattern",
         "question": "What two conditions does Pattern Detection require for an Ascending Triangle candidate?",
-        "answer": "A near-flat regression line through the swing highs (resistance) and a clearly positive-sloped line through the swing lows (rising support)",
+        "answer": "A near-flat line through swing highs and a rising one through lows",
         "distractors": [
-            "Both the swing highs and swing lows must be perfectly flat",
-            "The swing highs must be falling while the swing lows are flat",
-            "A confirmed Wyckoff Accumulation phase on the same ticker",
+            "A falling line through swing highs and a near-flat one through lows",
+            "A falling line through swing highs and a rising one through lows",
+            "A rising line through swing highs and a steeper one through lows",
         ],
         "explanation": """<p>An <strong>Ascending Triangle</strong> is a bullish continuation/accumulation pattern formed against a hard overhead supply level. Buyers keep stepping in at progressively higher prices — each swing low is higher than the last, forming a rising support line — while sellers repeatedly defend the exact same ceiling, forming a flat resistance line. This squeeze reflects accumulation: demand is strengthening even though price can't yet break through, and each retest of resistance absorbs a little more of the available supply until it runs out.</p>
 <p>Pattern Detection fits a straight line through the swing highs and requires its slope to be near-zero (within a configurable tolerance, expressed as a %-of-price-per-day so the same threshold means the same thing regardless of a ticker's absolute price level) — this is the flat resistance test. A separate line fit through the swing lows must have a clearly positive slope exceeding a configurable minimum, confirming genuine rising support rather than noise. The flat resistance level itself is the average of the swing-high touches.</p>
@@ -1518,11 +1518,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📐 Symmetrical Triangle Pattern",
         "question": "What does Pattern Detection require for a Symmetrical Triangle, and what does it do while the pattern is still forming?",
-        "answer": "A falling swing-high line and a rising swing-low line, both exceeding the same minimum slope — direction stays unresolved (FORMING) until price breaks decisively past either line",
+        "answer": "Falling highs and rising lows, with no direction until a breakout",
         "distractors": [
-            "Both the swing-high and swing-low lines must be flat, like a rectangle",
-            "The swing highs and swing lows must both slope in the same direction, like a wedge",
-            "It is always reported as a bullish setup the moment it's detected",
+            "Falling highs and rising lows, labelled bullish until a breakdown",
+            "Flat highs and rising lows, with no direction until a breakout",
+            "Rising highs and rising lows, with no direction until a breakout",
         ],
         "explanation": """<p>A <strong>Symmetrical Triangle</strong> is complete market indecision: unlike the Ascending/Descending Triangle, neither side is flat — both buyers and sellers are lowering their thresholds at the same time, so resistance falls while support rises and the trading range squeezes together. Volatility compresses steadily as the pattern narrows, and because neither side is winning outright, a breakout in either direction is usually explosive once it comes.</p>
 <p>Pattern Detection fits the same two regression lines as Ascending/Descending Triangle — one through the swing highs, one through the swing lows — but requires the swing-high line to have a clearly negative slope and the swing-low line to have a clearly positive slope, both exceeding the same configurable minimum used by the other two Triangle variants. This is what distinguishes a genuine symmetrical triangle from a wedge (both lines sloping the same direction) or a widening range (the lines diverging instead of converging).</p>
@@ -1533,11 +1533,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📈 Rising Wedge Pattern",
         "question": "What distinguishes a Rising Wedge from an Ascending Triangle?",
-        "answer": "Both the resistance and support lines slope upward in a Rising Wedge (resistance flat in an Ascending Triangle), with support rising distinctly faster than resistance",
+        "answer": "Its resistance line also slopes upward instead of staying flat",
         "distractors": [
-            "A Rising Wedge requires a flat resistance line, just like an Ascending Triangle",
-            "A Rising Wedge only forms after a confirmed Bull Flag",
-            "A Rising Wedge has no support or resistance lines at all",
+            "Its support line stays flat instead of its resistance line",
+            "Its two lines rise in parallel instead of drawing together",
+            "Its resistance line slopes downward instead of staying flat",
         ],
         "explanation": """<p>A <strong>Rising Wedge</strong> is a bearish signal that can mark either a terminal reversal or a continuation pause, depending where it forms — unlike Triangle or Flag, both boundary lines slope the same direction (upward) rather than one flat or one countertrend. Price is still making higher highs and higher lows, but the underlying momentum is failing: the rising support line climbs faster than the rising resistance line, so the two lines converge even though price is nominally still trending up.</p>
 <p>Pattern Detection fits a straight line through the swing highs (resistance) and another through the swing lows (support) over a trailing lookback window, exactly like Triangle. Both lines must slope upward and exceed a configurable minimum steepness — this is what separates a Rising Wedge from an Ascending Triangle, whose resistance line is required to be flat — and the support line's slope must exceed the resistance line's by at least a configurable minimum gap, confirming the lines are genuinely converging rather than running in a parallel channel (a Bull Flag).</p>
@@ -1548,11 +1548,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📉 Falling Wedge Pattern",
         "question": "What confirms a Falling Wedge candidate detected by Pattern Detection?",
-        "answer": "A close above the falling resistance line, even though both lines still slope downward",
+        "answer": "A close above the falling resistance line",
         "distractors": [
             "A close below the falling support line",
-            "The stock's RSI crossing above 70",
-            "A confirmed Head & Shoulders pattern on the same ticker",
+            "The two lines meeting with the price between them",
+            "A flat support line forming under the falling highs",
         ],
         "explanation": """<p>The <strong>Falling Wedge</strong> is the bullish mirror image of the Rising Wedge: both the resistance and support lines slope downward, but the resistance line falls faster than the support line, so the two converge even though price is nominally still trending down. This reflects selling pressure exhausting — each new low fails to fall as far, relative to the shrinking range, as the highs are still dropping.</p>
 <p>Detection mirrors the Rising Wedge exactly with every rule inverted: both the resistance and support regression lines must slope downward past the same configurable minimum steepness (what separates it from a Descending Triangle, whose support line is required to be flat), and the resistance line's slope must be more negative than the support line's by at least the same configurable convergence gap.</p>
@@ -1563,11 +1563,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🌀 Volatility Squeeze (Bollinger / Keltner)",
         "question": "What does Pattern Detection require for a Volatility Squeeze to fire?",
-        "answer": "The Bollinger Bands must sit completely inside the Keltner Channel for a minimum number of consecutive trading days",
+        "answer": "Bollinger Bands staying inside the Keltner Channel for several days running",
         "distractors": [
-            "RSI must stay between 40 and 60 for a full month",
-            "Trading volume must fall to zero for at least one session",
-            "The stock's beta must drop below 1.0",
+            "The Keltner Channel staying inside the Bollinger Bands for several days running",
+            "A close outside the Bollinger Bands on much heavier volume than usual",
+            "The Average True Range falling to its lowest level for a whole year",
         ],
         "explanation": """<p>A <strong>Volatility Squeeze</strong> is a purely mathematical setup: it fires when the <strong>Bollinger Bands</strong> (a 20-day SMA with bands 2 standard deviations above and below it) contract completely inside the <strong>Keltner Channel</strong> (a 20-day EMA with bands 1.5x the Average True Range above and below it). Because Bollinger Bands widen and narrow with recent price volatility while the Keltner Channel widens and narrows with recent trading-range volatility, the Bollinger Bands sitting fully inside the Keltner Channel means price volatility has compressed to an unusually quiet, tight level relative to normal trading range. Volatility is cyclical, and periods of extreme compression like this are historically often followed by an explosive directional move.</p>
 <p>Pattern Detection requires at least a configurable minimum number of consecutive trading days where the bands sit fully inside the channel before it counts as a genuine squeeze, rather than a single coincidental overlap. While the squeeze is still on, direction is genuinely unknown — the pattern surfaces as FORMING with no bullish/bearish label yet. Once the squeeze releases, a decisive close outside the Bollinger Band within a configurable lookahead window resolves it to a directional breakout.</p>
@@ -1578,11 +1578,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🔬 NR4 Narrow Range",
         "question": "What two conditions must a bar meet to qualify as an NR4?",
-        "answer": "Its True Range must be the smallest of the past 4 trading days, and it must be a strict inside bar vs. the prior day",
+        "answer": "Smallest True Range of 4 days, and a strict inside bar",
         "distractors": [
-            "Its closing price must be unchanged from the prior day",
-            "Its volume must be the highest of the past 4 trading days",
-            "It must gap up or down from the prior close",
+            "Lowest trading volume of 4 days, and a strict inside bar",
+            "Smallest True Range of 4 days, and a close above the prior high",
+            "Largest True Range of 4 days, and a strict outside bar",
         ],
         "explanation": """<p>An <strong>NR4</strong> bar is a trading day whose True Range (the greatest of high-minus-low, high-minus-previous-close, and low-minus-previous-close — so it captures range expansion from an overnight gap, not just the day's own high/low spread) is the smallest of the past 4 trading days, and which is also a strict <strong>inside bar</strong>: its high sits below the prior day's high and its low sits above the prior day's low. Together, this is a micro-contraction in price range — a day of unusual indecision — that often precedes a sharp breakout as the market resolves which direction it wants to go.</p>
 <p>Because the narrow bar itself gives no directional clue, Pattern Detection surfaces it as FORMING with no bullish/bearish label the day it prints. A later close beyond the narrow bar's own high or low, within a configurable lookahead window, resolves it to a directional breakout — NR4 is the more frequent, less strict sibling of NR7, since a 4-day range low is a lower bar to clear than a 7-day one.</p>
@@ -1593,11 +1593,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "🔬 NR7 Narrow Range",
         "question": "Why is an NR7 bar considered a stronger signal than an NR4 bar?",
-        "answer": "Its True Range must be the smallest of a full 7-day window rather than just 4, making it a rarer compression",
+        "answer": "Its range is the narrowest of 7 days, not 4, so it is rarer",
         "distractors": [
-            "NR7 requires confirmation from a second, unrelated ticker",
-            "NR7 only counts on a Friday",
-            "NR7 requires the stock to be at a 52-week high",
+            "Its range is so narrow that the breakout direction is already known",
+            "It needs an inside bar on 7 days in a row, not on just 4 days",
+            "It is read from weekly prices, so it covers a much longer period",
         ],
         "explanation": """<p>An <strong>NR7</strong> bar is the same idea as NR4 but stricter: its True Range must be the smallest of the past 7 trading days (not just 4), and it must also be a strict inside bar against the prior day's high/low. Requiring a full week's worth of comparison makes NR7 a rarer, more significant compression signal than NR4 — the market has gone an entire trading week without printing a tighter range than this one day.</p>
 <p>Detection and resolution mirror NR4 exactly: the bar itself carries no directional signal (FORMING, unresolved), and a later decisive close beyond its own high or low within the configured lookahead window resolves it to a directional breakout.</p>
@@ -1623,11 +1623,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "📉📈 Bullish / Bearish Divergence (Price vs. Momentum)",
         "question": "What defines a Bearish Divergence between price and RSI?",
-        "answer": "Price makes a Higher High while RSI makes a Lower High over the same two peaks",
+        "answer": "Price makes a higher high while RSI makes a lower high",
         "distractors": [
-            "Price and RSI both make new highs at the same time",
-            "Price falls while volume rises",
-            "RSI crosses above 70 for the first time in a month",
+            "Price makes a lower low while RSI makes a higher low",
+            "Price makes a lower low while RSI makes a lower low",
+            "Price makes a higher high while RSI makes a higher high",
         ],
         "explanation": """<p>A <strong>Divergence</strong> fires when price and the RSI momentum oscillator disagree about the strength of a move — a classic leading indicator for the same kind of reversal Double Top/Bottom confirms after the fact. A <strong>Bearish Divergence</strong> occurs when price makes a Higher High (a new swing peak above the prior one) while RSI makes a Lower High over the same two peaks — momentum is fading even though price is still pushing to new highs. A <strong>Bullish Divergence</strong> is the mirror image: price makes a Lower Low while RSI makes a Higher Low, meaning selling pressure is fading even as price still falls.</p>
 <p>Detection reuses the same swing-pivot search as Double Top/Bottom, but requires the opposite of that pattern's "near-equal extremes" test: the second peak/trough must be a genuinely new extreme by at least a configurable minimum percentage, and RSI must move the opposite way by at least a configurable minimum point gap, before it counts as a real divergence rather than noise.</p>
@@ -1638,11 +1638,11 @@ CARDS = [
         "section_id": "strategies",
         "term_title": "👑 Market Leader",
         "question": "What does a positive Relative Strength (RS) reading indicate about a stock?",
-        "answer": "The stock is performing better than the S&P 500 benchmark over the defined period",
+        "answer": "It has done better than the S&P 500 over the period",
         "distractors": [
-            "The stock has the largest market capitalisation in its sector",
-            "The stock pays the highest dividend yield among its peers",
-            "The stock's beta is exactly 1.0",
+            "It has risen in price over the period, whatever the index did",
+            "Its buyers have been stronger than its sellers, as RSI shows",
+            "It has swung more widely than the S&P 500 over the period",
         ],
         "explanation": """<p>A <strong>Market Leader</strong> tag is assigned to a stock that shows positive <strong>Relative Strength (RS)</strong> compared to the S&amp;P 500. Relative Strength measures how much better (or worse) a stock has performed compared to the market benchmark over a defined period.</p>
 <p>The concept, popularised by William O'Neil and his CANSLIM method, is straightforward: if you're going to own individual stocks rather than just the index, you want stocks that are outperforming the market — not just rising because a rising tide is lifting all boats. A Market Leader rises faster than the index in bull markets and falls less (or continues rising) when the market corrects. That relative strength reflects genuine investor demand and institutional accumulation.</p>
@@ -1653,11 +1653,11 @@ CARDS = [
         "section_id": "behavioral-finance",
         "term_title": "Cognitive Biases That Sabotage Investors",
         "question": "What is the 'disposition effect'?",
-        "answer": "Selling winning positions too early to lock in gains, while holding losing positions far too long hoping they'll recover",
+        "answer": "Selling winners too early while holding losers too long",
         "distractors": [
-            "Only buying stocks that have already doubled in price",
-            "A legal requirement to disclose all trades within 24 hours",
-            "Only trading stocks within your own home country",
+            "Selling losers too quickly while adding to winners too late",
+            "Judging today's price against what was first paid for the shares",
+            "Feeling a loss more sharply than a gain of the same size",
         ],
         "explanation": """<p>Every metric and signal elsewhere in this glossary assumes you'll actually act on what it tells you — in practice, a handful of well-documented mental shortcuts quietly push investors toward the opposite of what the data suggests. <strong>Loss aversion</strong> is the root of several of them: the pain of losing £1,000 feels stronger than the pleasure of gaining £1,000, which alone explains a lot of otherwise irrational behaviour.</p>
 <p><strong>Confirmation bias</strong> is seeking out information that supports a position you already hold and dismissing anything that contradicts it — the reason a losing thesis can survive long after the original evidence for it has stopped being true. The <strong>disposition effect</strong> is its natural companion: selling winners too early to "lock in" the good feeling, while holding losers far too long hoping they'll "get back to even" — the exact opposite of the discipline this app's ATR Stop-Loss and Position Targets are designed to enforce mechanically.</p>
@@ -1668,11 +1668,11 @@ CARDS = [
         "section_id": "behavioral-finance",
         "term_title": "Market Sentiment Cycles — Fear, Greed & Capitulation",
         "question": "Why do extreme sentiment readings function as contrarian indicators?",
-        "answer": "When nearly everyone already agrees on a direction, there are very few investors left to keep pushing the price further that way",
+        "answer": "When nearly everyone agrees, few are left to push prices further",
         "distractors": [
-            "Sentiment indicators are always wrong, so the opposite is guaranteed to happen",
-            "Extreme sentiment readings are illegal for brokers to publish",
-            "Sentiment has no relationship to price extremes whatsoever",
+            "Investor mood changes company profits, which then move the other way",
+            "Sentiment surveys are published late, so they show the previous trend",
+            "Large funds are required to trade against the crowd at extremes",
         ],
         "explanation": """<p>Aggregate investor mood swings between extremes far more than fundamentals actually change day to day, and that swing is itself a tradeable signal. Near market tops, <strong>excessive optimism</strong> shows up as complacency, rising margin debt, and widespread public participation from inexperienced investors chasing recent gains — the exact conditions this app's Bubble Radar tool screens for. Near market bottoms, <strong>excessive pessimism</strong> shows up as panic selling, heavy media coverage of losses, and capitulation (see the Capitulation term-box in Trading Strategies) — conditions the Dip Radar and Trap Monitor are built to detect.</p>
 <p>A full speculative <strong>mania</strong> tends to follow a recognisable arc: a genuine development creates real opportunity (displacement), attracts increasing capital as early gains prove out (boom), then draws in the general public purely because prices are rising (euphoria) — at which point the buying is driven by the price action itself rather than anything fundamental, right before the reversal.</p>
@@ -1683,11 +1683,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "ML Confidence Score",
         "question": "Why does the system use an Ensemble of XGBoost and Random Forest rather than a single model?",
-        "answer": "The two models have different strengths — XGBoost learns non-linear interactions well, Random Forest avoids overfitting to recent noise — so averaging their estimates is more robust",
+        "answer": "Their strengths differ, so averaging the two is more robust",
         "distractors": [
-            "Averaging always produces a higher score than either model alone",
-            "XGBoost cannot process technical indicators, only fundamental data",
-            "Random Forest is used only as a fallback when XGBoost fails to run",
+            "One reads price data while the other reads company accounts",
+            "Averaging the two gives higher scores than either could alone",
+            "One is kept as a backup in case the other one fails to run",
         ],
         "explanation": f"""<p>Every stock in the universe receives a <strong>ML Confidence Score</strong> — a calibrated probability, shown from 0% to 100%, that the stock's return over the next {PREDICTION_HORIZON_DAYS} trading days (from the close the day after the scan to the close {PREDICTION_HORIZON_DAYS} trading days later) beats the median return of the stocks on the same exchange (the .L suffix is LSE, no suffix is NYSE/US), measured over the same dates. Half of all training examples are positive by construction, so the base rate is {int(ML_CONFIDENCE_BASE_RATE)}% and each exchange's average score is about 50%.</p>
 <p>The model is an <strong>Ensemble</strong> that combines two separate models — XGBoost and Random Forest — and averages their probability estimates rather than taking a hard yes/no vote. The average is turned into a rank among the stocks of the same exchange on the same date, and a per-exchange calibration maps that rank to the probability, so scores spread smoothly instead of piling up on a few values. This makes it more robust because the two models have different strengths: XGBoost is better at learning non-linear interactions between features; Random Forest is better at avoiding overfitting to recent noise.</p>
@@ -1816,11 +1816,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Portfolio Heat Index (PHI)",
         "question": "What does the Portfolio Heat Index (PHI) combine into its single 0-100 score?",
-        "answer": "Normalized VaR, Risk-Weighted Correlation, and max drawdown, combined via configurable weights",
+        "answer": "Value at Risk, correlation between holdings and maximum drawdown",
         "distractors": [
-            "Only the single worst-performing holding's return",
-            "The total number of holdings in the portfolio",
-            "A simple average of every holding's ML Confidence Score",
+            "Value at Risk, the beta of the holdings and their average ML score",
+            "Cash held, the number of holdings and the size of the largest one",
+            "Market volatility, interest rates and the current market regime",
         ],
         "explanation": """<p>Individual risk metrics — VaR, correlation, drawdown — are useful on their own, but nobody wants to check three separate numbers every morning to answer one question: "is my whole portfolio running too hot right now?" The <strong>Portfolio Heat Index (PHI)</strong> answers that question with a single 0–100 score, computed per account (and for every account combined), that synthesizes three inputs into one traffic-light reading.</p>
 <p>Each input — 1-day 95% <abbr title="Value at Risk">VaR</abbr> from recent volatility as a percentage of that scope's equity, the Risk-Weighted Correlation of the holdings, and the largest fall of today's mix over the last 252 trading days (max drawdown) — is first normalized to its own 0–100 sub-score against configurable Yellow/Red thresholds, then combined into the PHI using configurable weights (default: 40% VaR, 30% correlation, 30% drawdown). Two extra rules apply. A VaR of 3% of equity or more (configurable) makes the card Red whatever the score. And a hotter colour shows at once, while a cooler one shows only after cooler scans on three days in a row, so one calm day does not switch the warning off.</p>
@@ -1846,11 +1846,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Ticker Risk Contribution",
         "question": "What does a ticker's Risk Contribution tier measure?",
-        "answer": "That specific holding's share of marginal VaR, its correlation with other holdings, and its distance from its own ATR stop-loss",
+        "answer": "Its share of portfolio risk, its correlation and its stop-loss distance",
         "distractors": [
-            "The ticker's total market capitalization relative to the S&P 500",
-            "Whether the ticker pays a dividend",
-            "The ticker's ML Confidence Score alone",
+            "Its share of portfolio value, its sector weight and its dividend yield",
+            "Its own VaR, its beta and how far it is below its 52-week high",
+            "Its profit or loss, its P/E ratio and its ML Confidence Score",
         ],
         "explanation": """<p>The Portfolio Heat Index answers "how hot is my whole book?" — <strong>Ticker Risk Contribution</strong> answers the follow-up question: "which specific holding is driving that heat?" Every actively held ticker gets its own Green/Yellow/Red tier, shown as the Portfolio page's "Heat Index" column and on that ticker's own Stock Detail page.</p>
 <p>The tier is built from three ticker-level inputs, normalized and weighted the same way as the Portfolio Heat Index itself: this ticker's share of the portfolio's risk over the past year (from the same Euler/marginal risk decomposition used by the Portfolio X-ray), its own highest pairwise correlation with any other current holding, and how close its current price sits to its dynamic <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr> stop-loss.</p>""",
@@ -1860,11 +1860,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Pre-Trade Check (Gatekeeper)",
         "question": "What does the Pre-Trade Check simulate when sizing a position on the Stock Detail page?",
-        "answer": "What would happen to portfolio VaR and correlation if this position were actually added, using the same thresholds as the Portfolio Heat Index",
+        "answer": "How your portfolio's risk would change if you added this position",
         "distractors": [
-            "The ticker's own historical price chart over the last year",
-            "Whether the ticker currently pays a dividend",
-            "A live comparison of the ticker's price across different brokers",
+            "How the share price is likely to move over the year after you buy it",
+            "How much you could lose on this stock before its ATR stop-loss is hit",
+            "How much tax and dealing fees a trade of this size would cost you",
         ],
         "explanation": """<p>The Portfolio Heat Index and Ticker Risk Contribution both look backward at the portfolio as it stands today. The <strong>Pre-Trade Check</strong> asks the forward-looking question instead: "if I actually bought this, what would happen to my risk?" It runs live from the Stock Detail page's Position Sizing panel, working out VaR and Risk-Weighted Correlation as if the position you're sizing were added to what you hold today — using the same limits and weights as the Portfolio Heat Index, not a separate scoring system. Before and after are measured on the same days, and the colour is that of the figures themselves, without the Heat Index's three-day delay. A ticker with too little price history gets no verdict.</p>
 <p>The result is one of three verdicts: <strong>Approve</strong> (risk stays in the Green tier), <strong>Warn</strong> (Yellow — worth a second look), or <strong>Reject</strong> (Red — this trade would push the portfolio into stretched territory). If the portfolio is already Red, a trade that lowers the Heat Index but leaves it Red is a Warn instead, because it reduces risk (if a high VaR is what makes it Red, VaR must also not rise). The panel shows the Heat Index before and after. When the verdict isn't Approve, it also names which inputs are driving it (VaR, Correlation or Drawdown), and — when a smaller size would actually help — suggests a reduced position value to try instead.</p>""",
@@ -1874,11 +1874,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Market Volatility",
         "question": "Why does Market Volatility use EWMA rather than a simple moving average?",
-        "answer": "EWMA gives more weight to recent data, making it far more responsive to sudden volatility spikes",
+        "answer": "It gives recent days more weight, so it reacts faster",
         "distractors": [
-            "EWMA is required by financial regulators for all volatility calculations",
-            "EWMA removes the need to track FTSE data alongside SPY",
-            "EWMA always produces a lower reading than a simple average",
+            "It counts every day equally, so one large move matters less",
+            "It counts only falling days, so it shows the market's direction",
+            "It forecasts next month's moves instead of measuring recent ones",
         ],
         "explanation": """<p><strong>Market Volatility</strong> shows how sharply each market has been moving lately, as a yearly rate. There are two readings: one for the US (SPY, an S&amp;P 500 ETF) and one for the UK (the FTSE 100). It shows the size of moves, not their direction, so a sharp rebound raises it too.</p>
 <p>It is an <strong>EWMA</strong> (Exponentially Weighted Moving Average) of squared daily returns, so recent days count most. Each older day counts 6% less than the next (a decay factor of 0.94, the JP Morgan RiskMetrics standard). A day from a week ago has about three quarters of today's weight, and a day from a month ago a bit over a quarter. One very large daily move can change the label.</p>
@@ -1921,11 +1921,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Portfolio Regime Alignment Score",
         "question": "How is the Regime Alignment Score calculated?",
-        "answer": "Cosine similarity between your current allocation weights and the ideal weights for the detected regime, scaled to 0-100",
+        "answer": "By comparing your asset class mix with the regime's target mix",
         "distractors": [
-            "The percentage of your portfolio held in cash",
-            "The difference between your portfolio's beta and 1.0",
-            "The number of asset classes currently held",
+            "By comparing your portfolio's past returns with a market index",
+            "By adding up how much of your portfolio is in cash and bonds",
+            "By counting your asset classes against the regime's target number",
         ],
         "explanation": """<p>Knowing the macro regime is only useful if your portfolio reflects it. The <strong>Regime Alignment Score</strong> measures how closely your current asset class weights (equities, bonds, commodities, cash) match the target mix of the current label. Only Stagflation and Late Cycle have a target mix. For the other labels no score is shown.</p>
 <p>It uses <strong>cosine similarity</strong> — a mathematical measure of how "parallel" two vectors are. If your current allocation vector exactly matches the ideal regime allocation, the similarity is 1.0 (= 100 score). If your allocation points in a completely different direction, similarity is 0 (= 0 score). The calculation is: score = cosine_similarity(your weights, ideal weights) × 100.</p>
@@ -1936,11 +1936,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Isolation Forest Anomaly Score",
         "question": "Why is the Isolation Forest described as 'unsupervised'?",
-        "answer": "It needs no labelled data — it learns what 'normal' looks like for each ticker and flags deviations from that baseline",
+        "answer": "It learns what is normal without any labelled examples",
         "distractors": [
-            "It only runs once per year without any retraining",
-            "It requires manual labelling of every anomaly before it can operate",
-            "It only analyses a single data dimension per ticker",
+            "It runs on a timer without any person checking its results",
+            "It learns from past falls that have been labelled by hand",
+            "It acts on its own scores without asking for your approval",
         ],
         "explanation": """<p>Normal machine learning models learn from labelled data — "these past situations led to a 20% drop, those led to a 5% gain." The <strong>Isolation Forest</strong> is different: it is <em>unsupervised</em>, meaning it needs no labels. Instead of learning what a "bad" situation looks like, it simply learns what <em>normal</em> looks like for each ticker — and then flags anything that deviates significantly from that normal baseline.</p>
 <p>The algorithm works by randomly selecting a feature and a random split value, then recursively splitting the data. Anomalous points (those that look unusual) get isolated in fewer splits than normal points — hence the name. An anomaly score is assigned based on how quickly the point was isolated: the faster it is isolated, the more anomalous it is.</p>
@@ -1952,11 +1952,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Market Stress Score",
         "question": "How does the Market Stress Score differ from the Isolation Forest Anomaly Score?",
-        "answer": "It measures whether the overall market environment is behaving strangely, using six macro features, rather than a single stock's behaviour",
+        "answer": "It judges the whole market's behaviour, not a single stock's",
         "distractors": [
-            "It is calculated only once a year",
-            "It replaces the need for the Price HMM regime classification",
-            "It only applies to bond markets, never equities",
+            "It judges one sector's behaviour, not that of a single stock",
+            "It learns from labelled crashes, not from what is normal",
+            "It measures how far the market fell, not how unusual the day was",
         ],
         "explanation": """<p>Where the Isolation Forest Anomaly Score asks "is this individual stock behaving strangely?", the <strong>Market Stress Score</strong> asks "is the market environment itself behaving strangely?" It is a market-wide anomaly detection system, not a per-stock one.</p>
 <p>It uses the same Isolation Forest algorithm but trains on six macro market features: the VIX volatility level, the VIX relative to its 20-day average (capturing spikes), the HYG high-yield credit ETF daily return (a proxy for credit market stress), the US 10-year Treasury yield daily change, the SPY volume z-score, and the SPY daily return. These six features capture different dimensions of market health simultaneously.</p>
@@ -1967,11 +1967,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Monte Carlo Simulation",
         "question": "Why does the Monte Carlo engine simulate asset returns together, using measured correlations, rather than independently?",
-        "answer": "So that holdings which have tended to move together also tend to rise and fall together in the simulation",
+        "answer": "So holdings that moved together in the past also do so in the simulation",
         "distractors": [
-            "So that every simulated future is certain to end with more money than was there at the start",
-            "So that real market crashes appear in the simulation exactly as often as they happen in life",
-            "So that far fewer simulated futures are needed to work out the same five percentile levels",
+            "So holdings that moved together in the past offset each other in the simulation",
+            "So each holding's growth rate can be measured from its recent prices",
+            "So crashes appear in it just as often as they do in real markets",
         ],
         "explanation": """<p>No one can predict whether your portfolio will be worth £800,000 or £1,200,000 in 20 years. But we can build a model of the range of possible outcomes — that is what <strong>Monte Carlo simulation</strong> does.</p>
 <p>Instead of projecting one "expected" future, the model runs 1,000 separate simulated futures. In each one, every holding gets a random return each year. Two things shape that return: the <em>drift</em>, which is a growth rate you assume and can change, and the <em>volatility</em> (how much the price swings), which is measured from about one year of daily prices. Holdings are simulated <em>together</em>, using the correlations measured between them over the same period, so holdings that have tended to move together also do so in the simulation. Cash in Treasury Bills has no volatility.</p>
@@ -1998,11 +1998,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Percentile Fan",
         "question": "What does a wide Percentile Fan indicate?",
-        "answer": "Outcomes are highly dispersed — higher volatility and/or a longer time horizon",
+        "answer": "Outcomes are widely spread, as with higher volatility or more time",
         "distractors": [
-            "The simulation only ran 100 paths instead of 1,000",
-            "The portfolio is guaranteed to underperform its target",
-            "All five percentile lines converge to the same value",
+            "Outcomes are mostly high, as with a strong growth rate and more time",
+            "Outcomes are unreliable because too few futures have been simulated",
+            "Losses are likely, as most futures end below the money that was put in",
         ],
         "explanation": """<p>The <strong>Percentile Fan</strong> chart sums up all 1,000 simulated wealth paths as five levels for each year: the 5th, 25th, 50th (median), 75th, and 95th percentiles. The median is drawn as a line, and shaded bands show the range around it.</p>
 <p>How to read it: at any year on the x-axis, the height of the fan shows how uncertain the outcome is. A narrow fan means your portfolio is fairly predictable (lower volatility, shorter period). A wide fan means outcomes are widely spread (higher volatility, longer period). The outer band (P5–P95) holds 90% of all simulated outcomes. 1 in 20 outcomes is above it and 1 in 20 is below it.</p>
@@ -2013,11 +2013,11 @@ CARDS = [
         "section_id": "machine-learning",
         "term_title": "Probability of Success",
         "question": "What does a Probability of Success of 0.73 mean?",
-        "answer": "730 out of 1,000 simulated futures reached or exceeded the target wealth level",
+        "answer": "730 of 1,000 simulated futures ended at or above the target",
         "distractors": [
-            "The portfolio has a 73% chance of losing money next year",
-            "73% of the portfolio is allocated to equities",
-            "The simulation ran for exactly 73 years",
+            "730 of 1,000 simulated futures ended with more than was paid in",
+            "The middle simulated future reached 73% of the target wealth level",
+            "There is a 73% chance of meeting the target in any single year",
         ],
         "explanation": """<p>If you set a target wealth in the Monte Carlo Simulator (e.g., "I want at least £500,000 in 20 years"), the <strong>Probability of Success</strong> is the share of the 1,000 simulated futures that ended at or above that target.</p>
 <p>A result of 0.73 means 730 out of 1,000 simulated futures reached or exceeded your target — a 73% success rate. Whether 73% is "good enough" is a personal choice. Some investors accept 60% (they are comfortable with the risk and have other income). Others want 90% or more. To raise it, you can lower the target, allow more time, save more, or change the mix of holdings. There is no free lunch.</p>
@@ -2029,11 +2029,11 @@ CARDS = [
         "section_id": "earnings-vol",
         "term_title": "What Happens at Earnings",
         "question": "What determines whether a stock jumps or falls after an earnings announcement?",
-        "answer": "Whether the actual reported results beat or missed the consensus analyst estimate",
+        "answer": "Whether the results beat or miss what analysts had expected",
         "distractors": [
-            "Whether the announcement happens before or after market close",
-            "The size of the company's total market capitalisation",
-            "Whether the CEO personally presents the results",
+            "Whether revenue and profit are up on the previous quarter",
+            "Whether the company made a profit or a loss in the quarter",
+            "Whether results come out before or after the market closes",
         ],
         "explanation": """<p>Every quarter, publicly listed companies are required to report their financial results — revenue, profit, and key business metrics. This is called an <strong>earnings announcement</strong> or <strong>earnings release</strong>. The market compares what the company actually reported against what analysts had expected (the <strong>consensus estimate</strong>). If results beat expectations, the stock typically jumps. If they miss, it typically falls — sometimes violently.</p>
 <p>The day of an earnings announcement is the single most predictable moment of extreme price volatility in a stock's year. Options traders love earnings because the direction is uncertain but the fact that a big move is coming is near-certain. This predictable volatility creates two things: an opportunity to profit if options are mispriced, and a risk if you are holding a stock into earnings without hedging.</p>""",
@@ -2043,11 +2043,11 @@ CARDS = [
         "section_id": "earnings-vol",
         "term_title": "Implied Move (ATM Straddle)",
         "question": "What does the cost of an ATM straddle directly tell you?",
-        "answer": "The options market's consensus forecast of how big the earnings move will be, in either direction",
+        "answer": "How big a move the options market expects, in either direction",
         "distractors": [
-            "The exact direction the stock will move after earnings",
-            "The company's expected revenue growth rate",
-            "The dividend that will be paid on the ex-date",
+            "Which way the options market expects the share price to move",
+            "How big the moves after past earnings reports have been on average",
+            "How far analysts expect the company's earnings to beat estimates",
         ],
         "explanation": """<p>Before earnings, options traders price in the expected magnitude of the price move. You can measure this expectation directly by looking at the cost of an <strong>ATM (At-The-Money) Straddle</strong> — buying both a call option and a put option at the current stock price with the nearest expiry after the earnings date.</p>
 <p>If you buy both the call and the put, you profit if the stock moves significantly in either direction — up or down doesn't matter. The cost you pay for this strategy (the combined premium of the call + put) directly tells you what the options market expects the stock to move. If the straddle costs 8% of the stock price, the market is implying the stock will move approximately ±8% around earnings.</p>
@@ -2058,11 +2058,11 @@ CARDS = [
         "section_id": "earnings-vol",
         "term_title": "Historical Average Move",
         "question": "How is the Historical Average Move calculated?",
-        "answer": "The average of the absolute percentage price changes on the day after each of the last four earnings announcements",
+        "answer": "The average size of the next-day moves after the last four earnings",
         "distractors": [
-            "The average implied volatility over the past year",
-            "The stock's average daily move on any random trading day",
-            "The percentage difference between analyst high and low estimates",
+            "The average signed move on the days after the last four earnings",
+            "The average size of all daily price moves over the last four quarters",
+            "The average move that option prices implied for the last four earnings",
         ],
         "explanation": """<p>The options market's implied move is forward-looking (what traders expect to happen). The <strong>Historical Average Move</strong> is backward-looking: it measures the actual absolute percentage price change the stock experienced on the day after each of its last four earnings announcements, then averages them.</p>
 <p>For example, if a stock moved +12%, −5%, +9%, and −7% on the four past earnings days, the historical average move is (12+5+9+7)/4 = 8.25%. This is the best empirical estimate of how much this specific stock actually reacts to earnings based on its own history — not what the options market thinks, but what has actually happened.</p>""",
@@ -2072,11 +2072,11 @@ CARDS = [
         "section_id": "earnings-vol",
         "term_title": "Mathematical Edge Score",
         "question": "What does a positive Edge Score (Historical > Implied) suggest?",
-        "answer": "The options are cheap relative to history — a theoretical edge for an options buyer",
+        "answer": "The options look cheap against past moves, which favours a buyer",
         "distractors": [
-            "The stock is guaranteed to beat earnings estimates",
-            "The company has increased its dividend",
-            "Options trading has been halted for that ticker",
+            "The options look expensive against past moves, which favours a seller",
+            "The stock is likely to rise, which favours a buyer of call options",
+            "The company is likely to beat estimates, which favours a shareholder",
         ],
         "explanation": """<p>The <strong>Edge Score</strong> is the difference between what actually happens (Historical Average Move) and what the options market is charging you to bet on it (Implied Move).</p>
 <p><strong>Positive edge</strong> (Historical &gt; Implied) means the options are cheap relative to history — the options market is underestimating how much the stock tends to move at earnings. This is a theoretical edge for an options buyer: you're paying less than the expected value of the move. A straddle buyer profits when the stock moves more than the premium cost — if the stock historically moves 12% but you're only paying 8% implied, history suggests this straddle is cheap.</p>
@@ -2087,11 +2087,11 @@ CARDS = [
         "section_id": "earnings-vol",
         "term_title": "Post-Earnings Drift",
         "question": "How does Post-Earnings Drift differ from the Historical Average Move?",
-        "answer": "Drift is signed (directional), showing whether the stock tended to rise or fall, not just the size of the move",
+        "answer": "Drift keeps the up or down sign, not just the size of the move",
         "distractors": [
-            "Drift is calculated from options prices instead of historical prices",
-            "Drift only looks at the single most recent earnings report",
-            "Drift measures intraday volatility rather than the closing price",
+            "Drift ignores whether each past move was up or down",
+            "Drift comes from option prices, not past share prices",
+            "Drift measures how far the price swings within the results day",
         ],
         "explanation": """<p>The Historical Average Move above is <strong>unsigned</strong> — it tells you how big past earnings reactions have been, but not which direction. Post-Earnings Drift is the <strong>signed</strong> (directional) version, tracked at three horizons: 1, 5, and 20 trading days after the pre-earnings close. For each horizon, the engine looks at the ticker's last (up to) 4 earnings events and reports the average signed % change and how many of those events were positive — e.g. "3 of 4 up, average +2.1%" at 1 day, "+4.3%" at 20 days.</p>
 <p>This is a purely historical, ticker-specific baseline — it says nothing about <em>why</em> a stock tends to drift a certain way after its earnings, only that it has. The dashboard also logs an explicit prediction shortly before each upcoming earnings date, projecting the pre-earnings close forward using this same signed historical average, and tracks whether the actual price move matched the predicted direction at each horizon once enough time has passed (see the Earnings Volatility Accuracy page). As with the Edge Score above, this is based on a small sample (up to 4 past events) and is a starting point for research, not a guarantee.</p>""",
@@ -2145,11 +2145,11 @@ CARDS = [
         "section_id": "dip-radar",
         "term_title": "Bollinger Bands (2.5σ Extreme Variant)",
         "question": "Why does Dip Radar use a wider 2.5σ threshold instead of the standard 2σ?",
-        "answer": "To filter out routine volatility and identify only genuinely extreme dislocations",
+        "answer": "To filter out routine swings and flag only extreme ones",
         "distractors": [
-            "Because 1-minute data cannot support a 2σ calculation",
-            "To make alerts fire more frequently throughout the session",
-            "Because 2.5σ is the regulatory standard for volatility bands",
+            "To catch small dips early and raise alerts more often",
+            "To allow for the bands being based on daily closing prices",
+            "To make the bands react faster when volatility suddenly rises",
         ],
         "explanation": """<p><strong>Bollinger Bands</strong> are a volatility envelope drawn around a simple moving average (SMA). The upper and lower bands are plotted N standard deviations (σ) above and below the SMA, where σ is calculated from the price data over the same period. When volatility expands, the bands widen; when volatility contracts, they tighten. This means the bands automatically adapt to the stock's current behaviour.</p>
 <p>In standard daily charting, Bollinger Bands use 20 periods and 2σ. Under a normal distribution, about 95.5% of all data points fall within 2σ of the mean — so a price outside the bands is statistically unusual. On 1-minute data, the distribution is not perfectly normal, but the principle holds: a price breaching the bands signals a statistical extreme.</p>
@@ -2160,11 +2160,11 @@ CARDS = [
         "section_id": "dip-radar",
         "term_title": "Volume Capitulation (Climax Volume)",
         "question": "What does an extreme volume spike on a down-candle typically indicate?",
-        "answer": "Forced sellers (margin calls, stop-losses, panic) have been flushed out simultaneously, often exhausting selling pressure",
+        "answer": "Forced sellers are getting out at once, often using up the selling",
         "distractors": [
-            "The company has just announced a stock buyback program",
-            "Trading has been halted due to a circuit breaker",
-            "Institutional buyers are selling to book profits",
+            "Sellers are leaving steadily, as supply and demand adjust bit by bit",
+            "Big holders are calmly taking profits, with little sign of any panic",
+            "Buyers are rushing in, which usually marks the top of a rally",
         ],
         "explanation": """<p><strong>Capitulation volume</strong> is the single most powerful signal in the Dip Radar algorithm. It detects the specific intraday moment when panicking sellers all attempt to exit simultaneously, producing an extreme volume spike on a down-candle.</p>
 <p>Here is why it matters: a sustained decline on normal volume means sellers are steadily exiting — supply and demand are adjusting gradually. But a sudden extreme volume spike on a down-candle means forced sellers (margin call recipients who must sell immediately at any price, stop-loss orders triggering in a cascade, retail panic triggered by a fast-moving price) have all been flushed out at once. After this "capitulation" moment, the category of forced sellers is effectively exhausted — they have already sold. The remaining participants are either long-term holders (not selling) or new buyers attracted by the price level. With forced sellers gone, even modest buying pressure can reverse the move sharply.</p>
@@ -2175,11 +2175,11 @@ CARDS = [
         "section_id": "dip-radar",
         "term_title": "Session-Scoped Monitoring",
         "question": "Why must Dip Radar be activated per ticker rather than scanning continuously?",
-        "answer": "Continuous scanning of thousands of tickers would generate enormous, mostly noisy alert volumes",
+        "answer": "Scanning thousands of tickers non-stop would mostly produce noise",
         "distractors": [
-            "The exchange only allows 5-minute scans for pre-approved tickers",
-            "It reduces the Yahoo Finance data fetch cost to zero",
-            "Manual activation is required by financial regulation",
+            "Intraday prices are only available for tickers you hold",
+            "Exhaustion signals can only be worked out after the market has closed",
+            "A dip signal is only valid for stocks that passed the overnight analysis",
         ],
         "explanation": """<p>Dip Radar is <em>not</em> a persistent background scanner that runs continuously on all stocks. A monitor must be started per ticker: on its Stock Detail page, on the Dip Radar page, or by an assistant over MCP. It scans that ticker every 2 minutes during market hours and ends automatically at 16:05 ET (adjusted for the ticker's exchange) on its last day.</p>
 <p>This design is intentional. Running continuous intraday scans on thousands of tickers simultaneously would generate enormous alert volumes — most of them noise. By requiring activation per ticker, the system becomes a precision tool: you identify stocks you want to watch for intraday entry opportunities (perhaps because overnight analysis identified them as interesting setups), activate Dip Radar on them, and then the system monitors for the specific combination of exhaustion signals while you are away from the screen.</p>
@@ -2190,11 +2190,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "What Bubble Radar Detects",
         "question": "What does a high Bubble Radar score prompt you to consider?",
-        "answer": "Whether you're comfortable holding at these valuation levels and whether you have an exit plan — not a prediction of when it will burst",
+        "answer": "Whether you are happy holding at this valuation and have an exit plan",
         "distractors": [
-            "An immediate mandatory sell order",
-            "That the stock will definitely crash within 24 hours",
-            "That the company's accounting is fraudulent",
+            "Whether to sell at once, as the bubble will soon burst",
+            "Whether to buy more, as momentum should last for months",
+            "Whether the company has been overstating profits in its published accounts",
         ],
         "explanation": """<p>Financial bubbles are not unusual events — they happen regularly in different assets and sectors. Technology stocks in 2000, US housing in 2007, crypto in 2021, and AI-related stocks in 2023–2025 all exhibited classic bubble characteristics: prices far above any reasonable fundamental anchor, sustained RSI extremes, speculative options activity, and narrow breadth (a few popular stocks rising while most others lag).</p>
 <p>The <strong>Bubble Radar</strong> scans your portfolio and watchlist for these specific mathematical signatures. It does not predict when a bubble will burst — bubbles can last far longer than rational analysis suggests they should — but it quantifies how detached from reality a stock's price currently appears across seven independent dimensions simultaneously. A high score should prompt the question "am I comfortable holding this at these valuation levels, and do I have an exit plan?"</p>""",
@@ -2204,11 +2204,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "Bubble Risk Score",
         "question": "Why is the Bubble Risk Score threshold-based rather than percentile-ranked against the market?",
-        "answer": "So a score of 80 means the same absolute level of overextension for both a small-cap and a mega-cap stock",
+        "answer": "So a score means the same level of overextension for any company",
         "distractors": [
-            "Because percentile ranking is computationally too expensive to calculate",
-            "Because threshold-based scoring only works for US-listed stocks",
-            "Because percentile ranking requires real-time options data",
+            "So each stock is ranked by how stretched it is vs others",
+            "So a stock's score falls when the rest of the market becomes more stretched",
+            "So small companies are held to a lower bar than the very largest companies",
         ],
         "explanation": """<p>A composite 0–100 score built from seven weighted metrics. Each metric contributes a fixed number of points if it breaches its threshold, and the total is capped at 100. The scoring is <em>threshold-based</em> rather than relative (percentile-ranked vs. the market) — this means a score of 80 means the same thing for a small-cap UK stock as for a US mega-cap: both have crossed the same absolute levels of overextension simultaneously across the same set of metrics.</p>
 <p>Scores are stored per scan per ticker (the scan cadence — daily or weekly — is configurable in Settings → Bubble Radar), allowing the Bubble Radar page to show: how long the score has been elevated, whether it is rising or falling, and how accurate the system's past "bubble" flags have been at predicting actual price corrections at 4, 8, and 12-week horizons. This accuracy tracking is critical — it tells you whether the model has actually been right in the past and prevents it from being taken on pure faith.</p>""",
@@ -2218,11 +2218,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "SMA-200 Extension",
         "question": "Why is the 200-day SMA often treated as a proxy for long-run fair value?",
-        "answer": "It moves very slowly and isn't easily distorted by short-term news events",
+        "answer": "It moves slowly and short-term news does not easily distort it",
         "distractors": [
-            "It is recalculated every 5 minutes during market hours",
-            "It only applies to ETFs, not individual stocks",
-            "It always equals the stock's average P/E ratio",
+            "It reacts quickly, picking up news before the price does",
+            "It is worked out from 200 days of earnings and assets",
+            "It is the midpoint of the 200-day high and low prices",
         ],
         "explanation": """<p>The <strong>200-day Simple Moving Average</strong> is the single most widely-watched long-term trend indicator in institutional finance. It represents approximately 200 trading days (~10 months) of average prices, and it moves very slowly — it is not easily distorted by short-term news events. Because of this, the SMA-200 is often used as a proxy for "long-run fair value" or the "institutional cost basis" of a large position built over many months.</p>
 <p>When a stock's current price is 40% above its 200-day MA, it means buyers have paid a 40% premium over what the long-run trend suggests is fair value. Historically, very large extensions above the SMA-200 (25%+) have been reliable indicators of overvaluation in individual stocks — not every overextension leads to an immediate collapse, but the odds of a meaningful pullback toward the SMA-200 increase substantially at these levels.</p>""",
@@ -2232,11 +2232,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "Sustained RSI High",
         "question": "What is unusual and historically correlated with bubbles regarding RSI?",
-        "answer": "RSI averaging above 70 over 20 consecutive trading days, not just a single overbought day",
+        "answer": "RSI averaging above 70 for 20 trading days in a row",
         "distractors": [
-            "RSI falling below 30 for a single session",
-            "RSI staying exactly at 50 for a month",
-            "RSI diverging from price on a single day",
+            "RSI closing above 70 on a single day in a strong uptrend",
+            "RSI averaging below 30 for 20 trading days in a row",
+            "RSI crossing above 50 and staying there for 20 trading days",
         ],
         "explanation": """<p>A single day with RSI above 70 is a normal overbought reading that occurs regularly in any strong trending stock. What is unusual — and historically correlated with bubbles — is RSI <em>averaging</em> above 70 over 20 consecutive trading days. That requires the stock to be in an almost uninterrupted strong-buying state for a full month with very few down-days disrupting the momentum.</p>
 <p>This kind of sustained extreme reading typically reflects a self-reinforcing dynamic: price rises attract attention, attention attracts new buyers, new buyers push price higher, which attracts more attention. This is the definition of speculative momentum rather than fundamental value appreciation. While it can continue for weeks or months, it always eventually exhausts itself — and the reversal is typically sharp.</p>""",
@@ -2246,11 +2246,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "FCF Yield vs Real 10-Year",
         "question": "What does it mean when a company's FCF yield falls below the real risk-free rate?",
-        "answer": "Equity holders are accepting a lower expected return than risk-free government bonds, with far more risk — a textbook bubble indicator",
+        "answer": "Shareholders accept a lower cash return than government bonds pay, with more risk",
         "distractors": [
-            "The company has zero debt on its balance sheet",
-            "The company's dividend has just been increased",
-            "The company is guaranteed to be acquired within a year",
+            "The company pays out more cash to shareholders than it makes",
+            "The company's cash flow is growing more slowly than prices in the shops",
+            "The shares are cheap, because investors are paying little for each pound of cash",
         ],
         "explanation": """<p><strong>Free Cash Flow (FCF) Yield</strong> is a fundamental sanity check: how much cash does the company generate relative to how much investors are paying for it? It is calculated as (Free Cash Flow / Market Cap) × 100. A company generating £100m in annual free cash flow with a £2 billion market cap has a 5% FCF yield.</p>
 <p>The <strong>Real 10-Year Yield</strong> (FRED series DFII10) is the US 10-year Treasury yield adjusted for inflation — this is the risk-free return available with zero equity risk. When a company's FCF yield falls below the real risk-free rate, equity holders are effectively accepting a lower expected return than they could get by simply holding US government bonds — with far more risk. This "paying more than risk-free for equity" condition is a textbook bubble indicator, most famously observed in the Dot-com era when many tech companies had negative FCF yields (they were burning cash) while government bonds yielded 5%+.</p>""",
@@ -2260,11 +2260,11 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "IV Call Skew",
         "question": "What does it mean when call option implied volatility exceeds put implied volatility?",
-        "answer": "The options market is pricing in more upside uncertainty than downside — historically associated with late-stage speculative excess",
+        "answer": "The market is pricing more uncertainty to the upside than the downside",
         "distractors": [
-            "The stock is guaranteed to fall in the near term",
-            "The company has just announced a stock split",
-            "Trading in the underlying stock has been suspended",
+            "The market is pricing more uncertainty to the downside than the upside",
+            "More investors are buying protection against a sharp fall than is usual",
+            "The market expects the share price to move far less than it has in the past",
         ],
         "explanation": """<p><strong>Implied Volatility (IV)</strong> is the options market's forecast of how much a stock will move in the future — it is derived from option prices rather than historical price data. Normally, investors are more worried about downside than upside, so put options (bets on a falling price) carry higher IV than call options (bets on a rising price) for the same strike distance from the current price. This is called the "put skew" and is a persistent feature of most stock option markets.</p>
 <p>During speculative manias, this relationship reverses: demand for out-of-the-money calls (cheap lottery tickets on further rapid price increases) surges as retail participants and momentum funds pile in. When call IV exceeds put IV — the ratio exceeds 1.0 — the options market is pricing in more upside uncertainty than downside uncertainty. This is historically unusual and is associated with late-stage speculative excess.</p>
@@ -2275,26 +2275,26 @@ CARDS = [
         "section_id": "bubble-radar",
         "term_title": "SPY vs RSP Breadth Spread",
         "question": "What does a large positive spread between SPY and RSP (equal-weight) performance indicate?",
-        "answer": "A small number of mega-cap stocks are doing all the heavy lifting while the average stock lags — narrow breadth",
+        "answer": "A few mega-cap stocks are leading while the average stock lags",
         "distractors": [
-            "The overall market is falling broadly across all 500 stocks",
-            "RSP has been discontinued and no longer trades",
-            "All 500 S&P constituents are rising at an identical rate",
+            "Most stocks in the index are rising together at once",
+            "Smaller firms in the index are far ahead of the largest",
+            "The largest firms are dragging the whole index lower",
         ],
         "explanation": """<p>The S&amp;P 500 is a <strong>cap-weighted</strong> index — larger companies have more influence on the index level. The top 10 stocks in the S&amp;P 500 can represent 35%+ of the index. This means Apple, Microsoft, NVIDIA, Meta, and a handful of others can drag the entire index higher even if most of the 500 stocks are falling or flat.</p>
 <p><strong>RSP</strong> (the Invesco S&amp;P 500 Equal Weight ETF) solves this by giving every company in the S&amp;P 500 exactly equal weight (~0.2%), regardless of size. When RSP performance equals SPY performance, all 500 companies are rising together — broad, healthy participation. When SPY significantly outperforms RSP (a large positive spread), a small number of mega-cap stocks are doing all the heavy lifting while the average stock is left behind.</p>
-<p>This "narrow breadth" phenomenon has historically been a late-cycle warning signal. The 2023 AI rally is a good example: the S&amp;P 500 rose strongly, but the equal-weight index was nearly flat, because the gains were almost entirely concentrated in the "Magnificent 7" AI-related mega-caps. When the mega-caps eventually corrected in late 2024, the broad market impact was significant because so much index weight was concentrated in just a few names.</p>""",
+<p>This "narrow breadth" phenomenon has historically been a late-cycle warning signal. The 2023 AI rally is a good example: the S&amp;P 500 rose strongly, but the equal-weight index rose only about half as much, because most of the gains were concentrated in the "Magnificent 7" AI-related mega-caps. When the mega-caps fell in early 2025, the whole index was pulled down because so much index weight was concentrated in just a few names.</p>""",
     },
     {
         "term_key": "bubble-watch-vs-bubble-risk",
         "section_id": "bubble-radar",
         "term_title": "Bubble Watch vs Bubble Risk",
         "question": "What distinguishes 'Bubble Risk' (red flag) from 'Bubble Watch' (yellow flag)?",
-        "answer": "Bubble Risk means the composite score has crossed the upper threshold with multiple metrics simultaneously in extreme territory",
+        "answer": "The score has passed the upper threshold, with several metrics extreme",
         "distractors": [
-            "Bubble Risk only applies to non-US stocks",
-            "Bubble Watch is a lagging indicator computed after Bubble Risk",
-            "Bubble Risk requires manual confirmation from an analyst",
+            "The score shows early signs of stretch but is below the upper threshold",
+            "One metric has hit an extreme, whatever the total score is",
+            "The share price has already started to fall sharply from its recent high",
         ],
         "explanation": """<p><strong>Bubble Watch</strong> (yellow flag) means the stock is showing early signs of valuation overextension across some of the seven metrics, but has not yet crossed all the highest-confidence thresholds. Think of it as "elevated, worth monitoring, but not yet alarming."</p>
 <p><strong>Bubble Risk</strong> (red flag) means the composite score has crossed the upper threshold and multiple independent metrics are simultaneously in extreme territory. This is the "the lights are flashing" state — not a sell signal, but a strong prompt to ask whether you have an exit strategy and whether your current position size reflects the elevated risk.</p>
@@ -2305,11 +2305,11 @@ CARDS = [
         "section_id": "pairs-spread-monitor",
         "term_title": "What Pairs Spread Monitor Detects",
         "question": "How does Pairs Spread Monitor differ from every other alert engine in this app?",
-        "answer": "It looks at the relationship between two tickers, not just one ticker in isolation",
+        "answer": "It looks at the link between two tickers, not one on its own",
         "distractors": [
-            "It only works on cryptocurrency pairs",
-            "It requires a live options feed to function",
-            "It replaces Trap Monitor and Crash/Moonshot rather than complementing them",
+            "It compares one ticker with only its own past prices",
+            "It judges if one ticker is cheap against its earnings",
+            "It measures the risk of all your holdings together",
         ],
         "explanation": """<p>Every other alert engine in this app — Trap Monitor, Bubble Radar, AI Contagion, Crash/Moonshot — looks at one ticker at a time. <strong>Pairs Spread Monitor</strong> instead looks at the <em>relationship</em> between two tickers that have historically moved together, and shows when the gap between their prices is unusually far from its average.</p>
 <p>Two stocks that are usually highly correlated (e.g. two companies in the same sector) can drift apart — one rallies on company-specific news while the other lags. The app does not test whether such gaps close, and many never do. An unusual gap is not a sign that either share is cheap or expensive.</p>""",
@@ -2319,11 +2319,11 @@ CARDS = [
         "section_id": "pairs-spread-monitor",
         "term_title": "Correlation Threshold & Same-Currency Pairing",
         "question": "Why does Pairs Spread Monitor only pair tickers quoted in the same currency?",
-        "answer": "A cross-currency pair's price ratio would also be pulled around by the FX rate, mixing FX noise into the equity-relationship signal",
+        "answer": "Exchange rate moves would add noise to the pair's price ratio",
         "distractors": [
-            "Yahoo Finance does not provide cross-currency price data",
-            "Different currencies cannot be correlated by definition",
-            "It is a regulatory requirement in the UK",
+            "Shares quoted in different currencies cannot be correlated with each other",
+            "Price history in a foreign currency is too short to measure correlation",
+            "A log ratio cannot be calculated from two prices in different currencies",
         ],
         "explanation": """<p>Before two tickers are considered a "pair," their trailing 252-day daily-return <strong>Pearson correlation</strong> must clear a configurable threshold (default 0.7). A high correlation means the two tend to have their good and bad days together. Only positive correlation counts: a share and its inverse ETF move in opposite directions, so the gap between them keeps growing instead of closing.</p>
 <p>Correlation says nothing about whether a price gap will close. Two shares can move together daily and still drift apart for years, and the app does not test for that. Treat an unusual gap as information about the past, not a sign that either share is cheap or expensive.</p>
@@ -2334,11 +2334,11 @@ CARDS = [
         "section_id": "pairs-spread-monitor",
         "term_title": "Log-Spread Z-Score",
         "question": "Why does Pairs Spread Monitor use log(price_a) − log(price_b) rather than a raw price difference?",
-        "answer": "It's unit-invariant — the measure doesn't depend on whether a ticker is quoted in pence or pounds, or trades at a high or low absolute price",
+        "answer": "The measure does not depend on price level or pence versus pounds",
         "distractors": [
-            "It is required for the correlation calculation to work at all",
-            "It converts both prices into a common currency automatically",
-            "It removes the need for a trailing lookback window",
+            "The measure converts both prices into pounds at the latest exchange rate",
+            "The measure does away with the need for a lookback window",
+            "The measure shows which of the two shares is cheaper against its earnings",
         ],
         "explanation": """<p>For each correlated pair, the monitor computes the <strong>log-spread</strong> — <code>log(price_a) − log(price_b)</code> — every trading day over the same trailing 252-day window. Using a log ratio rather than a raw price difference means the measure is unit-invariant: it doesn't matter whether either ticker happens to be quoted in pence or pounds, or trades at £5 or £500, only how the two prices move <em>relative</em> to each other.</p>
 <p>The <strong>z-score</strong> is how many standard deviations today's log-spread sits from that window's own mean. A z-score of 0 means the gap is exactly at its average for the window. The page counts a gap as far from its average from a configurable threshold (default 2.0). Alerts at that threshold are off by default and can be enabled in Settings → Tools.</p>
@@ -2349,11 +2349,11 @@ CARDS = [
         "section_id": "pairs-spread-monitor",
         "term_title": "Mean Reversion & Stationarity",
         "question": "Does a z-score of 3 guarantee that the gap closes?",
-        "answer": "No, the normal level may have moved",
+        "answer": "No, because the normal level may have moved",
         "distractors": [
-            "Yes, gaps that large always close",
-            "Yes, but only within three days",
-            "No, 3 is too small to be unusual",
+            "Yes, because a gap that wide is bound to close in time",
+            "Yes, as long as the two shares are highly correlated",
+            "No, as 3 is too small to be unusual",
         ],
         "explanation": """<p>A series is <strong>stationary</strong> when its average and its usual spread stay the same over time. Such a series tends to return to its average, which is called <strong>mean reversion</strong>. Share prices generally do not behave this way.</p>
 <p>A gap between two shares that looks extreme may mean the normal level has moved. The z-score can also return to zero without the gap closing, because the average it is measured from catches up as old days leave the window. A z-score back at zero is therefore no proof that the prices came back together.</p>""",
@@ -2363,11 +2363,11 @@ CARDS = [
         "section_id": "pairs-spread-monitor",
         "term_title": "Scope: Portfolio + Watchlist vs Universe",
         "question": "Why does the Universe scope never trigger a notification, even when a pair crosses the z-score threshold?",
-        "answer": "It's a manually-triggered, non-repeating scan, and the alert dedup/cooldown model assumes a recurring scan cadence",
+        "answer": "It is a manual, one-off scan, and alerts assume a regular schedule",
         "distractors": [
-            "Universe scope pairs are never statistically significant enough to alert on",
-            "Notifications are technically impossible for tickers not in stock_signals",
-            "Universe scope only runs once, at first server startup",
+            "Its pairs are held to a much higher z-score threshold that few can reach",
+            "Its pairs mix different currencies, so their z-scores cannot be trusted",
+            "It runs on a slower schedule, so alerts would arrive too late",
         ],
         "explanation": """<p>By default the monitor scans your <strong>Portfolio + Watchlist</strong> — a small, fast scan that runs automatically on a schedule and is the only one that can send alerts. A <strong>Universe</strong> scope is also available, scanning the full market universe (thousands of tickers) for correlated pairs you don't currently hold or watch.</p>
 <p>Universe is <strong>on-demand only</strong> — triggered manually from the report page, never run automatically. A full-universe correlation scan is expensive (many more tickers means many more candidate pairs to check), and firing alerts off a scan the operator didn't ask for and may not repeat again soon would defeat the point of the alert dedup/cooldown model, which assumes a recurring scan cadence. Universe results are shown on the page but never trigger a notification.</p>""",
@@ -2377,11 +2377,11 @@ CARDS = [
         "section_id": "pillar-confluence",
         "term_title": "What Pillar Confluence Detects",
         "question": "What does Signal Pillar Confluence actually add on top of this app's existing signal engines?",
-        "answer": "No new signal of its own — it checks whether independent existing signals already agree",
+        "answer": "No new signal: it checks whether existing independent signals agree",
         "distractors": [
-            "A brand-new proprietary technical indicator not used anywhere else in the app",
-            "A live options-flow feed for measuring institutional positioning",
-            "A replacement for the composite Quant Score",
+            "A new technical indicator that is blended into the existing signals",
+            "A weighted score that replaces the separate verdicts of the other engines",
+            "A check that all of the signals from a single engine agree with each other",
         ],
         "explanation": """<p>This app runs many independent signal engines — swing-pattern detection, the Trap Monitor's post-crash phase classifier, earnings-drift statistics, an ML confidence model — each looking at a ticker through a different lens. Any single one of them firing is a weak signal on its own. <strong>Signal Pillar Confluence</strong> instead asks a narrower question: within the last 5 scan days, do at least two of three independent signal <em>families</em> ("pillars") agree on direction, with none of the three disagreeing? A ticker only gets flagged when that genuine agreement exists — it adds no new signal of its own, it only checks existing ones for corroboration.</p>""",
     },
@@ -2390,11 +2390,11 @@ CARDS = [
         "section_id": "pillar-confluence",
         "term_title": "The Three Pillars",
         "question": "What happens when a pillar's own signals conflict with each other within the window (e.g. one confirmed pattern says up, another says down)?",
-        "answer": "That pillar abstains — it casts no vote at all rather than forcing a side",
+        "answer": "That pillar abstains and casts no vote at all",
         "distractors": [
-            "It votes with whichever signal fired most recently",
-            "It automatically counts as a down vote to be conservative",
-            "It throws an error and the ticker is excluded from the whole page",
+            "That pillar follows its newest signal",
+            "That pillar votes down, to stay on the cautious side",
+            "The whole ticker is dropped, whatever the other pillars say",
         ],
         "explanation": """<p><strong>Technical</strong> — every confirmed Pattern Detection result (any registered family — Head &amp; Shoulders, Double Top/Bottom, Flag, Triangle, Wedge, Pennant, Volatility Squeeze, NR4/NR7, Parabolic Stretch, Momentum Divergence, Candlestick Trigger, and any family added later) plus the Trap Monitor's current phase, each resolved to "up"/"down" via that engine's own existing direction convention.</p>
 <p><strong>Statistical</strong> — Earnings Volatility's historical 5-day post-earnings drift, only counted when there's a real measured mispricing edge (<code>edge_score &gt; 0</code>) — a drift reading with no edge is noise, not signal.</p>
@@ -2419,11 +2419,11 @@ CARDS = [
         "section_id": "pillar-confluence",
         "term_title": "5-Trading-Day Rolling Window",
         "question": "Why does the Technical pillar's window get derived from quant_signals rather than from Pattern Detection's own history table?",
-        "answer": "Pattern Detection's history table skips logging a row when a pattern is unchanged, so its own dates are too sparse to define a reliable window",
+        "answer": "That table skips unchanged patterns, so its dates are too sparse",
         "distractors": [
-            "quant_signals is faster to query than pattern_detection_history",
-            "Pattern Detection's history table doesn't have a scan_date column at all",
-            "It's an arbitrary implementation choice with no functional reason",
+            "That table records calendar days, so weekends would shorten the window",
+            "That table only keeps the latest scan, so earlier dates are not available",
+            "That table is written weekly, so it cannot line up with the daily ML score",
         ],
         "explanation": """<p>Each pillar looks back over a ticker's last 5 <em>trading days</em> — not 5 calendar days — matching this app's scanner cadence. The Technical pillar's window is anchored to <code>quant_signals</code>' own dates (written every trading day the nightly quant scan runs) rather than to Pattern Detection's own history table, since that table deliberately skips logging a row when a pattern is unchanged from the previous scan — using its own sparse dates as the window would silently stretch it across weeks for a quiet ticker. The ML confidence score is written to the same <code>quant_signals</code> table nightly, so its window is naturally the same 5 trading days. Earnings Volatility only scans a ticker while it's within ~14 days of its next earnings date, so its own "last 5 scans" can span several calendar weeks for a ticker that isn't near-term — outside that window a ticker simply has no statistical-pillar votes, which is expected rather than a gap.</p>""",
     },
@@ -2445,11 +2445,11 @@ CARDS = [
         "section_id": "regime-weighted-score",
         "term_title": "What the Conviction Score Measures",
         "question": "How should the Regime-Weighted Conviction Score be read alongside the System Verdict (overall_signal)?",
-        "answer": "As a complementary, regime-aware lens on the same underlying data — the two are never meant to agree or disagree",
+        "answer": "As a second, regime-aware view of the same data, not a replacement",
         "distractors": [
-            "As a more accurate replacement for the System Verdict",
-            "As a tie-breaker whenever the System Verdict and ML confidence disagree",
-            "As a confirmation step required before the System Verdict is trusted",
+            "As a more accurate score that should override the System Verdict",
+            "As a tie-breaker when the System Verdict and the ML score point different ways",
+            "As a confirmation that the System Verdict must pass before you act on it",
         ],
         "explanation": """<p>The <strong>Regime-Weighted Conviction Score</strong> is a 0-100 blend of four existing per-ticker signals — the composite Quant Score (which runs from -100 to +100 and is rescaled to 0-100 first), the ML confidence score, Pattern Detection's confirmed patterns, and Trap Monitor's current phase — combined with a weight vector that switches depending on the current Market Regime. It's a complementary, regime-aware lens on data this app already computes, not a replacement for the <code>overall_signal</code> System Verdict shown elsewhere — the two are never meant to agree or disagree, since they answer different questions.</p>""",
     },
@@ -2458,11 +2458,11 @@ CARDS = [
         "section_id": "regime-weighted-score",
         "term_title": "Regime-Switched Weights",
         "question": "Why does the Regime-Weighted Conviction Score weight Pattern Detection and Trap Monitor independently, instead of reusing Signal Pillar Confluence's single merged Technical-pillar vote?",
-        "answer": "Because the weight table needs to move the two sources by different amounts (e.g. more pattern weight, less trap weight in a Chop regime)",
+        "answer": "The weight table needs to move the two by different amounts",
         "distractors": [
-            "Pattern Detection and Trap Monitor use incompatible direction conventions that can't be merged",
-            "Signal Pillar Confluence's merged vote is deprecated and no longer computed",
-            "It's a performance optimization to avoid an extra database query",
+            "The two sources use direction rules that cannot be combined with each other",
+            "The two sources look back over windows of very different lengths",
+            "Pattern Detection is always given twice the weight of Trap Monitor",
         ],
         "explanation": """<p>The same four inputs matter by different amounts depending on market conditions. In a <strong>Bull</strong> regime, the composite Quant Score and ML confidence carry the most weight (40%/30% by default) since trending, directional signals tend to be reliable. In a <strong>Chop</strong> (range-bound) regime, Pattern Detection and Trap Monitor carry more weight (35%/15% by default) since mean-reversion and structural setups tend to matter more than trend-following scores when there's no clear trend to follow. In a <strong>High Volatility</strong> regime whose fitted average return is not below the Crash Veto floor, Pattern Detection and Trap Monitor carry the most weight (30%/30% by default, with the composite Quant Score and ML confidence at 20%/20%). All three weight vectors are fully configurable in Settings and must sum to 100%.</p>
 <p>Pattern Detection and Trap Monitor are weighted <em>independently</em> here, unlike Signal Pillar Confluence's Technical pillar, which merges them into a single vote — this score needs to move them separately since the weight table treats them as distinct inputs. Each source's own direction is still resolved the identical way (Pattern Detection via <code>PATTERN_TYPES</code>, Trap Monitor via <code>_PHASE_EXPECTED_DIRECTION</code>), windowed to the same last-5-trading-days rule, then mapped to 100 (up), 50 (neutral/no signal in the window), or 0 (down) before weighting.</p>""",
@@ -2472,11 +2472,11 @@ CARDS = [
         "section_id": "regime-weighted-score",
         "term_title": "Crash Veto",
         "question": "Why is the market-wide stress score used as a veto trigger rather than folded into the weighted blend as a fifth input?",
-        "answer": "It's non-directional (high = unusual, not bullish or bearish), so it can't be combined with the other four directional inputs",
+        "answer": "It has no direction: high means unusual, not bullish or bearish",
         "distractors": [
-            "It updates too infrequently to be useful as an input",
-            "It's already included inside the composite Quant Score",
-            "Regulatory rules prohibit using volatility measures in a scoring formula",
+            "It is already counted as part of the composite Quant Score",
+            "It updates too slowly to be weighted with the other four",
+            "It only points down, so it would drag every score to zero",
         ],
         "explanation": """<p>When the Price HMM is in its <strong>High Volatility</strong> state and that state's fitted average daily return is below a configurable floor (default 0% per day) or unknown, or whenever the Isolation Forest's market-wide stress score crosses a configurable threshold, the score is suppressed entirely rather than reweighted — it shows as "No signal," never a number. None of the four inputs were validated to mean anything during a genuine market crash, and a High Volatility state with a positive average return is scored with its own weights instead, and the market-stress score itself is non-directional (high = unusual, not bullish or bearish), so it can't be folded into a weighted blend the way the other four can. A hard veto is more honest here than fabricating a reweighted number from inputs whose real-world meaning has broken down.</p>""",
     },
@@ -2485,11 +2485,11 @@ CARDS = [
         "section_id": "buy-recommendation",
         "term_title": "What Buy Recommendation Combines",
         "question": "Does the Regime-Weighted Conviction Score gate whether a ticker gets labeled a Buy Recommendation?",
-        "answer": "No — only bullish Pillar Confluence plus the Risk/Reward Gate gate it; the Conviction Score is shown as context only",
+        "answer": "No, the score is shown for context and does not gate the label",
         "distractors": [
-            "Yes — a ticker needs a Conviction Score above 50 as well as bullish confluence",
-            "Yes — the Conviction Score alone can trigger a Buy Recommendation without confluence",
-            "No — only the Risk/Reward Gate matters, confluence direction is irrelevant",
+            "Yes, the score must be above 50 as well as having bullish confluence",
+            "Yes, a high enough score can earn the label even without confluence",
+            "Yes, the score replaces confluence when volatility is high",
         ],
         "explanation": """<p>The <strong>Buy Recommendation</strong> tag is the last stage of the Buy-Signal Confluence Pipeline: a ticker is only labeled a Buy Recommendation when it has a <strong>bullish Signal Pillar Confluence</strong> (at least two of the Technical, Statistical, and ML pillars agree on "up," with none disagreeing) <em>and</em> that setup clears the <strong>Recommendation Risk/Reward Gate</strong> below. Regime-Weighted Conviction Score is carried alongside as context — it's documented elsewhere as deliberately never a competing Buy/Sell verdict, so it isn't part of this gate either; Pillar Confluence's own bullish/bearish call is the only directional trigger. A ticker whose price history looks like a reverse split that was never adjusted gets no verdict.</p>""",
     },
@@ -2524,11 +2524,11 @@ CARDS = [
         "section_id": "buy-recommendation",
         "term_title": "Why Not Kelly Criterion",
         "question": "Why does the Recommendation Risk/Reward Gate reuse fixed-fractional ATR sizing instead of a Kelly Criterion calculation?",
-        "answer": "This app already rejected Kelly for Position Sizing since its 'optimal' bet size is too aggressive when the edge estimate isn't reliable, and this gate reuses that same rationale",
+        "answer": "Kelly bets too big when the estimate of your edge is unreliable",
         "distractors": [
-            "Kelly Criterion cannot be computed without options market data",
-            "Kelly Criterion is only valid for portfolios with more than 20 holdings",
-            "Kelly Criterion requires a paid data subscription this app doesn't have",
+            "Kelly bets too small to be useful when your edge is modest",
+            "Kelly needs option prices, which many tickers do not have",
+            "Kelly ignores your edge and looks only at price swings",
         ],
         "explanation": """<p>This gate deliberately reuses the app's existing <strong>fixed-fractional, ATR-based</strong> stop-loss math rather than a Kelly Criterion calculation. This app already chose fixed-fractional sizing over Kelly for Position Sizing — Kelly's theoretically "optimal" bet size is aggressive enough that it assumes your edge estimate is exactly correct, which real-world edge estimates rarely are. The Recommendation Risk/Reward Gate reuses that same rationale rather than reopening it.</p>""",
     },
@@ -2537,11 +2537,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "What Predicted Movers Detects",
         "question": "How does Predicted Movers differ from the Market Reports leaders/laggards?",
-        "answer": "It ranks by the model's predicted forward move, not by actual historical price movement",
+        "answer": "It ranks by the model's predicted move, not by past price moves",
         "distractors": [
-            "It trains a brand-new model just for this leaderboard",
-            "It only shows tickers that have already crashed",
-            "It replaces the ML Quantile Price Bands with a simpler point forecast",
+            "It ranks by past price moves, but over a shorter and more recent window",
+            "It ranks by a new model that is trained only for this one leaderboard",
+            "It ranks by how accurate the model has been on each ticker in the past",
         ],
         "explanation": """<p>The Market Reports leaders/laggards rank tickers by <strong>actual</strong> historical price movement — what already happened. <strong>Predicted Movers</strong> instead ranks by what the ML model currently <em>expects</em> to happen: the midpoint of the ML Quantile Price Band (Q10/Q90, a 10-trading-day-forward price range) versus the close the band was built on, expressed as a percentage move. Tickers priced below 1 in their major currency ($1, &pound;1) are left out of the ranking, and so are tickers whose price history looks like a reverse split that was never adjusted.</p>
 <p>This is purely a new way of sorting and viewing data the app already computes every night — no new model, no new prediction. Gainers are the tickers with the highest predicted upside, Losers the lowest (most negative), and Movers the largest predicted move in either direction.</p>""",
@@ -2551,11 +2551,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Predicted Movers Scope: Leaderboard vs Accuracy Page",
         "question": "Why does the Prediction Accuracy page have no Universe scope, unlike the leaderboard?",
-        "answer": "Tracking daily prediction accuracy across the entire multi-thousand-ticker universe would be a large amount of data for tickers nobody actually holds or watches",
+        "answer": "It would mean much data on tickers nobody holds or watches",
         "distractors": [
-            "Universe-scope tickers never receive a quantile prediction",
-            "The accuracy page requires a live options feed only available for held tickers",
-            "It is a temporary limitation that will be removed once storage improves",
+            "Universe tickers are never given a predicted price band by the model",
+            "Universe results only exist after a manual scan is run",
+            "Universe predictions cannot be graded because their prices are not stored",
         ],
         "explanation": """<p>The leaderboard has a scope toggle with <strong>Portfolio</strong>, <strong>Watchlist</strong> and <strong>Universe</strong>. A ticker you both hold and watch appears under Portfolio only. Unlike Pairs Spread Monitor, there's nothing to scan or trigger here — every scope is answered by a live database query over data the nightly ML Inference job already wrote, so the leaderboard has no "Run Scan Now" button.</p>
 <p>The linked <strong>Prediction Accuracy</strong> page splits into Portfolio and Watchlist, with no Universe option — tracking daily prediction accuracy across the entire multi-thousand-ticker market universe would be a large amount of data nobody is actually holding or watching, so only tickers you actually own or follow get their predictions logged and graded. Each prediction keeps the list it belonged to when it was logged.</p>""",
@@ -2565,11 +2565,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Prediction Accuracy: Direction Match vs Within-Band Match",
         "question": "Why does the Prediction Accuracy page always show a mix of \"Resolved\" and \"Pending\" rows?",
-        "answer": "A prediction can't be graded until its ~10-trading-day horizon has actually passed",
+        "answer": "A prediction cannot be graded until about 10 trading days have passed",
         "distractors": [
-            "Pending rows are predictions that failed to log correctly",
-            "The page refreshes every 10 minutes and Pending means it hasn't reloaded yet",
-            "Resolved and Pending refer to whether Nextcloud alerts are enabled",
+            "A prediction is graded only if the price leaves its band",
+            "A prediction stays open until the price hits the midpoint",
+            "A prediction cannot be graded until about 10 weeks of new prices are in",
         ],
         "explanation": """<p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted, unless its price history looks like a reverse split that was never adjusted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
 <p>A prediction can't be graded until its ~10-trading-day horizon has actually passed, so the accuracy page always shows a mix of "Resolved" and "Pending" rows — a newly-tracked ticker shows no accuracy percentage at all for its first couple of weeks. This is expected: the horizon is what the model was trained to predict, so there's no way to grade it sooner.</p>""",
@@ -2579,11 +2579,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Stable Shortlist: A Slow-Moving Weekly List",
         "question": "Why can the Stable Shortlist differ from the live Predicted Movers leaderboard at the same moment?",
-        "answer": "The shortlist is a weekly snapshot that changes only a few names at a time, while the leaderboard re-ranks live",
+        "answer": "The shortlist is a weekly snapshot, but the leaderboard re-ranks live",
         "distractors": [
-            "The shortlist uses a different ML model from the leaderboard",
-            "The shortlist only contains names you already hold",
-            "The shortlist is refreshed every five minutes but the leaderboard is not",
+            "The shortlist re-ranks live, the leaderboard only weekly",
+            "The shortlist uses another ML model from the leaderboard",
+            "The shortlist swaps every name weekly, unlike the leaderboard",
         ],
         "explanation": """<p>A <strong>Stable Shortlist</strong> turns the nightly rankings into a list that changes slowly. Once a week the app takes a snapshot of the best-ranked names — up to the list size you set — and between snapshots the list does not move, even while the live leaderboard keeps updating. There are two lists, one built from the <strong>ML Upside</strong> signal and one from the <strong>Quant Score</strong>, each kept separately for your Portfolio and your Watchlist.</p>
 <p>Each snapshot is saved with its date, settings and the signal data it used, so a list can always be traced back to why a name was on it. The lists are suggestions to review, not trades: the app has no order execution.</p>""",
@@ -2593,11 +2593,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Swap Limit and Minimum Hold",
         "question": "A shortlist member has been on the list for one snapshot, the Minimum Hold is 2, and a better-ranked name is waiting. What happens?",
-        "answer": "The member stays for now, flagged as blocked by the minimum hold, and can be swapped out at a later snapshot",
+        "answer": "It stays for now, blocked by the minimum hold, and can go later",
         "distractors": [
-            "The member is removed immediately because a better-ranked name exists",
-            "The better-ranked name is added and the list grows beyond its size",
-            "The member is removed only if its sector is at the Sector Cap",
+            "It is removed at once, because a better-ranked name is waiting",
+            "It stays, and the better-ranked name is added as an extra member of the list",
+            "It is removed, but only if the swap limit for this snapshot is not used up",
         ],
         "explanation": """<p>To stop the list churning, each snapshot may swap out at most the <strong>Max Swaps per Snapshot</strong> worst-ranked members, and only for better-ranked names that are not already on the list. A member must also stay for the <strong>Minimum Hold</strong> number of snapshots before it can be swapped out, so a name that has just entered cannot leave straight away.</p>
 <p>A member that stops qualifying — for example its predicted upside turns negative, its signal is too old, or it leaves your Portfolio or Watchlist — is removed regardless of these limits, and does not use up the swap allowance.</p>""",
@@ -2607,11 +2607,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Sector Cap",
         "question": "Why might a highly ranked name not appear on a Stable Shortlist?",
-        "answer": "Its sector may already be at the Sector Cap, so it is skipped and marked as blocked by the sector cap",
+        "answer": "Its sector may already be full, so it is skipped as blocked",
         "distractors": [
-            "Names are only added to the list on the first day of each month",
-            "Names from the same sector as an existing member are always rejected",
-            "Highly ranked names are removed to keep the list stable",
+            "Its sector may have fewer than five names, so none of them is ranked",
+            "Its sector may be ranked too low, so all of that sector's names are left out",
+            "Its price must have risen since the last snapshot before it can join",
         ],
         "explanation": """<p>The <strong>Sector Cap</strong> is the most names from one sector a shortlist may hold, so a single theme cannot fill the whole list. A better-ranked name whose sector is already full is skipped and marked as blocked by the sector cap. Names with no sector on file share one <strong>Unknown</strong> group, which has the same cap.</p>""",
     },
@@ -2620,11 +2620,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "ML Upside and Quant Score Signals",
         "question": "Why can the ML Upside Shortlist hold fewer names than its list size?",
-        "answer": "Only names with positive predicted upside qualify, and the list is never padded with names that do not",
+        "answer": "Only names with positive predicted upside qualify, with no padding",
         "distractors": [
-            "The ML model only scores a handful of tickers each week",
-            "Names must also pass the Min Quant Score to join the ML list",
-            "Unheld names are limited to half the list size",
+            "Only names that also pass the Min Quant Score can qualify for this list",
+            "Only names that appear on the Quant Score list too are allowed to qualify",
+            "Only names whose price has risen over the past 10 days can qualify",
         ],
         "explanation": """<p>The <strong>ML Upside Shortlist</strong> ranks names by their predicted upside: the middle of the 10-trading-day quantile price band compared with the closing price the prediction was made on. Only names with positive predicted upside qualify, so the list can be shorter than its size. The <strong>Quant Score Shortlist</strong> ranks by the nightly composite quant score (−100 to +100), and names below the <strong>Min Quant Score</strong> setting never qualify.</p>
 <p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify for either list.</p>""",
@@ -2634,11 +2634,11 @@ CARDS = [
         "section_id": "predicted-movers",
         "term_title": "Forward-Only Track Record",
         "question": "Why does the Stable Shortlist track record never include weeks before the feature started?",
-        "answer": "Rebuilding past lists with today's model and data would use information that was not available at the time",
+        "answer": "Rebuilding past lists would use information not available at the time",
         "distractors": [
-            "Older price history is deleted every week",
-            "The weekly snapshot job cannot read data older than a month",
-            "Past weeks are excluded because they were all losing weeks",
+            "Price history from before the feature started is not stored anywhere in the app",
+            "Weekly snapshots overlap, so older weeks would repeat the same results",
+            "Only the latest snapshots are kept, to save storage space",
         ],
         "explanation": """<p>The Stable Shortlist is judged only on snapshots recorded from now on. For each snapshot, the app follows every tracked name for 10 trading sessions from its saved reference close, then compares the members' average return with the average return of the other names that snapshot tracked.</p>
 <p>Weekly snapshots overlap — each follow-up window is 10 sessions long but a new snapshot starts every 5 — so the results are not independent trades. The ML list also shows how often its predicted direction was right and how often the final price landed inside the Q10–Q90 band. History is never rebuilt backwards, because that would use today's model on past dates.</p>""",
@@ -2648,11 +2648,11 @@ CARDS = [
         "section_id": "sector-relative-momentum",
         "term_title": "What Sector-Relative Momentum Measures",
         "question": "What does a Sector-Relative Momentum figure of +6.1 pp mean?",
-        "answer": "The stock's return over the window beat the median return of its sector peers by 6.1 percentage points",
+        "answer": "It beat the median return of its sector peers by 6.1 points",
         "distractors": [
-            "The stock is predicted to rise 6.1% over the next window",
-            "The stock beat the S&P 500 by 6.1 percentage points",
-            "The stock's sector gained 6.1% over the window",
+            "It beat the S&P 500 over the window by 6.1 points",
+            "Its sector beat the wider market by 6.1 points",
+            "It is forecast to beat its sector peers by 6.1 points",
         ],
         "explanation": """<p><strong>Sector-Relative Momentum</strong> compares a stock's cumulative return over the last 63 or 126 trading sessions (roughly 3 or 6 months) with the median return of its sector peers. The gap is shown in <strong>percentage points (pp)</strong>: a stock up 12% against peers up 8% scores +4.0 pp. A stock whose price history looks like a reverse split that was never adjusted is not ranked.</p>
 <p>It is a description of what already happened, not a forecast, and it is not blended with any ML or conviction score. A positive figure means the stock led its sector over the window; a negative one means it lagged.</p>""",
@@ -2662,11 +2662,11 @@ CARDS = [
         "section_id": "sector-relative-momentum",
         "term_title": "Sector Cohort: Same Sector, Same Currency, At Least 5 Peers",
         "question": "Why can a stock show \"Fewer than 5 comparable peers\" instead of a Sector-Relative Momentum score?",
-        "answer": "Its sector and quote currency group has fewer than five other scored equities, which is too few to make a fair comparison",
+        "answer": "Fewer than five peers share its sector and quote currency",
         "distractors": [
-            "Its sector is currently being reclassified by Yahoo Finance",
-            "It is held in more than one account, which blocks the calculation",
-            "Its price history is older than the 2-year cache limit",
+            "Fewer than five stocks in its sector are in your Portfolio or Watchlist",
+            "It has fewer than five months of price history to compare with others",
+            "Fewer than five stocks in its sector rose in the window",
         ],
         "explanation": """<p>A stock is only compared with other <strong>equities in the same Yahoo sector that are quoted in the same currency</strong>, so returns are comparable without any currency conversion and London and US trading calendars are never mixed. Pence-quoted and pound-quoted London stocks share one group. Funds, ETFs and stocks with an unknown sector are never ranked and never counted as peers.</p>
 <p>A stock needs at least <strong>five other</strong> comparable peers to be scored. A smaller group shows "Fewer than 5 comparable peers" with the peer count instead of a number, because a ranking inside a tiny group would mostly be noise. The peer group always comes from the whole equity universe, so adding a ticker to your Watchlist never changes anyone else's score.</p>""",
@@ -2676,11 +2676,11 @@ CARDS = [
         "section_id": "sector-relative-momentum",
         "term_title": "Peer Return, Rank and Percentile (Leave-One-Out)",
         "question": "Why is the stock itself left out of its own Sector-Relative Momentum peer return?",
-        "answer": "Including it would pull the peer median toward its own return and understate how far it is ahead of or behind the others, especially in small groups",
+        "answer": "Including it would pull the peer median towards its own return",
         "distractors": [
-            "Yahoo Finance does not publish a stock's own return",
-            "Leaving it out makes the calculation run faster",
-            "The stock's own return is always the same as the sector median",
+            "Including it would push the peer median further away from its own return",
+            "Including it would count that one stock twice in the ranking",
+            "Including it would make the group too large for the ranking to mean much",
         ],
         "explanation": """<p><strong>Peer return</strong> is the <strong>median</strong> cumulative return of the <em>other</em> eligible stocks in the group, so one extreme performer cannot skew it. The stock itself is left out so it cannot drag the median toward its own result, which matters most in small groups.</p>
 <p><strong>Rank</strong> orders the group by relative return, with 1 as the strongest (ties are listed alphabetically). <strong>Percentile</strong> runs from 0 (weakest) to 100 (strongest), with tied stocks sharing one value. The AI prompt labels a stock LEADER from the 66th percentile up, LAGGARD at the 33rd or below, and MID-PACK in between.</p>""",
@@ -2690,11 +2690,11 @@ CARDS = [
         "section_id": "sector-relative-momentum",
         "term_title": "Sector-Relative Momentum vs Relative Strength 5D/20D",
         "question": "How does Sector-Relative Momentum differ from the Relative Strength 5D/20D columns?",
-        "answer": "Relative Strength 5D/20D compares a stock with the market (SPY), while Sector-Relative Momentum compares it with its own sector peers",
+        "answer": "Relative Strength compares with SPY, this one with sector peers",
         "distractors": [
-            "They are the same measure shown over different time windows",
-            "Relative Strength 5D/20D uses ML predictions while Sector-Relative Momentum uses historical prices",
-            "Sector-Relative Momentum compares a stock with the S&P 500 and Relative Strength 5D/20D compares it with its sector",
+            "Relative Strength compares with sector peers, this one with SPY",
+            "Relative Strength uses ML forecasts, this one uses past returns",
+            "Both compare with SPY, but over windows of different lengths",
         ],
         "explanation": """<p>The existing <strong>Relative Strength 5D / 20D</strong> columns subtract the S&amp;P 500 (SPY) return from the stock's return, so they say whether a stock is beating the <em>market</em>. <strong>Sector-Relative Momentum</strong> instead compares the stock with the stocks in its own sector and currency, so it says whether it is beating its <em>peers</em>.</p>
 <p>The two answer different questions: a technology stock can lag the market while still leading a weak technology sector, or beat the market while trailing its own sector. Neither is the same as the Relative Strength Leaders report, which screens for stocks above their 50-day average ranked by RSI and MACD rather than by relative return.</p>""",
@@ -2704,11 +2704,11 @@ CARDS = [
         "section_id": "ticker-notes",
         "term_title": "Ticker Notes",
         "question": "What makes Ticker Notes different from Position Targets or the Watchlist?",
-        "answer": "A note can be added to any ticker in the app, whether or not it's held or watchlisted",
+        "answer": "A note can be added to any ticker, even one you do not hold or watch",
         "distractors": [
-            "Notes can only be added to tickers already in your portfolio",
-            "Notes automatically overwrite the previous note for that ticker",
-            "Notes are only visible on the Watchlist page, not Stock Detail",
+            "A note can only be added to a ticker that you hold or have watchlisted",
+            "A note sets a price level that raises an alert when reached",
+            "A note replaces the last one, keeping only your latest view",
         ],
         "explanation": """<p><strong>Ticker Notes</strong> let you attach free-text research notes to any ticker in the app — not only your portfolio or watchlist holdings, but anything you've come across on the Market Screener or elsewhere. Click <strong>Add Note</strong> on a ticker's Stock Detail page (next to the Refresh and AI buttons) to save an observation, up to 1000 characters. Line breaks and blank lines are preserved exactly as typed.</p>
 <p>Every note is permanently timestamped and kept as its own entry — adding a new note never overwrites an earlier one, so a ticker's notes build up into a running research log over time. Notes can be edited or deleted later from either the Stock Detail page or the Ticker Notes report.</p>
@@ -2719,11 +2719,11 @@ CARDS = [
         "section_id": "forensic-screener",
         "term_title": "Why Forensic Accounting Matters",
         "question": "What is the core problem the Forensic Screener addresses?",
-        "answer": "Some companies exploit the gap between reported numbers and economic reality through aggressive accounting or manipulated accruals",
+        "answer": "Some firms use accounting tricks to make figures look better than reality",
         "distractors": [
-            "Most companies deliberately underreport their true profits",
-            "Financial statements are only published once every five years",
-            "Price charts already fully capture a company's true financial health",
+            "Many firms deliberately report less profit than they earned",
+            "Company accounts come out too rarely to show how a firm is really doing",
+            "Price charts already show true health, but get ignored",
         ],
         "explanation": """<p>Price charts and momentum signals tell you what the market thinks of a company. Financial statements tell you what the company actually is. The problem: many investors never look at the financial statements, and some companies know this — exploiting the gap between reported numbers and economic reality through creative accounting, aggressive revenue recognition, and manipulated accruals.</p>
 <p>The <strong>Forensic Screener</strong> runs three academic models — the Piotroski F-Score, Altman Z-Score, and Beneish M-Score — on annual financial statements for every portfolio and watchlist holding. These models were designed by academics specifically to detect warning signs that financial statements might be deteriorating, distressed, or manipulated. They do not rely on a single ratio but on specific combinations of ratios that historically differentiated healthy companies from distressed or manipulative ones. Statements come from Yahoo Finance; a company Yahoo has none for is scored from LSE Data's statements while LSE Data is on (not Financial Services or unknown-sector companies, and no Beneish M-Score for UK companies), and the Forensic Screener marks such a score with its source.</p>
@@ -2734,11 +2734,11 @@ CARDS = [
         "section_id": "forensic-screener",
         "term_title": "Piotroski F-Score",
         "question": "What does a Piotroski F-Score below 4 suggest?",
-        "answer": "Structural decay — the company is deteriorating across multiple financial dimensions simultaneously",
+        "answer": "The company is weakening across several parts of its financial health",
         "distractors": [
-            "The company is a guaranteed short-selling opportunity",
-            "The company has too much cash on its balance sheet",
-            "The company qualifies as a Quality Compounder",
+            "The company is strong on most tests of profit and debt",
+            "The company's accounts show clear signs that earnings were manipulated",
+            "The company's shares are cheap compared with its assets",
         ],
         "explanation": """<p>Joseph Piotroski's 2000 paper "Value Investing: The Use of Historical Financial Statement Information to Separate Winners from Losers" introduced a simple but powerful framework: score a company's financial health across 9 specific criteria, one point each, for a maximum score of 9.</p>
 <p>The criteria cover three dimensions of financial health:</p>
@@ -2751,13 +2751,13 @@ CARDS = [
         "section_id": "forensic-screener",
         "term_title": "Altman Z-Score",
         "question": "What does an Altman Z-Score below 1.1 suggest?",
-        "answer": "The company's financials look statistically similar to companies that filed for bankruptcy within 2 years",
+        "answer": "Its figures resemble those of firms that went bankrupt within 2 years",
         "distractors": [
-            "The company is definitely going to go bankrupt within 2 years",
-            "The company has an unusually high dividend yield",
-            "The company's Piotroski F-Score is automatically also low",
+            "It will go bankrupt within 2 years unless it raises new money",
+            "Its figures resemble those of firms that were later found to have faked earnings",
+            "It is financially strong, with little chance of going bankrupt within 2 years",
         ],
-        "explanation": """<p>Edward Altman's 1968 model uses financial ratios to predict the probability of corporate bankruptcy within 2 years. While it was originally designed for manufacturing companies, the Z' variant used here was developed for non-manufacturers (service companies, retailers, financial firms) and is more broadly applicable.</p>
+        "explanation": """<p>Edward Altman's 1968 model uses financial ratios to predict the probability of corporate bankruptcy within 2 years. While it was originally designed for manufacturing companies, the Z' variant used here was developed for non-manufacturers (service companies, retailers) and is more broadly applicable. Neither version suits banks and insurers, whose balance sheets work differently.</p>
 <p>The four inputs measure different facets of financial resilience:</p>
 <p>Formula: Z' = 6.56·X1 + 3.26·X2 + 6.72·X3 + 1.05·X4</p>""",
     },
@@ -2766,11 +2766,11 @@ CARDS = [
         "section_id": "forensic-screener",
         "term_title": "Beneish M-Score",
         "question": "What does the Beneish M-Score attempt to detect?",
-        "answer": "Statistical signatures of earnings manipulation in reported financial statements",
+        "answer": "Signs that reported earnings are being manipulated",
         "distractors": [
-            "The probability of bankruptcy within 2 years",
-            "Overall financial health across profitability, leverage, and efficiency",
-            "The company's dividend sustainability",
+            "Signs that a company may go bankrupt within 2 years",
+            "Signs that a company's overall financial health is weakening",
+            "Signs that a company's dividend is likely to be cut soon",
         ],
         "explanation": """<p>Messod Beneish's 1999 model was designed to detect statistical signatures of earnings manipulation in reported financial statements — "M" stands for Manipulation. Unlike the Piotroski and Altman scores which assess financial health, the Beneish score asks a more uncomfortable question: are these numbers real?</p>
 <p>It uses eight indices, each measuring a specific ratio that has been found to deviate systematically from normal when companies are manipulating their reported earnings:</p>
@@ -2781,14 +2781,14 @@ CARDS = [
         "section_id": "fx-drag",
         "term_title": "The Currency Problem for UK Investors",
         "question": "What two separate factors determine a UK investor's GBP return on a US stock?",
-        "answer": "How the stock performed in USD, and how the GBP/USD exchange rate moved over the same period",
+        "answer": "The stock's return in dollars and the change in the GBP/USD rate",
         "distractors": [
-            "The stock's dividend yield and its P/E ratio",
-            "The size of the position and the broker's commission",
-            "The stock's beta and its market capitalisation",
+            "The dollar return and the gap between UK and US inflation",
+            "The return in pounds and the US tax taken on dividends",
+            "The stock's return in dollars and the size of your holding",
         ],
         "explanation": """<p>When a UK investor buys shares in a US company (say, Apple), two things happen: they exchange pounds for dollars to make the purchase, and they now own an asset denominated in US dollars. The return they experience in GBP depends on <em>two separate factors</em>: how the stock performed in USD, and how the GBP/USD exchange rate moved during the holding period.</p>
-<p>These two effects can reinforce or cancel each other out. If Apple rises 15% in USD but the pound strengthened 10% against the dollar over the same period, your GBP return is only about 5% — not 15%. Conversely, if the pound weakened 10%, your GBP return would be approximately 25%, even if you had no view on currencies and weren't actively seeking FX exposure.</p>
+<p>These two effects can reinforce or cancel each other out. If Apple rises 15% in USD but the pound strengthened 10% against the dollar over the same period, your GBP return is only about 5% — not 15%. Conversely, if the pound weakened 10%, your GBP return would be approximately 28%, even if you had no view on currencies and weren't actively seeking FX exposure.</p>
 <p>Most portfolio reporting tools just show the combined GBP return without decomposing it. The <strong>FX Drag Analyzer</strong> splits every US stock position's return into its two components — equity performance in USD and FX effect — so you can understand where your returns actually came from.</p>""",
     },
     {
@@ -2796,14 +2796,14 @@ CARDS = [
         "section_id": "fx-drag",
         "term_title": "FX Drag",
         "question": "When does a UK investor experience negative FX drag (a headwind)?",
-        "answer": "When GBP strengthens against USD, making the dollar-denominated asset worth fewer pounds when converted back",
+        "answer": "When the pound strengthens against the dollar",
         "distractors": [
-            "When GBP weakens against USD",
-            "When the stock itself falls in USD terms",
-            "When the company pays a dividend in USD",
+            "When the pound weakens against the dollar",
+            "When the share price falls in dollar terms",
+            "When the pound and dollar rate stays flat",
         ],
         "explanation": """<p>The <strong>FX Drag</strong> (or FX Effect) is the portion of your GBP return that came from exchange rate movement rather than the underlying stock's performance. It can be positive (a tailwind) or negative (a headwind).</p>
-<p><strong>Negative FX drag (headwind):</strong> GBP strengthened against USD. Your dollar-denominated asset is now worth fewer pounds when converted back. Example: if the pound moved from $1.20 to $1.30 per pound (+8.3%), a US stock that was flat in USD terms would show a loss of about −8.3% in GBP terms, purely from the exchange rate.</p>
+<p><strong>Negative FX drag (headwind):</strong> GBP strengthened against USD. Your dollar-denominated asset is now worth fewer pounds when converted back. Example: if the pound moved from $1.20 to $1.30 per pound (+8.3%), a US stock that was flat in USD terms would show a loss of about −7.7% in GBP terms, purely from the exchange rate.</p>
 <p><strong>Positive FX drag (tailwind):</strong> GBP weakened against USD. Your dollar-denominated asset is now worth more pounds. The Brexit periods of 2016 and 2022–2023 saw the pound weaken significantly — UK investors holding US stocks received a meaningful FX tailwind that boosted their GBP returns above the stock's actual USD performance.</p>
 <p>Understanding FX drag matters for several reasons: it tells you how much of your portfolio return was actually within your control (the equity performance) versus simply being exposed to currency movements you neither sought nor hedged against.</p>""",
     },
@@ -2812,11 +2812,11 @@ CARDS = [
         "section_id": "fx-drag",
         "term_title": "Equity Return (USD)",
         "question": "What does 'Equity Return (USD)' isolate?",
-        "answer": "How the company itself performed, independent of what currencies were doing",
+        "answer": "How the stock itself performed, leaving out currency moves",
         "distractors": [
-            "The combined GBP return including currency effects",
-            "The dividend yield converted into GBP",
-            "The stock's beta relative to the S&P 500",
+            "How the exchange rate moved, leaving out the stock's own performance",
+            "How much the holding gained in pounds once currency moves are included",
+            "How the stock performed in dollars compared with the S&P 500 index",
         ],
         "explanation": """<p>The stock's pure performance in its native currency — US dollars. This is the return you would have seen if you were a US investor with no currency conversion required. It isolates the question: "How did the company itself perform, independent of what currencies were doing?"</p>
 <p>Calculated as: <code>(current_price_USD / reference_price_USD − 1) × 100</code>, where the reference price is the stock's closing price on the first available trading day on or after the selected start date (January 1st for YTD calculations).</p>
@@ -2827,11 +2827,11 @@ CARDS = [
         "section_id": "fx-drag",
         "term_title": "Total GBP Return",
         "question": "Why is Total GBP Return calculated multiplicatively rather than by simple addition?",
-        "answer": "Both the equity return and FX effect compound simultaneously, and the combined effect differs slightly from their sum",
+        "answer": "The two effects compound, so the result differs from their simple sum",
         "distractors": [
-            "Because GBP returns must always be rounded to the nearest whole percent",
-            "Multiplication is required by UK tax reporting rules",
-            "Addition would always overstate the return",
+            "The two effects offset, so only the larger one remains",
+            "The exchange rate fee is charged on the gain, so it must be multiplied in",
+            "The two returns cover different periods, so they cannot be added together",
         ],
         "explanation": """<p>The combined GBP return you actually realised — accounting for both the stock's USD performance and the GBP/USD exchange rate movement over the same period.</p>
 <p>This is calculated <em>multiplicatively</em>, not by simple addition: <code>(1 + equity_return_USD) × (1 + fx_effect) − 1</code>. The reason for multiplication rather than addition: both effects compound simultaneously, and the combined effect is slightly different from their sum. For example, a +10% equity return and a +5% FX tailwind produces a total return of (1.10 × 1.05) − 1 = 15.5%, not 10 + 5 = 15%.</p>
@@ -2842,11 +2842,11 @@ CARDS = [
         "section_id": "fx-drag",
         "term_title": "Lifetime Mode",
         "question": "What exchange rate does Lifetime Mode use for FX Drag calculations?",
-        "answer": "The actual exchange rate at which each position was originally purchased, derived from account transaction history",
+        "answer": "The rate you actually bought at, worked out from your transactions",
         "distractors": [
-            "The exchange rate on the day the app was installed",
-            "A single fixed rate configured in Settings",
-            "The average exchange rate over the past 10 years",
+            "The rate on the first trading day of the year you bought",
+            "The average daily rate over the whole time you have held it",
+            "The rate on one shared start date used for all positions",
         ],
         "explanation": """<p>The standard FX Drag modes (YTD, 1-Year, 2-Year) compare your position against a shared start date. <strong>Lifetime Mode</strong> is more sophisticated: it uses the actual exchange rate at which you originally purchased each position, derived from your account transaction history.</p>
 <p>Every Buy transaction records the price in the asset's native currency (USD) alongside its own exchange rate to your base currency (GBP). From these two values, the app can reverse-engineer the implied GBP/USD exchange rate at the time of purchase — without needing a separate historical FX database. If you bought Apple at $180 with a stored exchange rate of 0.8, the implied buy-rate was £1 = $1.25.</p>
@@ -2857,11 +2857,11 @@ CARDS = [
         "section_id": "performance-analytics",
         "term_title": "What the Portfolio Tearsheet Does",
         "question": "How does the Portfolio Tearsheet relate to the X-ray panel's risk metrics?",
-        "answer": "It deliberately covers metrics X-ray doesn't show (Sortino, Omega, drawdown duration) rather than duplicating Sharpe/VaR/CVaR",
+        "answer": "It covers measures X-ray lacks, such as Sortino and drawdown duration",
         "distractors": [
-            "It replaces X-ray entirely with a more advanced version",
-            "It requires a separate external quantstats installation to function",
-            "It only works for portfolios with fewer than 5 holdings",
+            "It repeats X-ray's Sharpe, VaR and CVaR with a longer history and more charts",
+            "It replaces X-ray, so the Portfolio page panel is no longer needed",
+            "It takes X-ray's figures and uses them to suggest which holdings to sell",
         ],
         "explanation": """<p>The <strong>Portfolio Tearsheet</strong> is a native performance-analytics report, covering the same ground as the <strong>quantstats</strong> Python library's metric set — risk-adjusted return ratios, drawdown duration analysis, and win/loss statistics — computed entirely from the app's own cached daily return history, with no external dependency and no static HTML report generator involved.</p>
 <p>It deliberately doesn't duplicate what the <a href="/portfolio">Portfolio</a> page's X-ray panel already shows (Sharpe ratio, historical VaR/CVaR, skewness/kurtosis, beta, volatility) — the Tearsheet's cards and charts concentrate on what X-ray doesn't cover: Sortino and Omega ratios, drawdown duration and time underwater, the Ulcer Index, tail ratio, and win/loss consistency. Both draw on the same per-ticker cached returns. Return / Worst Fall appears on both. X-ray's Max Drawdown covers the past year, while the Tearsheet's covers all the history, so those two figures can differ.</p>
@@ -2872,11 +2872,11 @@ CARDS = [
         "section_id": "performance-analytics",
         "term_title": "Sortino, Return / Worst Fall, Omega & Profit Factor",
         "question": "How does the Sortino Ratio differ from the Sharpe Ratio?",
-        "answer": "Sortino only penalises downside volatility, so big up-days don't hurt the score",
+        "answer": "Sortino counts only shortfalls as risk, so big up-days are not penalised",
         "distractors": [
-            "Sortino ignores returns entirely and only measures volatility",
-            "Sortino is calculated over a fixed 30-day window only",
-            "Sortino requires a minimum portfolio size of £100,000",
+            "Sortino counts only the swings upwards, so big down-days are not penalised",
+            "Sortino divides the extra return by the single worst fall from a high",
+            "Sortino adds up all the gains and divides them by all the losses",
         ],
         "explanation": """<p><strong>Sortino Ratio</strong> is the average yearly return above the risk-free rate, divided by the typical shortfall below that rate. The risk-free rate is what cash would have earned: the central bank's rate on each day (Bank Rate for pounds, Fed funds for dollars), or a set rate where none is stored, with a note saying so. The better-known <strong>Sharpe Ratio</strong> (on the X-ray) divides the same extra return by all the ups and downs: earning 10% a year when cash pays 4%, with swings of 12% a year, gives about (10 − 4) ÷ 12 = 0.5. Every day counts in the average, with days above the rate counted as zero shortfall, and large shortfalls weigh more than small ones. Gains are therefore not treated as risk. If no day fell short, there is no Sortino. Do not compare a Sortino figure with a Sharpe figure.</p>
 <p><strong>Return / Worst Fall</strong> divides the compound annual return (the yearly growth rate) by the maximum drawdown — a direct answer to "how much did I earn per year for each unit of my worst peak-to-trough loss?" Higher is better; above 1 means a year's growth was larger than the worst fall. The Calmar ratio is the same sum over 36 months, while this one uses all the history the report covers.</p>
@@ -2902,11 +2902,11 @@ CARDS = [
         "section_id": "performance-analytics",
         "term_title": "Tail Ratio & Win/Loss Stats",
         "question": "What does a Tail Ratio above 1 indicate?",
-        "answer": "The portfolio's best days have historically outsized its worst days",
+        "answer": "The best days have tended to be bigger than the worst days",
         "distractors": [
-            "The portfolio has never had a losing day",
-            "The portfolio's win rate is above 90%",
-            "The portfolio holds only bonds, no equities",
+            "There have tended to be more winning days than losing days",
+            "The average winning day has been bigger than the average losing day",
+            "The longest winning streak has been longer than the longest losing one",
         ],
         "explanation": """<p><strong>Tail Ratio</strong> compares the size of the best days to the worst: the 95th-percentile daily return divided by the absolute 5th-percentile daily return. A ratio above 1 means the portfolio's best days have historically outsized its worst days.</p>
 <p><strong>Win Rate</strong>, <strong>Average Win</strong>/<strong>Average Loss</strong>, and the <strong>Win/Loss (Payoff) Ratio</strong> (average win ÷ absolute average loss) characterise consistency day-to-day, separately from the ratios above that describe risk-adjusted return over the whole period. <strong>Max Consecutive Wins/Losses</strong> shows the longest streaks in either direction — useful context for how "lumpy" the return pattern has been.</p>""",
@@ -2916,11 +2916,11 @@ CARDS = [
         "section_id": "performance-analytics",
         "term_title": "The Charts",
         "question": "What does the Monthly Returns Heatmap in the Portfolio Tearsheet show?",
-        "answer": "Every calendar month's compounded return laid out in a year × month grid, useful for spotting seasonal patterns",
+        "answer": "Each calendar month's compounded return in a grid of years and months",
         "distractors": [
-            "A single number summarising the entire portfolio's lifetime return",
-            "The correlation matrix between all portfolio holdings",
-            "Only the most recent month's daily returns",
+            "Each calendar month's average daily volatility in a grid of years and months",
+            "How closely the returns of each pair of holdings have moved together",
+            "How far the portfolio was below its previous high on each day",
         ],
         "explanation": """<p>The <strong>Underwater Chart</strong> plots the drawdown curve directly — every dip below the water line and how long it took to recover. The <strong>Cumulative Growth</strong> chart indexes the portfolio and its benchmark to a common starting value of 100, making relative performance easy to read regardless of the portfolio's actual size. The <strong>Monthly Returns Heatmap</strong> lays out every calendar month's compounded return in a year × month grid — the tearsheet's signature view for spotting seasonal patterns or a handful of outsized months driving overall performance. A <strong>Daily Return Distribution</strong> histogram, with the mean and 5th-percentile (VaR 95%) marked, rounds out the picture of what a "typical" day actually looked like.</p>""",
     },
@@ -2929,11 +2929,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "What the Portfolio Optimizer Does",
         "question": "What does the Portfolio Optimizer actually do with its suggested weights?",
-        "answer": "Shows them for comparison only — this app has no order execution, so nothing rebalances automatically",
+        "answer": "Shows them for comparison, and nothing is rebalanced automatically",
         "distractors": [
-            "Automatically places buy/sell orders to match the suggested weights",
-            "Deletes any holding with a suggested weight below 5%",
-            "Requires a brokerage API key to compute the suggestions",
+            "Places the buy and sell orders needed to move your holdings to them",
+            "Saves them as targets and rebalances your holdings to them each month",
+            "Uses them in place of your real holdings on the Portfolio page",
         ],
         "explanation": """<p>In plain terms: it looks at how your tickers have actually moved in the past and works out other ways you could have mixed them — one aimed at the smoothest ride, and a plain equal split as a baseline. It then shows those next to what you actually hold today, with the change for each ticker, so you can see how your real mix compares.</p>
 <p>More precisely, the <strong>Portfolio Optimizer</strong> computes the <strong>Min-Variance</strong> allocation (the Steadiest Mix) for a chosen account scope and sets the <strong>Equal Weight Mix</strong> beside it. In <strong>Long-Only</strong> mode (the page default) it solves the Steadiest Mix numerically within your Weight Cap and Cash Reserve; in <strong>Unconstrained</strong> mode it uses closed-form matrix algebra with no rules at all. It does not try to pick the mix with the best return: past average returns are a weak guide to future ones, so such a mix mostly follows the past year's winners. Returns are converted to your base currency using each day's FX close, so they include the currency move.</p>
@@ -2944,11 +2944,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Min-Variance Portfolio (\"Steadiest Mix\")",
         "question": "How does the Portfolio Optimizer compute the Min-Variance (Steadiest Mix) weights?",
-        "answer": "With a numerical solver inside the Long-Only rules, or in closed form (w ∝ Σ⁻¹ · 1) when Unconstrained",
+        "answer": "It finds the mix of the selected tickers that moved least in the past",
         "distractors": [
-            "By running 1,000 random simulations and picking the smoothest one",
-            "By always weighting every candidate ticker equally",
-            "By maximizing expected return regardless of risk",
+            "It finds the mix of the selected tickers that returned most in the past",
+            "It gives every selected ticker a share in proportion to its market value",
+            "It simulates thousands of future paths and picks the calmest mix from them",
         ],
         "explanation": """<p>The mix of your selected tickers that would have bounced around the <strong>least</strong> historically — the smoothest ride, not necessarily the highest return.</p>
 <p>In Long-Only mode a numerical solver finds the steadiest mix that follows your rules; in Unconstrained mode it's the closed-form answer with no shorting or position-size limits. Either way it answers "if I only cared about the smoothest possible ride, how would I have weighted these holdings?"</p>""",
@@ -2958,11 +2958,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Equal Weight Mix",
         "question": "What is the Equal Weight Mix used for in the Portfolio Optimizer?",
-        "answer": "A simple 1/N baseline to judge whether the Steadiest Mix is actually worth its extra complexity",
+        "answer": "A simple baseline to judge whether the Steadiest Mix is worth its complexity",
         "distractors": [
-            "It is the Optimizer's recommended final allocation",
-            "It weights each ticker by its market capitalization",
-            "It copies the weights you currently hold",
+            "The Optimizer's recommended final allocation once all of its rules are applied",
+            "The starting point the Optimizer uses to work out what your holdings are worth",
+            "A stand-in for the market index, used to measure the beta of each mix",
         ],
         "explanation": """<p>The simplest possible mix: every selected ticker gets the same share. It needs no history or maths at all, which is exactly why it's a useful baseline — if the Steadiest Mix can't clearly beat it, the extra complexity may not be worth much.</p>
 <p>It is shown as its own table column and as a blue square on the chart. When a Weight Cap is set, the Equal Weight Mix always respects it, because a cap too small for an equal split is rejected before anything is calculated.</p>""",
@@ -2972,11 +2972,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Long-Only vs Unconstrained Mode",
         "question": "What does Long-Only mode guarantee about the Portfolio Optimizer's suggested weights?",
-        "answer": "No negative weights, none above the Weight Cap, and the weights plus the Cash Reserve add up to 100%",
+        "answer": "No negative weights, none above the cap, and weights plus cash total 100%",
         "distractors": [
-            "Every ticker gets exactly the same weight",
-            "The suggested mix will have the highest possible return",
-            "Weights are rounded to the nearest 5%",
+            "No negative weights, none below the cap, and ticker weights alone total 100%",
+            "No weight above the cap, though weights below zero are still allowed",
+            "No weight changes by more than the cap from what you hold today",
         ],
         "explanation": """<p><strong>Long-Only</strong> mode (the page default) only allows mixes you could actually hold: no negative (bet-against) amounts, no ticker above the Weight Cap, and an optional Cash Reserve held back. Because those rules rule out the textbook formulas, the Optimizer uses a numerical solver (SLSQP) to find the steadiest mix that obeys them, then checks the answer genuinely meets every rule — a result that doesn't is reported as unavailable, never quietly adjusted.</p>
 <p><strong>Unconstrained</strong> mode shows the pure closed-form maths with no rules, which can suggest negative weights or putting most of the money in one ticker. It is useful as a reference for what the numbers want in theory; the Weight Cap and Cash Reserve don't apply there.</p>""",
@@ -2986,11 +2986,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Weight Cap",
         "question": "Why can a 20% Weight Cap be rejected when only 4 tickers are selected?",
-        "answer": "4 × 20% is only 80%, so the tickers can't hold the whole invested amount without breaking the cap",
+        "answer": "Four tickers at 20% each can hold only 80% of the portfolio",
         "distractors": [
-            "The Weight Cap must always be below 10%",
-            "The Optimizer needs at least 10 tickers in every mode",
-            "A Weight Cap only works when a Cash Reserve is also set",
+            "A cap must be at least double the share each ticker would get equally",
+            "A cap of 20% only works when at least ten tickers are selected",
+            "Four tickers share too few days of prices to apply any cap to them",
         ],
         "explanation": """<p>The most any single ticker may make up of the whole portfolio in Long-Only mode — 20% by default. It stops the Optimizer from piling most of the money into whichever tickers happened to be the calmest in the past.</p>
 <p>A cap can be too tight to be possible: with N tickers each limited to the cap, they can hold at most N × cap between them. If that is less than the share to be invested (100% minus any Cash Reserve), the Optimizer says so and suggests the smallest workable cap instead of bending the rule — for example, a 20% cap needs at least 5 tickers.</p>""",
@@ -3000,11 +3000,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Cash Reserve",
         "question": "How does the Portfolio Optimizer treat a Cash Reserve when estimating a mix's return?",
-        "answer": "The cash is assumed to earn the central bank's short-term rate with zero volatility",
+        "answer": "It earns the central bank's short-term rate, with no ups and downs",
         "distractors": [
-            "The cash is assumed to earn nothing and is ignored entirely",
-            "The cash is invested in the best-performing ticker",
-            "The cash is assumed to track the S&P 500",
+            "It earns nothing at all, so it simply lowers the mix's return",
+            "It earns the same return as the average of the selected tickers",
+            "It earns the yearly rate of inflation, with no ups and downs",
         ],
         "explanation": """<p>A share of the portfolio deliberately kept in cash in Long-Only mode — 0% by default. The tickers then share only what is left (for a 10% Cash Reserve, their weights add up to 90%), and the table shows the cash as its own row so every column still adds up to 100%.</p>
 <p>Cash is assumed to earn the central bank's rate of each day (Bank Rate for pounds, Fed funds for dollars), or the app's configured rate where none is stored, with no ups and downs. That is an estimation assumption, not a quoted savings rate.</p>""",
@@ -3014,11 +3014,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Min Days of History",
         "question": "Why does the Portfolio Optimizer have a Min Days of History setting?",
-        "answer": "It can only learn from days every selected ticker has a price, so one short-history ticker shrinks the window for all of them",
+        "answer": "One short-history ticker shrinks the shared price window for the others",
         "distractors": [
-            "It controls how many years the Monte Carlo simulation projects forward",
-            "It sets how long the suggested weights stay valid before expiring",
-            "It limits how many tickers can be selected at once",
+            "One short-history ticker is given too large a weight because it looks calm",
+            "Prices older than the minimum are out of date and would distort the weights",
+            "Each ticker is judged on its own days, so short ones give a larger error",
         ],
         "explanation": """<p>The number of days of price history (from the last year) a ticker must have before the Portfolio Optimizer will use it — 30 by default. Each ticker in the "Which Tickers to Consider" list shows its own days of history on the right; raising the minimum unticks and greys out every ticker below it, and lowering it again puts them back.</p>
 <p>It exists because the Optimizer can only learn from the days on which <em>every</em> selected ticker has a price. One recently listed ticker with a few weeks of history shrinks that shared window for all the others. Separately, if the selected tickers still share fewer than 30 trading days, the ones with the shortest history are removed automatically and named in the warning box.</p>""",
@@ -3028,11 +3028,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Efficient Frontier (the curve on the chart)",
         "question": "How does the Portfolio Optimizer trace the efficient frontier in Long-Only mode?",
-        "answer": "It solves for the steadiest rule-following mix at a series of target returns",
+        "answer": "It finds the steadiest rule-following mix at a series of target returns",
         "distractors": [
-            "It re-runs the Monte Carlo Wealth Simulator for each point",
-            "It queries a third-party portfolio-optimization API",
-            "It blends two fixed mixes, even if that breaks the Weight Cap",
+            "It finds the highest-return single ticker at a series of dates in the past",
+            "It draws thousands of random mixes and keeps the ones that returned most",
+            "It blends two fixed mixes in changing shares, even if that breaks the cap",
         ],
         "explanation": """<p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The return shown is the yearly return over the past days used (normally the past year), not a forecast. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
 <p>In Long-Only mode the Optimizer solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow. In Unconstrained mode it uses <strong>two-fund separation</strong>: every point on the curve is the Steadiest Mix plus more or less of one fixed adjustment, which moves money between tickers without changing the total. The curve runs from the Steadiest Mix's return up to the return of the best single ticker (further if betting against tickers already lifts the Steadiest Mix that high), and does not depend on the risk-free rate. If every ticker has the same return, it is a single point.</p>""",
@@ -3042,11 +3042,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Negative (Short) Weights — the \"Negative weight\" tag",
         "question": "Why can the Portfolio Optimizer show a negative suggested weight?",
-        "answer": "In Unconstrained mode there is no shorting or position-cap rule, so a negative weight is the true closed-form result and is shown as-is",
+        "answer": "Unconstrained mode allows it if shorting a ticker would have steadied the mix",
         "distractors": [
-            "It's a display bug and should be reported",
-            "It means the ticker will be automatically sold short",
-            "Negative weights are always clipped to zero before display",
+            "Long-Only mode allows it when a Cash Reserve leaves too little to invest",
+            "It is a sell signal, showing that the ticker is expected to fall in price",
+            "It marks a ticker you hold more of today than the suggested mix would",
         ],
         "explanation": """<p>Occasionally the maths comes back wanting a <em>negative</em> amount of a ticker — in plain terms, betting against it rather than owning it. It means that betting against that ticker would have made the mix steadier in the past; it is not a sell signal. This can only happen in <strong>Unconstrained</strong> mode, which has no "no shorting" rule and no per-position cap: it reflects the true closed-form math, not a recommendation to actually short a position, and <strong>this app has no order execution and cannot act on it</strong>. Negative weights are always shown as-is, flagged with a badge, and never silently clipped to zero, since clipping would misrepresent the actual result. Long-Only mode never produces them.</p>""",
     },
@@ -3055,11 +3055,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Chosen Strategy and Trade Amounts",
         "question": "What does the Trade column show when a Strategy is chosen in the Portfolio Optimizer?",
-        "answer": "The money to buy or sell, in your base currency, to move from your holdings to that strategy's target mix",
+        "answer": "The money to buy or sell to move from your holdings to that mix",
         "distractors": [
-            "The trades the app will place automatically at the next close",
-            "The commission and spread paid on each holding",
-            "The profit or loss each holding has made so far",
+            "The number of whole shares to buy or sell, after costs and stamp duty",
+            "The estimated cost in fees and spread of moving your holdings to that mix",
+            "The money you would have gained or lost by holding that mix until now",
         ],
         "explanation": """<p>The <strong>Strategy</strong> setting adds one of the Strategy Backtester's rules to the table: its target mix as of today (every rule except Best Reward-for-Risk, which is only in the Backtester), the change from what you hold now, and a <strong>Trade</strong> amount — the money to buy (positive) or sell (negative) in your base currency to move from your holdings to that mix. It uses the same allocation rule the Backtester replays over history, so the two pages cannot disagree about what a strategy does.</p>
 <p><strong>What You Hold Now</strong> is rescaled so that the compared tickers add up to 100%: if you leave a holding unticked, the other shares rise, and the warning box says how much of your portfolio is being compared. Trade amounts are worked out on the value of the compared holdings (the value of the whole scope if you hold none of them).</p>
@@ -3070,11 +3070,11 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Growth of 100 Chart",
         "question": "What does each line on the Portfolio Optimizer's Growth of 100 chart show?",
-        "answer": "What 100 invested at the start would have become if that mix's weights had been held over the same past days",
+        "answer": "What 100 would have grown to with that mix over the same past days",
         "distractors": [
-            "The forecast value of each mix over the next year",
-            "The yearly return of each ticker on its own",
-            "The trades the app will place for each mix",
+            "What 100 invested today is forecast to grow to with that mix next year",
+            "What 100 would have grown to with that mix on days it had not seen",
+            "What 100 would have grown to with that mix after costs and next-close trading",
         ],
         "explanation": """<p>One line per mix showing what 100 invested at the start of the period would have grown to if that mix's weights had been held every day over the same past days the Optimizer learned from. It puts your portfolio, the Steadiest Mix, the Equal Weight Mix and any chosen Strategy on one picture, so you can see which would have gone furthest and which would have had the bumpiest ride.</p>
 <p>The Steadiest Mix was fitted on these very days, so its line looks steadier than it honestly would have been on days it had not seen; the chart compares mixes on shared history and is not a forecast. Cash held back by a Cash Reserve earns the risk-free rate. For a rule replayed with costs and next-close trading, use the Strategy Backtester.</p>""",
@@ -3084,11 +3084,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "What the Strategy Backtester Does",
         "question": "What does the Strategy Backtester do with the strategies it replays?",
-        "answer": "Compares how each rule would have performed on past prices, for comparison only — no orders are placed",
+        "answer": "Shows how each rule would have done on past prices, with no orders placed",
         "distractors": [
-            "Places real trades following the best-performing rule",
-            "Predicts next year's return for each strategy",
-            "Retrains the machine-learning models on past data",
+            "Forecasts how each rule will do over the next year, to help you choose",
+            "Places orders that follow whichever rule did best on past prices",
+            "Shows how each rule has done with your real trades since you bought",
         ],
         "explanation": """<p>In plain terms: it replays the past. You pick a basket of tickers and a few ways of splitting the money between them, and it shows what each way would have turned the starting capital into, day by day, so you can compare the rules against each other before trusting any of them.</p>
 <p>More precisely, the <strong>Strategy Backtester</strong> (Tools menu) simulates rules such as Buy-and-Hold, Rebalanced Equal Weight, Current Portfolio Weights, Inverse-Volatility Weighting, Tolerance-Band Rebalancing, a rolling version of the Portfolio Optimizer's Steadiest Mix and a rolling Best Reward-for-Risk Mix over the daily prices this app already stores. It keeps explicit cash, charges trading costs, lets weights drift between rebalances and compares everything with a benchmark. It is a comparison tool only: this app has no order execution, and a past result is not a forecast.</p>""",
@@ -3098,11 +3098,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Fixed-Current-Basket Test (Survivorship Bias)",
         "question": "Why is every Strategy Backtester run called a fixed-current-basket test?",
-        "answer": "It replays today's tickers over the past, so failed or dropped companies are missing and results look better than reality",
+        "answer": "It replays today's tickers, so past failures are missing and results look too good",
         "distractors": [
-            "It keeps every weight fixed at today's value for the whole test",
-            "It only allows tickers that never changed their quote currency",
-            "It fixes the basket to the ten most liquid tickers",
+            "It keeps the weights fixed all the way through, so winners cannot grow bigger",
+            "It uses the tickers you held at the start, even if you sold them since",
+            "It takes its basket from the benchmark index, so your own picks are left out",
         ],
         "explanation": """<p>Every backtest here uses the tickers you hold or follow <strong>today</strong>, replayed over the past. Companies that failed, were dropped from an index or were sold along the way are simply not in the basket, so the results look better than an honest investor in those years could have achieved. That is called survivorship bias.</p>
 <p>For that reason the Backtester labels every run a <strong>fixed-current-basket test</strong>. Use it to ask "which rule behaved better on these tickers?", not "how much would I have made?".</p>""",
@@ -3112,11 +3112,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Next-Close Execution",
         "question": "When does a backtested strategy trade after it decides on a day's closing prices?",
-        "answer": "At the next eligible day's closing price, never at the price it already knew",
+        "answer": "At the closing price of the next eligible day",
         "distractors": [
             "At the same closing price the decision was based on",
-            "At the next day's opening price",
-            "At a random time during the next session",
+            "At the opening price of the next eligible day",
+            "At the closing price on the last day of that month",
         ],
         "explanation": """<p>A strategy decides using the closing prices of a day, but you could not have traded at a price you only learned when the market closed. So a decision made after day <em>t</em>'s close is carried out at the closing price of the <strong>next eligible day</strong>, and until then the old holdings keep earning their returns.</p>
 <p>This removes the most common backtesting cheat: profiting from a move that had already happened by the time the decision was made. The decision and execution times are saved in UTC with every run.</p>""",
@@ -3126,11 +3126,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Rebalance Cadence and Weight Drift",
         "question": "What is weight drift between rebalances?",
-        "answer": "Holdings that rose become a bigger share and holdings that fell a smaller share, because nothing is traded in between",
+        "answer": "Winners grow into bigger shares and losers shrink while nothing is traded",
         "distractors": [
-            "The slow loss of value when a portfolio holds cash",
-            "The gap between a strategy's decision date and its trade date",
-            "The change in a weight caused by trading costs",
+            "Winners are trimmed and losers topped up a little on each trading day",
+            "The slow change in each target weight as a ticker's volatility changes",
+            "The slow loss of each weight to trading costs paid between rebalance dates",
         ],
         "explanation": """<p><strong>Rebalance Cadence</strong> is how often a strategy restores its target split: monthly, quarterly or annually, always decided on the last trading day of the period. Between rebalances nothing is traded, so the winners grow into a bigger share and the losers shrink. That is <strong>weight drift</strong>.</p>
 <p>Buy-and-Hold never rebalances, so its weights drift for the whole test. Rebalanced Equal Weight and the other cadence strategies pull the weights back at each date, paying trading costs to do so.</p>""",
@@ -3140,11 +3140,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Tolerance-Band Rebalancing",
         "question": "When does Tolerance-Band Rebalancing trade?",
-        "answer": "Only when a holding's weight drifts further than the band from its target, checked every session",
+        "answer": "When a holding drifts further from its target than the set band",
         "distractors": [
-            "On every quarter end regardless of drift",
-            "Whenever a holding's price falls by more than the band",
-            "Only when the benchmark moves by more than the band",
+            "When a holding's price has fallen further than the set band",
+            "At each rebalance date, if any holding is off its target at all",
+            "When the portfolio's total value has moved further than the set band",
         ],
         "explanation": """<p>A calmer rebalancing habit: start equal weight, then leave everything alone until one holding drifts further than a set number of percentage points from its target. Only then trade back to target. It trades far less than a calendar rule, and only when it matters.</p>
 <p>Unlike the other rebalancing strategies it checks every session, so the Rebalance Cadence setting does not apply to it.</p>""",
@@ -3154,11 +3154,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Inverse-Volatility Weighting",
         "question": "How does Inverse-Volatility Weighting choose weights?",
-        "answer": "Each weight is proportional to 1 divided by the ticker's recent volatility, so calmer tickers get more",
+        "answer": "Calmer tickers get bigger shares, in proportion to 1 divided by volatility",
         "distractors": [
-            "Every ticker gets the same weight regardless of volatility",
-            "Weights are proportional to each ticker's recent return",
-            "Weights are chosen to maximise the Sharpe ratio",
+            "Jumpier tickers get bigger shares, in proportion to their recent volatility",
+            "Stronger tickers get bigger shares, in proportion to their recent return",
+            "Larger companies get bigger shares, in proportion to their market value",
         ],
         "explanation": """<p>A simple way to give calmer tickers more room: each ticker's weight is proportional to 1 divided by its recent volatility, so a steady ticker gets a bigger share than a jumpy one. It needs no forecast of returns, which makes it robust, and its weights always add up to 100%.</p>""",
     },
@@ -3167,11 +3167,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Rolling Strategies and the Training Lookback",
         "question": "What limits when the rolling Steadiest Mix and Best Reward-for-Risk Mix strategies can start?",
-        "answer": "They need a full Training Lookback of past sessions first, and every decision uses only data up to that day",
+        "answer": "They need a Training Lookback of past days to build their first mix",
         "distractors": [
-            "They start immediately and use future prices to improve",
-            "They wait until the benchmark has doubled in value",
-            "They need at least five years of history before any run",
+            "They need the first Rebalance Cadence period to pass without any trades",
+            "They need the benchmark to complete a full year of gains beforehand",
+            "They need Extended History to be downloaded before they can ever run",
         ],
         "explanation": """<p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver as the Portfolio Optimizer page), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
 <p>If the solver cannot produce a valid mix on the very first date, or the Weight Cap is too small for the number of tickers, that strategy is reported as unavailable with the reason. Later failed decisions simply keep the existing holdings and are logged.</p>""",
@@ -3181,11 +3181,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Max-Sharpe Portfolio (\"Best Reward-for-Risk Mix\")",
         "question": "Why is the Max-Sharpe (Best Reward-for-Risk) Mix offered only in the Strategy Backtester?",
-        "answer": "It mostly follows past winners, so it is judged only on days the solver had not seen",
+        "answer": "It mostly follows past winners, so it is judged only on unseen days",
         "distractors": [
-            "It needs a paid data feed that only the Backtester uses",
-            "It always holds negative weights, which only a backtest can trade",
-            "It guarantees the highest return, so it needs no further testing",
+            "It needs five years of prices, which only the Backtester can download",
+            "It needs negative weights, which only the Backtester is able to trade",
+            "It gives the same weights as the Steadiest Mix, so showing both adds nothing",
         ],
         "explanation": """<p>The mix of your selected tickers that would have given the <strong>most return for the amount of bumpiness</strong> over the past days used — the best trade-off between reward and risk, not simply the highest return on its own. In the Strategy Backtester it is the Rolling Best Reward-for-Risk Mix strategy; the Portfolio Optimizer does not offer it.</p>
 <p>The mix mostly follows the winners of the Training Lookback period, and past average returns are a weak guide to future ones. That is why it is judged only in the Strategy Backtester, on days the solver had not seen: each mix is built from earlier prices and then measured on what happened next.</p>
@@ -3196,11 +3196,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Trading Costs: Commission, Spread and Slippage",
         "question": "How are trading costs charged in a backtest?",
-        "answer": "As a share of the amount traded on both buys and sells, paid out of the money being invested",
+        "answer": "As a share of the amount traded, on both buys and sells",
         "distractors": [
-            "Only on sells, as a flat fee per run",
-            "Only once, when the strategy first buys",
-            "As a yearly percentage of portfolio value whether or not it trades",
+            "As a share of any profit made, charged only when selling",
+            "As a flat fee for each order, whatever the amount traded",
+            "As a yearly share of portfolio value, whether it trades or not",
         ],
         "explanation": """<p>Every buy and sell costs something. <strong>Commission</strong> is the broker's fee, <strong>spread</strong> is the gap between the buying and selling price you cross, and <strong>slippage</strong> is the price moving a little against you before the order fills. The Backtester charges all three as a share of the amount traded, on both buys and sells.</p>
 <p>Cash is explicit: money is never created to pay costs, and the portfolio can never go negative on cash. UK stamp duty is not modelled.</p>""",
@@ -3210,11 +3210,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Net vs Gross Return and Turnover",
         "question": "What is the difference between Net and Gross Return in the Strategy Backtester?",
-        "answer": "Net is after trading costs; Gross is the same rules with zero costs",
+        "answer": "Net is after trading costs, while Gross assumes zero costs",
         "distractors": [
-            "Net is after tax; Gross is before tax",
-            "Net includes cash interest; Gross excludes it",
-            "Net is the benchmark's return; Gross is the strategy's return",
+            "Net is after tax on gains, while Gross is before any tax",
+            "Net is after inflation, while Gross is before inflation",
+            "Net is the return above the benchmark, while Gross is the full return",
         ],
         "explanation": """<p><strong>Net return</strong> is what the strategy earned after trading costs. <strong>Gross return</strong> is what the same rules would have earned with zero costs. The gap between them is the price of the strategy's trading. <strong>Turnover</strong> says how much trading that was: the share of the portfolio traded in a year.</p>
 <p>A strategy that beats the others gross but not net is trading too much for its own good.</p>""",
@@ -3224,11 +3224,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Extended History",
         "question": "Why would you prepare Extended History for a backtest?",
-        "answer": "To test over about five years instead of two, using a separate download that leaves the nightly price data untouched",
+        "answer": "To test over about five years of prices instead of about two",
         "distractors": [
-            "To make the nightly refresh download five years for every ticker",
-            "To convert prices between currencies",
-            "To remove the need for a benchmark",
+            "To bring back companies that failed or were dropped over the years",
+            "To test each rule on prices taken every hour instead of once a day",
+            "To make the nightly refresh keep five years of prices for every ticker",
         ],
         "explanation": """<p>The app normally stores about two years of daily prices, which gives the rolling strategies only about a year to be tested. <strong>Extended History</strong> downloads about five years of daily prices for just the tickers in your basket (and the benchmark) into a separate cache, so a run can span more than one kind of market.</p>
 <p>The date range each ticker actually covered is always shown with the results.</p>""",
@@ -3238,11 +3238,11 @@ CARDS = [
         "section_id": "strategy-backtester",
         "term_title": "Incomplete Run",
         "question": "What does an Incomplete label on a backtest mean?",
-        "answer": "A price was missing on a day the market was open; the previous price was carried for valuation only and the results should be treated with caution",
+        "answer": "A price was missing on a market day, so treat the results with caution",
         "distractors": [
-            "The run was stopped by the user before it finished",
-            "Some selected strategies made too few trades",
-            "The benchmark was quoted in a different currency",
+            "The run was stopped before the end date, so the last months are missing",
+            "A trade was made at a guessed price, because the real one was missing",
+            "A known market holiday fell inside the run, so one day was left out",
         ],
         "explanation": """<p>A run is marked <strong>Incomplete</strong> when a ticker had no closing price on a day its market was open and not on a known holiday. The backtester never invents a price: the previous price is carried only so the portfolio can still be valued, and no trade is ever made using a carried price.</p>""",
     },
@@ -3251,11 +3251,11 @@ CARDS = [
         "section_id": "stress-tester",
         "term_title": "What the Stress Tester Does",
         "question": "What is the purpose of the Historical Stress Tester?",
-        "answer": "To make investors viscerally aware of the downside before it happens, using concrete monetary loss figures",
+        "answer": "To show how much money you could lose if a past crisis repeated",
         "distractors": [
-            "To predict the exact date of the next market crash",
-            "To automatically sell holdings that fail the stress test",
-            "To calculate a portfolio's dividend income under each scenario",
+            "To predict when the next market crash is likely to start",
+            "To show how your actual holdings performed during each past crisis",
+            "To show which holdings you should sell before the next crisis arrives",
         ],
         "explanation": """<p>The <strong>Historical Stress Tester</strong> answers a question most investors don't ask until it's too late: "If 2008 happened again tomorrow, how much would I lose in pounds?" It takes your current portfolio, applies the historical shock from each of four major market crises, and shows you an estimated monetary loss per holding and by sector. You can also enter a market drop of your own.</p>
 <p>The four scenarios are: the <strong>Global Financial Crisis 2007–2009</strong> (S&amp;P 500 fell ~57%), the <strong>Dot-com bust 2000–2002</strong> (NASDAQ fell ~78%, S&amp;P fell ~49%), the <strong>COVID-19 crash March 2020</strong> (S&amp;P fell ~34% in 33 days), and the <strong>2022 inflation shock</strong> (S&amp;P fell ~25% as the Fed raised rates at the fastest pace in 40 years). The crash figures are in US dollars: they leave out what the exchange rate would do to your holdings.</p>
@@ -3266,11 +3266,11 @@ CARDS = [
         "section_id": "stress-tester",
         "term_title": "Beta-Adjusted Scenario Shock",
         "question": "How is a holding's estimated drop calculated in the Stress Tester?",
-        "answer": "From the sector's real fall in that crash, moved by how far the holding's beta is from the sector's",
+        "answer": "The sector's fall in that crash, adjusted for how the holding's beta differs",
         "distractors": [
-            "Market Crash % divided by the holding's dividend yield",
-            "A fixed 50% drop applied equally to every holding",
-            "The holding's own historical maximum drawdown",
+            "The holding's own fall in that crash, adjusted for how its beta has changed",
+            "The market's fall in that crash, divided by the holding's beta against the market",
+            "The holding's worst fall in the past two years, scaled up to the size of that crash",
         ],
         "explanation": """<p><strong>Beta</strong> is the core concept here. Beta measures how much a specific stock amplifies (or dampens) the broad market's moves. A stock with β=1.0 historically moves exactly in line with the market. A stock with β=1.5 historically falls 50% more than the market on bad days — and rises 50% more on good days. A stock with β=0.5 has tended to move half as much as the market, though its own news can still move it sharply. Gold or utility stocks can have negative beta (they rise when equities fall, acting as hedges). The app measures beta against a world index tracker (SWDA.L), in your base currency, from 5-day returns over up to two years: five days at a time, because markets that close at different hours look less linked day by day than they are. A holding with too little history has no measured beta.</p>
 <p>The test starts from how far the holding's sector really fell in that crash, then moves it by how far the holding's beta is from the beta of its sector. The <strong>sector beta</strong> is the middle value of the betas of large US shares (market value of 10 billion US dollars or more) in that sector. A higher beta than the sector's pushes the estimate towards a bigger fall, a lower beta towards a smaller one, within the limits described below.</p>
@@ -3298,11 +3298,11 @@ CARDS = [
         "section_id": "stress-tester",
         "term_title": "Why Not Historical Replay?",
         "question": "Why can't the Stress Tester simply look up each stock's actual historical return during a past crisis?",
-        "answer": "The app only holds 2 years of price history, and many holdings didn't exist or traded differently during those historical crises",
+        "answer": "The app keeps about 2 years of prices, too short to reach back to them",
         "distractors": [
-            "Historical replay is computationally impossible on modern hardware",
-            "Regulators prohibit displaying real historical crash data",
-            "Beta and sector data are never available for individual stocks",
+            "Share prices from past crashes are not adjusted, so they cannot be compared",
+            "Past returns are in US dollars, so they cannot be turned into pounds",
+            "Replaying each holding would take too long to calculate on every visit",
         ],
         "explanation": """<p>A natural question: why not just look up what each stock actually returned during the 2008 crisis, rather than using a formula?</p>
 <p>Two reasons make that impossible for most portfolios: First, the app only holds 2 years of daily price history per ticker — the GFC, Dot-com, COVID, and 2022 shock are all outside that window for different reasons. Second, many holdings in a modern portfolio — newer ETFs, recently-listed stocks, companies that merged or were acquired — simply did not exist or traded very differently during those historical crises. There is no "actual 2008 price" for a stock that IPO'd in 2021.</p>
@@ -3313,11 +3313,11 @@ CARDS = [
         "section_id": "etf-predictor",
         "term_title": "ETF Price Predictor — What It Solves",
         "question": "What problem does the ETF Price Predictor solve for LSE-listed ETFs holding US stocks?",
-        "answer": "The LSE closes hours before US markets, so the ETF's 'last price' can be stale relative to after-hours moves in its US holdings",
+        "answer": "The last LSE price can be stale after later moves in the US holdings",
         "distractors": [
-            "LSE-listed ETFs cannot legally hold any US constituents",
-            "ETFs never update their holdings more than once a year",
-            "US markets and the LSE always close at exactly the same time",
+            "The LSE price is delayed all day because the holdings are priced abroad",
+            "The US holdings stop trading before the LSE closes, so their prices are stale",
+            "The ETF's holdings are published too rarely to know what it owns today",
         ],
         "explanation": """<p>Many ETFs listed on the London Stock Exchange hold US stocks as their primary constituents. The problem: the LSE closes at 16:30 BST, but US markets continue trading until 21:00 BST (16:00 ET). If a major US technology ETF holds Apple, Microsoft, and NVIDIA, and all three release earnings after the LSE closes, the ETF's "last price" reflects the state of those stocks 4.5 hours ago — not their current after-hours value.</p>
 <p>The ETF Price Predictor solves this by computing what the ETF's opening price is likely to be the next morning, based on what its constituent holdings did between the LSE close and the current moment. It lets you make more informed decisions about limit orders, whether to buy before or after the open, or whether a pre-market price gap represents opportunity or risk.</p>
@@ -3328,11 +3328,11 @@ CARDS = [
         "section_id": "etf-predictor",
         "term_title": "Holdings Engine (Primary)",
         "question": "How does the Holdings Engine compute a predicted next-day ETF open?",
-        "answer": "It weights each constituent's after-hours return by its portfolio weight, applies FX adjustment, then applies that to the last close",
+        "answer": "Weights each holding's move since the close, adjusts for FX, applies to last close",
         "distractors": [
-            "It always assumes the ETF opens flat regardless of constituent moves",
-            "It uses only the single largest constituent's return",
-            "It requires at least 15 years of historical ETF data",
+            "Fits the ETF's past returns to a market index, then applies that to the last close",
+            "Averages each holding's move equally, ignores FX, and applies that to the last close",
+            "Takes the biggest holding's move since the close and applies that to the last close",
         ],
         "explanation": """<p>The <strong>Holdings Engine</strong> is the main prediction method. For each constituent in the configured basket, it measures the price change since the ETF's home-exchange close — the "after-hours signal" for that stock. It then weights each constituent's return by its portfolio weight, sums the weighted returns, and applies any currency adjustment needed (for a GBP-denominated ETF holding USD-denominated stocks, it adjusts for the GBP/USD exchange rate move over the same period).</p>
 <p>The result is a single number: the expected basket return since the ETF's last close. That return is then applied to the ETF's last known price to produce a predicted next-day open.</p>
@@ -3358,11 +3358,11 @@ CARDS = [
         "section_id": "etf-predictor",
         "term_title": "Bias-Corrected & Confidence-Weighted Blend Predictions",
         "question": "What does the Confidence-Weighted Blend prediction do?",
-        "answer": "Combines the Holdings and Regression engines, weighting each by the inverse of its own trailing mean absolute error",
+        "answer": "Gives more weight to whichever engine has had the smaller recent errors",
         "distractors": [
-            "Always uses the Holdings Engine's result unchanged",
-            "Replaces the standard prediction used for Portfolio Impact P&L",
-            "Requires manual selection of which engine to trust each day",
+            "Shifts the standard prediction by its own average recent signed error",
+            "Gives more weight to whichever engine predicts the bigger price move",
+            "Replaces the standard prediction in the Portfolio Impact profit and loss",
         ],
         "explanation": """<p>Two further prices are computed and logged alongside the standard prediction, purely to track which approach ends up closer to reality over time. Neither replaces the standard prediction — Portfolio Impact P&amp;L and every other calculation still use it.</p>
 <p>The <strong>Bias-Corrected</strong> price takes the standard prediction and shifts it by the trailing mean signed error (actual minus predicted) over the basket's last 10 resolved predictions of the same type. If this basket has recently under-predicted the move by an average of 1%, the correction adds that 1% back.</p>
@@ -3388,11 +3388,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Sovereign Debt Auction Monitor",
         "question": "Why do weak US Treasury auctions matter for stock investors?",
-        "answer": "Weak demand raises the government's borrowing rate, which ripples into higher rates economy-wide and reduces the present value of future corporate profits",
+        "answer": "Higher rates reduce the present value of companies' future profits",
         "distractors": [
-            "Weak auctions automatically trigger a stock market circuit breaker",
-            "Weak auctions only affect companies headquartered in the United States",
-            "Treasury auctions have no connection to equity valuations",
+            "Higher rates raise the present value of companies' future profits",
+            "The Federal Reserve must cut its policy rate at once to rescue the sale",
+            "Weak demand automatically pauses trading on the stock market",
         ],
         "explanation": """<p>The US government spends more than it collects in taxes — this difference (the <strong>fiscal deficit</strong>) must be financed by borrowing. To borrow at scale, the US Treasury issues bonds and sells them to investors through regular public auctions. If those auctions go well (many buyers, competitive bids, strong demand), the government can borrow cheaply. If they go badly, it must raise the interest rate it offers to attract enough buyers — and those higher rates ripple through the entire economy, pushing up mortgage rates, car loan rates, and corporate borrowing costs.</p>
 <p>This is why Treasury auctions matter for stock investors: a weak auction raises the cost of borrowing economy-wide. Higher interest rates reduce the present value of future corporate profits (because you discount those future earnings at a higher rate), which directly reduces stock valuations — especially growth and technology stocks whose value depends heavily on earnings many years in the future.</p>
@@ -3403,11 +3403,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "US Treasury Auction — How It Works",
         "question": "What is the 'stop-out rate' in a Treasury auction?",
-        "answer": "The highest yield accepted — the point at which the auction was fully subscribed",
+        "answer": "The highest yield accepted in order to sell the whole issue",
         "distractors": [
-            "The lowest yield rejected by the government",
-            "A penalty rate charged to late bidders",
-            "The average yield across all maturities auctioned that week",
+            "The lowest yield offered by any of the bidders in the auction",
+            "The average yield of all the bids, both accepted and rejected",
+            "The yield above which the government cancels the whole auction",
         ],
         "explanation": """<p>A Treasury auction is a competitive bidding process. The government announces: "We will issue $39 billion of 10-year bonds." Institutional investors (banks, foreign central banks, pension funds) submit sealed bids specifying how many bonds they want and at what yield they require. The government ranks all bids from lowest yield (cheapest for the government) to highest yield (most expensive) and fills the auction starting from the lowest yield until all $39 billion is sold.</p>
 <p>The <strong>stop-out rate</strong> (or clearing yield) is the highest yield accepted — the point at which the auction was fully subscribed. Everyone who bid at or below this yield gets filled at the same stop-out rate. This ensures a fair, single-price clearing mechanism.</p>
@@ -3418,11 +3418,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Bid-to-Cover Ratio",
         "question": "What does a bid-to-cover ratio of 2.5 mean?",
-        "answer": "Investors submitted bids worth 2.5 times the value of bonds offered",
+        "answer": "Bids were worth 2.5 times the value of the bonds on offer",
         "distractors": [
-            "The auction was undersubscribed by 2.5 times",
-            "The government had to raise its yield by 2.5 basis points",
-            "2.5% of bidders were foreign central banks",
+            "Bonds on offer were worth 2.5 times the value of the bids",
+            "The winning yield was 2.5 basis points above the median yield",
+            "Each successful bidder received 2.5 times the bonds they asked for",
         ],
         "explanation": """<p>The <strong>bid-to-cover ratio</strong> is total demand divided by total supply: (total value of bids submitted) / (total value of bonds offered). A ratio of 2.5 means investors submitted $97.5 billion of bids for a $39 billion auction — demand was 2.5× supply. This is the primary headline number that traders watch in real time.</p>
 <p>A <em>high</em> bid-to-cover (e.g., 2.8 for a 10-year auction) signals healthy competition for government bonds — many investors want to lend the government money at this yield. A <em>low</em> ratio (e.g., 2.2) means fewer bids came in relative to the supply, suggesting demand is weak and the government had to raise the yield to attract enough buyers.</p>
@@ -3433,11 +3433,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Yield Tail",
         "question": "What does a large yield tail (e.g. +3 basis points) indicate?",
-        "answer": "The government had to accept bids at significantly higher yields than the median, suggesting weaker genuine demand",
+        "answer": "Some bids had to be accepted well above the median yield, showing weak demand",
         "distractors": [
-            "The auction attracted more direct bidders than usual",
-            "The bond's face value was increased after the auction",
-            "The auction happened later in the day than scheduled",
+            "Some bids were accepted well below the median yield, showing strong demand",
+            "The yield on this bond is well above that of shorter ones, showing long-run fears",
+            "Bids worth far more than the bonds on offer were received, showing strong demand",
         ],
         "explanation": """<p>The <strong>yield tail</strong> measures the difference between where the majority of bids settled (the <em>median yield</em>) and the highest yield the government had to accept to sell all the bonds (the <em>stop-out yield</em>). It is expressed in <strong>basis points</strong> (bps), where 1 basis point = 0.01%.</p>
 <p>In a healthy auction, the median yield and stop-out yield are very close — all serious buyers submitted bids at roughly similar rates, reflecting high confidence in the price. A large tail (e.g., +3 basis points) means the government had to dig deeper into its bid stack and accept bids at significantly higher yields than the midpoint. This indicates the auction attracted fewer genuine voluntary buyers than expected, requiring the most reluctant participants (primary dealers who are legally required to bid) to absorb the extra supply at a premium yield.</p>
@@ -3449,11 +3449,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Direct Bidders (%)",
         "question": "What does a rising direct bidder percentage across successive auctions suggest?",
-        "answer": "Domestic institutions are increasingly competing for Treasuries — a positive demand signal",
+        "answer": "Domestic institutions are competing more for Treasuries, a good sign",
         "distractors": [
-            "Foreign governments are increasing their Treasury holdings",
-            "Primary dealers are absorbing more of the auction supply",
-            "The auction's yield tail is widening",
+            "Foreign central banks are competing more for Treasuries, a good sign",
+            "Primary dealers are having to absorb more unsold bonds, a bad sign",
+            "Small private savers are replacing the large institutions, a bad sign",
         ],
         "explanation": """<p><strong>Direct bidders</strong> are large institutional investors — pension funds, insurance companies, mutual funds, and asset managers — who participate in Treasury auctions without going through a bank. They bid directly through the Treasury's TreasuryDirect system. Their participation is considered a signal of genuine institutional demand: these are large, long-term, sophisticated investors choosing to allocate to US government debt.</p>
 <p>A <em>rising</em> direct bidder percentage over successive auctions is a positive sign — domestic institutions are increasingly competing for Treasuries. A <em>falling</em> percentage suggests institutional interest is waning and they are purchasing less aggressively, which can push the clearing yield higher (meaning more attractive terms had to be offered to fill the auction).</p>""",
@@ -3463,11 +3463,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Indirect Bidders (%)",
         "question": "Who are 'indirect bidders' in a Treasury auction?",
-        "answer": "Primarily foreign central banks, sovereign wealth funds, and overseas government buyers, bidding through primary dealers",
+        "answer": "Mainly foreign central banks and overseas buyers, bidding through dealers",
         "distractors": [
-            "Domestic pension funds bidding directly through TreasuryDirect",
-            "The 24 primary dealer banks obligated to bid at every auction",
-            "Individual retail investors buying through their broker",
+            "Mainly dealer banks that are obliged to bid for their own account",
+            "Mainly domestic institutions bidding directly, without using a bank",
+            "Mainly buyers who wait and purchase the bonds after the auction ends",
         ],
         "explanation": """<p><strong>Indirect bidders</strong> are the "foreign" category — primarily foreign central banks, sovereign wealth funds, and overseas government buyers who participate through primary dealers rather than directly. China, Japan, the UK, and oil-producing nations have historically been the largest buyers in this category. Their Treasury purchases are a form of currency recycling: when countries export goods and receive US dollars, they often invest those dollars in US Treasuries to earn a return while holding dollar reserves.</p>
 <p>A <em>declining</em> indirect bidder percentage over time is one of the most closely watched early warning signs in global bond markets. It can signal that foreign governments are reducing their appetite for US debt — perhaps because they are diversifying reserves into gold or other currencies, or because geopolitical tensions are reducing their willingness to hold US assets. If foreign demand structurally declines, the US government must either pay higher yields to attract domestic buyers, or rely more heavily on primary dealers (who must bid as a legal obligation, not a choice).</p>""",
@@ -3477,11 +3477,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Primary Dealers (%)",
         "question": "What does it mean when primary dealer absorption rises above 30-35% of an auction?",
-        "answer": "Voluntary demand was weak, and the legally obligated dealers had to step in to fill the gap",
+        "answer": "Voluntary demand was weak, so dealers obliged to bid filled the gap",
         "distractors": [
-            "The auction was oversubscribed by voluntary bidders",
-            "Foreign central banks bought the entire auction",
-            "The bond's maturity was extended",
+            "Voluntary demand was strong, so dealers competed to buy more bonds",
+            "Dealers expect yields to fall, so they chose to buy far more than usual",
+            "Foreign demand was high, as dealers hold the bonds bought by central banks",
         ],
         "explanation": """<p><strong>Primary dealers</strong> are approximately 24 large financial institutions (JP Morgan, Goldman Sachs, Bank of America, Barclays, Deutsche Bank, and others) that have a contractual obligation with the Federal Reserve to bid in every US Treasury auction. They act as market-makers for government debt and as buyers of last resort when other demand is insufficient.</p>
 <p>In a healthy auction, primary dealers absorb only a modest portion of the supply (15–25%) because voluntary demand from direct and indirect bidders fills most of the auction. When primary dealer absorption rises significantly (above 30–35%), it means voluntary demand was weak and the legally obligated participants had to step in to fill the gap — often at reluctantly high yields. A high primary dealer percentage combined with a large yield tail is the classic "failed auction" pattern that precedes a bond market selloff and equity rotation.</p>
@@ -3492,11 +3492,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Maturity Label",
         "question": "Why is weak demand for a 30-year Treasury bond generally more concerning than weak demand for a 3-month bill?",
-        "answer": "Long-dated weakness signals structural worries about long-run inflation or fiscal sustainability, not just short-term technical noise",
+        "answer": "It points to long-run worries about inflation or government finances",
         "distractors": [
-            "30-year bonds are auctioned far more frequently than 3-month bills",
-            "3-month bills are never purchased by foreign investors",
-            "Weak 30-year demand always means bond prices are rising",
+            "It points to a short-term imbalance in supply and demand for cash",
+            "It points to worries about the next few central bank rate decisions",
+            "It means far more money is being borrowed than in any bill auction",
         ],
         "explanation": """<p>The <strong>maturity</strong> is the length of time until the bond repays its face value to the holder. Short-dated bills (3M, 6M, 1Y) mature quickly and are primarily influenced by near-term Federal Reserve rate expectations. Medium-term notes (2Y, 5Y, 7Y) reflect expectations about the interest rate path over the next few years. Long-term bonds (10Y, 30Y) reflect long-run expectations about growth, inflation, and fiscal sustainability.</p>
 <p>Weak demand for <em>long-dated</em> bonds is generally more concerning than weak demand for short-dated bills. A weak 30-year auction signals that investors are worried about inflation over a 30-year horizon, or about the US government's ability to repay debt that far into the future — structural concerns, not short-term noise. A weak 3-month bill is usually just a technical supply/demand imbalance at the short end and rarely generates significant equity market reactions.</p>
@@ -3507,11 +3507,11 @@ CARDS = [
         "section_id": "sovereign-debt-auction",
         "term_title": "Rolling 6-Auction Baseline",
         "question": "Why does the monitor compare each auction only to the previous 6 auctions of the same maturity?",
-        "answer": "It balances recency with statistical stability — long enough to be stable, short enough to reflect current conditions, and specific to that maturity's own demand pattern",
+        "answer": "Six is long enough to be stable but short enough to stay current",
         "distractors": [
-            "Because only 6 auctions of data are ever stored in the database",
-            "Because the Federal Reserve mandates a 6-auction comparison window",
-            "Because all maturities share an identical baseline regardless of type",
+            "Six is the number of auctions of each maturity held in one year",
+            "Six is the most auctions of one maturity that can be downloaded",
+            "Six is the minimum that official auction rules require for a comparison",
         ],
         "explanation": """<p>Each maturity of Treasury bond has its own "normal" demand dynamics. A bid-to-cover of 2.3 might be completely normal for a 30-year bond (where demand is structurally lower because fewer investors want to commit for 30 years) but alarming for a 2-year note (where short-duration demand is usually much higher). Using a fixed universal threshold for all maturities would generate enormous false-alarm noise.</p>
 <p>Instead, the monitor computes the average bid-to-cover ratio and average yield tail for the previous <em>6 auctions of that specific maturity</em>. This rolling baseline adapts to each maturity's own demand patterns and adjusts automatically for structural shifts in the Treasury market over time. An alert only fires when the current auction is meaningfully worse than the recent specific-maturity history — not just lower than some abstract universal standard.</p>
@@ -3523,11 +3523,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Seasonal Radar",
         "question": "What does the percentage on a Seasonal Radar card mean?",
-        "answer": "A historical base rate: how often the window worked in past years, not a forecast",
+        "answer": "How often the window has worked in past years, not a forecast",
         "distractors": [
-            "The model's predicted probability that the window will work this time",
-            "The chance the index closes higher today",
-            "The share of the Portfolio currently exposed to the window",
+            "How likely a model thinks it is that the window will work this time",
+            "How much the index has gained on average during the window in past years",
+            "How much of the window has already passed, counted in exchange sessions",
         ],
         "explanation": """<p>The <strong>Seasonal Radar</strong> is a section of the <a href="/markets">Markets</a> page. It lists the calendar windows that are open today or open within the next 20 exchange sessions, each measured on its home index (for example the Santa Claus Rally on the S&amp;P 500 and the ISA &amp; SIPP Season on the FTSE 250). A card shows a countdown in exchange sessions together with the date, and how often the window has worked in the past.</p>
 <p>The percentage on a card is a <strong>historical base rate</strong>, not a forecast: the app has no model that predicts the next window. Click a card for the year-by-year results and the range of paths past occurrences took.</p>""",
@@ -3537,11 +3537,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Seasonal Calendar",
         "question": "Where does the Seasonal Calendar get its figures?",
-        "answer": "From statistics stored by the weekly Seasonal Windows job; the page itself never fetches data",
+        "answer": "From results stored by the weekly Seasonal Windows job",
         "distractors": [
-            "It downloads fresh prices every time the page opens",
-            "From analyst forecasts of each month's return",
-            "From the user's own transaction history",
+            "From fresh prices downloaded each time the page is opened",
+            "From analyst forecasts gathered once a month for each index",
+            "From the daily price history of the tickers in your Portfolio",
         ],
         "explanation": """<p>The <strong>Seasonal Calendar</strong> is a page under Tools (<a href="/seasonal-calendar">/seasonal-calendar</a>). Pick an index and it shows a timeline of every window's dates this year, the three barometers, and a table of all windows with direction, usual dates, hit rate, median return, years measured and a verdict.</p>
 <p>The figures come from the weekly Seasonal Windows job, which downloads each index's full daily history and recomputes every window's statistics. The calendar reads stored results and never fetches data itself.</p>""",
@@ -3551,11 +3551,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Seasonal Hit Rate",
         "question": "Why is a seasonal window's return compared with the index's normal drift instead of with zero?",
-        "answer": "Because markets rise over time, so counting every positive window as a success would flatter bullish windows",
+        "answer": "Markets tend to rise anyway, so comparing with zero would flatter bullish windows",
         "distractors": [
-            "Because drift removes dividends from the return",
-            "Because zero is not a valid return for an index",
-            "Because the drift is the window's own average return",
+            "Markets tend to fall in most windows, so comparing with zero would flatter bearish ones",
+            "Trading costs eat into returns, so the drift is used to allow for them in each window",
+            "Markets swing more in some windows, so the drift is needed to measure how bumpy they are",
         ],
         "explanation": """<p>The <strong>hit rate</strong> is the share of past occurrences in which a window did what its direction suggests, measured against the index's normal drift. Markets rise over time, so counting every positive window as a success would flatter bullish windows; the drift is what the index would have earned anyway.</p>
 <div class="rule">Abnormal return = window log return − window length in sessions × average daily log return over the up to 1,260 sessions before the window (at least 252 are needed). Bullish window: hit when abnormal return is above zero. Bearish window: hit when it is below zero.</div>
@@ -3567,11 +3567,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Fading Seasonal Window",
         "question": "When is a seasonal window marked Fading?",
-        "answer": "When its 20-year hit rate is at least 60% but its recency-weighted rate is at least 20 points lower",
+        "answer": "20-year hit rate of at least 60%, recency-weighted at least 20 points lower",
         "distractors": [
-            "When its latest occurrence was a loss",
-            "When fewer than 15 years of history exist",
-            "When its q-value is above 0.10",
+            "20-year hit rate below 60%, recency-weighted at least 20 points lower",
+            "20-year hit rate of at least 60%, recency-weighted at least 20 points higher",
+            "20-year hit rate of at least 80%, recency-weighted at least 10 points lower",
         ],
         "explanation": """<p>A window is marked <strong>Fading</strong> when its 20-year hit rate is at least 60% but its recency-weighted hit rate is at least 20 percentage points lower. The recency-weighted rate halves the weight of a year for every 3.5 years it lies in the past, so recent years count most.</p>
 <p>A fading window worked over the long run but has stopped working lately. That can mean the effect is being traded away once it is widely known, or that it was partly chance. The Fading badge takes precedence over Significant, because a long record that the recent years contradict is a weaker reason to expect the pattern.</p>""",
@@ -3581,11 +3581,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Multiple Testing in Seasonality (FDR)",
         "question": "Why are seasonal p-values converted into Benjamini-Hochberg q-values?",
-        "answer": "Because testing many windows guarantees some look good by chance, and q-values control the share of false finds",
+        "answer": "With many windows tested, some look good by chance, so false finds need limiting",
         "distractors": [
-            "To convert p-values into hit rates",
-            "To give recent years more weight than old years",
-            "To remove outlier years from the median",
+            "With windows of different lengths, returns differ in size, so they need a common scale",
+            "With older years less relevant, some look good from the past, so recent ones count more",
+            "With only a few years measured, some look good from outliers, so these are removed",
         ],
         "explanation": """<p>Testing many windows on many indices guarantees that some look good by chance alone. To limit that, each window gets a one-sided Wilcoxon signed-rank test on its abnormal returns, and the p-values of all tested windows are converted into <strong>q-values</strong> with the Benjamini-Hochberg method, which controls the false discovery rate.</p>
 <div class="rule">Significant = q-value below 0.10 and the median abnormal return points in the window's direction. A q-value of 0.10 means that about one in ten windows flagged Significant is expected to be a false find. Everything else with enough years is Not significant; fewer than 15 years is Too few years.</div>
@@ -3596,11 +3596,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Santa Claus Rally & Barometer",
         "question": "How is the Santa Claus Barometer judged a hit in a given year?",
-        "answer": "When the rally's sign and the return of the rest of the new year have the same sign",
+        "answer": "The rally and the rest of the new year have the same sign",
         "distractors": [
-            "When the rally beats the index's normal drift",
-            "When December ends higher than November",
-            "When the rally lasts more than 7 sessions",
+            "The rally and the last year's full return have the same sign",
+            "The rally beats the index's normal drift for those 7 sessions",
+            "The rally is positive and larger than the First Five Days move",
         ],
         "explanation": """<p>The <strong>Santa Claus Rally</strong> covers the last 5 sessions of December and the first 2 of January. Explanations include the end of tax-loss selling, thin holiday order books and short-covering before year-end books close.</p>
 <p>The <strong>Santa Claus Barometer</strong> asks whether the rally's sign says something about the rest of the new year. Two sister signals work the same way: the First Five Days of January against the rest of the year, and the January Barometer (January against February to December). For each signal the Seasonal Calendar shows how often the rest of the year was up after an up reading and after a down reading.</p>
@@ -3611,11 +3611,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "Turn-of-the-Month",
         "question": "Why do Turn-of-the-Month statistics have far more occurrences than years?",
-        "answer": "The window repeats every month and each occurrence counts separately in its hit rate",
+        "answer": "The window repeats every month, and each occurrence is counted separately",
         "distractors": [
-            "Because it is measured on twelve indices at once",
-            "Because it covers the whole of every month",
-            "Because the history is downloaded monthly",
+            "The window is measured on many indices, and their results are all added up",
+            "The window covers four sessions, and each session is counted separately",
+            "The window has a longer price history than any of the annual windows",
         ],
         "explanation": """<p>The <strong>Turn-of-the-Month</strong> window is the last session of a month plus the first 3 sessions of the next. It repeats twelve times a year, so it has many more occurrences than annual windows. Payroll pension contributions, dividend reinvestment and monthly model-portfolio inflows arrive on fixed dates, which is the usual explanation.</p>
 <p>Every occurrence counts separately in its hit rate, so the number of occurrences is far larger than the number of years shown.</p>""",
@@ -3625,11 +3625,11 @@ CARDS = [
         "section_id": "seasonal-windows",
         "term_title": "ISA & SIPP Season",
         "question": "Which UK deadline explains the ISA & SIPP Season?",
-        "answer": "The 5 April deadline to use the tax year's ISA and SIPP allowances",
+        "answer": "The 5 April deadline for using ISA and SIPP allowances",
         "distractors": [
-            "The 31 January self-assessment deadline",
-            "The end of the UK financial reporting year in December",
-            "The quarterly dividend payment dates",
+            "The 31 January deadline for filing a self-assessment return",
+            "The 31 December deadline for closing the company accounting year",
+            "The 31 October deadline for filing a paper tax return",
         ],
         "explanation": """<p>The <strong>ISA &amp; SIPP Season</strong> runs from 20 February to 15 April and is measured on the FTSE 250 and the FTSE 100. UK ISA and SIPP allowances must be used by 5 April, and new-year allowances are often paid in on 6 April, so contributions can support UK shares in the weeks before.</p>
 <p>Like the other windows it is judged against the index's normal drift, and its hit rate is a historical base rate, not a forecast.</p>""",
@@ -3639,11 +3639,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Built-in Accounts — What It Solves",
         "question": "How do Built-in Accounts relate to Ghostfolio?",
-        "answer": "They coexist — the Portfolio page merges both sources, summing a ticker held in both into one row",
+        "answer": "They work side by side, and a ticker held in both is summed into one row",
         "distractors": [
-            "Built-in Accounts completely replace and disable Ghostfolio once enabled",
-            "Ghostfolio automatically imports all Built-in Account transactions",
-            "Built-in Accounts can only be used if Ghostfolio is not configured",
+            "They replace Ghostfolio, and its holdings are hidden once an account exists",
+            "They work side by side, but a ticker held in both is shown from Ghostfolio only",
+            "They feed into Ghostfolio, which imports each trade you enter in an account",
         ],
         "explanation": """<p>Ghostfolio is a great source of live, auto-synced holdings, but it only ever gives you what its own importer captured — it doesn't let you hand-enter a trade, track cash that isn't tied to a position, or keep a brokerage account that you've never connected to Ghostfolio at all. <strong>Built-in Accounts</strong> (<code>/accounts</code>) is a native, database-backed alternative or companion: you create one or more accounts, log every Buy, Sell, Dividend, Interest, Fee, or Cash movement against them, and the app derives holdings, cash balance, and P&amp;L from that ledger — no external service required.</p>
 <p>Built-in accounts <strong>coexist</strong> with Ghostfolio rather than replacing it. The Portfolio page merges both sources: a ticker held in both a Ghostfolio account and a built-in account is summed into one row, with both accounts listed against it. If you import the same brokerage account into both systems, that ticker is counted twice — this is a known, documented trade-off rather than an automatic guard.</p>""",
@@ -3653,11 +3653,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Account Type",
         "question": "Which account types are aggregated into portfolio-wide ticker views?",
-        "answer": "Only Trading accounts — House, Pension, and Watchlist are excluded by design",
+        "answer": "Trading accounts alone",
         "distractors": [
-            "All four account types equally",
-            "Only Pension and House accounts",
-            "Only the Watchlist account",
+            "Trading and Pension accounts",
+            "Trading and Watchlist accounts",
+            "Every type except Watchlist",
         ],
         "explanation": """<p>Every account has a <strong>type</strong>, chosen when creating or editing it: <strong>Trading</strong> (the default — a brokerage-style account whose holdings feed the Portfolio page and X-ray), <strong>House</strong> (tracks a property's value via the Account Price Scraper, below), <strong>Pension</strong> (tracks a pension fund's performance, also via the Account Price Scraper), and <strong>Watchlist</strong> (the system-managed watchlist — see below). Only <strong>Trading</strong> accounts are aggregated into portfolio-wide ticker views — House, Pension, and Watchlist accounts are excluded from that aggregation by design and stay self-contained within <code>/accounts</code>.</p>
 <p>Each Trading account tile has its own <strong>X-ray</strong> button, opening the Portfolio X-ray panel scoped to just that account's holdings — no Ghostfolio data mixed in. On the Portfolio page itself, the X-ray account selector's <strong>Global (All Accounts)</strong> option combines every configured source: Ghostfolio (if configured) plus every built-in Trading account, summing the same ticker across both when it appears in more than one. Risk metrics that need a full daily return history (Historical VaR, CVaR, max drawdown, Sharpe, Return / Worst Fall, tracking error, skewness) work for any scope — Ghostfolio, built-in, or combined — since they're derived from per-ticker cached returns weighted by whatever's currently in scope; they show as unavailable, with an explanatory warning, if fewer than 30 overlapping cached trading days exist (e.g. a holding added since the last nightly risk cache run). The compound annual return, Sharpe and Return / Worst Fall need at least 252 (about a year).</p>
@@ -3668,11 +3668,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "X-ray Sector & Geographic Look-Through (ETFs / Funds)",
         "question": "How is a fund's Geographic Exposure approximated in X-ray?",
-        "answer": "From the fund's top 10 holdings' known countries, with the resolvable subset's weights rescaled to sum to 100%",
+        "answer": "From the known countries of its top 10 holdings, scaled up to 100%",
         "distractors": [
-            "Directly from Yahoo Finance's official country breakdown for the fund",
-            "By assuming all funds are 100% domiciled in their listing country",
-            "By evenly splitting the fund's weight across every country in its benchmark index",
+            "From the full country breakdown that Yahoo Finance publishes for the fund",
+            "From the country of the exchange where the fund is listed",
+            "From the country weights of the index that the fund sets out to track",
         ],
         "explanation": """<p>An ETF or mutual fund has no single sector or country — it's a basket of dozens or hundreds of underlying holdings. Yahoo Finance does provide a complete <strong>sector weightings</strong> breakdown for most funds (e.g. an S&amp;P 500 ETF might be 38% Technology, 12% Financial Services, and so on), which X-ray blends directly into the Sector Exposure chart instead of lumping the whole holding into "Unclassified".</p>
 <p>Yahoo has no equivalent country/region breakdown for funds, so <strong>Geographic Exposure</strong> and <strong>Country Exposure</strong> are instead approximated from the fund's own <strong>top 10 holdings</strong>: each underlying stock's country is looked up from its stored profile, or from its exchange suffix (for example <code>.T</code> for Japan) when it has none, and the resolvable subset's weights are rescaled to sum to 100% of the fund's weight — e.g. if only 4 of the top 10 holdings have a known country, covering 60% of the fund's weight, that 60% is scaled up to represent the full 100%. This is a directional estimate, not an exact figure, and is most reliable for concentrated funds where the top 10 holdings represent most of the fund's value. Geographic Exposure groups the same split by continent; Country Exposure lists each country, and any holding whose country is unknown appears as <strong>Unknown</strong> so the percentages still add up to 100%.</p>""",
@@ -3682,11 +3682,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Auto Top-up (Trading)",
         "question": "Why doesn't Auto Top-up post a cash deposit the instant its scheduled date arrives?",
-        "answer": "Bank credit dates drift around weekends and bank holidays, so a date-only schedule can't be trusted to match the real ledger",
+        "answer": "Bank credit dates drift around weekends and bank holidays",
         "distractors": [
-            "The app cannot process transactions on weekends for any reason",
-            "Auto Top-up requires manual approval from a bank administrator",
-            "Cash deposits over £500 require a separate confirmation step",
+            "Brokers only credit new cash on the first working day of each month",
+            "The amount is unknown until a statement is imported",
+            "Direct debit cash takes about 28 days to clear into a Trading account",
         ],
         "explanation": """<p>For regular direct-debit deposits into a Trading account, <strong>Auto Top-up</strong> (gear icon next to Edit on the account's tile, or the button on its detail page) records an amount and a schedule — either a fixed <strong>day of the month</strong> (1-31; some months don't have a 29th-31st, those months are simply skipped, the same way a bank's own direct debit would shift or skip) or a <strong>day of the week</strong> (Monday-Friday).</p>
 <p>The app deliberately does <strong>not</strong> post a cash deposit the moment the scheduled date arrives — bank credit dates drift around weekends and bank holidays, so a date-only schedule can't be trusted to match the real ledger. Instead, when the schedule fires it creates a <strong>pending</strong> top-up and tags the account <code>[PENDING ACTION]</code> on the Accounts page. Opening the account's detail page surfaces a confirmation banner showing the expected amount/date — both editable, in case the payment landed a day or two late or for a slightly different amount — with <strong>Confirm Payment</strong> (posts a real <code>Cash</code> deposit transaction for the edited amount/date) and <strong>Dismiss</strong> (clears the pending item with no transaction, e.g. a direct debit that failed that month). Multiple unresolved pending top-ups can stack for the same account if several scheduled dates pass unconfirmed — each is resolved independently, oldest first, rather than the newest replacing or blocking earlier ones. Disabling Auto Top-up (or deleting the account) only stops future scheduling; it doesn't retroactively withdraw an already-pending confirmation.</p>""",
@@ -3696,11 +3696,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Account Price Scraper (House / Pension)",
         "question": "How are House and Pension account values priced, since they have no market ticker?",
-        "answer": "A generic URL + CSS selector scraper pulls a price from a configured web page on a schedule",
+        "answer": "A scraper reads a price from a chosen web page on a schedule",
         "distractors": [
-            "They are priced using the same ML Confidence Score model as equities",
-            "Ghostfolio must be configured to provide their price",
-            "They are manually re-priced once per year by the operator",
+            "A daily price for each is downloaded from Yahoo Finance",
+            "A model estimates today's value from the trend of earlier entries",
+            "The value is worked out by adding up all the money paid in so far",
         ],
         "explanation": """<p>House and Pension accounts have no real market ticker to price against, so instead they're fed by a generic <strong>URL + CSS selector</strong> price scraper — the same approach Ghostfolio's own "manual asset" feature uses. Typically this points at a small static HTML file an operator's own external script (e.g. a cron job scraping a property-valuation site or a pension provider's published unit price) writes once a day — something as simple as <code>&lt;div id="gf-price"&gt;123.45&lt;/div&gt;</code> — but any page works as long as the selector matches an element containing the number. Configure it from the gear icon on the account's tile (or its detail page): <strong>Url</strong>, <strong>Selector</strong>, optional <strong>HTTP Request Headers</strong> (JSON), a <strong>Run Time</strong> in your own local timezone and <strong>Repeat</strong> (once a day by default, or every 1, 2, 3, 4, 6, 8 or 12 hours, spaced around the clock from the Run Time: 14:30 every 6 hours runs at 02:30, 08:30, 14:30 and 20:30). <strong>Test</strong> validates the selector against the live page without saving or recording anything; <strong>Scrape Now</strong> runs the saved config immediately and records a real price point — useful both to confirm the scraper works and to backfill an ad-hoc value. Once enabled, a dedicated scheduled job runs it automatically at those times. One price is kept per day, so a later run replaces that day's earlier price; a repeat run that finds the day's price unchanged sends no notification and rebuilds nothing. A <strong>Historical Data (CSV)</strong> box on the same modal accepts pasted <code>date;marketPrice</code> rows (semicolon-delimited) to seed price history going further back than the scraper has been running. For safety the scraper accepts <code>https://</code> pages only, refuses addresses on your own network unless the host is listed under Settings → Core System &amp; Currencies → <strong>Account Price Scraper Allowed Hosts</strong>, does not follow redirects, refuses pages over 2 MB, and accepts only the <code>Cookie</code>, <code>Authorization</code>, <code>User-Agent</code> and <code>Accept*</code> request headers.</p>
 <p>For <strong>House</strong>, the latest scraped price <em>is</em> the account's equity value — there's no holdings or transaction concept at all, just a daily price and the resulting value-over-time chart. For <strong>Pension</strong>, the scraped value is a fund <strong>unit price</strong>, used to value a single synthetic holding that the <strong>Pay In</strong> and <strong>Admin Fee</strong> actions (below) build up over time.</p>""",
@@ -3710,11 +3710,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Pay In & Admin Fee (Pension)",
         "question": "What does the Admin Fee action let you enter, depending on what your pension provider shows?",
-        "answer": "Either the units remaining after the fee, or the units deducted directly",
+        "answer": "Either the units left after the fee, or the units deducted",
         "distractors": [
-            "Only a percentage fee rate applied automatically each month",
-            "The total historical fees charged since the account was opened",
-            "A fixed fee amount set once when the account was created",
+            "Either the fee as a percentage rate, or the fee as an amount in pounds",
+            "Either the unit price before the fee, or the unit price after it",
+            "Either the total value after the fee, or the value taken as the fee",
         ],
         "explanation": """<p>A Pension account's one holding is built from two dedicated actions on its detail page rather than the generic transaction form. <strong>Pay In</strong> records a contribution: pick a date and the Unit Price field auto-fills from price history for that date (still editable, in case the lookup is missing or you want to override it); enter the amount paid in (in the account's own currency) and a live preview above Save shows exactly how many units that buys before you commit, plus the whole pension value after the Pay In: all units held today, including the new ones, at the latest stored unit price (named with its date), so it can be compared with the provider's own figure. If you do not know which date the provider used, enter the optional <strong>Total Units Shown by Provider</strong> and press <strong>Find Date</strong>: it tries every stored unit price after the last recorded purchase up to today and, when one date gives that total to within 0.01 units, fills in Date and Unit Price (consecutive prices that are the same count as one match, and its first day is used). Several separate matches are listed, the one closest to the expected pay-in date first; with no match it lists the 3 nearest dates, how many units each is off, and the unit price your figures imply. Nothing is recorded until you press Save. The expected pay-in date, and the date an Admin Fee is due, come from your own recorded history (the last recorded date plus the median gap between the last 12 recorded dates), so no day of the month is assumed. If an Admin Fee looks due and is not recorded, the search result says to record it first; that warning starts one usual spread of the gaps before the due date. <strong>Admin Fee</strong> automates the calculation most pension providers don't give you directly: rather than asking for a fee amount in pounds, it offers a choice of two inputs depending on what the provider's portal actually shows — <strong>units remaining after the fee</strong> (the modal computes the delta against units currently held, shown for reference) or, if the provider states it directly, <strong>units deducted</strong> entered as-is. Either way the modal auto-fills the unit price the same way Pay In does and shows a live preview of the units removed, their monetary cost, and the whole Pension account value after the fee before you save. Both actions still require a manual click and a manual portal reading: the app does the arithmetic and can point to a likely pay-in date or an Admin Fee that looks due, but records neither by itself.</p>
 <p>The <strong>1y Fee</strong> tile next to Pension Value shows the Admin Fees recorded over the last 365 days, in the base currency. Providers charge a fixed percentage of the units held per fee period, so when the fee history covers fewer periods than a year holds (the account is younger than a year, or a fee was not recorded), each missing period is estimated as the median fee fraction of units held across the last 12 recorded Admin Fees, times today's Pension Value, at the median gap between recorded fees; the tile is then marked <em>est.</em> The sub-line shows the implied annual rate, for example <em>0.33% / yr</em>. At least two recorded Admin Fees are needed; otherwise the tile shows <em>&mdash;</em> and <em>Needs two recorded Admin Fees</em>.</p>""",
@@ -3724,11 +3724,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Pension Reminders",
         "question": "Does a Pension Reminder record the Pay In or Admin Fee for you when its day arrives?",
-        "answer": "No, it only stages a pending task; you record it with the existing Pay In or Admin Fee form or dismiss it",
+        "answer": "No, it stages a pending task for you to record or dismiss",
         "distractors": [
-            "Yes, it posts the transaction automatically using the last known unit price",
-            "Yes, but only for Pay In; Admin Fees always need a manual entry",
-            "No, it only sends a notification and never lists anything on the account page",
+            "Yes, it records the entry using the latest unit price",
+            "Yes for a Pay In, but an Admin Fee is left for you to record by hand",
+            "No, it only sends a notification and adds nothing to the account page",
         ],
         "explanation": """<p>A Pension account's <strong>Reminders</strong> button (on its tile on the Accounts page) lists the account's reminders and lets you add, edit or delete them. Each reminder has a <strong>type</strong> (<strong>Pay In</strong> or <strong>Admin Fee</strong>), a <strong>cadence</strong> (monthly is the only one) and a <strong>day of the month</strong>. A new reminder starts <strong>disabled</strong>; a disabled reminder is kept but never fires. A day of 29-31 falls on the last day of any month that is shorter.</p>
 <p>When an enabled reminder's day arrives, the app does <strong>not</strong> record anything for you. It stages a <strong>pending</strong> task named for its month, such as <em>November 2026 Pay In</em>, tags the account <code>[PENDING ACTION]</code> on the Accounts page and sends a <strong>Pension Reminders</strong> notification. Opening the Pension account's page shows a banner listing every waiting task: <strong>Record</strong> opens the existing Pay In or Admin Fee form with the due date filled in, and saving that form marks the task done; <strong>Dismiss</strong> clears it with no transaction. Tasks from several months stack, each resolved on its own, so a missed December does not hide November. Deleting or disabling a reminder stops future tasks but leaves already-pending ones in place. The schedule fires at 08:00 in your timezone, so a task is staged only if the app is running at that moment.</p>""",
@@ -3738,11 +3738,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Pending Account Actions",
         "question": "What does the red number beside Accounts in the top menu count?",
-        "answer": "Actions waiting for you to confirm on any account, such as an Auto Top-up, a Pension reminder or a Treasury Bill YTM",
+        "answer": "Actions on all your accounts that are waiting for you to resolve",
         "distractors": [
-            "Unread notifications from the alert engines",
-            "Accounts whose price scraper failed on its last run",
-            "Open positions that have reached a Position Target",
+            "Unread alerts on all your accounts that the alert engines have sent",
+            "Accounts whose scheduled price scraper failed on its most recent run",
+            "Positions on all your accounts that have reached a Position Target",
         ],
         "explanation": """<p>Some account tasks wait for you to confirm them: an <strong>Auto Top-up</strong> whose payment you have not yet confirmed, a <strong>Pension Reminders</strong> Pay In or Admin Fee you have not yet recorded or dismissed, and a <strong>Treasury Bill</strong> whose final YTM you have not yet confirmed. Each one is a <strong>pending action</strong>, and it stays pending until you resolve it, so it cannot be missed simply by not opening the account.</p>
 <p>The <strong>Accounts</strong> entry in the top menu shows a red number: the total of pending actions across all your accounts, updated every few seconds without reloading the page, and hidden when there are none. On the Accounts page each affected tile carries a <code>[PENDING ACTION]</code> tag (with <code>&times;N</code> when there are several) that names what is waiting; hover over it for the details. Resolving the item on the account's own page, by confirming or dismissing it, removes it from both the tag and the menu number.</p>""",
@@ -3752,11 +3752,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Pension Benchmarks",
         "question": "What does 'rebasing' a benchmark line to the pension's starting value achieve?",
-        "answer": "It lets all lines sit on the same value axis, answering 'what would this account be worth if it tracked this index instead'",
+        "answer": "It shows what the pension would be worth had it tracked that line",
         "distractors": [
-            "It converts the benchmark into a percentage-return-only chart",
-            "It resets the benchmark's data to zero every calendar year",
-            "It removes the need for a UK CPI comparison line",
+            "It shows the percentage return of each line over the past year",
+            "It shows what the pension would be worth with UK inflation taken away",
+            "It shows how closely the pension's daily moves follow those of the line",
         ],
         "explanation": """<p>The Pension Value Over Time chart on a Pension account's detail page can overlay comparison lines against the account's own value, added alongside two configurable inputs edited from the <strong>&#127919; Benchmarks</strong> button on the account's tile (<code>/accounts</code>): a fixed <strong>UK CPI + Target</strong> line (UK CPI YoY%, the same series charted on the Market Sentiment page's "UK Price Stability: CPI YoY vs FTSE 100" chart, plus a user-set target — 4% by default) and any number of <strong>ticker benchmarks</strong> (a Yahoo Finance ticker plus a display name), defaulting to <strong>URTH</strong> (MSCI World Index, tracked via the iShares MSCI World ETF) and <strong>VWRL.L</strong> (FTSE All-World Index, tracked via the Vanguard FTSE All-World UCITS ETF). Every line is <strong>rebased</strong> to the pension's own starting value on its first snapshot date, so all lines sit on the same value axis as the Pension Value line itself rather than needing a separate percentage-return chart — a benchmark line answers "what would this account be worth today if it had grown at this rate/tracked this index instead," not "what % did this index return."</p>""",
     },
@@ -3765,11 +3765,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "UK Treasury Bill (Zero-Coupon)",
         "question": "Why does each Treasury Bill purchase get its own unique internal ticker?",
-        "answer": "So holding several bills at once never blends their discount prices together in the average-cost ledger",
+        "answer": "So bills bought at different prices are never blended into one average",
         "distractors": [
-            "Because UK regulations require a unique ISIN per purchase",
-            "To allow the bill to be sold before maturity like a normal stock",
-            "Because Yahoo Finance requires a unique ticker for every instrument",
+            "So each bill can be sold separately before its maturity date arrives",
+            "So each bill can be given its own daily market price by Yahoo Finance",
+            "So each bill can be bought again automatically on the day it matures",
         ],
         "explanation": """<p>A Trading account's <strong>Buy T-Bill</strong> action records a UK Treasury bill — a zero-coupon instrument bought at a discount to its face (par) value, paying no coupon, that pays back the full face value in cash on a fixed maturity date roughly 28 days later. Freetrade never states face value directly — only the <strong>Amount</strong> (Total Cost) you paid and an <strong>Indicative YTM</strong>, itself just an estimate since the real yield isn't fixed until the Friday DMO tender closes — so enter the <strong>Start Date</strong>, <strong>Amount</strong>, <strong>Indicative YTM</strong>, and <strong>Maturity Date</strong> exactly as shown in the app, and <strong>Face Value</strong> auto-fills as an estimate (Amount + Amount × YTM × days/365) that you can hand-correct if you later learn the exact redemption figure — this is the number the maturity sweep later credits to cash, unchanged from what you saved here. Each purchase gets its own internal ticker behind the scenes, so holding several bills at once — buying a new one each week while an earlier one hasn't matured yet — never blends their discount prices together the way a shared ticker would in the average-cost ledger.</p>
 <p>Between purchase and maturity the Holdings table (and Home Assistant) show the bill's value <strong>accreting</strong> in a straight line from the purchase price toward face value, rather than sitting frozen at the discount price. A daily background sweep automatically closes the position on its maturity date, crediting the account's cash balance with the full face value — no manual action needed. <strong>You cannot sell or cancel a Treasury Bill before maturity</strong> — matching the real DMO/broker rules — so the only way to correct a mis-entered bill is to delete it from the Treasury Bills panel, which removes its purchase (and maturity, if it's already matured) transactions together.</p>
@@ -3783,11 +3783,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Watchlist Account",
         "question": "What makes the Watchlist account different from Trading, House, and Pension accounts?",
-        "answer": "Exactly one always exists automatically, holds no transactions, and can't be created, deleted, or converted",
+        "answer": "Exactly one always exists, and it holds no transactions",
         "distractors": [
-            "It is the only account type that supports Buy and Sell transactions",
-            "It requires a separate Ghostfolio subscription to function",
-            "It is the only account type included in portfolio-wide aggregation",
+            "You can create several of them, one for each theme",
+            "It records trades like a Trading account does, but with pretend money",
+            "It is filled only by Ghostfolio, so it cannot be edited in this app",
         ],
         "explanation": """<p>Exactly one <strong>Watchlist</strong>-type account always exists — the system creates it automatically on first boot, and it can't be created, deleted, or converted to/from manually. It holds no transactions, just a flat list of tickers you're following: add one via the star icon on a stock's detail page (<code>/stock/{ticker}</code>), or via the "+ Add Ticker" search on the account's own page. Opening it from <code>/accounts</code> shows a compact table — search, filter by exchange or instrument type, and select rows with checkboxes to delete in bulk — rather than the full transaction-ledger view other account types get. This replaces the previous Ghostfolio-backed watchlist; the full <code>/watchlist</code> page (scores, signals, technicals) reads from the same underlying list.</p>""",
     },
@@ -3796,11 +3796,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Transaction Types & Cash Tracking",
         "question": "What does the Transfer transaction type do?",
-        "answer": "Moves cash between two of your own built-in accounts, recording a linked debit and credit so both balances stay correct",
+        "answer": "Moves cash between two of your own built-in accounts",
         "distractors": [
-            "Converts shares from one ticker to another automatically",
-            "Records a dividend payment received in a foreign currency",
-            "Applies a one-time fee to close an account",
+            "Moves shares from one of your built-in accounts to another of them",
+            "Adds new cash to an account from your bank, outside the app",
+            "Changes cash from one currency into another inside one account",
         ],
         "explanation": """<p>Every position and cash movement is a row in the account's transaction ledger. Seven types are supported: <strong>Buy</strong> and <strong>Sell</strong> (move shares and cash), <strong>Dividend</strong> and <strong>Interest</strong> (cash income, no shares), <strong>Fee</strong> (a cash deduction not tied to a trade), <strong>Cash</strong> (a manual deposit — positive amount — or withdrawal — negative amount), and <strong>Transfer</strong> (moves cash between two of your own built-in accounts in one action — pick the destination account and a positive amount; the app records a linked debit on the source account and credit on the destination so both balances stay correct). Every transaction — manually entered or imported from Ghostfolio — affects cash. This is only accurate if your real deposit/withdrawal history is also recorded as Cash/Transfer rows; without that, the calculated balance reflects only the net effect of your trades, not what's actually sitting in the account.</p>
 <p>Every Buy/Sell/Dividend transaction also has an optional <strong>ISIN</strong> field next to Ticker — the instrument's International Securities Identification Number, which stays the same even if the ticker symbol later changes or the instrument is delisted. It's purely informational (never validated or looked up), auto-filled by CSV import when the source file provides one, and otherwise left blank.</p>
@@ -3812,11 +3812,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Holdings, Closed Positions & Realized P&L",
         "question": "What method is used to derive holdings from an account's transaction ledger?",
-        "answer": "Average-cost — each Buy raises the average cost basis, each Sell realises a gain or loss against it",
+        "answer": "Average cost: each sale is measured against the average paid",
         "distractors": [
-            "First-in-first-out (FIFO) lot matching",
-            "Last-in-first-out (LIFO) lot matching",
-            "A fixed cost basis set once at account creation",
+            "First in, first out: each sale is measured against the oldest shares",
+            "Last in, first out: each sale uses up the newest shares",
+            "Highest cost first: each sale is measured against the dearest shares",
         ],
         "explanation": """<p>Holdings aren't stored — they're derived on every read by replaying an account's transactions in chronological order using an <strong>average-cost</strong> method: each Buy raises the position's average cost basis, each Sell realises a gain or loss against that average cost and reduces the remaining shares. A ticker that's been fully sold nets to zero open shares but isn't discarded — it survives in the ledger and appears under <strong>Closed Positions</strong> with its realized P&amp;L, so your full trading history (wins and losses) stays visible even after you've exited a position.</p>""",
     },
@@ -3839,11 +3839,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Account Value Snapshot",
         "question": "What does comparing Total Value against Net Contributions on an account's chart show?",
-        "answer": "At a glance, whether the account is ahead of or behind what was actually paid in",
+        "answer": "Whether the account is ahead of or behind what was paid in",
         "distractors": [
-            "The account's total dividend income for the year",
-            "The exact number of transactions recorded in the ledger",
-            "The account's current cash-to-equity ratio only",
+            "How much of the account is held as cash rather than invested in shares",
+            "Whether the account is beating a broad stock market index",
+            "How much income the account has received from dividends and interest",
         ],
         "explanation": """<p>The value-over-time chart on each account's detail page is fed by a per-day snapshot written to <code>account_value_history</code> — <strong>Total Value</strong> (cash + equity), <strong>Cash</strong>, and <strong>Net Contributions</strong> (cumulative money put in or taken out via Cash and Transfer transactions only — Buy/Sell/Dividend/Interest/Fee don't count, since they're investment activity rather than a deposit or withdrawal). Comparing Total Value against Net Contributions shows at a glance whether the account is ahead of or behind what was actually paid in. A nightly scheduled job refreshes every account once a day, but the chart and Cash Balance History also recompute immediately in the background whenever you add, edit, or delete a transaction, record a transfer, or import from Ghostfolio — you don't have to wait for the next nightly run to see a change reflected. When you first create an account, a one-time backfill runs in the background against cached historical price data so the chart has a meaningful history immediately rather than starting from a single point. The job can also be triggered on demand from the Background Automation Schedulers panel in Settings. The chart's <strong>1M / 1Y / YTD / MAX</strong> range buttons (on Trading accounts only) re-fetch from <code>GET /api/accounts/{id}/value-history?period=...</code>; the selected range is saved in an <code>acct_chart_period</code> browser cookie, so it carries over to every other account you open.</p>""",
     },
@@ -3852,11 +3852,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Live Return Tiles & Money-Weighted Rate of Return",
         "question": "Why are period returns on a Trading account shown as a currency amount rather than a percentage?",
-        "answer": "Dividing by a small starting value can blow the percentage up into a meaningless figure, while the currency amount stays sane and bounded",
+        "answer": "A small starting value can blow a percentage up to a meaningless size",
         "distractors": [
-            "Percentages are not supported by the underlying database schema",
-            "Currency amounts are easier to convert between GBP and USD",
-            "Regulators require currency-amount reporting for all UK accounts",
+            "A percentage cannot be worked out once money has been paid in or taken out",
+            "A percentage needs a full year of daily history before it means anything",
+            "A percentage would mix up share price moves with exchange rate moves",
         ],
         "explanation": """<p>A Trading account's detail page shows two live-refreshing tile rows below the summary tiles: <strong>1 Day / 1 Week / 1 Month / 3 Month / 6 Month / 1 Year Return</strong> (in <code>BASE_CURRENCY</code>), and <strong>Unrealized P&amp;L</strong> / <strong>Money-Weighted Rate of Return (MWRR)</strong>. Every period return excludes the effect of deposits and withdrawals made during that window — <code>end value − start value − net contributions during the period</code> — so topping up cash doesn't look like a gain. These are deliberately shown as a currency amount rather than a percentage: dividing by the period's starting value blows up into a huge, meaningless percentage whenever that baseline happens to be small (most commonly a lookback window older than the account itself, which falls back to the earliest available snapshot — near account opening, before real deposits landed, that snapshot's value can be tiny). The currency amount stays sane and bounded regardless. Because the app only keeps one value snapshot per calendar day (<code>account_value_history</code>, see Account Value Snapshot above), "1 Day" means "since last night's snapshot," not a rolling 24 hours; a return whose lookback window predates the account's first snapshot falls back to the earliest one available rather than showing nothing — in currency terms this still reads as a sensible "gain since earliest available data," just mislabeled by the window name if the account isn't actually that old yet.</p>
 <p><strong>MWRR</strong> is a single since-inception figure using the <strong>Modified Dietz method</strong> — a closed-form approximation of a true money-weighted (IRR-style) return that weights every deposit/withdrawal by how long it's been invested, without needing an iterative solver. For typical usage this tracks a strict XIRR calculation closely; it can diverge slightly for accounts with very large or irregular cash flows clustered near account inception.</p>
@@ -3867,11 +3867,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Portfolio Gain vs. Portfolio Gain with FX",
         "question": "When do Portfolio Gain and Portfolio Gain with FX show identical figures?",
-        "answer": "For a BASE_CURRENCY-native holding, since its exchange rate is always 1.0",
+        "answer": "For holdings in your base currency, where the exchange rate is always 1.0",
         "distractors": [
-            "Only when the portfolio contains exclusively foreign-currency holdings",
-            "Only immediately after a Cash Reconciliation",
-            "Never — the two figures always differ by design",
+            "For holdings that have been sold, where the gain is fixed as realised",
+            "For holdings that pay no dividends, where no foreign cash is ever received",
+            "For holdings listed in London, whichever currency they happen to trade in",
         ],
         "explanation": """<p><strong>Portfolio Gain</strong> is the unrealized gain across all open holdings in every Trading account, re-expressed at each holding's own purchase-quantity-weighted-average exchange rate — it isolates how the underlying investments themselves performed, with currency movement since purchase neutralised out. <strong>Portfolio Gain with FX</strong> is the actual gain you'd realise today, at today's live exchange rates, so it also carries whatever FX tailwind or headwind has occurred since each purchase.</p>
 <p>A BASE_CURRENCY-native holding (e.g. a GBP stock when your base currency is GBP) always has an exchange rate of 1.0, so the two figures are identical for it automatically. The gap only opens up on foreign-currency holdings, and only widens or narrows as FX rates actually move. Both figures cover open holdings only — not realized gains from positions you've already closed.</p>""",
@@ -3881,11 +3881,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Time-Weighted Return % vs. Time-Weighted Return with FX %",
         "question": "What makes Time-Weighted Return (TWR) different from a simple gain percentage?",
-        "answer": "TWR isn't distorted by the timing and size of deposits and withdrawals — it geometrically links returns between snapshots",
+        "answer": "The timing and size of deposits and withdrawals do not distort it",
         "distractors": [
-            "TWR only applies to accounts with no cash transactions",
-            "TWR is always higher than a simple gain percentage",
-            "TWR requires the account to be at least one year old",
+            "It gives more weight to the periods when more of your money was invested",
+            "It takes off UK inflation, so that only the real growth is left over",
+            "It averages the returns of each period instead of linking them together",
         ],
         "explanation": """<p><strong>Time-Weighted Return (TWR)</strong> is the standard chain-linked return used to judge investment performance independent of the timing and size of your own deposits and withdrawals — unlike a simple gain percentage, it isn't distorted by, say, a large top-up landing right before a rally. It's computed by geometrically linking the return of each period between snapshots, so a sequence of gains and losses compounds correctly rather than being averaged.</p>
 <p><strong>Time-Weighted Return %</strong> is FX-neutral — every holding's foreign-currency value is re-expressed at a fixed baseline exchange rate throughout, so the figure reflects only the underlying investment strategy's performance. <strong>Time-Weighted Return with FX %</strong> is the actual, currency-inclusive figure using each day's real exchange rate, so it also reflects how currency movements affected your returns as experienced in your base currency. As with Portfolio Gain above, the two converge to the same value whenever a portfolio holds only BASE_CURRENCY-native positions.</p>""",
@@ -3895,11 +3895,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Cash Reconciliation",
         "question": "What happens when you use the Reconcile feature to enter your real broker balance?",
-        "answer": "If the difference from the computed balance is more than half a penny, the app books a single Cash transaction for exactly that difference",
+        "answer": "It books one Cash entry for the difference, if over half a penny",
         "distractors": [
-            "The app deletes and re-imports the entire transaction history",
-            "The reconciliation only works for USD-denominated accounts",
-            "A reconciliation always requires contacting the broker directly",
+            "It edits past trades until the two cash balances agree",
+            "It overwrites the computed balance without adding anything to the ledger",
+            "It books one Fee entry for the difference, whether that is up or down",
         ],
         "explanation": """<p>The <strong>Reconcile</strong> button on a Trading account's detail page lets you true up small drift between the app's computed cash balance and what your real broker statement shows — typically FX rounding or a missed fee. You enter the actual balance from your statement (in <code>BASE_CURRENCY</code>, matching the Cash Balance tile); the app computes the difference against <code>accounts_engine.cash_balance()</code> and, if it's more than half a penny, books a single <strong>Cash</strong> transaction for exactly that difference (<code>POST /api/accounts/{id}/reconcile-cash</code>). If the balances already match, nothing is booked. Every reconciliation transaction is tagged <code>is_adjustment</code> in the database, shown with an <strong>Adjustment</strong> badge in the Activities table, and can be isolated at any time via the <strong>Adjustment</strong> option in the "Filter by type" dropdown — so you can always see how many times an account has needed truing up. The tag is set once at creation and isn't cleared if you later edit the transaction's date or amount.</p>""",
     },
@@ -3908,11 +3908,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Import from CSV",
         "question": "What happens to a CSV row whose ticker can't be resolved to a known symbol?",
-        "answer": "It is never imported, and is listed with its date and ticker so you can find it in the file",
+        "answer": "It is not imported, but is listed with its date and ticker",
         "distractors": [
-            "It is imported anyway with a blank ticker field",
-            "The entire import file is rejected",
-            "It is automatically matched to the closest similarly-named ticker",
+            "It is imported as it stands and flagged for you to correct later on",
+            "It is matched to the closest known symbol and then imported under that",
+            "It stops the whole file, so that none of the other rows are imported",
         ],
         "explanation": """<p>The <strong>"Import from CSV"</strong> control on an Accounts page tile, and next to <strong>+ Add Transaction</strong> on a Trading account's detail page, loads a Freetrade activity export (or the older GIA-style export) into a built-in account. <strong>Initial Setup</strong> loads the whole file in one go and is offered only while the account has no transactions. <strong>Import New Transactions</strong> compares a later export with the ledger and shows a preview before anything is saved; <strong>Import and reconcile</strong> also marks exact matches as reconciled and lists differences for you to keep, replace or skip. <code>TOP_UP</code> and <code>DIRECT_DEBIT_ALLOCATED</code> rows become <strong>Cash</strong> deposits, <code>INTEREST_FROM_CASH</code> becomes <strong>Interest</strong>, <code>ORDER</code> rows become <strong>Buy</strong>/<strong>Sell</strong> (a "UK T-Bill" order becomes a UK Treasury Bill purchase), <code>DIVIDEND</code> rows become <strong>Dividend</strong>, and monthly statement and tax certificate rows are ignored. The column layout and how the GBP exchange rate and fees are derived are documented in <code>assets/csv_import_format.md</code>.</p>
 <p>A row whose ticker can't be resolved against this app's own ticker cache or Yahoo Finance (typically a delisted or mistyped symbol) is never imported — there's no real ticker to attach the trade to — and is listed with its date and ticker so you can find the exact row in your file. Every imported or reconciled row is remembered, so uploading the same export again (or a later one that includes it) never adds it twice.</p>""",
@@ -3922,11 +3922,11 @@ CARDS = [
         "section_id": "accounts",
         "term_title": "Export to CSV",
         "question": "Why might re-importing an account's own CSV export fail the importer's column check?",
-        "answer": "The export's Fee column stands in for two separate import columns (Stamp Duty and Dividend Withheld Tax) that the ledger doesn't track separately",
+        "answer": "Its one Fee column stands in for two columns that the importer requires",
         "distractors": [
-            "Exported files are encrypted and cannot be re-read by the importer",
-            "The export format uses a different date standard than the importer expects",
-            "CSV export is only available for Watchlist accounts",
+            "Its Fee and Transfer rows use types that the importer rejects as errors",
+            "Its dates are written in a format that the importer is not able to read",
+            "Its column headers are all named differently from those of the import format",
         ],
         "explanation": """<p>The <strong>"Export to CSV"</strong> link on each account card downloads its entire transaction ledger with column headers that deliberately mirror the Import from CSV format, so the file doubles as a practical backup — easy to read against a brokerage statement and close to ready for re-import. <code>Fee</code> stands in for the import format's separate <code>Stamp Duty</code> and <code>Dividend Withheld Tax Amount</code> columns, since the ledger doesn't track those separately — re-importing an export as-is will fail the importer's required-column check until those headers are restored by hand. <strong>Fee</strong> and <strong>Transfer</strong> rows have no equivalent in the GIA <code>Type</code> vocabulary and are written as <code>FEE</code>/<code>TRANSFER</code>, which the importer skips on re-import exactly like it already skips <code>INTERNAL_TRANSFER</code>.</p>
 <p>The <strong>Position</strong> column reads <code>closed</code> only once a ticker has been <strong>fully exited</strong> — every share sold, none remaining — and is left blank otherwise, including while a position is only partially sold down. It's also populated on a ticker's Dividend rows, not just its Buy/Sell rows, so a dividend received before a position was later closed out still shows the right status with hindsight.</p>""",
@@ -3951,11 +3951,11 @@ CARDS = [
         "section_id": "backup-recovery",
         "term_title": "Recovery",
         "question": "What should you do after restoring a backup archive?",
-        "answer": "Restart the service so every in-memory cache reloads from the restored files",
+        "answer": "Restart the service so its caches reload from the restored files",
         "distractors": [
-            "Immediately trigger a new backup of the just-restored data",
-            "Nothing further is needed — restores apply instantly with no restart",
-            "Manually re-enter every transaction from the restored ledger",
+            "Run a fresh backup at once, so that the restored files are saved again",
+            "Nothing more, as the caches pick up the new files at once",
+            "Retrain every model, so that each one matches the restored database",
         ],
         "explanation": """<p>The Recovery panel lists every archive found at the currently configured destination in a dropdown, newest first. Selecting one and clicking <strong>Restore</strong> extracts it back into place — overwriting the live database, data files, and models with whatever that archive contains (only the components that were included when it was created). This is destructive and requires confirmation; restart the service afterward so every in-memory cache (Yahoo Finance cache, ML model, scheduler state) reloads from the restored files rather than continuing to serve what was in memory before the restore.</p>
 <p><strong>Before anything is written</strong>, the archive's SHA-256 is compared with the one recorded when the backup was made, every member is checked to be a plain file or folder under <code>data/</code> or <code>models/</code>, and the database inside is integrity-checked; any failure refuses the restore with nothing changed. An archive with no recorded hash (made before checksums were added, or on a rebuilt host) restores only after you tick <strong>Trust this archive</strong> — a recorded hash that does not match is always refused. A restore is also refused while any job is running, and scheduled jobs are held back until it finishes, so nothing is still writing to the database file being replaced.</p>""",
@@ -3965,11 +3965,11 @@ CARDS = [
         "section_id": "security-access",
         "term_title": "Embed Token",
         "question": "What access does a leaked Embed Token URL expose?",
-        "answer": "Only the read-only embedded view of that specific page — not the API Key's full account access",
+        "answer": "Only the read-only embedded view, not the API Key's full access",
         "distractors": [
-            "Full administrative access to every API endpoint",
-            "The ability to modify account transactions remotely",
-            "Access to the server's underlying filesystem",
+            "Every page of the dashboard, but with all editing features switched off",
+            "The same full access to the API that the general API Key would give",
+            "Read and write access to the Portfolio and Watchlist pages, but no others",
         ],
         "explanation": """<p>The Portfolio, Watchlist, and Stock Detail pages can be embedded read-only in another tool (e.g. a Home Assistant iframe card) via <code>?embed=true</code>, which hides the navbar and other chrome. Because that embed usually loads the page cross-origin, the normal session cookie is never sent, so the page would otherwise redirect to the login screen every time.</p>
 <p>The <strong>Embed Token</strong> (Settings → User Account) is a dedicated secret, separate from the general-purpose API Key, that lets a <code>GET</code> request to one of those pages skip login when both <code>embed=true</code> and a matching <code>&amp;embed_token=&lt;token&gt;</code> are present in the URL. It grants no other access — it does not work on any other page, on any <code>/api/*</code> endpoint, or on any non-<code>GET</code> request — so a leaked embed URL exposes only the read-only embedded view, not the API Key's full account access. Generating a new token immediately invalidates the old one.</p>
@@ -3980,11 +3980,11 @@ CARDS = [
         "section_id": "mcp-server",
         "term_title": "MCP Server",
         "question": "What can a leaked MCP key be used for?",
-        "answer": "Read requests to /mcp, and Watchlist or Position Target changes only if its Changes box is ticked, each made only when your own message asks for it — it does not work on the Home Assistant API routes, and the Home Assistant API Key does not work on /mcp",
+        "answer": "Using the /mcp tools, but not the Home Assistant API routes",
         "distractors": [
-            "Placing trades and editing account transactions",
-            "Changing dashboard settings through the MCP tools",
-            "Signing in to every page of the dashboard as the operator",
+            "Using the Home Assistant API routes as well as all of the /mcp tools",
+            "Signing in to the dashboard pages with the same access as you have",
+            "Placing trades and editing your account transactions",
         ],
         "explanation": """<p>The <strong>MCP Server</strong> is an endpoint at <code>/mcp</code> that lets an AI assistant (for example Claude Code or Claude Desktop) query this dashboard in natural language through tools such as <code>get_accounts</code>, instead of you copying prompts across. It reads only, except for Watchlist and Position Target changes that you ask for in the chat, Dip Radar monitors that the assistant starts within the caps you set (see <strong>MCP Write Access</strong>) and the on-demand research of tickers (see <strong>MCP Research</strong>): it cannot change settings, place trades or write any other data.</p>
 <p>It has its own keys, created in Settings → MCP Server → Local/LAN Access (one per computer, each with a name that you can change later with <strong>✏️ Rename</strong>, shown only once and deletable on its own), sent as <code>Authorization: Bearer &lt;key&gt;</code>. An MCP key works only on <code>/mcp</code> and the Home Assistant API Key does not, so a leaked key of one cannot be used with the other. While Local/LAN Access is disabled or no key exists, <code>/mcp</code> refuses every request from your own network.</p>
@@ -3997,11 +3997,11 @@ CARDS = [
         "section_id": "mcp-server",
         "term_title": "MCP Server Tools",
         "question": "Which kind of action can the MCP Server's tools perform?",
-        "answer": "Read-only queries (such as get_holdings or get_xray); none can place trades, edit accounts or change settings",
+        "answer": "Mostly reading, plus a few limited changes such as Watchlist edits",
         "distractors": [
-            "Placing buy and sell orders through the connected broker",
-            "Editing account transactions and Position Targets",
-            "Changing the Settings page values such as alert thresholds",
+            "Reading only, so no tool can change any stored data",
+            "Reading, plus placing buy and sell orders through your linked broker",
+            "Reading, plus changing dashboard settings such as your alert thresholds",
         ],
         "explanation": r"""<p>A <strong>tool</strong> is one question the assistant can put to the dashboard. The MCP Server offers twenty-seven: twenty that only read, four (<code>change_watchlist</code>, <code>change_position_target</code>, <code>change_dip_radar</code> and <code>undo_change</code>) that add or remove a Watchlist ticker, change a Position Target, start, extend or stop a Dip Radar monitor or reverse such a change (see <strong>MCP Write Access</strong>), <code>report_data_issue</code>, with which the assistant tells you that a value looks wrong, <code>send_talk_message</code>, with which it posts a message to your Nextcloud Talk (see <strong>MCP Write Access</strong>), and <code>research_tickers</code>, with which it fetches the data of tickers outside your lists (see <strong>MCP Research</strong>). The assistant chooses which to call from your wording, so you never type a tool name yourself.</p>
 <ul>
@@ -4060,11 +4060,11 @@ CARDS = [
         "section_id": "mcp-server",
         "term_title": "Dash — Routing Messages to the Dashboard",
         "question": "What does the 'Dash' standing instruction do?",
-        "answer": "Messages starting with Dash, Dash: or Dash- (any capitalisation) are answered using the stock-dashboard connector's tools",
+        "answer": "Messages starting with Dash are answered using the dashboard's tools",
         "distractors": [
-            "It logs the assistant in to the dashboard with your password",
-            "It lets the assistant place trades when a message starts with Dash",
-            "It creates a new MCP key every time you use it",
+            "Messages starting with Dash are answered from memory, not tools",
+            "Every message is answered from the dashboard, with or without the word Dash",
+            "Messages starting with Dash may change data without you asking for it",
         ],
         "explanation": r"""<p>An assistant only uses a connector when it decides to. To make that deterministic, give it a standing instruction: any message that starts with <strong>Dash</strong>, <strong>Dash:</strong> or <strong>Dash-</strong> (any capitalisation) is answered from the dashboard. Then "Dash: how is my portfolio?" always goes to the MCP Server, while an ordinary message does not. Copy this text, which assumes the connector is named <code>stock-dashboard</code> (the name used in the setup steps below):</p>
 <pre><code>If my message starts with "Dash", "Dash:" or "Dash-" (in any capitalisation), answer it using the stock-dashboard connector (the MCP Server) tools, not from memory or the web.
@@ -4084,11 +4084,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "Dash Menu",
         "question": "What does the Dash Menu hold?",
-        "answer": "Your own ready-made questions, each with an optional playbook, shown when you say Dash menu",
+        "answer": "Your own ready-made questions, each with an optional playbook",
         "distractors": [
-            "A list of the dashboard's pages that the assistant can open",
-            "The MCP keys of every connected assistant",
-            "A menu of trades the assistant places for you",
+            "The assistant's past answers, each saved with the date it was given",
+            "The dashboard's main pages, each with a link to open it",
+            "The MCP Server's tools, each with a short note on what it is used for",
         ],
         "explanation": r"""<p>The <strong>Dash Menu</strong> is a short list of ready-made questions that you keep in Settings → MCP Server → Dash Menu, one line per question in the form <code>Question | playbook</code> (the playbook is optional; at most 10 lines of at most 120 characters, and a line with an unknown playbook or over a limit is refused, never cut). A playbook is any skill on the MCP Server or any prompt that needs no argument. When you say "Dash menu", the assistant calls <code>get_dash_menu</code>: an app that can show a form offers the menu as a pick list, any other shows a numbered list and waits for your number. The assistant then answers the question you picked with its playbook, loading the skill or following the prompt's steps; a question without a playbook is answered the usual way. The panel's AI button copies a prompt for an external AI chat that holds your current menu, the available playbooks, the format rules and your accounts and holdings (ticker and company name per account, and the Watchlist count), and asks for a better menu that you paste back. The menu starts with nine questions you can edit freely.</p>""",
     },
@@ -4097,11 +4097,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "Connecting Claude Code to the MCP Server",
         "question": "Why keep the default 'local' scope when running claude mcp add for the MCP Server?",
-        "answer": "--scope project writes a .mcp.json into the repository with the MCP key inside it; local keeps the key in your own Claude Code configuration",
+        "answer": "Project scope would write your key into a file inside the repository",
         "distractors": [
-            "Local scope is the only scope that allows the Authorization header",
-            "Local scope makes the key work for every computer at once",
-            "Project scope disables the read-only restriction",
+            "Project scope would let the assistant change data as well as read it",
+            "Project scope would send your key over plain http to other machines",
+            "Local scope makes the same key work on every computer that you own",
         ],
         "explanation": r"""<p>1. In <strong>Settings → MCP Server → Local/LAN Access</strong>, tick <strong>Enable Local/LAN Access</strong> (off by default; the dashboard password is asked), type a name for this computer such as <code>dev box 1</code> and press <strong>Create Key</strong>. The key is shown once: copy it now.</p>
 <p>2. On the computer that runs Claude Code, add the server (replace the key; the name <code>stock-dashboard</code> is what the Dash instruction refers to):</p>
@@ -4114,11 +4114,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "MCP Remote Access",
         "question": "When can a new connection be started through MCP Remote Access?",
-        "answer": "Only while you have opened a pairing window, and it still needs your approval in the dashboard",
+        "answer": "Only while a pairing window is open, and you must then approve it",
         "distractors": [
-            "Any time, once the OAuth client secret has been entered in the connector dialog",
-            "Whenever the MCP Server is enabled and an MCP key exists",
-            "As soon as the connecting app shows its code, with no approval needed in the dashboard",
+            "At any time, as long as the app has been given the client ID and secret",
+            "Only from your own home network, using one of your named MCP keys",
+            "Only while a pairing window is open, with no approval step after that",
         ],
         "explanation": """<p><strong>MCP Remote Access</strong> lets claude.ai and the Claude mobile app reach the MCP Server from the internet through a public hostname you choose, instead of only from your own network. Remote Access works only with claude.ai and the Claude apps; other assistants connect through Local/LAN Access with a named key. It is off by default and has its own switch in Settings → MCP Server → Remote Access, separate from the one for Local/LAN Access. Claude Desktop uses the same connector, which you add once in your Claude account and which is then available on desktop and mobile. Preparing the public hostname itself (tunnel, proxy and firewall rules) is a separate one-off job described in <code>assets/mcp_integration.md</code>.</p>
 <p>Nobody can connect on their own. You create an <strong>OAuth client</strong> (a client ID and a secret, shown once) and type them into the Claude connector dialog. A new connection is then accepted only while you have opened a 10-minute <strong>pairing window</strong>: Claude shows a short code, the same code appears in the dashboard under <strong>Connection Requests</strong>, and you press <strong>Approve</strong> (the dashboard password is asked, and you can give the connection a name) only if the two codes match. Approval happens inside the dashboard, never on the internet.</p>
@@ -4129,11 +4129,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "MCP Write Access",
         "question": "What must happen before the assistant changes your Watchlist through MCP Write Access?",
-        "answer": "You ask for that change in the chat, and the key or app must have its Changes box ticked with the MCP Write Access switch on",
+        "answer": "You ask for it, with the write switch and Changes box both turned on",
         "distractors": [
-            "Nothing, as soon as the MCP Server is enabled",
-            "You press Approve in the dashboard for every single change",
-            "The assistant confirms it by itself after reading a news headline about the ticker",
+            "You press Approve in the dashboard for that one change before it is made",
+            "You turn on the write switch, which then covers every key and connected app",
+            "The assistant finds news that gives it a good enough reason to make it",
         ],
         "explanation": """<p><strong>MCP Write Access</strong> lets the assistant add a ticker to your Watchlist or remove one, or set or clear the low (buy) or high (sell) Position Target of one ticker in one account, but only when your own message in the chat asks for that change. It is off by default: a key (Settings → MCP Server → Local/LAN Access) or a connected app (Remote Access) can change data only when the <strong>MCP Write Access</strong> switch and its own <strong>Changes</strong> box are both ticked, and turning either on asks for the dashboard password.</p>
 <p>Your request is the approval: the assistant makes the change at once and tells you what it did, in a short plain-text summary with an id, and refuses when the data would not change or has changed since it read it. News or alert text is never a reason for the assistant to change your Watchlist or a Position Target.</p>
@@ -4145,11 +4145,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "MCP Research",
         "question": "What must be on before the assistant can research a ticker outside your lists through MCP Research?",
-        "answer": "The Let the assistant research tickers switch and the key's or app's Research box; MCP Write Access is not needed",
+        "answer": "The research switch and that key's or app's Research box",
         "distractors": [
-            "Only the MCP Write Access switch and the Changes box",
-            "Nothing, because research only reads data the dashboard already has",
-            "The ticker must first be added to your Watchlist",
+            "The MCP Write Access switch and that key's or app's Changes box",
+            "The research switch alone, which then covers every key and app",
+            "Nothing extra, as any working MCP key may research",
         ],
         "explanation": """<p><strong>MCP Research</strong> lets the assistant fetch the data of a ticker that is not in your Portfolio, Watchlist or the dashboard's universe, or whose data is behind, with <code>research_tickers</code>, so a question about a company you do not follow can be answered with real figures. <code>find_ticker</code> turns a company name into a ticker first. For each ticker the dashboard fetches fresh Yahoo Finance data and runs its own engines on it: profile, prices, fundamentals, signals, ML confidence, tail risk, sentiment, live quote, news, forensic scores and Reverse DCF. It writes only the shared data caches the dashboard already keeps, never your Watchlist, Position Targets, settings, investment policy or transactions.</p>
 <p>It is off by default: a key (Settings → MCP Server → Local/LAN Access) or a connected app (Remote Access) may research only when the <strong>Let the assistant research tickers</strong> switch in the <strong>MCP Research</strong> panel and its own <strong>Research</strong> box are both ticked, and turning either on asks for the dashboard password. MCP Write Access is not needed. Three limits keep it in bounds: <strong>Tickers per call</strong> (default 5), <strong>Tickers per connection per hour</strong> (default 20) and <strong>Tickers per day (all connections)</strong> (default 60); 0 turns research off and raising a limit asks for the password. The panel shows today's and the last hour's count.</p>
@@ -4160,11 +4160,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "mcp-server",
         "term_title": "MCP Log Viewer",
         "question": "Where do you see the tool errors, behind-schedule data and missing data the MCP Server returned to the assistant?",
-        "answer": "In the MCP Log Viewer page, opened from Notifications or Settings → MCP Server",
+        "answer": "In the MCP Log Viewer, opened from Notifications or Settings",
         "distractors": [
-            "In the Log Viewer, which lists every MCP request with its arguments",
-            "In the Recent Activity table, which lists the problems of each answer",
-            "Nowhere, because only the HTTP status of each request is kept",
+            "In the general Log Viewer, listed with each request",
+            "In the Recent Changes table, found in the MCP Server panel of Settings",
+            "In Notification Settings, under the rows that belong to the MCP Server",
         ],
         "explanation": """<p>The <strong>MCP Log Viewer</strong> is a page (<code>/mcp-log-viewer</code>) that lists the problems the MCP Server returned to the assistant, and the data the assistant reported as wrong, so you can see what went wrong in an answer that the assistant may only have mentioned in passing. It has the layout of the Log Viewer: chips for the four kinds, <strong>Tool error</strong> (a tool failed), <strong>Behind</strong> (the data was behind its schedule, with the reason), <strong>Missing</strong> (a value was unavailable and the gap may be a fault; values empty by design are never logged) and <strong>Assistant report</strong> (the assistant's own unverified note that a value looks wrong), status chips (<strong>Open</strong> by default, <strong>Fixed</strong>, <strong>Clarified</strong>, <strong>Dismissed</strong>), a Tool and a Connection filter, a text search, a Refresh button and an Auto-refresh (30 s) box. Open it with the <strong>🧾 MCP Log Viewer</strong> button next to <strong>Open Log Viewer</strong> on the Notifications page or in Settings → MCP Server.</p>
 <p>The same problem from the same connection and tool within one hour is one row with a count (hover the count for the first-seen time), and rows are kept for 90 days. A feature whose data has not started yet is not a problem and is not logged. Apart from an assistant report, only our own fixed wording is stored: never an argument you or the assistant typed, a key or any data from the answer. Each row can be marked fixed, clarified or dismissed with a short note, and a row you have marked is not reopened by a repeat. To clear many open rows at once, tick the checkbox of each (or <strong>Select all shown</strong>), type one shared note and press <strong>Dismiss selected (N)</strong>, or press <strong>Dismiss all shown</strong> to dismiss every open row the current kind, status, Tool and Connection filters and the search show; both ask for confirmation, rows already marked keep their status and note, and Auto-refresh pauses while rows are selected.</p>""",
@@ -4174,11 +4174,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Workflow Monitor",
         "question": "What does 'Manual Account Entry' represent on the Workflow Monitor graph?",
-        "answer": "A non-scheduled data source (like hand-entered Built-in Account transactions) that still needs to be shown so downstream jobs' inputs are visible",
+        "answer": "An input from outside the scheduler, such as hand-typed transactions",
         "distractors": [
-            "A scheduled job that runs every night at midnight",
-            "An error state indicating a failed database connection",
-            "A deprecated feature kept only for backward compatibility",
+            "A scheduled job that imports your account transactions every night",
+            "A job that has failed and is now waiting for its data to be typed in",
+            "A button that lets you run any downstream job whenever you want to",
         ],
         "explanation": """<p>The app runs many background jobs automatically: downloading price data, training ML models, scanning for signals, running anomaly detection. These jobs do not run independently — they depend on each other in a specific order. The ML model needs price data to already be downloaded. The Bubble Radar scan needs the overnight quant scan's scores to already exist. If any job in this chain fails silently, everything downstream produces stale or empty results.</p>
 <p>The <strong>Workflow Monitor</strong> (found in Settings → Workflow Monitor) makes this entire dependency chain visible as a flow-chart. Each job is a box connected to the jobs that must run before it — you can see at a glance which job feeds which. Each box is colour-coded by its current health, letting you immediately spot where in the pipeline something has gone wrong without trawling through log files.</p>
@@ -4190,11 +4190,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Traffic-Light Status",
         "question": "What does a Red status mean for a job box on the Workflow Monitor?",
-        "answer": "The job failed on its last attempt, or is significantly overdue beyond its normal schedule",
+        "answer": "Its last run failed, or it is far past its normal schedule",
         "distractors": [
-            "The job is disabled in Settings",
-            "The job is a manual, non-scheduled process",
-            "The job ran successfully but slightly ahead of schedule",
+            "It has been switched off in Settings and will not run",
+            "It is running at this moment and has not yet finished its work",
+            "It is a manual data source that the scheduler never runs by itself",
         ],
         "explanation": """<p>The colour of each job box in the Workflow Monitor tells you whether that job is running on schedule, and whether its last run succeeded. The system computes "staleness" by comparing when the job last ran to how frequently it is scheduled — if a job runs daily at 18:00 and it is now 20:00 with no record of it running today, it is flagged as overdue.</p>""",
     },
@@ -4203,11 +4203,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Conflict Detection",
         "question": "What is 'backwards ordering' in the Workflow Monitor's conflict detection?",
-        "answer": "A job scheduled to run before the upstream job that produces the data it depends on",
+        "answer": "A job is scheduled before the job that produces the data it needs",
         "distractors": [
-            "Two jobs scheduled to run at the exact same second",
-            "A job that has never been run since installation",
-            "A job whose output format has changed since the last release",
+            "A job starts while its input job is still running",
+            "Two jobs that share no data are scheduled to start at the very same time",
+            "A job runs only once a week while the job using its data runs every day",
         ],
         "explanation": """<p>The scheduler runs multiple jobs concurrently rather than waiting for one to finish before starting the next. This is efficient — overnight there are 20+ jobs to run, and sequential execution would take many hours. But it creates a risk: a downstream job can fire while its upstream data source is still being generated, and silently read incomplete data.</p>
 <p>The conflict engine continuously checks for four dangerous situations:</p>
@@ -4218,11 +4218,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Job Scheduling Timeline",
         "question": "What does a dependency violation on the Job Scheduling Timeline mean?",
-        "answer": "A job is planned to start before the job that produces its input is expected to finish",
+        "answer": "A job is planned to start before its input job is expected to finish",
         "distractors": [
-            "A job has been turned off in Settings",
-            "A job's last run ended with an error",
-            "Two unrelated jobs run at the same time of day",
+            "A job is planned to start many hours after its input job has finished",
+            "A job's latest run ended in an error before it could save any output",
+            "Two jobs with no data link are planned to run at the same time of day",
         ],
         "explanation": """<p>The <strong>Job Scheduling Timeline</strong> is a scheduling Gantt chart of every enabled scheduled job, opened in a new tab from the Open Job Scheduling Timeline link in the Workflow Monitor Dependency Graph window or the Open Job Scheduling Timeline button on the Workflow Monitor card in Settings. Each once-a-day or weekly job has its own row, named on the left axis, and the rows follow the data flow so linked jobs sit together. From the top: jobs that run more than once a day are drawn as bands, with a run count, and can be hidden; then the main group, which starts with the job that feeds the most other jobs (the Quantamental Analysis Engine) followed by every job downstream of it, where a job sits under the last of the jobs it takes data from and the jobs that use its data follow it in order of how soon they start after it (a job 5 minutes later is right below, a job the next day further down), and then the rest of that linked group, including the jobs that feed the main engine, which sit below it so their arrows point up into it; then other groups of linked jobs, by time of day; and last the jobs with no data links to other jobs, such as backups, account top-ups, reminders and system checks. A thick line separates each group. Within a row the planned block is on top, running from the configured start to the start plus the job's latest successful run time; a thin strip under it shows the 2-minute safety margin, red where the next dependent job starts before the expected end, and a <em>recent longest run</em> line for the longest of the last 5 successful runs; actual runs are at the bottom. Arrows show data hand-offs from a job to the jobs that use its data: each is a right-angle path with rounded corners that runs straight down from the end of the source job's block, then across to where the receiving job starts, ending in an arrowhead (hover the arrowhead for the explanation); arrows from one job share one vertical line. An arrow is <strong>red</strong> when the receiving job starts before the source is expected to finish, runs before it, or the source's longest recent run would still be running (a red arrow pointing left means the job starts before its data is ready; when the job runs before the job it takes data from, the arrow comes from that producer's same-day run, down from the end of its block and then left into the job that runs too early), <strong>amber</strong> when the gap is inside the safety margin, and <strong>grey</strong> when the hand-off is in good order; grey arrows appear in the Day and 6 h views, and in the Week view for the clicked job. Selecting a job, by clicking its block or its name, colours its arrows: hand-offs from the jobs it takes data from are <strong>cyan</strong> (Selected job's inputs), hand-offs to the jobs that use its data are <strong>violet</strong> (Selected job's outputs), and all other arrows are dimmed grey; selecting another job refocuses, and closing the details panel returns the normal colours. Hovering an overlap says which of the two jobs should run first, or that they share no data. The Workflow Monitor conflict check uses the same gap rule, so both views judge a gap the same way. The details show both the latest run time and the average run time; the planned block and the gap rule use the latest. Actual runs come from the last 20 runs per job, and earlier time is shaded <strong>No history</strong>; planned blocks in the past use the current schedule. Week, Day and 6 h zoom, week navigation, Now and Refresh controls are available; the Week view shows 7 days from the week start and later days are reached by panning, and when the loaded week contains today the window stretches so planned runs reach at least 7 days beyond the current time (up to 14 days); the page header (title, controls, status line, legend and time axis) stays fixed at the top while the job rows scroll underneath, and long job names are shortened on the axis (the full name is in the hover). Clicking a block opens a details drawer on the right with an Open in Settings link. The details also show how often the job runs (for example Daily at 22:00) and its next planned run, from the next start to the expected end, or that it is not scheduled. Clicking a job name on the left opens the same details and centres the chart on that job's latest actual run; the details have Previous run and Next run buttons that step through the job's actual runs and then its planned runs. Loaded weeks are cached in the page and the neighbouring weeks are preloaded. Times use the configured display timezone. A Resolve conflicts button in the toolbar redraws the week with proposed start times (see Resolve Conflicts). The page never saves a schedule.</p>""",
     },
@@ -4231,11 +4231,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Resolve Conflicts",
         "question": "What happens when you answer Yes to the times proposed by Resolve Conflicts in Settings?",
-        "answer": "The time fields are filled and marked unsaved; they only take effect when you press Save",
+        "answer": "The time fields are filled in, but nothing applies until you Save",
         "distractors": [
-            "The new times take effect at once and the scheduler restarts",
-            "Every job is moved to a different day of the week",
-            "The Quantamental Analysis Engine is moved to the start of the day",
+            "The new times are saved and the scheduler reloads at once",
+            "The new times apply for one night only, and then the old times return",
+            "The affected jobs are run straight away, in the order their data flows",
         ],
         "explanation": """<p><strong>Resolve Conflicts</strong> proposes new start times that clear the scheduling conflicts found by the Workflow Monitor. It is a button on the Workflow Monitor card in Settings and in the Job Scheduling Timeline toolbar, and changes nothing by itself. It moves a job to just after the job it takes data from has finished (planned from that job's latest successful run time plus a 2-minute margin), or earlier so a producer finishes before its consumer, and a move is kept only when it lowers the number of conflicts. Only the start time of a job that runs once a day is changed, within the same day: never the day, and never the Quantamental Analysis Engine, which must start after the US close. Conflicts it cannot clear are listed with the reason. In Settings a window lists each move (for example "from 23:45 to 23:20"), which conflicts are cleared, not resolved or new, and asks whether you accept the times; Yes fills the time fields of Settings and marks them unsaved, and they only take effect when you press Save. On the Job Scheduling Timeline the week is redrawn with the proposed times and a panel shows the same list; Yes sends the times to an open Settings tab, or offers a link that opens Settings with them filled in. The timeline never saves a schedule.</p>""",
     },
@@ -4244,11 +4244,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Sources",
         "question": "What does the Enabled switch of a source in the Data Sources card control?",
-        "answer": "Whether the app may call that source at all; Yahoo Finance is always on and has no switch",
+        "answer": "Whether the app is allowed to call that source at all",
         "distractors": [
-            "Whether the source's data is shown in the Log Viewer",
-            "Whether the source's API key is stored in config.json",
-            "Whether the source is checked by System Diagnostics",
+            "Whether the data already stored from that source is deleted or kept",
+            "Whether that source is preferred to Yahoo Finance when both have a value",
+            "Whether the API key for that source is kept in the server environment",
         ],
         "explanation": """<p>The <strong>Data Sources</strong> card in Settings lists every external market-data source: Yahoo Finance (always on), Finviz and LSE Data (London Strategic Edge), which are on by default; LSE Data does nothing until an API key is saved. Finviz and LSE Data feed the Data Source Collector once they are switched on. For US tickers, fundamentals Yahoo Finance leaves blank are filled from the stored Finviz page and marked with a Finviz badge on Stock Detail: beta, ex-dividend date, analyst rating, short interest and a fund's expense ratio whenever one is missing; P/E, margins, ROE, debt and the other ratios only when Yahoo has no usable data for the ticker at all. A UK ticker's blank ex-dividend date is filled from LSE Data's dividend history. The Fundamentals Data Profiler asks LSE Data, then Finviz (US only), once per share for a sector, industry, country or business summary Yahoo leaves blank, when the company name agrees; Stock Detail marks each filled value with a source badge. When a Crash or Moonshot price gap is checked for a dividend or split today, LSE Data answers when Yahoo's call fails. When Yahoo gives no exchange rate, LSE Data's is used to value holdings, and the futures and currency tiles of the Markets page take Finviz prices with a Finviz badge; a futures price is first converted onto the contract month Yahoo quotes. Each source shows a health line: <strong>ok</strong>, <strong>disabled</strong>, <strong>no API key</strong>, <strong>API key refused</strong>, or <strong>cooling down</strong> until a time with the reason, plus the last success, when a key was refused, open health warnings, and the calls, ok, failed and rate-limited calls of the last 24 hours (for LSE Data also the vendor rows of the last 24 hours and of the current UTC day). Each source has an Enabled switch and limits (calls per minute, rows per day, concurrent downloads; 0 means no limit, except Finviz calls per minute, which is 1 to 15), saved with the page Save button after a password step-up. A source that needs an API key has a key field with a clear box and a test button, saved with the page Save button; the key is stored in the server environment and is never shown again. Below, a usage table for the past 8 days with a source selector links each day to the Data Sources API Usage page. System Diagnostics shows the same health in a Data Sources table.</p>""",
     },
@@ -4270,11 +4270,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Source Collector",
         "question": "When does the Data Source Collector store a Finviz page for a ticker?",
-        "answer": "Only when the page's company name and its last 15 closes agree with the local data",
+        "answer": "When its company name and last 15 closes agree with the local data",
         "distractors": [
-            "Whenever Finviz answers, whatever the page contains",
-            "Only for UK tickers, once per week",
-            "Only when the ticker's price moved more than 5 percent that day",
+            "When its market cap and sector agree with what Yahoo Finance currently holds",
+            "When at least one of its figures differs from the value Yahoo Finance holds",
+            "Whenever Finviz returns a page, with no check against any local data",
         ],
         "explanation": """<p>The <strong>Data Source Collector</strong> is a scheduled job (Mon-Fri, 23:25 local time by default; set in Settings &rarr; Data Sources) that runs while Finviz or LSE Data is switched on in the Data Sources card (each source's part is skipped while that source is off). Once per US trading day it reads one Finviz quote page for every US Portfolio and Watchlist ticker, paced at one request every few seconds, and stores point-in-time rows: a dated copy of every snapshot field (a new row only when something changed), analyst rating actions, insider trades including proposed sales (Form 144), and quarterly earnings with the estimate, the actual and the surprise. A page is stored only when its company name and its last 15 closes agree with the local data; a ticker Finviz does not list is asked again after 7 days. While LSE Data is on, the same run first looks up the LSE Data symbol of each UK Portfolio and Watchlist ticker that was never checked or was last checked 7 or more days ago, and keeps it as verified only when the company name, the quote currency and the recent closes match the local Yahoo Finance data; a failed lookup is retried on the next run. It also stores LSE Data's UK and US 10-year yield closes, the backup of the UK 10Y Gilt tile, the Systemic Macro Threat and the Reverse DCF discount rate. When Yahoo has no daily bar for a settled session of a US Portfolio or Watchlist ticker, the run asks Yahoo once more and then fills the missing sessions from the Finviz page it already read, with no extra request and no limit on the number of sessions. The filled prices are converted to Yahoo's adjusted basis, and the gap stays unfilled when the two sources do not agree closely (a split, another listing). While LSE Data is on, missing daily bars of UK Portfolio and Watchlist tickers are filled from it, sometimes a day or more later. Other markets and SPY are never filled. Yahoo's own bar replaces a fill as soon as Yahoo has it. Machine-learning training leaves out filled bars, and the Data Source Check does not compare filled days. The notification names the filled bars and the tickers still without the newest bar. Rows are kept without pruning for point-in-time research; the Data Source Check reads the Finviz snapshot. The Run Now button in the card starts a pass at once; it is refused while a pass runs or while both sources are off or cooling down. It also reads Finviz's market-wide earnings calendar (this week and next, every US listing, with the date and whether the report is before the open or after the close) and exports LSE Data earnings events (EPS and revenue estimate against actual, and the coming report date) for UK and US Portfolio and Watchlist tickers. The next earnings date shown in the app comes from these stored dates, in this order: US tickers Finviz, then Yahoo Finance, then LSE Data; UK tickers Yahoo Finance, then LSE Data; other markets Yahoo Finance only. A stored date counts only when that source's newest fetch for the ticker is at most 4 days old, so the old row of a moved report date is ignored; with no upcoming date anywhere, Yahoo's last report date is kept. Each run also stores Yahoo Finance's analyst ratings and quarterly EPS estimates for every Portfolio and Watchlist share, shown in Stock Detail's charts. The Earnings alert adds the timing, the EPS estimate and the last surprise when they are stored. While LSE Data is on, the run also stores the annual statements (up to 10 fiscal years, one call per ticker, fetched again after 30 days) of each UK and US Portfolio and Watchlist company. The Forensic scores use them for a company Yahoo has no annual statements for, and the Reverse DCF uses their longer history for its long-term verdict. It also stores the dividend history of UK Portfolio and Watchlist companies and ETFs whose LSE Data symbol is verified, replacing the upcoming rows at each fetch; a blank Yahoo ex-dividend date of a UK ticker is filled from it, so it shows on Stock Detail, in the Portfolio and Watchlist columns and the calendar, and can enter Dividend Harvest.</p>""",
     },
@@ -4283,11 +4283,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Source Check",
         "question": "What does the Data Source Check do when Finviz and Yahoo Finance disagree on a value?",
-        "answer": "It reports the disagreement and never switches a source off or demotes it automatically",
+        "answer": "It only reports it, and never switches off or demotes a source",
         "distractors": [
-            "It replaces the Yahoo Finance value with the Finviz value",
-            "It switches Finviz off after the first disagreement",
-            "It fetches a fresh Finviz page for every ticker to settle the difference",
+            "It replaces the Yahoo Finance value with the newer one taken from Finviz",
+            "It stores the average of the two values and uses that from then on",
+            "It switches Finviz off until the two values agree",
         ],
         "explanation": """<p>The <strong>Data Source Check</strong> is a scheduled job that runs only while Finviz or LSE Data is switched on in the Data Sources card. By default it starts as soon as each Data Source Collector run finishes (scheduled or Run Now); while the Collector is not scheduled, or with <em>Run after Data Source Collector</em> unchecked in Settings &rarr; Data Sources, it runs at its own time (23:55 local time by default) Monday to Friday, or Tuesday to Saturday when that time is before noon. For every Portfolio and Watchlist ticker it compares what another source reports with the values the app holds from Yahoo Finance: the newest Finviz quote-page snapshot stored by the Data Source Collector (the check never fetches a Finviz page) against Yahoo prices, 52-week high and low, market cap, valuation ratios, margins, growth, dividend and analyst fields, and the last 14 days of LSE Data UK daily closes against Yahoo daily closes, for tickers whose LSE Data symbol the Data Source Collector has verified. Each comparison has a tolerance per field, and a value missing on either side, a value the app itself took from another source because Yahoo gave none, a date only one source has, or a UK date before Yahoo's latest ex-dividend date is <strong>not compared</strong>; the others are <strong>agree</strong> or <strong>disagree</strong>. Only price, market cap, sector, profit margin, price-to-sales, quarterly sales growth, current ratio, ex-dividend date and the UK close can raise a disagreement; the other fields are compared and logged but never alert, because the sources define them differently, and so are beta, short float, institutional ownership and the analyst recommendation mean. A Financial Services company's profit margin, price-to-sales, sales growth and current ratio, the sales growth of a company that reports in a currency other than USD, a profit margin or dividend yield where Yahoo gives exactly 0, and an ex-dividend date where one source shows the next date and the other the last one are also <strong>not compared</strong>. An open disagreement closes on the next run when its field does not alert, the app takes the value from another source because Yahoo gave none, or one of these rules excludes the pair; it stays open while a value or date is only missing. Every comparison is kept for 90 days on the Data Source Check Log page, opened from the Data Sources card, which filters by run, ticker, field, source and verdict; System Diagnostics lists the open disagreements. The check only reports: no source is ever switched off or demoted automatically. The Run Now button starts a check at once; it is refused while a check runs or while both sources are switched off.</p>""",
     },
@@ -4296,11 +4296,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Sources API Usage",
         "question": "What does an amber circle marker on the Data Sources API Usage chart indicate?",
-        "answer": "The yfinance library itself logged an ERROR without the app's own call failing, so it doesn't count toward the Failed column",
+        "answer": "The yfinance library logged an error, but the app's call did not fail",
         "distractors": [
-            "A rate-limit (HTTP 429) response was received",
-            "The call succeeded with no issues at all",
-            "The call was made by a scheduled job rather than manual browsing",
+            "A call was turned down because Yahoo's rate limit had already been reached",
+            "A call failed on the first try but then succeeded when it was sent again",
+            "A call was made while you browsed a page, rather than by a scheduled job",
         ],
         "explanation": """<p>The <strong>Data Sources API Usage</strong> page shows one day of calls to one data source. It opens in a new tab when you click a row of the usage table in the Data Sources card in Settings. The table has one row per day for the past 8 days (total calls, IPv4/IPv6 split, rate-limited, failed, and for Yahoo Finance a separate <strong>yfinance-logged</strong> count, for LSE Data the vendor-charged <strong>Rows</strong>). The chart breaks the chosen day's calls into 15-minute intervals, stacked by which scheduled job was running at the time (or <strong>Manual / On-Demand</strong> for calls triggered by browsing a page rather than a background job). Rate-limited or failed calls are marked with a red triangle on the bar for that interval. For Yahoo Finance, intervals where the yfinance library itself logged an ERROR (for example a ticker with no data for the requested range, or a 404 on a quoteSummary module Yahoo does not support for that instrument) without the app's own call failing get a separate amber circle marker. These never raise an exception, so they do not count toward the Failed column, but they do explain ERROR-level "yfinance" lines in the Log Viewer. Detail is kept for the past 8 days, matching the table's window.</p>""",
     },
@@ -4309,11 +4309,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Source Health Warning",
         "question": "When does a Data Source Health Warning fire again for the same problem?",
-        "answer": "Only after the source's next success (or, for a refused key, after a new key is saved), never because a new day started",
+        "answer": "Only after the source next succeeds, or a refused key is replaced",
         "distractors": [
-            "At midnight UTC every day while the problem lasts",
-            "Every time a call to the source fails",
-            "Once per hour until the source is disabled",
+            "At the start of each new day while the problem lasts",
+            "Each time that another call to the same source fails in the same way",
+            "Only after you have marked the first warning as read inside the app",
         ],
         "explanation": """<p>A <strong>Data Source Health Warning</strong> is a notification about an outside service that needs attention. It is sent when a provider fails three calls in a row (ten for Yahoo Finance, which is called many times a minute), answers in an unexpected format, or has not answered for longer than its schedule allows (checked once a day by the System Configuration Check). Finviz and LSE Data also send it for a refusal that starts a cooldown (Finviz 403, 429 or a block page; LSE Data 429), LSE Data refusing the API key, and Finviz changing its page layout or addresses (three requests redirected, or three page parses failing, in a row). It fires once per problem episode and is not repeated while the episode lasts. The episode ends, and the warning can fire again, only when the source next succeeds, or, for a refused key, when a new key is saved; a new day does not re-arm it. When a provider answers normally again, one notice says so (none when a refused key is replaced). Nextcloud Talk and Google News report their own failed calls; from here Google News gets only the warning for going unanswered too long. All providers and their calls are listed under Data Providers &amp; Connectors in Settings → System Diagnostics. The warning goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>""",
     },
@@ -4322,11 +4322,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Data Source Disagreement",
         "question": "When can a Data Source Disagreement fire again for the same ticker and field?",
-        "answer": "Only after it has closed, for example because the two sources agree again; a new day does not re-arm it",
+        "answer": "Only after it has closed, for example once the two sources agree",
         "distractors": [
-            "At the start of every new day while the values still differ",
-            "Every run in which the values still differ",
-            "Only when a new API key is saved",
+            "At the next day's first run, if the two values are still found to differ",
+            "As soon as the gap between the two values grows wider",
+            "Once you have marked the first notice about it as read inside the app",
         ],
         "explanation": """<p>A <strong>Data Source Disagreement</strong> is a notification from the Data Source Check that another data source and Yahoo Finance differ on a ticker beyond the tolerance of a field. A disagreement opens only when it is seen on two runs in a row, and each run sends one digest listing the newly opened ones. It stays quiet while it is open. It closes when the two sources agree on that ticker and field again, or when the app takes the value from another source because Yahoo gave none or a comparison rule excludes the pair (a missing value keeps it open), and only a closed disagreement can fire again; a new day does not re-arm it. It goes to the log and the in-app notification centre by default, not to Nextcloud Talk, and can be routed in Notification Settings.</p>""",
     },
@@ -4335,11 +4335,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Fundamentals Freshness",
         "question": "What does a Due dump in the Fundamentals Freshness table mean?",
-        "answer": "The dump is between 7 and 10 days old, which is normal over a weekend before the next refresh",
+        "answer": "It is 7 to 10 days old, or a new index member not yet fetched",
         "distractors": [
-            "The dump is older than 21 days and its figures are hidden from every reader",
-            "The dump was refetched in the last day",
-            "The last refresh stopped early after Yahoo rate limits",
+            "It is 11 to 21 days old, which means that a recent refresh has failed",
+            "It is over 21 days old, so its figures are hidden from every reader",
+            "It is up to 6 days old, so no action at all is needed",
         ],
         "explanation": """<p>The Fundamentals Freshness table in Settings → System Diagnostics shows how old the stored Yahoo fundamentals dumps are for the tickers the nightly fundamentals refresh would fetch. Rows are Portfolio &amp; Watchlist, Index universe (others), Other scan scope and Total. <strong>Current</strong> is a dump up to 6 days old, <strong>Due</strong> is up to 10 days (normal over a weekend) or a new index member with no dump that is waiting for its first refresh, <strong>Overdue</strong> is up to 21 days (a refresh failed), <strong>Expired</strong> is older (its figures are hidden from every reader) and <strong>No dump</strong> has no file. The status is red when any dump is Expired, or when the first two rows have a missing dump; amber when any is Overdue; otherwise green. A missing dump in Other scan scope is by design: it is shown in grey, left out of the Total and does not change the status. An expandable list below names the tickers needing attention, oldest first, and the last refresh result shows how many dumps were due, how many were refreshed and whether the run stopped early after Yahoo rate limits. Blacklisted, ignored and Yahoo-excluded tickers are left out. File age shows when a dump was written, not whether Yahoo's figures changed, and a few symbols Yahoo never answers can keep the status red. After every refresh run, the Fundamentals Refresh Degraded alert warns once when 10 or more Portfolio, Watchlist or index dumps are Overdue, Expired or missing, naming up to 10 tickers oldest first, and re-arms when the count falls below 10. A pipeline that does not run sends no alert.</p>""",
     },
@@ -4348,11 +4348,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "workflow-monitor",
         "term_title": "Scheduled Dependency Update",
         "question": "Why does Pull Latest from GitHub sometimes plan an update for later instead of pulling at once?",
-        "answer": "The update changes scikit-learn or XGBoost, which makes the trained models unusable until the hours-long retraining finishes, so it waits for a quiet stretch",
+        "answer": "It changes scikit-learn or XGBoost, so models must be retrained",
         "distractors": [
-            "The update contains only documentation changes that do not need a restart",
-            "The GitHub repository could not be reached, so the pull is retried hourly",
-            "Another user is signed in and must log out before the code can change",
+            "It changes the database layout, so a full backup has to be taken first",
+            "It changes a great many files, so it waits for the US market to close",
+            "GitHub could not be reached, so the pull has to be tried again later on",
         ],
         "explanation": """<p>A <strong>Scheduled Dependency Update</strong> is how Pull Latest from GitHub handles an update that changes scikit-learn or XGBoost. Those packages make every trained model of theirs unusable until it is retrained, and retraining Global Model Training takes hours and holds up other jobs. So the pull changes nothing at first: the dashboard plans the whole update (pull, dependency reinstall, restart and the retraining that follows) for the first quiet stretch within the next 7 days, at least 10 minutes ahead, long enough for the reinstall plus the longest recent Global Model Training run with a margin, with no planned run of any job that typically takes 5 minutes or more. If no stretch fits, it plans at the end of the 7 days. Settings → System Updates &amp; Power shows the planned time with an <strong>Apply now</strong> button that updates at once instead. If a job is still running at the planned time, the update waits 10 minutes and tries again. The plan is stored and survives a restart. Meanwhile the running models keep working, because nothing was pulled. A pull that changes neither package, or one where the upstream pin file cannot be read, goes ahead as usual.</p>""",
     },
@@ -4361,11 +4361,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "notification-routing",
         "term_title": "Notification Settings",
         "question": "What does the Notification Settings panel let you control independently for each event type?",
-        "answer": "Whether it goes to the log file, the in-app bell icon, and/or a Nextcloud Talk message",
+        "answer": "Whether it goes to the log, the bell icon and/or Nextcloud Talk",
         "distractors": [
-            "Only whether the event is logged, with no other channel options",
-            "The exact wording of every notification message",
-            "Which user account receives the notification",
+            "Whether it goes to email, a text message and/or a Nextcloud Talk chat",
+            "How often it repeats and when it finally expires",
+            "Which score or price level must be reached before it is allowed to fire",
         ],
         "explanation": """<p>The app generates many types of notifications: a job completed successfully, a job failed, an anomaly was detected, a treasury auction looked weak, a dip radar alert fired. Without organisation, these would flood any single channel and important signals would be buried in routine status messages.</p>
 <p>The <strong>Notification Settings</strong> panel (in Settings → Notification Settings) gives you granular control over each individual notification type: you choose independently whether each event goes to the log file, appears in the in-app bell icon, and/or is sent as a Nextcloud Talk message. This means critical alerts (a crash detection, a forensic accounting red flag) can be sent directly to your phone via Nextcloud while routine job status messages stay in the log only.</p>""",
@@ -4375,11 +4375,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "notification-routing",
         "term_title": "Channels",
         "question": "Which notification channel is described as the 'act now' channel?",
-        "answer": "Nextcloud Talk, since messages arrive on your phone immediately",
+        "answer": "Nextcloud Talk, since messages reach your phone right away",
         "distractors": [
-            "The log file, since it's checked most frequently",
-            "The in-app notification centre bell icon",
-            "Email, since it's the most universally supported channel",
+            "The in-app bell, since its count is shown on every page you have open",
+            "The log file, since every event is written into it as soon as it happens",
+            "Email, since it reaches you when the app is closed",
         ],
         "explanation": """<p>There are three independent delivery destinations, each togglable per notification source:</p>
 <p>The Fear &amp; Greed chart is a special case: it sends a file attachment to Nextcloud Talk via its own upload path, controlled by its own separate enable toggle. The Notification Settings panel handles its log/in-app routing for status events (started, completed, failed).</p>""",
@@ -4389,11 +4389,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "notification-routing",
         "term_title": "Job Status vs. Alert Sources",
         "question": "What distinguishes 'alert sources' from 'job status events'?",
-        "answer": "Alert sources are market-signal events carrying actionable information, appropriate for real-time push delivery",
+        "answer": "Alert sources are market signals that you may want to act on",
         "distractors": [
-            "Job status events are always higher priority than alert sources",
-            "Alert sources only apply to scheduled jobs that run overnight",
-            "Job status events cannot be routed to the in-app notification centre",
+            "Alert sources report whether a background job has finished or has failed",
+            "Alert sources are faults in the app that you are expected to repair",
+            "Alert sources are the channels that carry each message through to you",
         ],
         "explanation": """<p>Not all notifications are the same type. The system distinguishes between two categories:</p>
 <p><strong>Job status events</strong> are system-level: "Quant scan started", "ML training completed in 3m 42s", "Sentiment scan failed with error." These are operational messages useful for monitoring that the automation is working correctly. They are generally low-urgency and appropriate for the log and in-app channels only.</p>
@@ -4405,11 +4405,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "notification-routing",
         "term_title": "ETF Crash-Alert Benchmark Resolution",
         "question": "How does the system pick a benchmark for a crashing ETF's Crash Alert context report?",
-        "answer": "It looks at the ETF's top-10 holdings, finds the dominant exchange by weight, and compares against that exchange's headline index",
+        "answer": "From an index in its name, or else its holdings' main exchange",
         "distractors": [
-            "It always compares every ETF against the S&P 500 regardless of holdings",
-            "It requires the operator to manually assign a benchmark for every ETF",
-            "It compares the ETF only against its own 200-day moving average",
+            "From the stock exchange on which the ETF itself is listed and traded",
+            "By using the S&P 500, as it does for an ordinary stock",
+            "From whichever index its past prices have moved most closely with",
         ],
         "explanation": """<p>A Crash Alert's context report compares the crashing ticker's move against a broader-market benchmark, so you can tell an isolated company issue from a market-wide sell-off. For an ordinary stock this is always the S&amp;P 500 — but a globally-diversified ETF may not track the US market at all (e.g. an Asia-Pacific ex-Japan ETF), so comparing it to the S&amp;P 500 would be misleading.</p>
 <p>For ETFs, the system instead first looks for an index named in the fund's full name (a fund called "... NASDAQ-100 ..." is compared with the Nasdaq 100, one called "... FTSE 100 ..." with the FTSE 100) and uses that index from the <a href="/markets">Markets</a> page's index registry. When the name names no index, it looks at the ETF's cached top-10 holdings, works out which stock exchange dominates them by weight, and compares against that exchange's own headline index (e.g. Nikkei 225 for a Japan-heavy fund, FTSE 100 for a UK-heavy one). Exchange detection reuses the app's existing exchange registry (the same one behind market hours/timezones), so adding a new exchange's index to the <a href="/markets">Markets</a> page (e.g. KOSPI for Korea) makes it available as a crash-alert benchmark automatically — no separate configuration needed. If the name names no index and no single exchange clearly dominates the holdings, or the dominant one has no index on the Markets page yet, the benchmark comparison is left out of the alert entirely rather than showing a misleading one.</p>
@@ -4420,11 +4420,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "notification-routing",
         "term_title": "Crash-Alert Peer Context",
         "question": "How does a Crash Alert decide whether a crash is isolated to one company?",
-        "answer": "It compares the ticker with other scanned holdings in the same industry and only calls the event isolated when those peers are not selling off too",
+        "answer": "It checks if other scanned holdings in its industry are falling too",
         "distractors": [
-            "It calls every crash isolated whenever the S&P 500 is flat or green",
-            "It asks the operator to classify each crash by hand before the alert is sent",
-            "It compares the ticker only with its own 50-day moving average",
+            "It checks if the fall is far larger than the share's usual daily moves",
+            "It checks if the volume traded is far above its usual 20-day average",
+            "It checks if any news headline that day names the company directly",
         ],
         "explanation": """<p>A broad-market benchmark alone cannot tell a company-specific crash from a sector sell-off: while the S&amp;P 500 is flat, a whole industry such as semiconductors can be falling together. A Crash Alert's context report therefore also compares the crashing ticker with the other holdings scanned in the same cycle that share its industry (its sector when the industry is unknown), using each holding's move since the previous daily close, the same reference the crash trigger uses.</p>
 <p>The report says how many of those peers are also down and their median move, and it only calls the event isolated when the peers are not selling off too. With fewer than two peers that have a live move, or no industry or sector on record, the alert says peer context is unavailable instead of claiming the crash is isolated. The volume line of the same report quotes today's volume so far and its full-session pace against the 20-day average, not a stored daily bar.</p>""",
@@ -4434,11 +4434,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "methodology",
         "term_title": "Quantamental \"Dual-Lens\" Architecture",
         "question": "In the Quantamental approach, what role does technical analysis play?",
-        "answer": "It decides WHEN to buy, timing entries to coincide with momentum confirmation or a regime signal",
+        "answer": "It decides when to buy, by timing the entry point",
         "distractors": [
-            "It decides WHAT to buy, based on balance sheet health",
-            "It replaces fundamental analysis entirely",
-            "It is used only for tax-loss harvesting decisions",
+            "It decides what to buy, by testing the company's health",
+            "It decides what is a fair price, by valuing the business",
+            "It confirms that earnings are improving, using the accounts",
         ],
         "explanation": """<p>Most investment frameworks are either purely fundamental (Warren Buffett: buy great businesses at fair prices, hold forever) or purely technical (trend-following algorithms: buy what's rising, sell what's falling). Each approach has real weaknesses that the other compensates for.</p>
 <p>Pure fundamental analysis answers "what to buy" with precision — but can be early by years. A fundamentally cheap stock can remain cheap for a very long time if market sentiment is against it. Investors who bought excellent businesses in 2007 at seemingly cheap prices were down 40–60% before the thesis proved correct in 2010. The entry timing was wrong, even though the fundamental analysis was right.</p>
@@ -4465,11 +4465,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "methodology",
         "term_title": "FinBERT NLP Sentiment Engine",
         "question": "Why are UK Gilt and US Treasury yield headlines excluded from FinBERT sentiment scoring?",
-        "answer": "Words like 'surging yields' read as positive language but are economically toxic for equities, which would create false positive sentiment scores",
+        "answer": "Words like 'surging yields' sound positive but are bad for shares",
         "distractors": [
-            "Yield data changes too infrequently to score meaningfully",
-            "FinBERT cannot process any numerical content in headlines",
-            "Yield headlines are not published in English",
+            "Yield headlines are too short for the model to score",
+            "Headlines about yields concern bonds, so they have no bearing on shares",
+            "Headlines about yields run past the 512-token limit the model can read",
         ],
         "explanation": """<p><strong>Natural Language Processing (NLP)</strong> is the branch of artificial intelligence concerned with understanding and processing human language. For financial applications, it is used to automatically read news articles, earnings call transcripts, analyst reports, and social media posts, and extract a sense of whether the content is positive, negative, or neutral about a company or the market.</p>
 <p><strong>FinBERT</strong> is a version of Google's BERT language model (Bidirectional Encoder Representations from Transformers) that has been specifically fine-tuned on financial text — earnings call transcripts, financial news, Reuters articles — to understand financial language better than a general-purpose model. It was developed by ProsusAI and is available open-source through HuggingFace. Because it was trained on financial language, it correctly understands financial context: "the company beat expectations" is positive even though "beat" normally has physical connotations, and "the stock fell on strong results" correctly interprets the fall as negative despite the "strong results" positive phrase nearby.</p>
@@ -4481,11 +4481,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "methodology",
         "term_title": "Google News Fetcher",
         "question": "What does the Google News Fetcher do when Google refuses one of its addresses?",
-        "answer": "It pauses that address (1 hour, then 6, then 24) and carries on over the other address when IPv4 and IPv6 are both enabled",
+        "answer": "It pauses that address and uses the other one, if both are enabled",
         "distractors": [
-            "It retries the same request at once until Google answers",
-            "It switches to a proxy service to get around the block",
-            "It stops for good until the operator re-enables it in Settings",
+            "It retries over that same address at once, until Google lets it through",
+            "It sends its requests through a proxy server to get around the block",
+            "It switches itself off until you turn it back on again in Settings",
         ],
         "explanation": """<p>The <strong>Google News Fetcher</strong> is an optional second news source, on by default (Settings → News &amp; RSS). On its own schedule it asks Google Finance's page API for the news of your Portfolio, your Watchlist and the Markets indexes, downloads the article text from the publisher and stores the articles next to the News Feed's, where the News page, FinBERT sentiment and the MCP Server read them. It covers those indexes and the shares and funds listed on NYSE, NASDAQ or the London Stock Exchange with no dot or dash in the symbol (the London .L ending aside); other tickers get their news from the other sources, unless Google's page has already confirmed their symbol.</p>
 <p>Google Finance has no public API and its terms do not allow automated access, so the fetcher behaves politely: a few tickers per run, a random gap of 3-6 seconds between requests, a daily request budget, and an immediate pause for any address Google refuses (1 hour, then 6, then 24). With IPv4 and IPv6 both enabled in Advanced Network it alternates the two addresses and carries on over the other when one is paused; it never tries to get around a block. Paywalled sites are skipped, and sites that block automated downloads keep their headline only.</p>""",
@@ -4495,11 +4495,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "methodology",
         "term_title": "Finviz News Fetcher",
         "question": "How does the Finviz News Fetcher treat a story that another news feed has already stored for the same ticker?",
-        "answer": "It does not store it a second time; it marks the existing article as also on Finviz",
+        "answer": "It marks the stored article as also on Finviz, without a second copy",
         "distractors": [
-            "It stores a second copy so each feed keeps its own rows",
-            "It replaces the existing article with its own headline",
-            "It discards the Finviz headline and the existing article's sentiment score",
+            "It stores a second copy, so that each news feed keeps its own separate row",
+            "It replaces the stored article with the headline and link from Finviz",
+            "It scores the story again, so that it counts twice towards sentiment",
         ],
         "explanation": """<p>The <strong>Finviz News Fetcher</strong> is an optional news source for your US Portfolio and Watchlist tickers and Finviz's market-wide list, on by default (Settings → News &amp; RSS); it runs only while Finviz is switched on in Settings → Data Sources. On its own schedule it reads the newest headlines Finviz lists for each ticker whose Finviz page the Data Source Collector has verified, keeps those that name the ticker's symbol or company, and stores them next to the News Feed's, where the News page (Finviz badge), FinBERT sentiment and the MCP Server read them.</p>
 <p>A story another feed already stored for the same ticker is not stored twice: that article is marked as also on Finviz instead. Finviz has no summaries, and the article text is downloaded only for links on Yahoo Finance; other publishers keep their headline and link only. Its requests are few and spaced at least 4 seconds apart.</p>""",
@@ -4509,11 +4509,11 @@ The connector changes nothing without my yes: never claim to have placed a trade
         "section_id": "methodology",
         "term_title": "Glossary Learning (Spaced Repetition)",
         "question": "What determines whether a Glossary Learning card is shown as multiple-choice or a self-graded flip card?",
-        "answer": "Its current Leitner box — box 1-2 uses multiple-choice, box 3 and above switches to flip-card recall",
+        "answer": "Its box: 1 and 2 are multiple-choice, 3 and above are flip cards",
         "distractors": [
-            "Whichever mode the operator manually selects at the start of each session",
-            "Cards are always shown as multiple-choice regardless of progress",
-            "The mode alternates randomly each time the card is due",
+            "Its box: 1 and 2 are flip cards, while 3 and above are multiple-choice",
+            "Its level: the first two are multiple-choice, later ones are flip cards",
+            "Your choice: you pick a style as each session starts",
         ],
         "explanation": """<p>Reading a glossary entry once rarely makes it stick. <strong>Glossary Learning</strong> (the 🎓 Learn button next to the Glossary page header) turns every term-box in this glossary into a study card, and schedules reviews using a <strong>Leitner box</strong> system — one of the oldest and most studied spaced-repetition methods.</p>
 <p>Every term starts in Box 1. Answer correctly and it moves up a box, with the review interval lengthening each time (1 day, then 3, 7, 14, and finally 30 days). Answer incorrectly and it drops straight back to Box 1, regardless of how far it had progressed. New and weaker terms (Box 1–2) are tested with multiple-choice questions; once a term reaches Box 3 it switches to a self-graded flip card ("Didn't know" / "Fuzzy" / "Knew it") — a harder, active-recall exercise reserved for terms you already have some grip on.</p>

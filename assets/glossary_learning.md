@@ -130,7 +130,9 @@ When a new `<div class="term-box">` is added to any `templates/glossary/_*.html`
    (an existing `LEVELS` entry, or a new one added to `LEVELS` if it's a new section),
    `term_title` (must exactly match the term-box's `<span class="term-title">` text, including
    punctuation — entity-decoded and whitespace-normalized for comparison), `question`, `answer`,
-   exactly 3 `distractors`, and `explanation` (the term-box's own `<p>` prose, copied verbatim —
+   exactly 3 `distractors` (common misunderstandings as long and detailed as the answer, so its length
+   does not give it away: the tests refuse an answer more than 1.4 times the longest wrong option, and
+   a right answer that is the longest option on more than a third of the cards), and `explanation` (the term-box's own `<p>` prose, copied verbatim —
    see "`explanation` / `candle_html` fields" above). Add `candle_html` too if the term-box has a
    `.candle-display` block.
 2. Restart the app — `_seed_learn_cards()` upserts the new card on the next `init_db()` run.
