@@ -158,7 +158,7 @@
                     <div class="flex-gap-15 align-end flex-wrap">
                         <div class="form-group mb-0">
                             <label>Execution Time</label>
-                            <input type="time" id="ML_BACKFILL_TIME" class="form-control" value="{{ ml_backfill.TIME | default('02:00') }}">
+                            <input type="time" id="ML_BACKFILL_TIME" class="form-control" value="{{ ml_backfill.TIME | default('23:50') }}">
                         </div>
                         <button type="button" class="btn btn-primary mt-0" onclick="triggerMLBackfill()">▶️ Run Backfill Now</button>
                     </div>

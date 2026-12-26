@@ -15,6 +15,7 @@ have those services mocked to avoid network dependency.
 """
 
 import itertools
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -3483,24 +3484,94 @@ def test_the_live_price_stream_setting_is_saved_and_checked(client, step_up_head
         client.post("/api/settings", json={"LIVE_PRICE_STREAM": original}, headers=step_up_headers)
 
 
-@pytest.mark.api
-@pytest.mark.parametrize("key", ["INTRADAY_SCAN", "AI_CONTAGION", "TRAP_MONITORS"])
-@pytest.mark.parametrize("window", [
-    {"START_TIME": "21:00", "END_TIME": "09:00"}, {"START_TIME": "09:00", "END_TIME": "09:30"}, {"START_TIME": ""}, {"INTERVAL_MINUTES": 0}, {"INTERVAL_MINUTES": 121},
-])
-def test_post_settings_rejects_a_window_that_would_never_run(client, step_up_headers, key, window):
-    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+@pytest.fixture
+def scratch_config(tmp_path, monkeypatch):
+    """A config.json of the test's own, so a stored window can be one that POST /api/settings refuses."""
+    import config as _config
+    from scheduling.scheduler_engine import reload_scheduler
+    path = tmp_path / "config.json"
+
+    def write(scheduling=None):
+        path.write_text(json.dumps({"SCHEDULING": scheduling or {}}))
+        _config._clear_config_cache()
+
+    monkeypatch.setattr(_config, "SECRETS_PATH", path)
+    write()
+    _config.load_config()
+    yield SimpleNamespace(path=path, write=write)
+    monkeypatch.undo()
+    _config._clear_config_cache()
+    reload_scheduler()
+
+
+def _save(client, headers, payload):
+    return client.post("/api/settings", json=payload, headers=headers)
+
+
+def _assert_refused_and_unwritten(client, headers, scratch, payload, message):
+    import config as _config
+    file_before, config_before = scratch.path.read_text(), _config.load_config()
+    resp = _save(client, headers, payload)
     assert resp.status_code == 422, resp.text
+    assert resp.json() == {"status": "error", "message": message}
+    assert scratch.path.read_text() == file_before
+    assert _config.load_config() == config_before
+
+
+def _order_message(job_id, start, end):
+    from scheduling.scheduler_engine import job_label
+    return f"{job_label(job_id)}: the end time ({end}) must not be before the start time ({start})."
+
+
+def _hour_message(job_id, start, end):
+    from scheduling.scheduler_engine import job_label
+    return f"{job_label(job_id)}: the end time ({end}) must be at least one hour after the start time ({start})."
+
+
+HOUR_JOBS = {"INTRADAY_SCAN": "intraday_orchestrator_job", "AI_CONTAGION": "ai_contagion_job", "TRAP_MONITORS": "trap_monitor_job"}
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", HOUR_JOBS)
+@pytest.mark.parametrize("start, end, message", [("21:00", "09:00", _order_message), ("09:00", "09:30", _hour_message), ("09:00", "09:59", _hour_message)])
+def test_post_settings_rejects_a_window_that_would_never_run(client, step_up_headers, scratch_config, key, start, end, message):
+    payload = {"SCHEDULING": {key: {"ENABLED": True, "START_TIME": start, "END_TIME": end}}}
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, payload, message(HOUR_JOBS[key], start, end))
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", HOUR_JOBS)
+def test_post_settings_accepts_a_window_of_exactly_one_hour(client, step_up_headers, scratch_config, key):
+    import config as _config
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: {"ENABLED": True, "START_TIME": "09:00", "END_TIME": "10:00"}}})
+    assert resp.status_code == 200, resp.text
+    assert _config.load_config()["SCHEDULING"][key]["END_TIME"] == "10:00"
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", HOUR_JOBS)
+@pytest.mark.parametrize("minutes", [0, 121])
+def test_post_settings_rejects_an_interval_out_of_range(client, step_up_headers, scratch_config, key, minutes):
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: {"INTERVAL_MINUTES": minutes}}})
+    assert resp.status_code == 422, resp.text
+    assert "INTERVAL_MINUTES" in str(resp.json()["detail"])
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key, job_id", [("SENTIMENT_ENGINE", "sentiment_scan_job"), ("NEWS_FEED", "news_feed_job"), ("GFETCHER", "gfetcher_job"),
+                                         ("FINVIZ_NEWS", "finviz_news_job"), ("CB_NLP_ALERT", "cb_nlp_alert_job")])
+def test_post_settings_rejects_a_window_that_ends_before_it_starts(client, step_up_headers, scratch_config, key, job_id):
+    payload = {"SCHEDULING": {key: {"ENABLED": True, "START_TIME": "18:00", "END_TIME": "08:00"}}}
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, payload, _order_message(job_id, "18:00", "08:00"))
 
 
 @pytest.mark.api
 @pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "NEWS_FEED"])
 @pytest.mark.parametrize("window, field", [
-    ({"START_TIME": "18:00", "END_TIME": "08:00"}, "END_TIME"), ({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "24:00"}, "END_TIME"),
-    ({"INTERVAL_HOURS": 0}, "INTERVAL_HOURS"), ({"INTERVAL_HOURS": 25}, "INTERVAL_HOURS"),
+    ({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "24:00"}, "END_TIME"), ({"INTERVAL_HOURS": 0}, "INTERVAL_HOURS"), ({"INTERVAL_HOURS": 25}, "INTERVAL_HOURS"),
 ])
-def test_post_settings_rejects_a_bad_hourly_window(client, step_up_headers, key, window, field):
-    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+def test_post_settings_rejects_a_bad_hourly_window(client, step_up_headers, scratch_config, key, window, field):
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: window}})
     assert resp.status_code == 422, resp.text
     assert field in str([(error["loc"], error["msg"]) for error in resp.json()["detail"]])
 
@@ -3508,14 +3579,14 @@ def test_post_settings_rejects_a_bad_hourly_window(client, step_up_headers, key,
 @pytest.mark.api
 @pytest.mark.parametrize("key, window, field", [
     *[(key, window, field) for key in ("GFETCHER", "FINVIZ_NEWS", "CB_NLP_ALERT") for window, field in
-      (({"START_TIME": "18:00", "END_TIME": "08:00"}, "END_TIME"), ({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "8:00"}, "END_TIME"))],
+      (({"START_TIME": "8:00"}, "START_TIME"), ({"END_TIME": "8:00"}, "END_TIME"))],
     ("GFETCHER", {"INTERVAL_MINUTES": 45}, "INTERVAL_MINUTES"), ("FINVIZ_NEWS", {"INTERVAL_HOURS": 5}, "INTERVAL_HOURS"),
     ("CB_NLP_ALERT", {"INTERVAL_MINUTES": 0}, "INTERVAL_MINUTES"), ("CB_NLP_ALERT", {"INTERVAL_MINUTES": 1441}, "INTERVAL_MINUTES"),
 ])
-def test_post_settings_rejects_a_bad_minute_window(client, step_up_headers, key, window, field):
+def test_post_settings_rejects_a_bad_minute_window(client, step_up_headers, scratch_config, key, window, field):
     import config as _config
     before = _config.load_config()["SCHEDULING"][key]
-    resp = client.post("/api/settings", json={"SCHEDULING": {key: window}}, headers=step_up_headers)
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: window}})
     assert resp.status_code == 422, resp.text
     assert field in str([(error["loc"], error["msg"]) for error in resp.json()["detail"]])
     assert _config.load_config()["SCHEDULING"][key] == before
@@ -3523,16 +3594,94 @@ def test_post_settings_rejects_a_bad_minute_window(client, step_up_headers, key,
 
 @pytest.mark.api
 @pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "NEWS_FEED"])
-def test_post_settings_accepts_an_hourly_window_of_one_moment(client, step_up_headers, key):
+def test_post_settings_accepts_an_hourly_window_of_one_moment(client, step_up_headers, scratch_config, key):
     import config as _config
-    before = _config.load_config()["SCHEDULING"][key]
-    block = {**before, "START_TIME": "09:30", "END_TIME": "09:30", "INTERVAL_HOURS": 24}
-    try:
-        resp = client.post("/api/settings", json={"SCHEDULING": {key: block}}, headers=step_up_headers)
-        assert resp.status_code == 200, resp.text
-        assert _config.load_config()["SCHEDULING"][key] == block
-    finally:
-        client.post("/api/settings", json={"SCHEDULING": {key: before}}, headers=step_up_headers)
+    block = {**_config.load_config()["SCHEDULING"][key], "ENABLED": True, "START_TIME": "09:30", "END_TIME": "09:30", "INTERVAL_HOURS": 24}
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: block}})
+    assert resp.status_code == 200, resp.text
+    assert _config.load_config()["SCHEDULING"][key] == block
+
+
+@pytest.mark.api
+def test_post_settings_checks_a_posted_end_time_against_the_stored_start(client, step_up_headers, scratch_config):
+    scratch_config.write({"NEWS_FEED": {"ENABLED": True, "START_TIME": "10:00", "END_TIME": "20:00"}})
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, {"SCHEDULING": {"NEWS_FEED": {"END_TIME": "09:00"}}},
+                                  _order_message("news_feed_job", "10:00", "09:00"))
+
+
+@pytest.mark.api
+def test_post_settings_refuses_to_switch_on_a_job_over_a_bad_stored_window(client, step_up_headers, scratch_config):
+    scratch_config.write({"AI_CONTAGION": {"ENABLED": False, "START_TIME": "21:00", "END_TIME": "09:00"}})
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, {"SCHEDULING": {"AI_CONTAGION": {"ENABLED": True}}},
+                                  _order_message("ai_contagion_job", "21:00", "09:00"))
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("key", ["SENTIMENT_ENGINE", "AI_CONTAGION", "TRAP_MONITORS", "NEWS_FEED", "GFETCHER", "FINVIZ_NEWS", "CB_NLP_ALERT"])
+def test_post_settings_saves_a_bad_window_of_a_switched_off_job(client, step_up_headers, scratch_config, key):
+    import config as _config
+    resp = _save(client, step_up_headers, {"SCHEDULING": {key: {"ENABLED": False, "START_TIME": "18:00", "END_TIME": "08:00"}}})
+    assert resp.status_code == 200, resp.text
+    stored = _config.load_config()["SCHEDULING"][key]
+    assert (stored["ENABLED"], stored["START_TIME"], stored["END_TIME"]) == (False, "18:00", "08:00")
+
+
+@pytest.mark.api
+def test_post_settings_ignores_a_bad_stored_window_in_a_block_that_was_not_posted(client, step_up_headers, scratch_config):
+    import config as _config
+    scratch_config.write({"AI_CONTAGION": {"ENABLED": True, "START_TIME": "21:00", "END_TIME": "09:00"}})
+    resp = _save(client, step_up_headers, {"SCHEDULING": {"NEWS_FEED": {"END_TIME": "20:00"}}})
+    assert resp.status_code == 200, resp.text
+    assert _config.load_config()["SCHEDULING"]["NEWS_FEED"]["END_TIME"] == "20:00"
+
+
+@pytest.mark.api
+def test_post_settings_checks_the_intraday_scan_without_a_switch(client, step_up_headers, scratch_config):
+    payload = {"SCHEDULING": {"INTRADAY_SCAN": {"END_TIME": "07:00"}}}
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, payload, _order_message("intraday_orchestrator_job", "08:16", "07:00"))
+
+
+@pytest.mark.api
+def test_post_settings_refuses_a_schedule_the_trigger_cannot_build(client, step_up_headers, scratch_config):
+    from scheduling.scheduler_engine import job_label
+    payload = {"SCHEDULING": {"AI_CONTAGION": {"ENABLED": True, "FREQUENCY": "someday"}}}
+    message = f"{job_label('ai_contagion_job')}: no run can be planned from its frequency, start time, end time and interval."
+    _assert_refused_and_unwritten(client, step_up_headers, scratch_config, payload, message)
+
+
+@pytest.mark.api
+def test_post_settings_does_not_purge_ghostfolio_files_when_the_save_is_refused(client, step_up_headers, scratch_config):
+    payload = {"GHOSTFOLIO_ENABLED": False, "SCHEDULING": {"NEWS_FEED": {"ENABLED": True, "START_TIME": "18:00", "END_TIME": "08:00"}}}
+    with patch("api.routes_system.purge_ghostfolio_files") as mock_purge:
+        _assert_refused_and_unwritten(client, step_up_headers, scratch_config, payload, _order_message("news_feed_job", "18:00", "08:00"))
+    mock_purge.assert_not_called()
+
+
+@pytest.mark.api
+def test_post_settings_stores_an_empty_time_as_the_default(client, step_up_headers, scratch_config):
+    import config as _config
+    scratch_config.write({"AI_CONTAGION": {"START_TIME": "10:00"}, "QUANT_ANALYSIS": {"TIME": "20:00"}})
+    resp = _save(client, step_up_headers, {"SCHEDULING": {"AI_CONTAGION": {"START_TIME": ""}, "QUANT_ANALYSIS": {"TIME": ""}},
+                                           "NOTIFICATIONS": {"MARKET_SENTIMENT": {"TIME": ""}}})
+    assert resp.status_code == 200, resp.text
+    stored, defaults = json.loads(scratch_config.path.read_text()), _config.DEFAULT_CONFIG
+    for section, block, field in (("SCHEDULING", "AI_CONTAGION", "START_TIME"), ("SCHEDULING", "QUANT_ANALYSIS", "TIME"),
+                                  ("NOTIFICATIONS", "MARKET_SENTIMENT", "TIME")):
+        assert stored[section][block][field] == defaults[section][block][field], block
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("bad", ["7am", "24:00"])
+@pytest.mark.parametrize("section, key", [
+    ("SCHEDULING", "QUANT_ANALYSIS"), ("NOTIFICATIONS", "MARKET_SENTIMENT"), ("SCHEDULING", "STABLE_SHORTLIST"),
+    ("SCHEDULING", "PATTERN_DETECTION"), ("SCHEDULING", "RISK_ORCHESTRATOR"), ("SCHEDULING", "SEASONALITY"),
+])
+def test_post_settings_rejects_a_malformed_time(client, step_up_headers, scratch_config, section, key, bad):
+    file_before = scratch_config.path.read_text()
+    resp = _save(client, step_up_headers, {section: {key: {"TIME": bad}}})
+    assert resp.status_code == 422, resp.text
+    assert "TIME" in str([error["loc"] for error in resp.json()["detail"]])
+    assert scratch_config.path.read_text() == file_before
 
 
 def test_every_default_schedule_block_passes_the_settings_model():

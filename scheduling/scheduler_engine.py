@@ -5,6 +5,7 @@ import functools as _functools
 import threading as _threading
 import time as _time
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -14,7 +15,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR
-from config import load_config
+from config import DEFAULT_CONFIG, load_config
 from scheduling.window_trigger import WindowTrigger, delayed_window_trigger
 import time_engine
 from notifications.notification_engine import notify, set_job_source, clear_job_source, current_job_source, SCHEDULER_STATUS_SOURCE
@@ -24,6 +25,7 @@ from db.database import get_accounts, get_connection, get_etf_predictor_configs,
 from db.account_reminders import get_reminders
 from db.helpers import refresh_job_average_duration
 from news.news_feed_engine import run_news_feed_job
+from utils import minutes_of_day
 
 logger = logging.getLogger(__name__)
 
@@ -511,6 +513,58 @@ def get_all_job_run_history() -> list[dict]:
             conn.close()
 
 
+def _window(job_id: str, build: str, minutes: int, **options) -> dict:
+    return {"job_id": job_id, "build": build, "minutes": minutes, **options}
+
+
+# The interval schedules with a daily window. `minutes`: a "delayed" job starts that many minutes after each planned time, a "grid" job runs at
+# that offset past the hour; both keep the jobs apart (see SENTIMENT_SCAN_DELAY_MINUTES). `min_window` is the shortest window Settings accepts.
+WINDOW_SCHEDULES = {
+    "SENTIMENT_ENGINE": _window("sentiment_scan_job", "delayed", SENTIMENT_SCAN_DELAY_MINUTES),
+    "INTRADAY_SCAN": _window("intraday_orchestrator_job", "grid", 2, min_window=60, always_on=True),
+    "CB_NLP_ALERT": _window("cb_nlp_alert_job", "delayed", 8),
+    "AI_CONTAGION": _window("ai_contagion_job", "grid", 6, min_window=60),
+    "TRAP_MONITORS": _window("trap_monitor_job", "grid", 4, min_window=60),
+    "NEWS_FEED": _window("news_feed_job", "delayed", 0),
+    # Jitter keeps Google from seeing a fixed clock.
+    "GFETCHER": _window("gfetcher_job", "delayed", 11, jitter=120),
+    # 41 minutes later keeps it off the News Feed when both start on the hour.
+    "FINVIZ_NEWS": _window("finviz_news_job", "delayed", 41),
+}
+
+
+def _window_block(key: str, block: dict) -> dict:
+    return {**DEFAULT_CONFIG["SCHEDULING"][key], **{field: value for field, value in block.items() if value}}
+
+
+def window_schedule_trigger(key: str, block: dict, timezone) -> WindowTrigger:
+    """The trigger of an interval schedule with a daily window; an unset time, frequency or interval takes the default from config.py."""
+    spec, block = WINDOW_SCHEDULES[key], _window_block(key, block)
+    interval = int(block["INTERVAL_MINUTES"]) if "INTERVAL_MINUTES" in DEFAULT_CONFIG["SCHEDULING"][key] else int(block["INTERVAL_HOURS"]) * 60
+    build = delayed_window_trigger if spec["build"] == "delayed" else WindowTrigger
+    return build(block["FREQUENCY"], block["START_TIME"], block["END_TIME"], interval, spec["minutes"], timezone, jitter=spec.get("jitter"))
+
+
+def window_schedule_problem(keys, config: dict) -> Optional[str]:
+    """Why the scheduler would refuse one of these schedules, for the person saving it; None when each would run or is switched off."""
+    for key in keys:
+        spec = WINDOW_SCHEDULES.get(key)
+        stored = config["SCHEDULING"].get(key) or {}
+        if spec is None or not (spec.get("always_on") or stored.get("ENABLED")):
+            continue
+        name, block = job_label(spec["job_id"]), _window_block(key, stored)
+        try:
+            length = minutes_of_day(block["END_TIME"]) - minutes_of_day(block["START_TIME"])
+            if length < 0:
+                return f"{name}: the end time ({block['END_TIME']}) must not be before the start time ({block['START_TIME']})."
+            if length < spec.get("min_window", 0):
+                return f"{name}: the end time ({block['END_TIME']}) must be at least one hour after the start time ({block['START_TIME']})."
+            window_schedule_trigger(key, stored, time_engine.get_user_tz())
+        except (AttributeError, TypeError, ValueError):
+            return f"{name}: no run can be planned from its frequency, start time, end time and interval."
+    return None
+
+
 def reload_scheduler():
     logger.info("Reloading scheduled jobs from configuration...")
     scheduler.remove_all_jobs()
@@ -621,12 +675,9 @@ def reload_scheduler():
 
     sent_scan_cfg = scheduling.get("SENTIMENT_ENGINE", {})
     if sent_scan_cfg.get("ENABLED"):
-        freq = sent_scan_cfg.get("FREQUENCY", "mon-fri")
+        freq = sent_scan_cfg.get("FREQUENCY") or "mon-fri"
         try:
-            trigger = delayed_window_trigger(
-                freq, sent_scan_cfg.get("START_TIME") or "08:00", sent_scan_cfg.get("END_TIME") or "18:00",
-                int(sent_scan_cfg.get("INTERVAL_HOURS") or 5) * 60, SENTIMENT_SCAN_DELAY_MINUTES, user_tz,
-            )
+            trigger = window_schedule_trigger("SENTIMENT_ENGINE", sent_scan_cfg, user_tz)
             scheduler.add_job(run_sentiment_scan, trigger, id='sentiment_scan_job')
             logger.info("Sentiment Scan scheduled for %s, %s.", freq, trigger.times)
         except Exception as e:
@@ -635,12 +686,7 @@ def reload_scheduler():
     # Always scheduled: the job also checks Position Targets and ATR stops; the Crash and Moonshot switches gate only their own alerts.
     intraday_cfg = scheduling.get("INTRADAY_SCAN", {})
     try:
-        trigger = WindowTrigger(
-            intraday_cfg.get("FREQUENCY", "mon-fri"), intraday_cfg.get("START_TIME") or "08:16", intraday_cfg.get("END_TIME") or "21:00",
-            # Offset 2, not 0 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above for why
-            # on-the-hour jobs are staggered rather than all firing at :00/:10/:20/:30.
-            int(intraday_cfg.get("INTERVAL_MINUTES") or 10), 2, user_tz,
-        )
+        trigger = window_schedule_trigger("INTRADAY_SCAN", intraday_cfg, user_tz)
         scheduler.add_job(run_intraday_orchestrator, trigger, id='intraday_orchestrator_job')
         logger.info("%s scheduled %s.", job_label("intraday_orchestrator_job"), trigger.times)
     except Exception as e:
@@ -727,7 +773,7 @@ def reload_scheduler():
     if ml_backfill_cfg.get("ENABLED", False):
         backfill_days_list = ml_backfill_cfg.get("DAYS", ["sat"])
         backfill_days = ",".join(backfill_days_list) if backfill_days_list else "sat"
-        backfill_time = ml_backfill_cfg.get("TIME", "02:00")
+        backfill_time = ml_backfill_cfg.get("TIME", "23:50")
         try:
             hour, minute = map(int, backfill_time.split(':'))
             scheduler.add_job(
@@ -833,11 +879,7 @@ def reload_scheduler():
     cb_nlp_cfg = scheduling.get("CB_NLP_ALERT", {})
     if cb_nlp_cfg.get("ENABLED", True):
         try:
-            trigger = delayed_window_trigger(
-                cb_nlp_cfg.get("FREQUENCY") or "mon-fri", cb_nlp_cfg.get("START_TIME") or "12:00", cb_nlp_cfg.get("END_TIME") or "21:00",
-                # 8 minutes later — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
-                int(cb_nlp_cfg.get("INTERVAL_MINUTES") or 30), 8, user_tz,
-            )
+            trigger = window_schedule_trigger("CB_NLP_ALERT", cb_nlp_cfg, user_tz)
             scheduler.add_job(run_central_bank_nlp_check, trigger, id='cb_nlp_alert_job')
             logger.info("Central Bank NLP Alert scheduled %s.", trigger.times)
         except Exception as e:
@@ -911,11 +953,7 @@ def reload_scheduler():
     ai_c_sched = scheduling.get("AI_CONTAGION", {})
     if ai_c_sched.get("ENABLED", False):
         try:
-            trigger = WindowTrigger(
-                ai_c_sched.get("FREQUENCY", "mon-fri"), ai_c_sched.get("START_TIME") or "09:23", ai_c_sched.get("END_TIME") or "21:00",
-                # Offset 6 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
-                int(ai_c_sched.get("INTERVAL_MINUTES") or 20), 6, user_tz,
-            )
+            trigger = window_schedule_trigger("AI_CONTAGION", ai_c_sched, user_tz)
             scheduler.add_job(run_ai_contagion_job, trigger, id='ai_contagion_job', replace_existing=True, misfire_grace_time=300)
             logger.info("AI Contagion Monitor scheduled %s.", trigger.times)
         except Exception as e:
@@ -924,11 +962,7 @@ def reload_scheduler():
     trap_sched = scheduling.get("TRAP_MONITORS", {})
     if trap_sched.get("ENABLED", False):
         try:
-            trigger = WindowTrigger(
-                trap_sched.get("FREQUENCY", "mon-fri"), trap_sched.get("START_TIME") or "08:00", trap_sched.get("END_TIME") or "19:00",
-                # Offset 4 — see the SENTIMENT_SCAN_DELAY_MINUTES comment above.
-                int(trap_sched.get("INTERVAL_MINUTES") or 30), 4, user_tz,
-            )
+            trigger = window_schedule_trigger("TRAP_MONITORS", trap_sched, user_tz)
             scheduler.add_job(run_trap_monitor_job, trigger, id='trap_monitor_job', replace_existing=True, misfire_grace_time=300)
             logger.info("Trap Monitor scheduled %s.", trigger.times)
         except Exception as e:
@@ -948,11 +982,9 @@ def reload_scheduler():
 
     news_cfg = scheduling.get("NEWS_FEED", {})
     if news_cfg.get("ENABLED", False):
-        news_freq = news_cfg.get("FREQUENCY", "*")
+        news_freq = news_cfg.get("FREQUENCY") or "*"
         try:
-            trigger = delayed_window_trigger(
-                news_freq, news_cfg.get("START_TIME") or "06:00", news_cfg.get("END_TIME") or "21:30", int(news_cfg.get("INTERVAL_HOURS") or 1) * 60, 0, user_tz,
-            )
+            trigger = window_schedule_trigger("NEWS_FEED", news_cfg, user_tz)
             scheduler.add_job(run_news_feed_job, trigger, id="news_feed_job", replace_existing=True)
             logger.info("News Feed scheduled for %s, %s.", news_freq, trigger.times)
         except Exception as e:
@@ -995,11 +1027,7 @@ def reload_scheduler():
     gfetcher_cfg = scheduling.get("GFETCHER", {})
     if gfetcher_cfg.get("ENABLED", False):
         try:
-            trigger = delayed_window_trigger(
-                gfetcher_cfg.get("FREQUENCY") or "mon-fri", gfetcher_cfg.get("START_TIME") or "05:00", gfetcher_cfg.get("END_TIME") or "22:00",
-                # 11 minutes later keeps it off most other interval jobs; jitter keeps Google from seeing a fixed clock.
-                int(gfetcher_cfg.get("INTERVAL_MINUTES") or 30), 11, user_tz, jitter=120,
-            )
+            trigger = window_schedule_trigger("GFETCHER", gfetcher_cfg, user_tz)
             scheduler.add_job(run_gfetcher_job, trigger, id="gfetcher_job", replace_existing=True, misfire_grace_time=300)
             logger.info("Google News Fetcher scheduled %s.", trigger.times)
         except Exception as e:
@@ -1008,11 +1036,7 @@ def reload_scheduler():
     if finviz_news_scheduled(config):
         finviz_news_cfg = scheduling["FINVIZ_NEWS"]
         try:
-            trigger = delayed_window_trigger(
-                finviz_news_cfg.get("FREQUENCY") or "mon-fri", finviz_news_cfg.get("START_TIME") or "07:00", finviz_news_cfg.get("END_TIME") or "21:00",
-                # 41 minutes later keeps it off the News Feed when both start on the hour.
-                int(finviz_news_cfg.get("INTERVAL_HOURS") or 1) * 60, 41, user_tz,
-            )
+            trigger = window_schedule_trigger("FINVIZ_NEWS", finviz_news_cfg, user_tz)
             scheduler.add_job(run_finviz_news_job, trigger, id="finviz_news_job", replace_existing=True, misfire_grace_time=600)
             logger.info("Finviz News Fetcher scheduled %s.", trigger.times)
         except Exception as e:

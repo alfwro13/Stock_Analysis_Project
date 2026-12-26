@@ -134,6 +134,69 @@ def test_the_last_due_run_of_the_news_fetcher_is_its_planned_minute_every_time()
         scheduler_engine.reload_scheduler()
 
 
+WINDOW_KEYS = ["SENTIMENT_ENGINE", "INTRADAY_SCAN", "CB_NLP_ALERT", "AI_CONTAGION", "TRAP_MONITORS", "NEWS_FEED", "GFETCHER", "FINVIZ_NEWS"]
+
+
+def test_every_window_schedule_has_a_job_and_the_default_fields_the_builder_reads():
+    schedules = scheduler_engine.WINDOW_SCHEDULES
+    assert sorted(schedules) == sorted(WINDOW_KEYS)
+    for key, spec in schedules.items():
+        assert spec["job_id"] in scheduler_engine.JOB_GRAPH, key
+        assert {"FREQUENCY", "START_TIME", "END_TIME"} <= set(DEFAULTS[key]), key
+        assert {"INTERVAL_MINUTES", "INTERVAL_HOURS"} & set(DEFAULTS[key]), key
+
+
+@pytest.mark.parametrize("key", WINDOW_KEYS)
+@pytest.mark.parametrize("window, accepted", [
+    ({}, True), ({"START_TIME": "", "END_TIME": None}, True), ({"START_TIME": "06:17", "END_TIME": "20:05"}, True),
+    ({"START_TIME": "18:00", "END_TIME": "08:00"}, False), ({"FREQUENCY": "someday"}, False), ({"START_TIME": "7am"}, False), ({"START_TIME": 800}, False),
+], ids=["defaults", "blank", "minutes", "reversed", "bad-days", "bad-time", "number"])
+def test_the_scheduler_registers_what_the_settings_check_accepts(key, window, accepted):
+    block = {**DEFAULTS[key], "ENABLED": True, **window}
+    problem = scheduler_engine.window_schedule_problem([key], {"SCHEDULING": {key: block}})
+    job = _register({key: block}, scheduler_engine.WINDOW_SCHEDULES[key]["job_id"])
+    assert (problem is None, job is not None) == (accepted, accepted), problem
+
+
+@pytest.mark.parametrize("key", WINDOW_KEYS)
+def test_only_the_three_scans_need_a_window_of_an_hour(key):
+    block = {**DEFAULTS[key], "ENABLED": True, "START_TIME": "09:00", "END_TIME": "09:59"}
+    problem = scheduler_engine.window_schedule_problem([key], {"SCHEDULING": {key: block}})
+    assert (problem is not None) == (key in ("INTRADAY_SCAN", "AI_CONTAGION", "TRAP_MONITORS")), problem
+
+
+def test_the_settings_check_skips_a_switched_off_job_but_not_the_intraday_scan():
+    reversed_window = {"ENABLED": False, "START_TIME": "18:00", "END_TIME": "08:00"}
+    problems = {key: scheduler_engine.window_schedule_problem([key], {"SCHEDULING": {key: reversed_window}}) for key in WINDOW_KEYS}
+    assert [key for key, problem in problems.items() if problem] == ["INTRADAY_SCAN"]
+
+
+# key, days, start, end, interval in minutes, minutes of offset or delay, whether delayed, jitter
+DEFAULT_TRIGGERS = [
+    ("SENTIMENT_ENGINE", "mon-fri", "08:00", "18:00", 300, 12, True, None),
+    ("INTRADAY_SCAN", "mon-fri", "08:16", "21:00", 10, 2, False, None),
+    ("CB_NLP_ALERT", "mon-fri", "12:00", "21:00", 30, 8, True, None),
+    ("AI_CONTAGION", "mon-fri", "09:23", "21:00", 20, 6, False, None),
+    ("TRAP_MONITORS", "mon-fri", "08:00", "19:00", 30, 4, False, None),
+    ("NEWS_FEED", "*", "06:00", "21:30", 60, 0, True, None),
+    ("GFETCHER", "mon-fri", "05:00", "22:00", 30, 11, True, 120),
+    ("FINVIZ_NEWS", "mon-fri", "07:00", "21:00", 60, 41, True, None),
+]
+TRIGGER_JOBS = {
+    "SENTIMENT_ENGINE": "sentiment_scan_job", "INTRADAY_SCAN": "intraday_orchestrator_job", "AI_CONTAGION": "ai_contagion_job",
+    "TRAP_MONITORS": "trap_monitor_job", "NEWS_FEED": "news_feed_job", **JOB_IDS,
+}
+
+
+@pytest.mark.parametrize("key, days, start, end, interval, minutes, delayed, jitter", DEFAULT_TRIGGERS, ids=[row[0] for row in DEFAULT_TRIGGERS])
+def test_the_default_trigger_of_every_window_job(key, days, start, end, interval, minutes, delayed, jitter):
+    trigger = _register({key: {**DEFAULTS[key], "ENABLED": True}}, TRIGGER_JOBS[key]).trigger
+    build = delayed_window_trigger if delayed else WindowTrigger
+    expected = build(days, start, end, interval, minutes, trigger.timezone, jitter=jitter)
+    assert (trigger.window, trigger.interval_minutes, trigger.jitter, list(map(str, trigger.fields))) == \
+        (expected.window, interval, jitter, list(map(str, expected.fields)))
+
+
 # block, field, job id, Settings control id (None: the job has no Settings field)
 UNSET_FIELDS = [
     ("INTRADAY_SCAN", "START_TIME", "intraday_orchestrator_job", "INTRADAY_SCAN_START"),

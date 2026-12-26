@@ -144,7 +144,7 @@ Each source is filtered through `utils.is_excluded_from_yahoo_fetch()` (syntheti
 
 Job ID: `trap_monitor_job`
 
-Scheduled via `scheduling.window_trigger.WindowTrigger` in `scheduling.scheduler_engine.reload_scheduler()`, using the `USER_TIMEZONE` from config. The trigger runs on `day_of_week=FREQUENCY` (default `"mon-fri"`) every `INTERVAL_MINUTES` within `START_TIME`–`END_TIME` (default 08:00–19:00 every 30 minutes: first run 08:04, last 18:34).
+Scheduled via `scheduling.window_trigger.WindowTrigger` in `scheduling.scheduler_engine.reload_scheduler()`, using the `USER_TIMEZONE` from config. The trigger runs on `day_of_week=FREQUENCY` (default `"mon-fri"`) every `INTERVAL_MINUTES` within `START_TIME`–`END_TIME` (default 08:00–19:00 every 30 minutes: first run 08:04, last 18:34). While the job is switched on, Settings refuses an end time less than one hour after the start time; an empty time takes the default.
 
 The job only appears in the scheduler when `SCHEDULING.TRAP_MONITORS.ENABLED` is `True`.
 
