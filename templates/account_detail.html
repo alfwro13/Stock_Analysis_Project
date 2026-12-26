@@ -193,7 +193,7 @@
                 <td>{{ b.maturity_date }}</td>
                 <td>{{ "%.2f"|format(b.face_value) }}</td>
                 <td>{{ "%.2f"|format(b.current_value) }}</td>
-                <td>{{ b.status }}</td>
+                <td>{% if b.rolled_into_bill_id %}<abbr title="Its payout paid for a new bill ordered a few days before maturity, so it closed on that order's date.">Rolled over</abbr>{% else %}{{ b.status }}{% endif %}</td>
                 <td>
                     <input type="checkbox" {% if b.auto_reinvest %}checked{% endif %} onchange="toggleTreasuryBillAutoReinvest({{ account.id }}, {{ b.id }}, this.checked)">
                 </td>

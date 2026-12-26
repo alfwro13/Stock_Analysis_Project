@@ -3914,3 +3914,21 @@ def test_pension_contribution_date_endpoint(client):
     finally:
         _db.soft_delete_account(account_id)
         _db.soft_delete_account(trading_id)
+
+
+@pytest.mark.api
+def test_account_page_labels_a_rolled_over_treasury_bill(client):
+    """A bill closed before its maturity date because its payout bought the next one reads "Rolled over", not "Matured"."""
+    from datetime import datetime, timedelta, timezone
+    from accounts import treasury_bill_engine as tbe
+    from db.database import create_account
+
+    today = datetime.now(timezone.utc).date()
+    day = lambda offset: (today + timedelta(days=offset)).isoformat()
+    aid = create_account("TBillRollPageAcc", "GBP", initial_cash=1000.0)
+    tbe.buy_treasury_bill(aid, day(-30), 992.50, 990.0, day(3))
+    assert ">Rolled over</abbr>" not in client.get(f"/accounts/{aid}").text
+    tbe.buy_treasury_bill(aid, day(-2), 995.0, 992.50, day(31))
+    page = client.get(f"/accounts/{aid}").text
+    assert page.count(">Rolled over</abbr>") == 1
+    assert "<td>Matured</td>" not in page

@@ -9,12 +9,15 @@ from db.account_store import (
     add_transaction, confirm_treasury_bill_ytm, create_treasury_bill, delete_transaction,
     get_account, get_treasury_bill, get_treasury_bill_by_ticker, get_treasury_bills_for_account,
     get_treasury_bills_pending_ytm_confirmation, get_open_treasury_bills_due,
-    mark_treasury_bill_matured, update_transaction,
+    mark_treasury_bill_matured, reopen_treasury_bill, update_transaction,
 )
 from notifications.notification_engine import notify
 
 logger = logging.getLogger(__name__)
 
+# Longest gap between a rollover order and the old bill's maturity: Friday order to Monday maturity, plus bank holidays.
+ROLLOVER_MAX_DAYS = 7
+_MATURITY_NOTE = "Treasury Bill maturity payout"
 _TBILL_TICKER_RE = re.compile(r'^TBILL-(\d+)$')
 
 
@@ -96,6 +99,7 @@ def buy_treasury_bill(
     if bill_id is None:
         delete_transaction(txn_id)
         return {"error": "Failed to save the Treasury Bill record."}
+    close_rolled_over_bills(account_id)
     return {"bill_id": bill_id, "txn_id": txn_id, "ticker": ticker}
 
 
@@ -141,34 +145,72 @@ def current_price_for_ticker(ticker: str) -> Optional[tuple]:
     return (accreted_price(bill, today), acc["currency"])
 
 
+def _close_bill(bill: dict, close_date: str, notes: str, rolled_into_bill_id: Optional[int] = None) -> bool:
+    acc = get_account(bill["account_id"])
+    if not acc:
+        return False
+    sell_txn_id = add_transaction(
+        bill["account_id"], "Sell", close_date, ticker=bill["ticker"],
+        company_name="UK Treasury Bill", currency=acc["currency"], quantity=1,
+        unit_price=bill["face_value"], update_cash=True, price_in_pence=False, notes=notes,
+    )
+    if sell_txn_id is None:
+        logger.error("Failed to post maturity payout for treasury bill %s", bill["id"])
+        return False
+    if not mark_treasury_bill_matured(bill["id"], sell_txn_id, rolled_into_bill_id):
+        logger.error("Failed to mark treasury bill %s matured; removing its payout txn %s", bill["id"], sell_txn_id)
+        delete_transaction(sell_txn_id)
+        return False
+    return True
+
+
+def close_rolled_over_bills(account_id: int) -> int:
+    """The broker pays for a rollover order out of the bill about to mature and shows the cash as already netted, so
+    the old bill closes on the new order's date. Only a payout equal to the new bill's cost to the penny counts, and
+    each new bill closes at most one old one. Returns the number of bills closed."""
+    bills = get_treasury_bills_for_account(account_id)
+    open_bills = sorted((b for b in bills if b["status"] == "Open"), key=lambda b: (b["maturity_date"], b["id"]))
+    funded_ids = {b["rolled_into_bill_id"] for b in bills}
+    closed = 0
+    for new_bill in sorted(bills, key=lambda b: (b["purchase_date"], b["id"])):
+        if new_bill["id"] in funded_ids:
+            continue
+        ordered = new_bill["purchase_date"][:10]
+        latest_maturity = (_parse_date(ordered) + timedelta(days=ROLLOVER_MAX_DAYS)).isoformat()
+        old_bill = next((
+            b for b in open_bills
+            if b["purchase_date"][:10] < ordered < b["maturity_date"][:10] <= latest_maturity
+            and round(b["face_value"], 2) == round(new_bill["purchase_price"], 2)
+        ), None)
+        if old_bill and _close_bill(old_bill, ordered, "Treasury Bill payout rolled into a new bill", new_bill["id"]):
+            open_bills.remove(old_bill)
+            closed += 1
+    return closed
+
+
 def sweep_matured_bills() -> dict:
-    """Daily job body: closes every Treasury Bill whose maturity date has arrived by posting the
-    par-value Sell leg, and fires a reminder — never an automatic re-purchase, since the actual
-    next yield isn't known until Friday's DMO tender — for any bill flagged to auto-reinvest."""
+    """Daily job body: closes every rolled-over bill, then every Treasury Bill whose maturity date has arrived by
+    posting the par-value Sell leg, and fires a reminder — never an automatic re-purchase, since the actual
+    next yield isn't known until Friday's DMO tender — for any matured bill flagged to auto-reinvest."""
     from accounts.accounts_engine import resnapshot_account
 
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(timezone.utc).date()
+    rolled_over = 0
+    for account_id in {b["account_id"] for b in get_open_treasury_bills_due((today + timedelta(days=ROLLOVER_MAX_DAYS)).isoformat())}:
+        closed = close_rolled_over_bills(account_id)
+        if closed:
+            rolled_over += closed
+            resnapshot_account(account_id)
+
     matured = 0
     reminders = 0
-    for bill in get_open_treasury_bills_due(today):
-        acc = get_account(bill["account_id"])
-        if not acc:
-            continue
-        sell_txn_id = add_transaction(
-            bill["account_id"], "Sell", bill["maturity_date"], ticker=bill["ticker"],
-            company_name="UK Treasury Bill", currency=acc["currency"], quantity=1,
-            unit_price=bill["face_value"], update_cash=True, price_in_pence=False,
-            notes="Treasury Bill maturity payout",
-        )
-        if sell_txn_id is None:
-            logger.error("Failed to post maturity payout for treasury bill %s", bill["id"])
-            continue
-        if not mark_treasury_bill_matured(bill["id"], sell_txn_id):
-            logger.error("Failed to mark treasury bill %s matured after posting txn %s", bill["id"], sell_txn_id)
+    for bill in get_open_treasury_bills_due(today.isoformat()):
+        if not _close_bill(bill, bill["maturity_date"], _MATURITY_NOTE):
             continue
         matured += 1
         resnapshot_account(bill["account_id"])
         if bill["auto_reinvest"]:
+            acc = get_account(bill["account_id"])
             notify(
                 "treasury_bill_reminder", "Reminder",
                 f"A UK Treasury Bill in '{acc['name']}' matured today ({bill['face_value']:.2f} {acc['currency']} "
@@ -176,14 +218,15 @@ def sweep_matured_bills() -> dict:
                 level="info",
             )
             reminders += 1
-    return {"matured": matured, "reminders": reminders}
+    return {"matured": matured, "rolled_over": rolled_over, "reminders": reminders}
 
 
 def list_treasury_bills(account_id: int) -> list:
     today = datetime.now(timezone.utc).date().isoformat()
     bills = get_treasury_bills_for_account(account_id)
     for bill in bills:
-        bill["current_value"] = round(accreted_price(bill, today), 2)
+        value = bill["face_value"] if bill["status"] == "Matured" else accreted_price(bill, today)
+        bill["current_value"] = round(value, 2)
     return bills
 
 
@@ -223,18 +266,30 @@ def confirm_ytm(bill_id: int, confirmed_ytm: Optional[float] = None, face_value:
     if bill["status"] == "Matured" and bill["maturity_txn_id"]:
         update_transaction(bill["maturity_txn_id"], unit_price=new_face_value)
 
+    close_rolled_over_bills(bill["account_id"])
+
     return {"face_value": round(new_face_value, 2), "indicative_ytm": new_indicative_ytm}
 
 
 def delete_treasury_bill(bill_id: int) -> dict:
     """Removes a mis-entered bill: the Buy leg, the maturity Sell leg if it has matured, and the
-    treasury_bills row itself — there is no other edit path for a bought bill."""
+    treasury_bills row itself — there is no other edit path for a bought bill. A bill that was rolled
+    into this one reopens, and pays out on its own maturity date unless another new bill took its place."""
     bill = get_treasury_bill(bill_id)
     if not bill:
         return {"error": "Treasury Bill not found."}
+    reopened = next((b for b in get_treasury_bills_for_account(bill["account_id"]) if b["rolled_into_bill_id"] == bill_id), None)
+    if reopened and not reopen_treasury_bill(reopened["id"]):
+        return {"error": "Failed to reopen the Treasury Bill that was rolled into this one."}
     delete_transaction(bill["buy_txn_id"])
     if bill["maturity_txn_id"]:
         delete_transaction(bill["maturity_txn_id"])
     if not account_store.delete_treasury_bill(bill_id):
         return {"error": "Failed to delete the Treasury Bill record."}
+    close_rolled_over_bills(bill["account_id"])
+    if reopened:
+        reopened = get_treasury_bill(reopened["id"])
+        today = datetime.now(timezone.utc).date().isoformat()
+        if reopened["status"] == "Open" and reopened["maturity_date"] <= today:
+            _close_bill(reopened, reopened["maturity_date"], _MATURITY_NOTE)
     return {"deleted": True, "account_id": bill["account_id"]}

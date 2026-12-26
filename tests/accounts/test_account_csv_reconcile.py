@@ -309,6 +309,26 @@ def test_tbill_import_and_near_actions():
 
 
 @pytest.mark.db
+def test_importing_a_rollover_order_closes_the_maturing_tbill():
+    """A T-Bill ordered days before the previous one matures, for exactly its payout, leaves the cash balance
+    unchanged; the closed bill's payout never shows up as a ledger-only row on the next reconcile."""
+    from accounts.accounts_engine import cash_balance
+    aid = _account("RecTbillRollAcc")
+    _ledger_cash(aid, date="2026-02-01", amount=1000.0)
+    old = {"Title": "UK T-Bill 17/03/26", "Type": "ORDER", "Timestamp": "13/02/2026", "Account Currency": "GBP",
+           "Total Amount in Account Currency": "990.00", "Buy / Sell": "BUY", "Quantity": "992.5", "Order ID": "TR1"}
+    new = dict(old, Title="UK T-Bill 13/04/26", Timestamp="12/03/2026", Quantity="995",
+               **{"Total Amount in Account Currency": "992.50", "Order ID": "TR2"})
+    engine.apply_csv(aid, _csv(old), "new", {"ft:order:TR1": "import"})
+    engine.apply_csv(aid, _csv(new, old), "new", {"ft:order:TR2": "import"})
+    assert [b["status"] for b in get_treasury_bills_for_account(aid)] == ["Matured", "Open"]
+    assert cash_balance(aid) == pytest.approx(10.0)
+    result = engine.analyse_csv(aid, _csv(new, old), "reconcile")
+    assert [e["status"] for e in result["entries"]] == ["linked", "linked"]
+    assert not any((r["ticker"] or "").startswith("TBILL-") for r in result["ledger_only"])
+
+
+@pytest.mark.db
 def test_tbill_replace_rolls_back_the_new_bill_when_the_old_one_cannot_be_deleted():
     """If the stored bill cannot be deleted, the freshly booked bill is removed again and the row is reported failed."""
     aid = _account("RecTbillRollbackAcc")

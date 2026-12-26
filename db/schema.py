@@ -2435,6 +2435,7 @@ def init_db() -> None:
                 auto_reinvest   INTEGER NOT NULL DEFAULT 0,
                 status          TEXT NOT NULL DEFAULT 'Open',
                 maturity_txn_id INTEGER,
+                rolled_into_bill_id INTEGER,
                 notes           TEXT,
                 created_at      TEXT DEFAULT (datetime('now'))
             )
@@ -3768,6 +3769,7 @@ def migrate_db(conn, cursor) -> None:
                 auto_reinvest   INTEGER NOT NULL DEFAULT 0,
                 status          TEXT NOT NULL DEFAULT 'Open',
                 maturity_txn_id INTEGER,
+                rolled_into_bill_id INTEGER,
                 notes           TEXT,
                 created_at      TEXT DEFAULT (datetime('now'))
             )
@@ -3786,8 +3788,11 @@ def migrate_db(conn, cursor) -> None:
         if 'ytm_confirmed' not in existing_tbill_columns:
             logger.info("[MIGRATION] Adding column: ytm_confirmed to treasury_bills...")
             cursor.execute("ALTER TABLE treasury_bills ADD COLUMN ytm_confirmed INTEGER NOT NULL DEFAULT 0")
+        if 'rolled_into_bill_id' not in existing_tbill_columns:
+            logger.info("[MIGRATION] Adding column: rolled_into_bill_id to treasury_bills...")
+            cursor.execute("ALTER TABLE treasury_bills ADD COLUMN rolled_into_bill_id INTEGER")
     except Exception as e:
-        logger.error("[MIGRATION ERROR] Failed to add indicative_ytm/ytm_confirmed to treasury_bills: %s", e)
+        logger.error("[MIGRATION ERROR] Failed to add indicative_ytm/ytm_confirmed/rolled_into_bill_id to treasury_bills: %s", e)
 
     # account_benchmark_tickers (guard for pre-feature DBs)
     try:

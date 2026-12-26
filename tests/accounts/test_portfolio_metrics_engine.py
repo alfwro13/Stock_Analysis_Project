@@ -1014,6 +1014,8 @@ def test_every_ledger_writer_bumps_the_ledger_revision():
 
     assert bumped(make_bill)
     assert bumped(lambda: account_store.confirm_treasury_bill_ytm(bill_id, 101.0, 4.0))
+    assert account_store.mark_treasury_bill_matured(bill_id, 0, rolled_into_bill_id=bill_id)
+    assert bumped(lambda: account_store.reopen_treasury_bill(bill_id))
     assert bumped(lambda: account_store.delete_treasury_bill(bill_id))
     assert bumped(lambda: account_store.delete_transaction(txn_id))
     assert bumped(lambda: account_store.soft_delete_account(aid))

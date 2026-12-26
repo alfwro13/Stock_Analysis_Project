@@ -1204,20 +1204,48 @@ def get_open_treasury_bills_due(as_of_date: str) -> list:
             conn.close()
 
 
-def mark_treasury_bill_matured(bill_id: int, maturity_txn_id: int) -> bool:
+def mark_treasury_bill_matured(bill_id: int, maturity_txn_id: int, rolled_into_bill_id: Optional[int] = None) -> bool:
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "UPDATE treasury_bills SET status = 'Matured', maturity_txn_id = ? "
+            "UPDATE treasury_bills SET status = 'Matured', maturity_txn_id = ?, rolled_into_bill_id = ? "
             "WHERE id = ? AND status = 'Open'",
-            (maturity_txn_id, bill_id)
+            (maturity_txn_id, rolled_into_bill_id, bill_id)
         )
         conn.commit()
         return cursor.rowcount > 0
     except Exception as e:
         logger.error("Failed to mark treasury bill %s matured: %s", bill_id, e)
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
+def reopen_treasury_bill(bill_id: int) -> bool:
+    """Undoes a rollover: the payout and the closed status go in one commit, so cash never counts one without the other."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        bill = cursor.execute(
+            "SELECT account_id, maturity_txn_id FROM treasury_bills WHERE id = ? AND rolled_into_bill_id IS NOT NULL",
+            (bill_id,)
+        ).fetchone()
+        if not bill:
+            return False
+        cursor.execute("DELETE FROM account_transactions WHERE id = ?", (bill["maturity_txn_id"],))
+        cursor.execute(
+            "UPDATE treasury_bills SET status = 'Open', maturity_txn_id = NULL, rolled_into_bill_id = NULL WHERE id = ?",
+            (bill_id,)
+        )
+        conn.commit()
+        _bump_ledger_revision(bill["account_id"])
+        return True
+    except Exception as e:
+        logger.error("Failed to reopen treasury bill %s: %s", bill_id, e)
         return False
     finally:
         if conn:

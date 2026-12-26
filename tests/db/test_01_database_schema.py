@@ -1787,3 +1787,24 @@ def test_migrate_db_removes_the_macro_model_outputs_and_relabels_once(tmp_path, 
         assert (models / "macro_rf.joblib").exists()
     finally:
         conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("treasury_bills")
+def test_migrate_db_adds_an_empty_rollover_link_to_stored_treasury_bills():
+    conn = _conn()
+    try:
+        conn.execute("ALTER TABLE treasury_bills DROP COLUMN rolled_into_bill_id")
+        conn.execute(
+            "INSERT INTO treasury_bills (account_id, buy_txn_id, ticker, face_value, purchase_price, purchase_date, maturity_date) "
+            "VALUES (1, 1, 'TBILL-MIGRATE', 1000.0, 996.0, '2026-01-02', '2026-02-02')"
+        )
+        conn.commit()
+        db_schema.migrate_db(conn, conn.cursor())
+        db_schema.migrate_db(conn, conn.cursor())
+        row = conn.execute(
+            "SELECT face_value, status, maturity_txn_id, rolled_into_bill_id FROM treasury_bills WHERE ticker = 'TBILL-MIGRATE'"
+        ).fetchone()
+        assert tuple(row) == (1000.0, "Open", None, None)
+    finally:
+        conn.close()

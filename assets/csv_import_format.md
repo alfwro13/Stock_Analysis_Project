@@ -83,7 +83,9 @@ ticker cap bounds the time one import can spend on them. The limits are
 - **`ORDER` rows titled `UK T-Bill DD/MM/YY`** → booked as a UK Treasury Bill through the T-Bill
   engine: face value is `Quantity`, the price paid is `Total Amount in Account Currency`, and the
   maturity date comes from the title. A T-Bill `SELL` row is skipped, because the UK Treasury Bill
-  Maturity Sweep posts maturity payouts.
+  Maturity Sweep posts maturity payouts. An order that costs exactly the payout of an open bill
+  maturing within the next 7 days is a rollover: the older bill closes on the new order's date and its
+  payout is credited then, so the cash balance does not dip until maturity.
 
 ## Timestamps
 
