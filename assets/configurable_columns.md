@@ -42,10 +42,15 @@ Single source of truth for every column on both pages:
   (or `columns`); a key in `deferred` gets only `{key, deferred}`. Values are
   computed server-side by `_format_value()` from a `fmt`
   type (`pct_from_fraction`, `pct_raw`, `ratio2`, `price`, `price_raw`,
-  `currency_usd`, `volume`, `date`, `text`, `bool01`, `int`, `client`). `price`/
-  `price_raw` reuse `pages.page_helpers._fmt_price()` (GBp-aware, mirrors the inline
-  price-formatting already used throughout both templates); `currency_usd`/`volume`
-  reuse the existing `pages.page_helpers._fmt_currency()`/`_fmt_volume()`.
+  `money_quote`, `money_reported`, `volume`, `date`, `text`, `bool01`, `int`, `client`). `price`/
+  `price_raw` reuse `pages.page_helpers._fmt_price()` (GBp-aware); `money_quote`/`money_reported`
+  reuse `pages.page_helpers._fmt_currency()` and `volume` reuses `_fmt_volume()`.
+  `money_quote` (Market Cap) is in the quote currency's major unit (pounds for a `GBp`
+  quote). `money_reported` (Free Cash Flow, Operating Cash Flow) is in the company's
+  reporting currency, the row's `reporting_currency` from its `reverse_dcf` row. Optional
+  columns of the `price`, `money_quote` and `money_reported` types show $, £ or € for USD, sterling or EUR, the code behind the number for
+  any other currency, and the bare number when the currency is not known (for the cash
+  flows: a ticker without a `reverse_dcf` row, or one whose row holds no currency).
 - `fmt == "client"` marks the 4 Position Sizing columns (`shares`, `position_value`,
   `stop_price`, `risk_amount`) — these have no server-computed value; the templates
   render placeholder `<td class="ps-cell...">` markup and `renderPositionSizing()`
@@ -240,7 +245,7 @@ carries a `fmt`, including core columns, although
 four operator families:
 
 - **numeric** (`pct_from_fraction`, `pct_raw`, `ratio2`, `int`, `price`, `price_raw`,
-  `currency_usd`, `volume`, `client`) — `>`, `≥`, `<`, `≤`, `=`, `≠`, between, is
+  `money_quote`, `money_reported`, `volume`, `client`) — `>`, `≥`, `<`, `≤`, `=`, `≠`, between, is
   empty/not empty.
 - **text** (`text`) — contains, does not contain, equals, does not equal, is empty/not
   empty. `trend_50d`/`trend_200d` are deliberately classified `text` rather than

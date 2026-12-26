@@ -70,7 +70,7 @@ Symmetric counterpart to the Morning Star — a reliable 3-day topping signal:
 
 #### 🪖 Three White Soldiers (Bullish Continuation) · Score: +18
 
-A multi-session confirmation that institutional buyers are systematically accumulating rather than producing a one-day spike. Six conditions must all hold:
+A multi-session confirmation that institutional buyers are systematically accumulating rather than producing a one-day spike. Five conditions must all hold:
 
 1. All three candles are bullish: `close > open` for prev2, prev1, and curr.
 2. All three have meaningful bodies: `body > 40% of range` for each (filters out near-doji candles).

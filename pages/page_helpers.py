@@ -9,7 +9,7 @@ from db.database import get_connection
 from db.helpers import report_quant_fresh_since
 from risk.position_sizing import get_position_sizing_config
 from helpers.portfolio_service import get_rate_to_base, get_fx_cache_status
-from utils import cached_fundamentals_extra, safe_http_url, safe_ticker_filename
+from utils import cached_fundamentals_extra, price_in_major_unit, safe_http_url, safe_ticker_filename
 from helpers.fundamentals_helpers import (
     compute_quality_grade,
     is_quality_compounder,
@@ -107,18 +107,30 @@ def get_unread_count() -> int:
             conn.close()
 
 
-def _fmt_currency(value) -> Optional[str]:
+_CURRENCY_SYMBOLS = {"USD": "$", "GBP": "£", "GBp": "£", "GBX": "£", "EUR": "€"}
+
+
+def _with_currency(sign: str, digits: str, currency: Optional[str]) -> str:
+    """A symbol for the common currencies, the code behind the number for any other, and the bare number when the currency is not known."""
+    symbol = _CURRENCY_SYMBOLS.get(currency, "")
+    return f"{sign}{symbol}{digits}" + (f" {currency}" if currency and not symbol else "")
+
+
+def _fmt_currency(value, currency: Optional[str]) -> Optional[str]:
+    """A large amount in the currency's major unit (company figures come in pounds, also for a pence quote)."""
     if value is None:
         return None
     abs_val = abs(value)
     sign = "-" if value < 0 else ""
     if abs_val >= 1e12:
-        return f"{sign}${abs_val/1e12:.2f}T"
-    if abs_val >= 1e9:
-        return f"{sign}${abs_val/1e9:.2f}B"
-    if abs_val >= 1e6:
-        return f"{sign}${abs_val/1e6:.1f}M"
-    return f"{sign}${abs_val:,.0f}"
+        digits = f"{abs_val/1e12:.2f}T"
+    elif abs_val >= 1e9:
+        digits = f"{abs_val/1e9:.2f}B"
+    elif abs_val >= 1e6:
+        digits = f"{abs_val/1e6:.1f}M"
+    else:
+        digits = f"{abs_val:,.0f}"
+    return _with_currency(sign, digits, currency)
 
 
 def _fmt_volume(value) -> Optional[str]:
@@ -137,25 +149,26 @@ def _fmt_price(value, currency: Optional[str], decimals: int = 2, with_symbol: b
     """GBp-aware price formatting: converts pence to pounds and shows a currency symbol, as the inline template logic does."""
     if value is None:
         return None
-    val = (value / 100.0) if currency == 'GBp' else value
+    val = price_in_major_unit(value, currency)
     if not with_symbol:
         return f"{val:,.{decimals}f}"
-    sym = '£' if currency in ('GBP', 'GBp') else ('€' if currency == 'EUR' else '$')
-    suffix = f" {currency}" if currency not in ('USD', 'GBP', 'GBp', 'EUR') else ""
-    return f"{sym}{val:,.{decimals}f}{suffix}"
+    return _with_currency("", f"{val:,.{decimals}f}", currency)
 
 
-def _format_fundamentals_extra(raw: dict) -> dict:
+def _format_fundamentals_extra(raw: dict, quote_currency: Optional[str] = None) -> dict:
+    """Market cap is in the quote currency, the statement figures in the company's reporting currency."""
+    reporting = raw.get("financial_currency")
     employees = raw.get("full_time_employees")
     return {
-        "market_cap_fmt": _fmt_currency(raw.get("market_cap")),
+        "market_cap_fmt": _fmt_currency(raw.get("market_cap"), quote_currency),
         "trailing_eps": raw.get("trailing_eps"),
         "forward_eps": raw.get("forward_eps"),
         "earnings_growth": raw.get("earnings_growth"),
-        "free_cash_flow_fmt": _fmt_currency(raw.get("free_cash_flow")),
-        "total_debt_fmt": _fmt_currency(raw.get("total_debt")),
-        "total_cash_fmt": _fmt_currency(raw.get("total_cash")),
-        "net_cash_fmt": _fmt_currency(raw.get("net_cash")),
+        "free_cash_flow_fmt": _fmt_currency(raw.get("free_cash_flow"), reporting),
+        "operating_cash_flow_fmt": _fmt_currency(raw.get("operating_cash_flow"), reporting),
+        "total_debt_fmt": _fmt_currency(raw.get("total_debt"), reporting),
+        "total_cash_fmt": _fmt_currency(raw.get("total_cash"), reporting),
+        "net_cash_fmt": _fmt_currency(raw.get("net_cash"), reporting),
         "roa": raw.get("roa"),
         "quick_ratio": raw.get("quick_ratio"),
         "insider_ownership": raw.get("insider_ownership"),
@@ -168,13 +181,15 @@ def _format_fundamentals_extra(raw: dict) -> dict:
 
 
 def _load_fundamentals_extra(ticker: str, stock_data: Optional[dict] = None) -> dict:
-    """Display values of the Yahoo dump's extras; market cap and ex-dividend date fall back to the stored stock_signals ones, which another source may have filled."""
+    """Display values of the Yahoo dump's extras; market cap, ex-dividend date and operating cash flow fall back to the stored stock_signals ones, which another source may have filled."""
     raw = cached_fundamentals_extra(ticker) or {}
-    for field in ("market_cap", "ex_dividend_date"):
+    if raw and not raw.get("financial_currency"):
+        raw["financial_currency"] = (stock_data or {}).get("currency")  # as the Reverse DCF does for the same dump
+    for field in ("market_cap", "ex_dividend_date", "operating_cash_flow"):
         if raw.get(field) is None:
             raw[field] = (stock_data or {}).get(field)
     try:
-        return _format_fundamentals_extra(raw)
+        return _format_fundamentals_extra(raw, (stock_data or {}).get("currency"))
     except Exception:
         return _format_fundamentals_extra({})
 

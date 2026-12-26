@@ -207,10 +207,8 @@ function updateAssetPrices(assets) {
                 symbol = '€';
             }
 
-            let formattedPrice = symbol + numPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-            if (currencyCode && !['USD', 'GBP', 'GBp', 'EUR'].includes(currencyCode)) {
-                formattedPrice += ' ' + currencyCode;
-            }
+            const codeSuffix = currencyCode && !symbol ? ' ' + currencyCode : '';
+            const formattedPrice = symbol + numPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + codeSuffix;
 
             priceEl.innerText = formattedPrice;
 
@@ -228,7 +226,7 @@ function updateAssetPrices(assets) {
                     const extLabel = asset.extended_session === 'pre' ? 'Pre-Market' : 'After Hours';
                     const extChangePct = Number(asset.extended_change_pct);
                     const extSign = extChangePct >= 0 ? '+' : '';
-                    extEl.innerText = '(' + extLabel + ': ' + symbol + extPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' ' + extSign + extChangePct.toFixed(2) + '%)';
+                    extEl.innerText = '(' + extLabel + ': ' + symbol + extPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + codeSuffix + ' ' + extSign + extChangePct.toFixed(2) + '%)';
                     extEl.classList.remove('d-none');
                 } else {
                     extEl.innerText = '';

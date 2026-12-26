@@ -3,7 +3,7 @@ window.AdvancedFilter = (function () {
 
     var FMT_FAMILY = {
         pct_from_fraction: 'numeric', pp_from_fraction: 'numeric', pct_raw: 'numeric', ratio2: 'numeric', int: 'numeric',
-        price: 'numeric', price_raw: 'numeric', currency_usd: 'numeric', volume: 'numeric', client: 'numeric',
+        price: 'numeric', price_raw: 'numeric', money_quote: 'numeric', money_reported: 'numeric', volume: 'numeric', client: 'numeric',
         text: 'text', date: 'date', bool01: 'bool'
     };
     var NUMERIC_SCALE = { pct_from_fraction: 100 };

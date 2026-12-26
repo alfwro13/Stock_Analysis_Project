@@ -14,7 +14,7 @@ from db.helpers import report_quant_fresh_since
 from pages.page_routes import _build_rss_base_url
 from pages.page_routes_macro import enrich_macro_events, _parse_cb_nlp_message
 from pages.page_helpers import (
-    _fmt_currency, _fmt_volume, calculate_pnl, _build_position_sizing_context,
+    _fmt_currency, _fmt_price, _fmt_volume, calculate_pnl, _build_position_sizing_context,
     get_pattern_tags_by_ticker, compute_badge_tags,
 )
 from db import database as db
@@ -244,26 +244,59 @@ class TestParseCbNlpMessage:
 
 class TestFmtCurrency:
     def test_none_returns_none(self):
-        assert _fmt_currency(None) is None
+        assert _fmt_currency(None, "USD") is None
 
     def test_trillion(self):
-        assert _fmt_currency(2.5e12) == "$2.50T"
+        assert _fmt_currency(2.5e12, "USD") == "$2.50T"
 
     def test_billion(self):
-        assert _fmt_currency(1.23e9) == "$1.23B"
+        assert _fmt_currency(1.23e9, "USD") == "$1.23B"
 
     def test_million(self):
-        assert _fmt_currency(5.6e6) == "$5.6M"
+        assert _fmt_currency(5.6e6, "USD") == "$5.6M"
 
     def test_small_value(self):
-        assert _fmt_currency(1234) == "$1,234"
+        assert _fmt_currency(1234, "USD") == "$1,234"
 
     def test_negative_billion(self):
-        result = _fmt_currency(-3e9)
-        assert result == "-$3.00B"
+        assert _fmt_currency(-3e9, "USD") == "-$3.00B"
 
     def test_zero(self):
-        assert _fmt_currency(0) == "$0"
+        assert _fmt_currency(0, "USD") == "$0"
+
+    @pytest.mark.parametrize("currency, positive, negative", [
+        ("USD", "$1.23B", "-$1.23B"),
+        ("GBP", "£1.23B", "-£1.23B"),
+        ("GBp", "£1.23B", "-£1.23B"),
+        ("EUR", "€1.23B", "-€1.23B"),
+        ("KRW", "1.23B KRW", "-1.23B KRW"),
+        (None, "1.23B", "-1.23B"),
+    ])
+    def test_each_currency_gets_its_symbol_code_or_nothing(self, currency, positive, negative):
+        """A pence quote's company figures are already in pounds, so GBp does not divide."""
+        assert _fmt_currency(1.23e9, currency) == positive
+        assert _fmt_currency(-1.23e9, currency) == negative
+
+
+class TestFmtPrice:
+    @pytest.mark.parametrize("currency, positive, negative", [
+        ("USD", "$1,250.00", "$-1,250.00"),
+        ("GBP", "£1,250.00", "£-1,250.00"),
+        ("GBp", "£12.50", "£-12.50"),
+        ("GBX", "£12.50", "£-12.50"),
+        ("EUR", "€1,250.00", "€-1,250.00"),
+        ("KRW", "1,250.00 KRW", "-1,250.00 KRW"),
+        (None, "1,250.00", "-1,250.00"),
+    ])
+    def test_each_currency_gets_its_symbol_code_or_nothing(self, currency, positive, negative):
+        assert _fmt_price(1250, currency) == positive
+        assert _fmt_price(-1250, currency) == negative
+
+    def test_none_returns_none(self):
+        assert _fmt_price(None, "USD") is None
+
+    def test_without_a_symbol_pence_are_still_converted(self):
+        assert _fmt_price(1250, "GBp", decimals=3, with_symbol=False) == "12.500"
 
 
 # ---------------------------------------------------------------------------

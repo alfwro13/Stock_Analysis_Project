@@ -184,14 +184,13 @@ def evaluate(
     row = {column: None for column in _COLUMNS[2:]}
     row["terminal_growth"] = fh.REVERSE_DCF_TERMINAL_GROWTH
     row["revenue_status"] = STATUS_NOT_NEEDED
+    row["currency"] = normalize_currency_bucket(info.get("financialCurrency") or info.get("currency"))
     if _not_applicable(info):
         row["status"] = STATUS_NOT_APPLICABLE
         row["revenue_status"] = STATUS_NOT_APPLICABLE
         row["na_reason"] = STATUS_REASONS[STATUS_NOT_APPLICABLE]
         return row
 
-    financial_currency = info.get("financialCurrency") or info.get("currency")
-    row["currency"] = normalize_currency_bucket(financial_currency)
     quote_market_cap, beta = info.get("marketCap"), info.get("beta")
     if not quote_market_cap or beta is None or row["currency"] is None:
         row["status"] = row["revenue_status"] = STATUS_INSUFFICIENT
@@ -466,7 +465,7 @@ def reading(row: dict) -> Optional[str]:
 
 
 def get_column_values(tickers: list) -> dict:
-    """{ticker: {implied_fcf_cagr, expectation_gap, dcf_verdict, dcf_reading, implied_revenue_cagr, dcf_na_reason, dcf_fallback_reason}} for the Portfolio/Watchlist optional columns; gap and verdict are the main_view() ones."""
+    """{ticker: {implied_fcf_cagr, expectation_gap, dcf_verdict, dcf_reading, implied_revenue_cagr, dcf_na_reason, dcf_fallback_reason, reporting_currency}} for the Portfolio/Watchlist optional columns; gap and verdict are the main_view() ones."""
     values = {}
     for ticker, row in get_reverse_dcf_values(tickers).items():
         view = main_view(row)
@@ -478,6 +477,7 @@ def get_column_values(tickers: list) -> dict:
             "implied_revenue_cagr": row["implied_revenue_cagr"],
             "dcf_na_reason": row["na_reason"],
             "dcf_fallback_reason": view["fallback_reason"],
+            "reporting_currency": row["currency"],
         }
     return values
 

@@ -106,6 +106,7 @@ class TestNotApplicable:
         assert row["revenue_status"] == eng.STATUS_NOT_APPLICABLE
         assert row["implied_fcf_cagr"] is None and row["verdict"] is None
         assert row["na_reason"] == eng.STATUS_REASONS[eng.STATUS_NOT_APPLICABLE]
+        assert row["currency"] == "USD"
 
 
 class TestInsufficientData:
@@ -555,7 +556,8 @@ class TestReaders:
         self._store_ok(dirs)
         values = eng.get_column_values(["ZZDCFR", "ZZDCFUNKNOWN"])
         assert set(values) == {"ZZDCFR"}
-        assert set(values["ZZDCFR"]) == {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr", "dcf_na_reason", "dcf_fallback_reason"}
+        assert set(values["ZZDCFR"]) == {"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr", "dcf_na_reason", "dcf_fallback_reason", "reporting_currency"}
+        assert values["ZZDCFR"]["reporting_currency"] == _stored("ZZDCFR")["currency"]
         assert values["ZZDCFR"]["implied_fcf_cagr"] == pytest.approx(0.07, abs=1e-4)
         assert values["ZZDCFR"]["dcf_verdict"] in fh.REVERSE_DCF_VERDICTS
 
@@ -715,7 +717,7 @@ def _row(**overrides):
     return {
         "status": "ok", "implied_fcf_cagr": 0.07, "expectation_gap": 0.08, "verdict": "Stretched",
         "long_term_gap": -0.05, "long_term_verdict": "Low Hurdle", "long_term_na_reason": None,
-        "implied_revenue_cagr": None, "na_reason": None, **overrides,
+        "implied_revenue_cagr": None, "na_reason": None, "currency": "USD", **overrides,
     }
 
 
