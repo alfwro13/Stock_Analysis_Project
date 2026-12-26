@@ -1,30 +1,55 @@
             <details class="settings-card">
-                <summary>📐 Position Sizing Defaults</summary>
+                <summary>📐 Risk-Based Position Sizing</summary>
                 <p class="settings-desc">
-                    Defaults used across watchlist, portfolio, and stock detail pages for
-                    risk-parity position sizing. Each trade is sized so that an adverse move
-                    equal to <em>Stop Multiple</em> ATR units would lose exactly
-                    <em>Risk per Trade %</em> of your account.
+                    Limits for the suggested purchase on the Portfolio, Watchlist and stock pages. The size is the smallest
+                    amount any limit allows, worked out from one account's live value including cash. These are your own
+                    settings: they are not read from your investment policy, so enter the limits your policy sets.
                 </p>
                 <div class="form-group">
                     <div class="form-group flex-1">
-                        <label>Account Value ({{ config.BASE_CURRENCY | default("GBP") }})</label>
-                        <input type="number" id="POSITION_SIZING_ACCOUNT_VALUE" class="form-control"
-                            value="{{ config.POSITION_SIZING.ACCOUNT_VALUE | default(10000) }}"
-                            min="0" step="100">
+                        <label for="POSITION_SIZING_DEFAULT_ACCOUNT"><abbr title="The account the Watchlist columns and the stock page start from. The Portfolio page uses the account chosen there.">Default Account</abbr></label>
+                        <select id="POSITION_SIZING_DEFAULT_ACCOUNT" class="form-select">
+                            <option value="">Not chosen (used automatically when there is only one)</option>
+                            {% for account in position_sizing_accounts %}
+                            <option value="{{ account.id }}"{% if account.id == config.POSITION_SIZING.DEFAULT_ACCOUNT %} selected{% endif %}>{{ account.name }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                     <div class="form-group">
-                        <label>Risk per Trade (%)</label>
-                        <input type="number" id="POSITION_SIZING_RISK_PCT" class="form-control"
-                            value="{{ config.POSITION_SIZING.RISK_PCT | default(1.0) }}"
-                            min="0.1" max="5" step="0.1">
+                        <label for="POSITION_SIZING_RISK_PER_POSITION_PCT"><abbr title="Share of the account value the whole position may lose if it is sold at the sizing stop price.">Risk per Position (%)</abbr></label>
+                        <input type="number" id="POSITION_SIZING_RISK_PER_POSITION_PCT" class="form-control"
+                            value="{{ config.POSITION_SIZING.RISK_PER_POSITION_PCT }}" min="0.05" max="5" step="0.05">
                     </div>
                     <div class="form-group">
-                        <label>Stop Multiple (× <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr>)</label>
+                        <label for="POSITION_SIZING_STOP_MULTIPLE"><abbr title="Distance from the price to the sizing stop price, in Average True Ranges (the average daily price swing over 14 days).">Stop Multiple (× ATR)</abbr></label>
                         <input type="number" id="POSITION_SIZING_STOP_MULTIPLE" class="form-control"
-                            value="{{ config.POSITION_SIZING.STOP_MULTIPLE | default(2.0) }}"
-                            min="1" max="5" step="0.5">
+                            value="{{ config.POSITION_SIZING.STOP_MULTIPLE }}" min="0.5" max="10" step="0.5">
                     </div>
+                    <div class="form-group">
+                        <label for="POSITION_SIZING_GAP_PCT"><abbr title="The fall used to show what the position loses when the price opens far below the stop. It limits nothing.">Assumed Gap Down (%)</abbr></label>
+                        <input type="number" id="POSITION_SIZING_GAP_PCT" class="form-control"
+                            value="{{ config.POSITION_SIZING.GAP_PCT }}" min="5" max="100" step="5">
+                    </div>
+                    <div class="form-group">
+                        <label for="POSITION_SIZING_PURCHASE_CAP_PCT"><abbr title="The most one purchase may be, as a share of the account value. Marked index funds skip it.">Cap per Purchase (%)</abbr></label>
+                        <input type="number" id="POSITION_SIZING_PURCHASE_CAP_PCT" class="form-control"
+                            value="{{ config.POSITION_SIZING.PURCHASE_CAP_PCT }}" min="0.5" max="100" step="0.5">
+                    </div>
+                    <div class="form-group">
+                        <label for="POSITION_SIZING_SHARE_CAP_PCT"><abbr title="The most one share, or one fund you have not marked below, may be of the account value.">Limit for One Share (%)</abbr></label>
+                        <input type="number" id="POSITION_SIZING_SHARE_CAP_PCT" class="form-control"
+                            value="{{ config.POSITION_SIZING.SHARE_CAP_PCT }}" min="1" max="100" step="1">
+                    </div>
+                    <div class="form-group">
+                        <label for="POSITION_SIZING_FUND_CAP_PCT"><abbr title="The most all funds of one index group together may be of the account value.">Limit for One Index Fund Group (%)</abbr></label>
+                        <input type="number" id="POSITION_SIZING_FUND_CAP_PCT" class="form-control"
+                            value="{{ config.POSITION_SIZING.FUND_CAP_PCT }}" min="1" max="100" step="1">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="POSITION_SIZING_INDEX_FUNDS"><abbr title="Only the fund limit applies to these funds. Funds that track the same index get the same group name, so they share one limit.">Broad Index Funds</abbr> (one per line: ticker = group)</label>
+                    <textarea id="POSITION_SIZING_INDEX_FUNDS" class="form-control" rows="4" placeholder="FUND1.L = S&amp;P 500">{% for fund in config.POSITION_SIZING.INDEX_FUNDS %}{{ fund.TICKER }} = {{ fund.GROUP }}
+{% endfor %}</textarea>
                 </div>
             </details>
 

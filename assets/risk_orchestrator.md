@@ -159,21 +159,21 @@ When the `"all"`-scope PHI is Red, `pages.page_helpers.get_all_scope_heat_tier()
 presentational-only notice on the Watchlist and Stock Detail pages
 (`templates/partials/_heat_index_red_notice.html`): the Heat Index is Red, run the pre-trade check
 before adding a position. This is deliberately **not** a blocking mechanism: the app has no trade
-execution to block, and nothing is gated on Position Sizing.
+execution to block, and nothing is gated on Risk-Based Position Sizing.
 
 ## 5. Settings
 
-Settings → Position Sizing Defaults / X-Ray Allocation Targets column → "Risk Orchestrator"
+Settings → Risk-Based Position Sizing / X-Ray Allocation Targets column → "Risk Orchestrator"
 card: enable/schedule time, the three weights (must sum to 100%), the Heat Index limits (PHI, VaR %,
 VaR % Index Red, Risk-Weighted Correlation, Drawdown %) and, apart from them, the per-ticker Risk Contribution
 limits (Max Corr, Stop %). All default to the values above.
 
 ## 6. Pre-Trade Gatekeeper (Pillar A)
 
-An on-demand, advisory-only what-if check surfaced in the Stock Detail page's Position Sizing
-(Risk Parity) panel: as the user adjusts Account Size / Risk per Trade / Stop Multiple, the panel
-also asks "if I added this position's value to my portfolio right now, what would happen to my
-VaR and correlation risk?" — using the exact same thresholds/weights as the passive PHI dashboard
+An on-demand, advisory-only what-if check surfaced in the Stock Detail page's Risk-Based Position
+Sizing panel: as the user changes Account / Risk per Position / Stop Multiple, the panel also asks "if
+I added the suggested purchase to the chosen account, what would happen to its VaR and
+correlation risk?" — using the exact same thresholds/weights as the passive PHI dashboard
 above, not a parallel scoring system. `GET /api/risk-orchestrator/pretrade-check` (see
 `assets/api_reference.md` §30) wraps `risk.risk_orchestrator_engine.evaluate_pretrade_check()`.
 

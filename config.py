@@ -242,9 +242,14 @@ DEFAULT_CONFIG = {
         "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "ml_shortlist_member", "ml_shortlist_rank", "quant_shortlist_member", "quant_shortlist_rank", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
     },
     "POSITION_SIZING": {
-        "ACCOUNT_VALUE": 500,
-        "RISK_PCT": 1.0,
-        "STOP_MULTIPLE": 2.0
+        "DEFAULT_ACCOUNT": "",
+        "RISK_PER_POSITION_PCT": 0.2,
+        "STOP_MULTIPLE": 2.0,
+        "GAP_PCT": 30.0,
+        "PURCHASE_CAP_PCT": 5.0,
+        "SHARE_CAP_PCT": 10.0,
+        "FUND_CAP_PCT": 20.0,
+        "INDEX_FUNDS": []
     },
     "FREETRADE_MAPPINGS": {
         "US_MICS": ["XNAS", "XNYS", "ARCX", "BATS", "PINK"],
@@ -1040,7 +1045,8 @@ def _drop_retired_settings(config: dict) -> None:
     # Any saved value can have any type: a raise here would replace the whole saved config with the defaults.
     sizing = config.get("POSITION_SIZING")
     if isinstance(sizing, dict):
-        sizing.pop("MIN_RISK_REWARD", None)
+        for key in ("MIN_RISK_REWARD", "ACCOUNT_VALUE", "RISK_PCT"):
+            sizing.pop(key, None)
 
     def retired(key):
         return isinstance(key, str) and key in _RETIRED_COLUMN_KEYS

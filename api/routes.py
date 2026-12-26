@@ -521,7 +521,7 @@ def get_watchlist_columns(request: Request, keys: str = Query(max_length=TABLE_C
     from risk.xray_engine import BENCHMARK_SYMBOL
 
     wanted = set(keys.split(","))
-    columns = [c for c in columns_for_page("watchlist") if c["key"] in wanted and c["fmt"] != "client"]
+    columns = [c for c in columns_for_page("watchlist") if c["key"] in wanted]
     if len(columns) != len(wanted):
         return JSONResponse(status_code=400, content={"status": "error", "message": "Unknown column."})
     try:

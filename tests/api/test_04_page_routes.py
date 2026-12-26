@@ -2188,7 +2188,7 @@ def test_watchlist_page_renders_new_optional_columns_for_seeded_ticker(client):
             assert key in _deferred_list(body)
         assert '<td class="num-cell" data-sort=""></td>' in rows["ZZOPTCOL"]
         assert '18.50' not in rows["ZZOPTCOL"] and '20.00%' not in rows["ZZOPTCOL"]
-        assert 'data-col-key="position_value"' in rows["ZZOPTCOL"] and "position_value" not in _deferred_list(body)
+        assert 'data-col-key="position_value"' not in rows["ZZOPTCOL"] and "position_value" in _deferred_list(body)
         assert not re.search(r'<script[^>]*src="[^"]*plotly', body)
 
         fetched = client.get("/api/watchlist/columns?keys=trailing_pe,roe").json()
@@ -2284,8 +2284,8 @@ def test_watchlist_page_renders_xray_and_earnings_vol_columns_for_seeded_ticker(
 
 
 @pytest.mark.pages
-@pytest.mark.parametrize("keys", ["no_such_column", "position_value", "trailing_pe,no_such_column"])
-def test_watchlist_columns_rejects_unknown_and_client_keys(client, keys):
+@pytest.mark.parametrize("keys", ["no_such_column", "trailing_pe,no_such_column"])
+def test_watchlist_columns_rejects_unknown_keys(client, keys):
     resp = client.get(f"/api/watchlist/columns?keys={keys}")
     assert resp.status_code == 400
     assert resp.json() == {"status": "error", "message": "Unknown column."}

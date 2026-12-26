@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.deps import FiniteModel, job_busy_response, limiter, _error_500
-from constants import ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION, IF_STRESS_ALERT_THRESHOLD
+from constants import ACCOUNT_SCOPE_MAX_CHARS, ETF_CONSTITUENTS_MAX, HEAT_INDEX_METHOD_VERSION, IF_STRESS_ALERT_THRESHOLD
 
 from config import HISTORICAL_DIR, load_config
 from db.database import get_connection
@@ -23,7 +23,7 @@ from data_engine import DataEngine
 from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
 from macro.regime_engine import current_hmm_regime, macro_conditions_snapshot, market_stress_snapshot, regime_is_current
 from scheduling.scheduler_engine import run_manual_job
-from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker
+from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker, sanitize_floats
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -233,11 +233,14 @@ def get_risk_orchestrator_pretrade_check(
     `value` (BASE_CURRENCY) of `ticker` to `scope`, using the same VaR/correlation/drawdown
     thresholds as the Portfolio Heat Index. Every call is logged to pretrade_check_log."""
     from risk.risk_orchestrator_engine import evaluate_pretrade_check
+    from risk.xray_engine import XRayScopeUnavailable
     from db.helpers import log_pretrade_check
 
     ticker = normalize_ticker(ticker)
     try:
         result = evaluate_pretrade_check(scope, ticker, value)
+    except XRayScopeUnavailable as e:
+        return JSONResponse(status_code=400, content={"status": "error", "code": e.code, "message": str(e)})
     except RuntimeError as e:
         return JSONResponse(status_code=400, content={"status": "error", "message": str(e)})
     except Exception as e:
@@ -253,6 +256,31 @@ def get_risk_orchestrator_pretrade_check(
         suggested_reduced_value=result["suggested_reduced_value"],
     )
     return JSONResponse(content={"status": "success", "check": result})
+
+
+@analysis_router.get("/position-sizing")
+@limiter.limit("60/minute")
+def get_position_sizing(
+    request: Request,
+    ticker: str = Query(...),
+    account: str = Query(default="", max_length=ACCOUNT_SCOPE_MAX_CHARS),
+    risk_pct: Optional[float] = Query(default=None, gt=0, le=100, allow_inf_nan=False),
+    stop_multiple: Optional[float] = Query(default=None, gt=0, le=20, allow_inf_nan=False),
+):
+    """Risk-Based Position Sizing of one ticker in one account (the Default Account when none is given)."""
+    from risk.position_sizing import default_account, size_ticker_in_account
+
+    ticker = normalize_ticker(ticker)
+    if not is_valid_ticker(ticker):
+        return JSONResponse(status_code=422, content={"status": "error", "message": INVALID_TICKER_MESSAGE})
+    try:
+        config = load_config()
+        account = account or default_account(config)
+        sizing = size_ticker_in_account(ticker, account, config, risk_pct, stop_multiple)
+        return JSONResponse(content={"status": "success", "ticker": ticker, "account": account, "sizing": sanitize_floats(sizing)})
+    except Exception as e:
+        logger.exception("position-sizing failed")
+        return _error_500(e)
 
 
 @analysis_router.get("/pairs-spread/results")

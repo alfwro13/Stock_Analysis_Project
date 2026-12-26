@@ -12,10 +12,8 @@
 {% block content %}
 {{ fx_cache_notice(position_sizing.fx_status) }}
 <script>
-window.POSITION_SIZING_CONFIG = {{ position_sizing.config | tojson }};
 window.BASE_CURRENCY = "{{ position_sizing.base_currency }}";
 window.FX_INCOMPLETE = {{ fx_incomplete | tojson }};
-window.FX_RATES = {{ position_sizing.fx_rates | tojson }};
 window.ENABLE_LIVE_ASSETS = {% if not embed and config and config.UI_PREFERENCES and config.UI_PREFERENCES.LIVE_PORTFOLIO %}true{% else %}false{% endif %};
 window.REFRESH_RATE_MS = {% if not embed %}{{ config.UI_PREFERENCES.REFRESH_RATE | default(60) }} * 1000{% else %}60000{% endif %};
 window.AUTO_XRAY = {% if auto_xray %}true{% else %}false{% endif %};
@@ -370,19 +368,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             </td>
             <td class="{{ item.overall_signal | replace(' ', '-') | replace('/', '-') }}">{{ item.overall_signal }}</td>
             {% for col in item.optional_cols %}
-                {% if col.client %}
-                {% if col.key == 'position_value' %}
-                <td class="ps-cell num-cell" data-col-key="position_value" data-sort="" data-entry-price="{{ item.current_price if item.current_price is not none else '' }}" data-atr-pct="{{ item.atr_pct if item.atr_pct is not none else '' }}" data-currency="{{ item.currency }}">—</td>
-                {% elif col.key == 'shares' %}
-                <td class="ps-cell-shares num-cell" data-col-key="shares" data-sort="">—</td>
-                {% elif col.key == 'stop_price' %}
-                <td class="ps-cell-stop num-cell" data-col-key="stop_price" data-sort="">—</td>
-                {% elif col.key == 'risk_amount' %}
-                <td class="ps-cell-risk num-cell" data-col-key="risk_amount" data-sort="">—</td>
-                {% endif %}
-                {% else %}
                 <td data-col-key="{{ col.key }}" data-sort="{{ col.sort }}" class="num-cell{% if col.css %} {{ col.css }}{% endif %}">{% if col.na_reason %}<abbr title="{{ col.na_reason }}">—</abbr>{% elif col.note %}<abbr title="{{ col.note }}">{{ col.display }}</abbr>{% else %}{{ col.display }}{% endif %}</td>
-                {% endif %}
             {% endfor %}
         </tr>
         {% endfor %}
@@ -409,7 +395,6 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/position_sizing.js?v={{ css_version }}"></script>
 <script src="/static/vendor/datatables/dataTables.colReorder.min.js?v={{ css_version }}"></script>
 <script src="/static/js/column_picker.js?v={{ css_version }}"></script>
 <script src="/static/js/advanced_filter.js?v={{ css_version }}"></script>

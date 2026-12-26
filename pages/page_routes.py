@@ -45,6 +45,7 @@ from constants import (
     MCP_ACTIVITY_ROWS, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_ROWS, MCP_PUBLIC_HOST_MAX_CHARS,
 )
 from pages.page_helpers import get_unread_count
+from pages.page_data_portfolio import portfolio_account_options
 from pages.page_routes_etf import page_router_etf
 from pages.page_routes_macro import page_router_macro
 from pages.page_routes_portfolio import page_router_portfolio
@@ -100,6 +101,7 @@ def settings_page(request: Request):
         context={
             "config": config_data,
             "scheduler_job_ids": CONFIG_KEY_TO_JOB,
+            "position_sizing_accounts": [option for option in portfolio_account_options(config_data) if option["id"].startswith("acct:")],
             "schedule_defaults": DEFAULT_CONFIG["SCHEDULING"],
             "scheduler_job_label": job_label,
             "scheduler_chained_from": {job_id: job_label(parent) for job_id in JOB_GRAPH if (parent := chained_parent(job_id, config_data))},

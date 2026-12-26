@@ -589,7 +589,7 @@ def test_portfolio_totals_gain_fields_map_to_correct_fx_leg(monkeypatch):
     add_transaction(aid, "Buy", "2026-01-05", ticker="ZZPTFXMAP", currency="USD",
                      quantity=10, unit_price=100, exchange_rate=0.80)
 
-    def fake_rate(currency):
+    def fake_rate(currency, **_):
         return 0.90 if currency == "USD" else 1.0
     # portfolio_totals() sources unrealized_pnl from accounts_engine.holdings_with_market_value()
     # and portfolio_gain_fx/portfolio_gain from this module's own portfolio_gain_fx_decomposition()

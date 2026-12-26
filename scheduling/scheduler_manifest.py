@@ -152,7 +152,7 @@ JOB_GRAPH: dict[str, dict] = {
     "strategy_backtester_source":    {"label": "Strategy Backtester",                            "category": "manual",      "engine": "backtesting/strategy_backtest_engine.py",     "produces": ["strategy_backtest_runs"],                                   "consumes": ["historical_parquet", "macro_indicators", "portfolio", "stable_shortlist_snapshots"],     "non_job": True, "settings_anchor": None},
 
     # Pre-Trade Gatekeeper (Pillar A) — not a scheduled job; on-demand what-if VaR/correlation
-    # simulation from the Stock Detail Position Sizing panel, using the same X-ray caches
+    # simulation from the Stock Detail Risk-Based Position Sizing panel, using the same X-ray caches
     # Risk Orchestrator reads. Every call logs a row to pretrade_check_log.
     "pretrade_gatekeeper_source":    {"label": "Pre-Trade Check",                                 "category": "manual",      "engine": "risk/risk_orchestrator_engine.py",   "produces": ["pretrade_check_log"],                                        "consumes": ["xray_caches", "macro_indicators", "portfolio"],                                         "non_job": True, "settings_anchor": None},
 }

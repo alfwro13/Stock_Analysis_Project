@@ -507,13 +507,13 @@ Returns the values of optional Watchlist columns, for the cells the Watchlist pa
   "status": "success",
   "rows": {
     "AAPL": [
-      {"key": "beta", "sort": 1.21, "display": "1.21", "client": false, "css": "", "na_reason": null, "note": null}
+      {"key": "beta", "sort": 1.21, "display": "1.21", "css": "", "na_reason": null, "note": null}
     ]
   }
 }
 ```
 
-`400` if any key is not an optional column the Watchlist offers (this includes core columns, an empty `keys` and a column whose required setting is off) or is a Position Sizing column. `422` if `keys` is missing or longer than 12,800 characters.
+`400` if any key is not an optional column the Watchlist offers (this includes core columns, an empty `keys` and a column whose required setting is off). `422` if `keys` is missing or longer than 12,800 characters.
 
 ---
 
@@ -1542,9 +1542,14 @@ Invalid values are rejected with 422.
     "FONT_SIZE_HERO": 40
   },
   "POSITION_SIZING": {
-    "ACCOUNT_VALUE": 50000.0,
-    "RISK_PCT": 1.0,
-    "STOP_MULTIPLE": 2.0
+    "DEFAULT_ACCOUNT": "acct:1",
+    "RISK_PER_POSITION_PCT": 0.2,
+    "STOP_MULTIPLE": 2.0,
+    "GAP_PCT": 30.0,
+    "PURCHASE_CAP_PCT": 5.0,
+    "SHARE_CAP_PCT": 10.0,
+    "FUND_CAP_PCT": 20.0,
+    "INDEX_FUNDS": [{ "TICKER": "FUND1.L", "GROUP": "S&P 500" }]
   },
   "REPORTS_DEFAULTS": {
     "MR_MAX_RSI": 35,
@@ -1559,6 +1564,8 @@ Invalid values are rejected with 422.
 ```
 
 `NOTIFICATION_ROUTING` is keyed by notification source: a scheduled job id (its start/success/error status) or an alert source key (e.g. `crash_alert`, `moonshot_alert`, `earnings_alert`, `trap_monitor_alert`, `dip_radar_alert`, `dip_radar_mcp_alert`, `cb_nlp_alert`, `network_fault`). Each value selects the delivery channels — `log_file`, `in_app`, `nextcloud_talk`. A source omitted from the saved object takes its routing from `DEFAULT_CONFIG["NOTIFICATION_ROUTING"]`, and a source that is not listed there takes its built-in default routing. This drives the **Notification Settings** panel in Settings and is consumed by `notifications.notification_engine.notify()`.
+
+`POSITION_SIZING` holds the Risk-Based Position Sizing settings. `DEFAULT_ACCOUNT` (`"acct:{id}"` or empty, at most 64 characters) is the account the Watchlist columns and the Stock Detail panel start from. `RISK_PER_POSITION_PCT`, `GAP_PCT`, `PURCHASE_CAP_PCT`, `SHARE_CAP_PCT` and `FUND_CAP_PCT` are percentages above 0 and at most 100; `STOP_MULTIPLE` is above 0 and at most 20. `INDEX_FUNDS` lists the broad index funds, at most 200, each `{TICKER, GROUP}` with a valid ticker and a group name of 1 to 40 characters; a ticker can appear only once. A value outside these limits is a `422`.
 
 `GHOSTFOLIO_ENABLED` (default `false`) is the master switch for the **Ghostfolio Integration** card. Setting it to `false` has side effects beyond the usual deep-merge: `save_settings()` synchronously deletes `data/portfolio.json` and `data/watchlist.json`, clears `GHOSTFOLIO_ACCOUNTS.discovered`/`active`, and forces `SCHEDULING.GHOSTFOLIO_SYNC.ENABLED` to `false` regardless of what was submitted for it. `accounts.accounts_engine.get_combined_holdings()` (the Portfolio page's Global Values) and `GhostfolioSyncEngine.run_full_sync()` both also check this flag directly, so a stray manual sync or a restored `portfolio.json` cannot resurrect Ghostfolio data while disabled. The nightly **Database & File Maintenance** job (`ops.maintenance_engine.enforce_ghostfolio_disabled`) re-deletes both files as a backstop, and **System Configuration Check** (`ops/system_check_engine.py`) raises a `ghostfolio_files_not_purged` warning if they still exist between maintenance runs.
 
@@ -6255,7 +6262,7 @@ stop distance is missing. Rows with a `null` score sort last.
 ### `GET /api/risk-orchestrator/pretrade-check`
 
 Pillar A pre-trade gatekeeper: an advisory-only what-if check for adding a hypothetical
-position to a scope, run on demand from the Stock Detail page's Position Sizing panel — never
+position to a scope, run on demand from the Stock Detail page's Risk-Based Position Sizing panel — never
 scheduled. Works out VaR (95%, 1-day, recent volatility) and Risk-Weighted Correlation as if `value`
 (in `BASE_CURRENCY`) of `ticker` were added to `scope`, with the same limits, weights and VaR Index Red
 rule as the Portfolio Heat Index but without its step-down delay; before and after are measured on the
@@ -6264,7 +6271,8 @@ call is logged to `pretrade_check_log` (see `assets/db_schema_and_architecture.m
 app has no trade execution, the verdict can never actually block a purchase — it is display-only.
 
 **Query params:** `ticker` (required), `value` (required, > 0, `BASE_CURRENCY`),
-`scope` (optional, default `"all"`; `"all"` or `"acct:{id}"`).
+`scope` (optional, default `"all"`; `"all"` or `"acct:{id}"`). A scope that cannot be checked is a `400` with a `code`:
+`no_holdings`, `unknown_scope`, `ghostfolio_not_configured` or `ghostfolio_auth_failed`.
 
 **Response**
 
@@ -6301,6 +6309,52 @@ is a binary-searched smaller `value` that resolves to a better tier, or `null` w
 already `approve`, or when reducing size doesn't change the tier (e.g. the constraint is driven by
 `Drawdown`, which doesn't scale with this position's size). `risk_cache_date` is the date of the nightly X-ray risk cache the check read (`null` when none exists); the MCP Server's `pretrade_check` tool uses it as its `as_of`. Returns `400` (not `500`) if the scope
 has no holdings or Ghostfolio is configured but unreachable.
+
+### `GET /api/position-sizing`
+
+Risk-Based Position Sizing of one ticker in one account: how much more of it fits the limits in `POSITION_SIZING`, worked out from that account's live value including cash. Read-only; it calls `risk.position_sizing.size_ticker_in_account()`. Rate limit 60/minute.
+
+**Query params:** `ticker` (required); `account` (optional, `"acct:{id}"`, at most 64 characters; empty means the Default Account, or the only Trading account when none is chosen, else `"all"`, which gives no size); `risk_pct` (optional, above 0 and at most 100) and `stop_multiple` (optional, above 0 and at most 20), which replace the saved Risk per Position and Stop Multiple for this answer only. An invalid ticker or a value outside these limits is a `422`.
+
+**Response**
+
+```json
+{
+  "status": "success",
+  "ticker": "AAPL",
+  "account": "acct:1",
+  "sizing": {
+    "problem": null, "rule": "risk", "rule_label": "risk per position", "is_index_fund": false,
+    "amount": 400.0, "shares": 2, "shares_fractional": 2.5, "one_share_value": 160.0,
+    "held_value": 0.0, "position_value": 400.0, "position_weight_pct": 4.0,
+    "stop_price": 190.0, "stop_loss": 20.0, "gap_loss": 120.0, "gap_pct": 30.0, "gap_risk_multiple": 6.0,
+    "buy_now_amount": 400.0,
+    "price": 200.0, "currency": "USD", "atr_pct": 0.025,
+    "account_value": 10000.0, "cash": 2500.0,
+    "notes": []
+  }
+}
+```
+
+`price` and `stop_price` are in the quote currency (pence for `GBp`); every other amount is in `BASE_CURRENCY`; `atr_pct` is a fraction and the `_pct` fields are percentages. `amount` is the suggested purchase, `shares` the whole shares it buys and `shares_fractional` the same with fractions. `buy_now_amount` is the smaller of `amount` and the account's recorded cash. `position_value`, `position_weight_pct`, `stop_loss` and `gap_loss` are for the whole position after the purchase, shares already held included.
+
+For a share, or a fund in no index group, `amount` is the smallest of the risk size (risk per position divided by the stop distance, `STOP_MULTIPLE` times ATR, less what is held), the cap per purchase and what is left under the limit for one share; it is `0` when the price is more than one stop distance below the average cost (compared in `BASE_CURRENCY`, so exchange-rate moves count). A fund listed in `INDEX_FUNDS` has only the room left under the fund limit for its group and needs no ATR; `stop_price` and `stop_loss` are `null` without a usable one, and `gap_risk_multiple` is always `null`. `gap_pct` is the larger of `GAP_PCT` and the stop distance. `rule` names what decided the amount: `risk`, `purchase_cap`, `share_cap`, `fund_cap` or `below_cost`.
+
+`notes` are remarks that change no number: the close of the last scan used as the price because the ticker has no live one, funds held that are in no index group (on an index fund), a fund sized under the share limits because it is in no group, an account value that is approximate because part of the account counts at cost, and all built-in Trading accounts together (two or more) passing the limit for one share or for an index group.
+
+When there is no size, the answer is still `200` with `"status": "success"`; `sizing` then holds only `problem`, `problem_text`, `price`, `currency`, `atr_pct`, `account_value`, `cash` and an empty `notes`:
+
+| `problem` | Meaning |
+|-----------|---------|
+| `choose_account` | `"all"`: a size belongs to one account |
+| `unknown_account` | Not a built-in Trading account |
+| `cash_unknown` | An account synced from Ghostfolio, whose cash is not known |
+| `no_value` | The account has no value |
+| `no_price` | No current price |
+| `no_fx` | No exchange rate for the quote currency |
+| `no_atr` | No ATR, so no stop distance |
+| `stop_too_wide` | The stop distance is as large as the price or larger |
+| `held_at_cost` | The holding, or a fund of its index group, has no current value and counts at cost |
 
 ### Watchlist FX status and refresh
 

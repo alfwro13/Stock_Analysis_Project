@@ -1,6 +1,6 @@
 from typing import Optional
 
-from config import load_config
+from config import BASE_CURRENCY, load_config
 from pages.page_helpers import _fmt_currency, _fmt_volume, _fmt_price
 
 PORTFOLIO_CORE_COLUMNS = [
@@ -55,8 +55,7 @@ WATCHLIST_CORE_COLUMNS = [
 _BOTH = ("portfolio", "watchlist")
 
 # fmt values: pct_from_fraction, pp_from_fraction (fraction shown as signed percentage points, sorted in pp), pct_raw, ratio2, price, price_raw, money_quote (quote currency), money_reported (company reporting currency),
-# volume, date, text, bool01, int. "client" columns have no server-computed
-# sort/display — they're rendered by renderPositionSizing() in portfolio.js/watchlist.js.
+# money_base (the base currency), volume, date, text, bool01, int.
 # Core columns carry the same fmt vocabulary purely so static/js/advanced_filter.js can
 # pick an operator family (numeric/text/date/bool) and value scale per column — it's not
 # consumed by _format_value(), which only runs over OPTIONAL_COLUMNS.
@@ -161,11 +160,11 @@ OPTIONAL_COLUMNS = [
     # Earnings Volatility — from earnings_volatility, shown from a scan ~14 days before earnings until the report date while it matches stock_signals
     {"key": "earnings_implied_move", "label": "Implied Move %", "category": "Earnings Volatility", "pages": _BOTH, "fmt": "pct_raw"},
 
-    # Position Sizing (rendered client-side by renderPositionSizing())
-    {"key": "position_value", "label": "Suggested Position Value", "category": "Position Sizing", "pages": _BOTH, "fmt": "client"},
-    {"key": "shares", "label": "Suggested Shares", "category": "Position Sizing", "pages": _BOTH, "fmt": "client"},
-    {"key": "stop_price", "label": "Suggested Stop Price", "category": "Position Sizing", "pages": _BOTH, "fmt": "client"},
-    {"key": "risk_amount", "label": "Risk Amount", "category": "Position Sizing", "pages": _BOTH, "fmt": "client"},
+    # Risk-Based Position Sizing (filled by risk.position_sizing.SizingAccount.add_to_row)
+    {"key": "position_value", "label": "Suggested Purchase", "category": "Risk-Based Position Sizing", "pages": _BOTH, "fmt": "money_base"},
+    {"key": "shares", "label": "Suggested Shares", "category": "Risk-Based Position Sizing", "pages": _BOTH, "fmt": "int"},
+    {"key": "stop_price", "label": "Sizing Stop Price", "category": "Risk-Based Position Sizing", "pages": _BOTH, "fmt": "price"},
+    {"key": "risk_amount", "label": "Loss at Stop", "category": "Risk-Based Position Sizing", "pages": _BOTH, "fmt": "money_base"},
 ]
 
 DEFAULT_PORTFOLIO_VIEWS = [
@@ -209,12 +208,23 @@ DEFAULT_WATCHLIST_VIEWS = [
 _NUMERIC_MISSING_SORT = -999999999
 _DCF_KEYS = frozenset({"implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"})
 _DCF_VERDICT_STYLED_KEYS = frozenset({"expectation_gap", "dcf_verdict"})
+SIZING_KEYS = frozenset({"position_value", "shares", "stop_price", "risk_amount"})
+
+
+def _na_reason(row_dict: dict, key: str) -> Optional[str]:
+    if key in _DCF_KEYS:
+        return row_dict.get("dcf_na_reason")
+    return row_dict.get("sizing_na_reason") if key in SIZING_KEYS else None
+
+
+def _cell_note(row_dict: dict, key: str) -> Optional[str]:
+    if key in _DCF_VERDICT_STYLED_KEYS and row_dict.get("dcf_fallback_reason"):
+        return f"Recent trend; no long-term view: {row_dict['dcf_fallback_reason']}."
+    return row_dict.get("sizing_note") if key in SIZING_KEYS else None
 
 
 def _format_value(raw, fmt: str, currency: Optional[str], reporting_currency: Optional[str] = None):
     """Returns (sort, display) for one cell."""
-    if fmt == "client":
-        return "", ""
     if raw is None:
         if fmt == "date":
             return "9999-12-31", "N/A"
@@ -237,6 +247,8 @@ def _format_value(raw, fmt: str, currency: Optional[str], reporting_currency: Op
         return float(raw), _fmt_price(raw, currency)
     if fmt == "price_raw":
         return float(raw), _fmt_price(raw, currency, decimals=3, with_symbol=False)
+    if fmt == "money_base":
+        return float(raw), _fmt_price(raw, BASE_CURRENCY)
     if fmt in ("money_quote", "money_reported"):
         return float(raw), _fmt_currency(raw, currency if fmt == "money_quote" else reporting_currency)
     if fmt == "volume":
@@ -262,20 +274,17 @@ def all_columns_for_page(page: str) -> list:
 
 
 def deferred_column_keys(page: str, column_prefs: dict) -> set:
-    """Optional columns the saved preferences hide, which a page may send as empty cells and fill on first use. Position Sizing columns are never deferred: the browser computes them from the row."""
+    """Optional columns the saved preferences hide, which a page may send as empty cells and fill on first use."""
     shown = set(column_prefs["shown_optional_columns"])
-    return {c["key"] for c in columns_for_page(page) if c["key"] not in shown and c["fmt"] != "client"}
+    return {c["key"] for c in columns_for_page(page) if c["key"] not in shown}
 
 
 def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[list] = None, deferred: frozenset = frozenset()) -> list:
-    """Returns [{key, sort, display}, ...] in columns_for_page(page) order (or `columns`, which spares a config read per row); a key in `deferred` gets only {key, deferred}.
-    Client-rendered (Position Sizing) entries get an empty placeholder — those
-    cells are filled in by renderPositionSizing() after the page loads."""
+    """Returns [{key, sort, display}, ...] in columns_for_page(page) order (or `columns`, which spares a config read per row); a key in `deferred` gets only {key, deferred}."""
     from universe.reverse_dcf_engine import VERDICT_CLASSES
 
     currency = row_dict.get("currency")
     verdict_css = VERDICT_CLASSES.get(row_dict.get("dcf_verdict"), "")
-    fallback_reason = row_dict.get("dcf_fallback_reason")
     cells = []
     for col in (columns if columns is not None else columns_for_page(page)):
         key = col["key"]
@@ -285,10 +294,10 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
         raw = row_dict.get(key)
         sort, display = _format_value(raw, col["fmt"], currency, row_dict.get("reporting_currency"))
         cells.append({
-            "key": key, "sort": sort, "display": display, "client": col["fmt"] == "client",
+            "key": key, "sort": sort, "display": display,
             "css": verdict_css if key in _DCF_VERDICT_STYLED_KEYS else "",
-            "na_reason": row_dict.get("dcf_na_reason") if raw is None and key in _DCF_KEYS else None,
-            "note": f"Recent trend; no long-term view: {fallback_reason}." if fallback_reason and raw is not None and key in _DCF_VERDICT_STYLED_KEYS else None,
+            "na_reason": _na_reason(row_dict, key) if raw is None else None,
+            "note": _cell_note(row_dict, key) if raw is not None else None,
         })
     return cells
 

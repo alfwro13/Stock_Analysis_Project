@@ -1884,3 +1884,10 @@ def test_fundamentals_freshness_hides_text_of_any_error(client):
         resp = client.get("/api/system/fundamentals-freshness")
     assert resp.status_code == 500
     assert resp.json() == {"status": "error", "message": "An internal error occurred. Check server logs for details."}
+
+
+def test_pretrade_check_of_an_account_without_holdings_names_the_reason(client):
+    from risk.xray_engine import XRayScopeUnavailable
+    with patch("risk.risk_orchestrator_engine.evaluate_pretrade_check", side_effect=XRayScopeUnavailable("no_holdings")):
+        resp = client.get("/api/risk-orchestrator/pretrade-check?ticker=AAPL&value=1000&scope=acct:1")
+    assert resp.status_code == 400 and resp.json()["code"] == "no_holdings"

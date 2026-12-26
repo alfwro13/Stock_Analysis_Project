@@ -7,7 +7,6 @@ from config import HISTORICAL_DIR, INTRADAY_DIR, load_config
 from constants import HEAT_INDEX_METHOD_VERSION
 from db.database import get_connection
 from db.helpers import report_quant_fresh_since
-from risk.position_sizing import get_position_sizing_config
 from helpers.portfolio_service import get_rate_to_base, get_fx_cache_status
 from utils import cached_fundamentals_extra, price_in_major_unit, safe_http_url, safe_ticker_filename
 from helpers.fundamentals_helpers import (
@@ -217,7 +216,6 @@ def _build_position_sizing_context(config_data: dict, db_rows) -> dict:
     fx_rates[base_currency] = 1.0
 
     return {
-        "config":       get_position_sizing_config(config_data),
         "fx_rates":     fx_rates,
         "fx_status":    get_fx_cache_status(currencies),
         "base_currency": base_currency,

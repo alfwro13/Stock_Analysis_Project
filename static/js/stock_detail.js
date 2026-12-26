@@ -586,72 +586,88 @@
         });
     });
 
-    // ─── Position Sizing ──────────────────────────────────────────────────────────
-    function recalc() {
-        const ticker        = window.STOCK_TICKER;
-        const nativeCurrency = window.STOCK_CURRENCY;
-        const baseCurrency  = window.BASE_CURRENCY;
-        const atrPct        = window.STOCK_ATR_PCT;
+    // ─── Risk-Based Position Sizing ───────────────────────────────────────────────
+    let _sizingTimer = null;
+    let _sizingRequest = 0;
 
-        function getCurrentPrice() {
-            const priceEl = document.getElementById("price-" + ticker);
-            if (priceEl) {
-                const txt = priceEl.textContent.replace(/[^0-9.\-]/g, "");
-                let val = parseFloat(txt);
-                if (!isNaN(val) && val > 0) {
-                    if (nativeCurrency === 'GBp') val = val * 100.0;
-                    return val;
-                }
-            }
-            return window.STOCK_CURRENT_PRICE || null;
+    function setSizingText(id, text) {
+        document.getElementById(id).textContent = text;
+    }
+
+    function queueSizing() {
+        clearTimeout(_sizingTimer);
+        _sizingTimer = setTimeout(loadSizing, 400);
+    }
+
+    function loadSizing() {
+        const request = ++_sizingRequest;
+        const query = new URLSearchParams({ ticker: window.STOCK_TICKER, account: document.getElementById("ps-account").value });
+        const risk = parseFloat(document.getElementById("ps-risk-pct").value);
+        const stop = parseFloat(document.getElementById("ps-stop-multiple").value);
+        if (risk > 0) query.set("risk_pct", risk);
+        if (stop > 0) query.set("stop_multiple", stop);
+        fetch("/api/position-sizing?" + query)
+            .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); })
+            .then(function (data) { if (request === _sizingRequest) renderSizing(data.sizing); })
+            .catch(function () {
+                if (request === _sizingRequest) renderSizing({ problem: "failed", problem_text: "The position size could not be worked out. Try again.", notes: [] });
+            });
+    }
+
+    function sizingSharesText(s) {
+        if (s.amount <= 0) return "0";
+        if (s.shares === 0) {
+            return s.shares_fractional + " — one whole share costs " + formatCurrency(s.one_share_value, window.BASE_CURRENCY) + ", more than this limit";
         }
+        return s.shares.toLocaleString() + " whole (" + s.shares_fractional.toLocaleString(undefined, { maximumFractionDigits: 4 }) + ")";
+    }
 
-        const accountValue = parseFloat(document.getElementById("ps-account-value").value);
-        const riskPct      = parseFloat(document.getElementById("ps-risk-pct").value);
-        const stopMultiple = parseFloat(document.getElementById("ps-stop-multiple").value);
-        const entryPrice   = getCurrentPrice();
-        const fxRate       = window.FX_RATES[nativeCurrency] ?? null;
+    function renderSizing(s) {
+        const base = window.BASE_CURRENCY;
+        const money = value => value == null ? "—" : formatCurrency(value, base);
+        const sized = !s.problem;
 
-        const result = window.PositionSizing.calculate({
-            accountValue:  accountValue,
-            entryPrice:    entryPrice,
-            atrPct:        atrPct,
-            fxRateToBase:  fxRate,
-            riskPct:       riskPct,
-            stopMultiple:  stopMultiple,
-        });
+        const problem = document.getElementById("ps-problem");
+        problem.textContent = s.problem_text || "";
+        problem.classList.toggle("d-none", sized);
 
-        const fmt = formatCurrency;
+        setSizingText("ps-current-price", s.price ? formatCurrency(s.price, s.currency) : "—");
+        setSizingText("ps-account-value", money(s.account_value));
+        setSizingText("ps-atr", s.atr_pct ? (s.atr_pct * 100).toFixed(2) + "%" + (s.price ? " (" + formatCurrency(s.price * s.atr_pct, s.currency) + ")" : "") : "—");
+        setSizingText("ps-stop-loss", sized && s.stop_price != null ? formatCurrency(s.stop_price, s.currency) : "—");
+        setSizingText("ps-held", money(s.held_value));
+        setSizingText("ps-amount", sized ? money(s.amount) : "—");
+        setSizingText("ps-shares", sized ? sizingSharesText(s) : "—");
+        setSizingText("ps-rule", sized ? s.rule_label : "—");
+        setSizingText("ps-buy-now", sized ? money(s.buy_now_amount) : "—");
+        setSizingText("ps-position-value", sized ? money(s.position_value) + " (" + s.position_weight_pct + "% of the account)" : "—");
+        setSizingText("ps-at-risk", sized ? money(s.stop_loss) : "—");
+        setSizingText("ps-gap-loss", sized
+            ? money(s.gap_loss) + " at " + s.gap_pct + "% down" + (s.gap_risk_multiple != null && s.gap_loss > 0 ? ", " + s.gap_risk_multiple + " times your risk per position" : "")
+            : "—");
 
-        document.getElementById("ps-current-price").textContent =
-            entryPrice ? fmt(entryPrice, nativeCurrency) : "—";
-        document.getElementById("ps-atr").textContent =
-            atrPct ? (atrPct * 100).toFixed(2) + "%" +
-                    (entryPrice ? " (" + fmt(entryPrice * atrPct, nativeCurrency) + ")" : "")
-                : "—";
-        document.getElementById("ps-stop-loss").textContent =
-            result.stopPrice != null ? fmt(result.stopPrice, nativeCurrency) : "—";
-        document.getElementById("ps-risk-per-share").textContent =
-            result.riskPerShareNative != null ? fmt(result.riskPerShareNative, nativeCurrency) : "—";
-        document.getElementById("ps-shares").textContent =
-            result.shares != null ? result.shares.toLocaleString() + " shares" : "—";
-        document.getElementById("ps-position-value").textContent =
-            result.positionValue != null ? fmt(result.positionValue, baseCurrency) : "—";
-        document.getElementById("ps-at-risk").textContent =
-            result.riskAmount != null ? fmt(result.riskAmount, baseCurrency) : "—";
+        const notes = document.getElementById("ps-notes");
+        notes.replaceChildren(...(s.notes || []).map(function (text) {
+            const item = document.createElement("li");
+            item.textContent = text;
+            return item;
+        }));
+        notes.classList.toggle("d-none", !(s.notes || []).length);
 
-        queuePretradeCheck(ticker, result.positionValue);
+        queuePretradeCheck(window.STOCK_TICKER, sized ? s.amount : null, document.getElementById("ps-account").value);
     }
 
     var _pretradeCheckTimer = null;
+    var _pretradeRequest = 0;
 
-    function queuePretradeCheck(ticker, positionValueBase) {
+    function queuePretradeCheck(ticker, positionValueBase, scope) {
         const verdictEl = document.getElementById("ps-pretrade-verdict");
         const detailRow = document.getElementById("ps-pretrade-detail-row");
         const detailEl  = document.getElementById("ps-pretrade-detail");
         if (!verdictEl) return;
 
         if (_pretradeCheckTimer) clearTimeout(_pretradeCheckTimer);
+        const request = ++_pretradeRequest;
 
         if (positionValueBase == null || positionValueBase <= 0) {
             verdictEl.textContent = "—";
@@ -666,9 +682,14 @@
 
         _pretradeCheckTimer = setTimeout(function () {
             fetch("/api/risk-orchestrator/pretrade-check?ticker=" + encodeURIComponent(ticker) +
-                "&value=" + encodeURIComponent(positionValueBase) + "&scope=all")
+                "&value=" + encodeURIComponent(positionValueBase) + "&scope=" + encodeURIComponent(scope))
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
+                    if (request !== _pretradeRequest) return;
+                    if (data.code === "no_holdings") {
+                        renderPretradeVerdict({ verdict: null, data_warnings: ["This account holds nothing yet, so there is no portfolio to compare with."] }, verdictEl, detailRow, detailEl);
+                        return;
+                    }
                     if (data.status !== "success") {
                         verdictEl.textContent = "Unavailable";
                         verdictEl.className = "ps-value";
@@ -677,6 +698,7 @@
                     renderPretradeVerdict(data.check, verdictEl, detailRow, detailEl);
                 })
                 .catch(function () {
+                    if (request !== _pretradeRequest) return;
                     verdictEl.textContent = "Unavailable";
                     verdictEl.className = "ps-value";
                 });
@@ -729,13 +751,12 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         // The panel is left out while the quote currency is not known.
-        if (!document.getElementById("position-sizing-panel")) return;
-        var ids = ["ps-account-value", "ps-risk-pct", "ps-stop-multiple"];
-        ids.forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el) el.addEventListener("input", recalc);
+        const panel = document.getElementById("position-sizing-panel");
+        if (!panel) return;
+        ["ps-account", "ps-risk-pct", "ps-stop-multiple"].forEach(function (id) {
+            document.getElementById(id).addEventListener("input", queueSizing);
         });
-        recalc();
+        panel.addEventListener("toggle", function () { if (panel.open) loadSizing(); });
     });
 
 })();

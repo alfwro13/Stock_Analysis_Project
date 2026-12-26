@@ -946,7 +946,7 @@ table.dataTable tbody tr td { color: #ccc; }
 /* Dynamic JS Pulse Dot States */
 .pulse-dot-live { background-color: #00ffcc !important; box-shadow: 0 0 5px #00ffcc !important; }
 .pulse-dot-stale { background-color: #aaa !important; box-shadow: 0 0 5px #aaa !important; }
-/* ─────────── Position Sizing — Stock Detail Panel ─────────── */
+/* ─────────── Risk-Based Position Sizing — Stock Detail Panel ─────────── */
 .ps-panel { background: rgba(20, 30, 45, 0.65); border: 1px solid rgba(100, 150, 200, 0.25); border-radius: 8px; padding: 20px; margin: 25px 0; }
 .ps-panel h2 { margin-bottom: 6px !important; }
 .ps-subtitle { color: #889; font-size: var(--font-size-secondary); margin: 4px 0 18px; font-style: italic; }
@@ -963,12 +963,7 @@ table.dataTable tbody tr td { color: #ccc; }
 .ps-headline { padding: 6px 0; }
 .ps-headline .ps-label { color: #ccd; font-weight: 600; font-size: var(--font-size-h2); }
 .ps-shares { font-size: var(--font-size-metric); font-weight: 700; color: #6cbf6c; letter-spacing: 0.3px; }
-/* ─────────── Position Sizing — Table Cells (Watchlist / Portfolio) ─────────── */
-.ps-cell, .ps-cell-shares, .ps-cell-stop, .ps-cell-risk { text-align: right; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: var(--font-size-dt-table); color: #cce0ff; }
-.ps-cell-shares { font-weight: 600; color: #b8d8b8; }
-.ps-cell-stop { color: #e0b8b8; }
-.ps-cell-risk { color: #e0c8a0; }
-/* ─────────── Position Sizing — Split Grid & Explanation ─────────── */
+.ps-notes { margin: 8px 0 0; padding-left: 18px; font-size: var(--font-size-secondary); color: #e0c8a0; }
 .ps-split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; align-items: stretch; }
 .ps-explanation { background: rgba(0, 0, 0, 0.25); padding: 16px; border-radius: 6px; border-left: 3px solid #00ffcc; font-size: var(--font-size-secondary); color: #ccc; line-height: 1.5; }
 .ps-explanation p { margin-top: 0; margin-bottom: 10px; }
