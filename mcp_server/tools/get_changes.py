@@ -326,7 +326,8 @@ def _regime(window: _Window, missing: list) -> dict:
     if fear_greed:
         fear = _number_change(fear_greed, "value") | {"from_label": bucket_fear_greed(fear_greed["first"]["value"]), "to_label": bucket_fear_greed(fear_greed["last"]["value"])}
     if vix:
-        vix = _number_change(vix, "close") | {"from_percentile": rounded(vix["first"]["percentile"], PROBABILITY_PLACES), "to_percentile": rounded(vix["last"]["percentile"], PROBABILITY_PLACES)}
+        change = _number_change(vix, "close")
+        vix = change | {"from": rounded(change["from"], PRICE_PLACES), "to": rounded(change["to"], PRICE_PLACES), "from_percentile": rounded(vix["first"]["percentile"], PROBABILITY_PLACES), "to_percentile": rounded(vix["last"]["percentile"], PROBABILITY_PLACES)}
     payload = {
         "market_regime": hmm and _label_change(hmm, "label"),
         "market_volatility": volatility and {"us": _label_change(volatility, "us_regime_label"), "uk": _label_change(volatility, "uk_regime_label")},

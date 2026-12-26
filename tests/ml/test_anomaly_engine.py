@@ -245,6 +245,19 @@ class TestBackfill:
         stored, expected = _scores(self.TICKER), _expected_percentiles(engine, self.TICKER)
         assert [stored[d] for d in dates[-2:]] == [pytest.approx(expected[d]) for d in dates[-2:]]
 
+    def test_a_failed_backfill_does_not_move_the_mark(self, tmp_path):
+        engine, history = self._first_night(tmp_path)
+        dates = _dates(history)
+        _set_score(self.TICKER, dates[-1], _INTRADAY)
+        engine.train_one(self.TICKER, history)
+        with patch.object(engine, "_backfill_ticker", side_effect=RuntimeError("locked")):
+            engine.backfill_all([self.TICKER])
+        assert _scores(self.TICKER)[dates[-1]] == _INTRADAY
+
+        engine.backfill_all([self.TICKER])
+
+        assert _scores(self.TICKER)[dates[-1]] == pytest.approx(_expected_percentiles(engine, self.TICKER)[dates[-1]])
+
     def test_a_null_in_the_middle_is_filled_and_nothing_else_moves(self, tmp_path):
         engine, history = self._first_night(tmp_path)
         dates = _dates(history)

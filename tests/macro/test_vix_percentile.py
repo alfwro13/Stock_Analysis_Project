@@ -110,6 +110,18 @@ class TestHistory:
         assert after[newest]["close"] == vix.iloc[299] * 1.5 and before[newest]["close"] == vix.iloc[299]
         assert [d for d in after if d not in before] == _days(_RECENT)[300:302]
 
+    def test_a_session_that_one_run_missed_is_added_by_the_next(self):
+        vix, spy = _inputs(302)
+        _run(vix.iloc[:301].drop(vix.index[298]), spy.iloc[:301], _long_frames())
+        before = _stored()
+        assert vix.index[298] not in before
+
+        _run(vix, spy)
+
+        after = _stored()
+        assert after[vix.index[298]]["close"] == vix.iloc[298]
+        assert after[vix.index[299]] == before[vix.index[299]]
+
     @pytest.mark.parametrize("frames", [
         lambda: _long_frames(vix_index=_RECENT, sp500_index=_RECENT),
         lambda: _long_frames(vix_index=_OLD[_OLD >= "1995-01-01"].append(_RECENT)),

@@ -95,11 +95,12 @@ def update_vix_percentile() -> Dict[str, Any]:
         stored = {}
 
     newest = max(stored, default="")
-    # The VIX is calculated until 16:15 New York time, after the stock market's close, so the newest stored close may not be its final one and is taken again. Older days never change.
-    closes = stored | {day: float(close) for day, close in vix.items() if day >= newest}
+    # The VIX is calculated until 16:15 New York time, after the stock market's close, so the newest stored close may not be its final one and is taken again. Older stored days never change; one that an earlier run missed is added.
+    taken = {day: float(close) for day, close in vix.items() if day not in stored or day == newest}
+    closes = dict(sorted((stored | taken).items()))
     days, values = list(closes), list(closes.values())
     percentiles = expanding_percentiles(values, VIX_YEAR_SESSIONS)
-    rows = [(day, values[i], percentiles[i], _year_percentile(values, i)) for i, day in enumerate(days) if day >= newest]
+    rows = [(day, values[i], percentiles[i], _year_percentile(values, i)) for i, day in enumerate(days) if day in taken]
 
     conn = None
     try:

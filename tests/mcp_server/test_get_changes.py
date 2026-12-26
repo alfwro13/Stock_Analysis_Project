@@ -531,7 +531,7 @@ class TestRegime:
         sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Raised', 'Normal')", (day(0),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 0, 'Bull', 0.9)", (day(8),))
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 1, 'Chop', 0.7)", (day(0),))
-        sql("INSERT INTO vix_percentiles (date, close, percentile) VALUES (?, 15.5, 0.41234567)", (day(8),))
+        sql("INSERT INTO vix_percentiles (date, close, percentile) VALUES (?, 15.500001907, 0.41234567)", (day(8),))
         sql("INSERT INTO vix_percentiles (date, close, percentile) VALUES (?, 22.0, 0.83)", (day(0),))
         sql("INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, 60.0, ?)", (day(8), stamp(8)))
         sql("INSERT INTO fear_greed_history (date, value, fetched_at) VALUES (?, 20.0, ?)", (day(0), stamp(0)))
