@@ -35,6 +35,10 @@ def _normalize(text: str) -> str:
     return " ".join(html.unescape(text).split())
 
 
+def _plain_text(markup: str) -> str:
+    return _normalize(re.sub(r"<[^>]+>", " ", markup))
+
+
 def _glossary_term_titles() -> set:
     titles = set()
     for path in GLOSSARY_DIR.glob("_*.html"):
@@ -91,6 +95,13 @@ def test_glossary_coverage_no_orphan_seed_cards():
     seed_titles = {_normalize(c["term_title"]) for c in learn_cards_seed.CARDS}
     orphans = seed_titles - glossary_titles
     assert not orphans, f"seed cards with no matching glossary term-box: {orphans}"
+
+
+def test_mcp_server_cards_say_the_same_as_the_glossary():
+    content = (GLOSSARY_DIR / "_mcp_server.html").read_text(encoding="utf-8")
+    boxes = {_plain_text(title): _plain_text(body) for title, body in TERM_BOX_RE.findall(content)}
+    cards = {_plain_text(c["term_title"]): _plain_text(c["explanation"]) for c in learn_cards_seed.CARDS if c["section_id"] == "mcp-server"}
+    assert cards == boxes
 
 
 def test_every_card_has_a_nonempty_explanation():
