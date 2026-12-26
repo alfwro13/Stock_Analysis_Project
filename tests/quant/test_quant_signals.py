@@ -230,6 +230,23 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
         assert row["beneish_m_score"] == -2.1
         assert row["forensic_last_updated"] == "2026-07-01 00:00:00"
 
+    @pytest.mark.parametrize("stored", ["UNIVERSE_FUNDAMENTALS", "FORENSIC", None])
+    def test_the_scan_marks_its_own_score_so_the_fundamentals_sync_leaves_it_alone(self, stored):
+        from universe.universe_fundamentals_engine import _get_pending_tickers
+        conn = _db.get_connection()
+        conn.execute("INSERT INTO stock_signals (ticker, composite_score, score_method) VALUES (?, 90, ?)", (self.TICKER, stored))
+        conn.execute("INSERT INTO market_universe (ticker, is_index) VALUES (?, 1)", (self.TICKER,))
+        conn.commit()
+        try:
+            assert (self.TICKER in _get_pending_tickers(100_000)) is (stored == "UNIVERSE_FUNDAMENTALS")
+            QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS)
+            assert conn.execute("SELECT score_method FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()[0] == "HARDCODED"
+            assert self.TICKER not in _get_pending_tickers(100_000)
+        finally:
+            conn.execute("DELETE FROM market_universe WHERE ticker=?", (self.TICKER,))
+            conn.commit()
+            conn.close()
+
     def test_first_insert_still_creates_a_row(self):
         QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS)
         conn = _db.get_connection()
