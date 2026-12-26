@@ -802,7 +802,6 @@ def init_db() -> None:
                 previous_val REAL,
                 actual_val REAL,
                 post_event_spy_gap REAL,
-                ai_volatility_warning REAL,
                 is_event_passed BOOLEAN DEFAULT 0,
                 alert_dispatched BOOLEAN DEFAULT 0,
                 forecast_text TEXT,
@@ -3096,9 +3095,8 @@ def migrate_db(conn, cursor) -> None:
     required_calendar_columns = {
         'event_date': 'TIMESTAMP', 'currency': 'TEXT', 'impact': 'TEXT',
         'event_name': 'TEXT', 'forecast_val': 'REAL', 'previous_val': 'REAL',
-        'actual_val': 'REAL', 'post_event_spy_gap': 'REAL', 'ai_volatility_warning': 'REAL',
+        'actual_val': 'REAL', 'post_event_spy_gap': 'REAL',
         'is_event_passed': 'BOOLEAN DEFAULT 0', 'alert_dispatched': 'BOOLEAN DEFAULT 0',
-        'ai_consensus_miss_prob': 'REAL',
         'forecast_text': 'TEXT', 'previous_text': 'TEXT', 'actual_text': 'TEXT'
     }
 
@@ -3110,6 +3108,14 @@ def migrate_db(conn, cursor) -> None:
             except Exception as e:
                 logger.error("[MIGRATION ERROR] Failed on macro_calendar: %s", e)
                 continue
+
+    for col_name in ('ai_volatility_warning', 'ai_consensus_miss_prob'):
+        if col_name in existing_calendar_columns:
+            try:
+                logger.info("[MIGRATION] Dropping column %s from macro_calendar...", col_name)
+                cursor.execute(f"ALTER TABLE macro_calendar DROP COLUMN {col_name}")
+            except Exception as e:
+                logger.error("[MIGRATION ERROR] Failed to drop %s from macro_calendar: %s", col_name, e)
 
     cursor.execute("PRAGMA table_info(macro_indicators)")
     existing_indicator_columns = [info['name'] for info in cursor.fetchall()]
@@ -4178,20 +4184,6 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to clear the unmeasured macro calendar SPY gaps: %s", e)
 
     try:
-        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_unscored_volatility_nulled'")
-        if cursor.fetchone() is None:
-            conn.commit()
-            cursor.execute("UPDATE macro_calendar SET ai_volatility_warning = NULL WHERE ai_volatility_warning = 0.0")
-            nulled = cursor.rowcount
-            cursor.execute("INSERT INTO data_migrations (name) VALUES ('macro_calendar_unscored_volatility_nulled')")
-            conn.commit()
-            if nulled:
-                logger.info("[MIGRATION] Set %d unscored macro calendar volatility warning(s) stored as 0.0 to NULL.", nulled)
-    except Exception as e:
-        conn.rollback()
-        logger.error("[MIGRATION ERROR] Failed to null the unscored macro calendar volatility warnings: %s", e)
-
-    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'macro_calendar_usd_actuals_first_print'")
         if cursor.fetchone() is None:
             conn.commit()
@@ -4615,10 +4607,6 @@ def migrate_db(conn, cursor) -> None:
             from macro.regime_engine import recompute_macro_regime_labels
             from ml.model_compatibility_engine import remove_sklearn_artifact
             cursor.execute("UPDATE market_regimes SET ai_hmm_state = NULL WHERE ai_hmm_state IS NOT NULL")
-            cursor.execute(
-                "UPDATE macro_calendar SET ai_consensus_miss_prob = NULL, ai_volatility_warning = NULL "
-                "WHERE ai_consensus_miss_prob IS NOT NULL OR ai_volatility_warning IS NOT NULL"
-            )
             relabelled = recompute_macro_regime_labels(cursor)
             for model_file in ("macro_hmm.joblib", "macro_rf.joblib", "macro_xgb.joblib"):
                 remove_sklearn_artifact(MODELS_DIR / model_file)

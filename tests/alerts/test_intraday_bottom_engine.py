@@ -491,6 +491,26 @@ class TestMonitorOwnership:
         engine.start_monitor("ZZSTATE1", _day(4), MCP_ACTIVATED_BY)
         assert _monitor_row("ZZSTATE1")["date_added"] == _day(0)
 
+    @pytest.mark.parametrize("before, resume, kept", [
+        ("running", False, True), ("stopped", False, False), ("expired", False, False), ("stopped", True, True),
+    ], ids=["extended", "started after a stop", "started after expiry", "stop undone"])
+    def test_a_new_monitor_starts_without_the_last_monitors_score(self, before, resume, kept):
+        from db.database import get_connection
+        engine = IntradayBottomEngine()
+        engine.start_monitor("ZZSTATE1", _day(-1) if before == "expired" else _day(1), MCP_ACTIVATED_BY)
+        conn = get_connection()
+        try:
+            conn.executemany("INSERT INTO intraday_monitor_results (ticker, scan_ts, reversal_score) VALUES (?, '2026-01-05 10:00 EST', 70)",
+                             [("ZZSTATE1",), ("ZZSTATE2",)])
+            conn.commit()
+        finally:
+            conn.close()
+        if before == "stopped":
+            engine.stop_monitor("ZZSTATE1")
+        engine.start_monitor("ZZSTATE1", _day(4), MCP_ACTIVATED_BY, resume=resume)
+        assert (_stored("ZZSTATE1") is not None) == kept
+        assert _stored("ZZSTATE2") is not None
+
     def test_start_monitor_without_arming_leaves_the_alert_state_alone(self):
         engine = IntradayBottomEngine()
         _set_armed("ZZSTATE2", 0)

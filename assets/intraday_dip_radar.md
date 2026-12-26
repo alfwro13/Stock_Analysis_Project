@@ -172,6 +172,7 @@ User opens stock detail page
     → User picks the number of days and checks "Monitor [TICKER]"
         → POST /api/intraday-monitor/add
         → Row inserted: intraday_monitors(ticker, date_added=today, expire_date, is_active=1)
+        → A ticker that was not being monitored loses its stored scan, so no old score is shown
         → alert_state(engine='dip_radar', ticker, armed=1)
         → Scheduler picks up ticker on next 2-minute tick
 
