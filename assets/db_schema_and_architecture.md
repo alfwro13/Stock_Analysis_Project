@@ -499,6 +499,13 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Constraint:** `UNIQUE(ticker, predicted_date)` — `INSERT OR IGNORE` keeps a same-day rerun a safe no-op.
 * **Written by:** `ml.predicted_movers_engine.log_predictions()` (logs today's prediction) and `ml.predicted_movers_engine.backfill_actual_outcomes()` (resolves past predictions whose `target_date` has passed), both called from `run_ml_inference()` (`ml_inference_job`) immediately after `score_quantile_predictions()` — must run the same day the quantile bands are scored, since `quant_signals.price_q10`/`price_q90` are overwritten in place with no history retained.
 
+#### `price_band_accuracy`
+* **Purpose:** How accurate the 10-trading-day price bands (Q10 to Q90) are on each training run's test period, per exchange, for all days and for calm, middle and stressed days (`assets/ML_MODEL_DOCUMENTATION.md` §9). `predicted_movers_history` is the separate record of live predictions and outcomes per Portfolio and Watchlist ticker.
+* **Key Columns:** `trained_at` (UTC, `YYYY-MM-DD HH:MM:SS`, the same for all rows of a run), `exchange`, `market_days` (`all`, `calm`, `middle` or `stressed`), `first_date`/`last_date` (first and last forecast date measured), `dates` (number of dates), `rows` (number of ticker-date predictions), `inside`/`below_q10`/`above_q90` (fractions, `0.80` = 80%; targets 80%, 10% and 10%), `pinball_loss` (mean of the Q10 and Q90 pinball losses, in return units; lower is better).
+* **Constraint:** `PRIMARY KEY (trained_at, exchange, market_days)`.
+* **Retention:** not pruned; a run adds about a dozen rows.
+* **Written by:** `ml.band_accuracy.save_band_accuracy()`, called by `ml.ml_training_engine.train_quantile_models()` (`ml_training_job`) after the models are saved. A database error is logged and the models are kept.
+
 #### `stable_shortlist_snapshots`
 * **Purpose:** One immutable header row per Stable Shortlist snapshot — the settings, signal provenance and timestamp behind a weekly list. Powers the Predicted Movers shortlist tabs.
 * **Key Columns:** `id` (PK autoincrement), `signal_type` (`ml_upside` or `quant_score`), `scope` (`portfolio` or `watchlist`), `cycle_key` (ISO week such as `2026-W41`), `decision_ts` (UTC), `config_json` (list size, max swaps, minimum hold, sector cap, signal max age and min quant score in force), `signal_version` (ML: quantile model file time; Quant: the score date), `signal_as_of` (newest signal date among the candidates), `candidate_count`, `member_count`.

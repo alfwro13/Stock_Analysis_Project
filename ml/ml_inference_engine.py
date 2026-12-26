@@ -293,8 +293,8 @@ def score_quantile_predictions(tickers: List[str]) -> None:
                 continue
 
             X_infer   = pd.DataFrame([row[FEATURE_COLS]])
-            q10_ret   = float(q10_model.predict(X_infer)[0])
-            q90_ret   = float(q90_model.predict(X_infer)[0])
+            # Two separately trained models can cross.
+            q10_ret, q90_ret = sorted((float(q10_model.predict(X_infer)[0]), float(q90_model.predict(X_infer)[0])))
             close     = float(row['close_price'])
             price_q10 = close * (1.0 + q10_ret)
             price_q90 = close * (1.0 + q90_ret)

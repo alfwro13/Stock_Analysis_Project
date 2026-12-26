@@ -2,7 +2,7 @@
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
 **Model File:** `models/ml_ensemble.joblib`  
-**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_calibration.py`, `ml/ml_inference_engine.py`  
+**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_calibration.py`, `ml/band_accuracy.py`, `ml/ml_inference_engine.py`  
 **Label:** beats the median of the ticker's own exchange on that date over 10 trading days, scored through an exchange-rank Beta calibration (`constants.ML_LABEL`)  
 
 ---
@@ -46,7 +46,7 @@ target  = 0  otherwise
 
 **Label bars and late exits:** T+1 and T+10 are the ticker's own 1st and 10th stored `quant_signals` rows with a close after T. Every such row is a bar, also one with a missing feature; a sentiment-only row has no close and is no bar. A label whose exit lies more than `PREDICTION_HORIZON_DAYS` + `constants.ML_LABEL_MAX_LATE_SESSIONS` (10 + 5) sessions of the ticker's exchange after T is left empty and the row is not trained on. A ticker outside the nightly scan for a time has no rows for it, so its 10th stored row can be weeks or months away and the return would cover a longer period than the one predicted. Sessions are counted on the exchange calendar, so holidays do not count as delay. An exit fewer than 10 sessions ahead is kept, for example for a ticker with bars on days its exchange is shut. The rule applies to the classifier and the Q10/Q90 models.
 
-**Price bands:** the Q10/Q90 models predict `close[T+10] / close[T] - 1`. Scoring multiplies the predicted return by the signal date's close, so the bands are trained from that same close, not from the classifier's T+1 entry.
+**Price bands:** the Q10/Q90 models predict `close[T+10] / close[T] - 1`. Scoring multiplies the predicted return by the signal date's close, so the bands are trained from that same close, not from the classifier's T+1 entry. The two models are trained separately and their predictions can cross, so scoring puts the pair in order: `price_q10` is never above `price_q90`. How accurate the bands are is measured at every training run (§9, "Price Band Accuracy").
 
 **Label tag:** the model artifact records its training label and calibration (`constants.ML_LABEL`). `ml.model_compatibility_engine.load_sklearn_artifact()` rejects a model trained on another label like a version mismatch and queues Global Model Training (Walk-Forward) to retrain, so a score never mixes two label definitions. The Q10/Q90 quantile models carry a feature and target basis tag (`constants.ML_FEATURES`) and are rejected and retrained the same way when it differs.
 
@@ -165,12 +165,13 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 | `ml/ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
 | `ml/ml_calibration.py` | — (shared) | Exchange-rank Beta calibration: `rank_quantile`, `fit_beta`, `apply_beta`, `fit_exchange_calibrators`, `calibrate` and the `ExchangeRankBetaEnsemble` that the training engine persists |
 | `ml/ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q90); each returns `False` when training did not finish |
+| `ml/band_accuracy.py` | Global Model Training (Walk-Forward) | Price band accuracy on the quantile models' test period (§9): `pinball_loss`, `measure_band_accuracy`, `log_band_accuracy`, `save_band_accuracy` (table `price_band_accuracy`), `band_accuracy_text` (the inside share in the training notification) |
 | `job_process.py` | Global Model Training (Walk-Forward), Tail Risk (VaR) Scan, Quantamental Analysis Engine (universe tail), Data Source Collector | `run_child_job(job, **kwargs)` (the web process's supervisor: starts the child, relays its log, memory watchdog, optional hang monitor, one heavy child at a time; returns the entry's result), `run_ml_training_children()` (the classifier child, then the quantile child), `CHILD_JOBS` (the registry of child entry points), `ChildJobFailed` |
 | `ml/ml_inference_engine.py` | Daily ML Inference | `update_daily_ml_predictions`, `score_quantile_predictions` |
 
 Classifier training, quantile training, classifier inference and quantile scoring all call `ml.ml_features.build_model_features()` (derived columns, fundamental winsorize/impute, inf-to-NaN, per-date, per-exchange cross-sectional z-scores) and read their rows through the two shared queries, so train and serve cannot drift apart. Training computes its feature statistics from the raw columns the builder leaves in place.
 
-`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_label_bars`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_label_bars` adds `next_close`, `future_close` and `exit_date` per ticker and leaves them empty where there is no exit or the exit is late (§2). It runs before rows with a missing feature are dropped, so the bars are counted on the ticker's rows as the training query loads them. Rows with empty label columns are dropped after the feature build. `_add_classifier_target` measures its return with `_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and takes the exchange median over the feature-complete rows; the quantile models use `_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group` and the three label columns), and `_purged_row_indices` (consecutive date regions, where every region but the last keeps only rows whose label exits before the next region's first date; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
+`train_global_ml_model()` is a thin orchestrator over private stage helpers in `ml/ml_training_engine.py`: `_enough_memory_before_load` (RAM gate), `_save_feature_stats`, `_add_label_bars`, `_add_classifier_target`, `_temporal_split` (returns a `_Split` of Train/Calib/Test), `_walk_forward_splits`, `_search_hyperparameters`, `_holdout_pr_auc` and `_refit_production_ensemble`. `_add_label_bars` adds `next_close`, `future_close` and `exit_date` per ticker and leaves them empty where there is no exit or the exit is late (§2). It runs before rows with a missing feature are dropped, so the bars are counted on the ticker's rows as the training query loads them. Rows with empty label columns are dropped after the feature build. `_add_classifier_target` measures its return with `_forward_return` (entry at close[T+1], exit at close[T+`PREDICTION_HORIZON_DAYS`]) and takes the exchange median over the feature-complete rows; the quantile models use `_band_return` (from close[T] to the same exit). `train_quantile_models()` shares three helpers with the classifier: `_memory_gate` (the pre-load and post-load RAM checks, one message format), `_model_frame` (keeps the feature columns as float32 plus `ticker`, `date`, `close_price`, `exchange_group` and the three label columns; quantile training also carries the raw `hist_vol_20` for the accuracy day groups), and `_purged_row_indices` (consecutive date regions, where every region but the last keeps only rows whose label exits before the next region's first date; 60/20/20 for the classifier, 80/20 for the quantile models). Helpers return only what the next stage needs, and the orchestrator deletes the wide frame, the CV folds and the search estimators as soon as each is done with, which keeps the memory profile described under "Training memory".
 
 ### 5.1 Base Estimators
 
@@ -377,6 +378,24 @@ The distribution of `ml_confidence_score` across the inference universe is monit
 
 A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and the shared cut-offs below mark the tails.
 
+### Price Band Accuracy
+
+A price band runs from the Q10 to the Q90 prediction, so 80% of prices 10 trading days later should finish inside it, 10% below and 10% above. Every Global Model Training (Walk-Forward) run checks this on the test period: the newest 20% of dates, predicted by models trained on the older 80% (purged by label exit date, §5.5). The saved models are then fitted on all rows, so the figures describe the training recipe on unseen dates rather than the saved files themselves.
+
+| Measure | Meaning | Target |
+|---|---|---|
+| Coverage (`inside`) | Share of prices that finished inside the band, edges included | 80% |
+| `below_q10` / `above_q90` | Share that finished below the lower edge / above the upper edge. Two shares show whether the misses lean to one side | 10% each |
+| Pinball loss | The error of a quantile prediction. For quantile `q` and `miss = actual - predicted`, the loss is `max(q * miss, (q - 1) * miss)`, so a miss on the side that should be rare costs nine times as much as a miss of the same size on the other side. The stored value is the mean of the Q10 and Q90 losses, in return units (`0.01` = one percentage point of return) | Lower is better; compare only on the same data |
+
+Coverage alone rewards very wide bands, which are of little use; the pinball loss also charges for width. It is the loss that quantile regression minimises (Koenker, R. and Bassett, G., 1978, "Regression Quantiles", *Econometrica* 46(1)).
+
+Each measure is taken per exchange, first within each date and then averaged over the dates, so every date counts once however many tickers it has. Tickers of an exchange with too few tickers on a date (`constants.ML_EXCHANGE_MIN_TICKERS`, §2) are left out.
+
+**Calm, middle and stressed days:** an average over all days can hide bands that are too wide in quiet markets and too narrow in turbulent ones. Each exchange's test dates are therefore also split into three equal groups by the exchange's median `hist_vol_20` (20-day historical volatility) on the forecast date. The groups are relative to that exchange's own test period, not fixed volatility levels, and an exchange with fewer than three test dates has only the all-days figures. The volatility used is the one known when the forecast is made: grouping days by the size of the later price move would pick out the outcomes that missed, and show extra misses even for perfect bands.
+
+The figures are written to the log and to the `price_band_accuracy` table, and the training-finished notification gives the inside share per exchange.
+
 ---
 
 ## 10. Operational Notes
@@ -407,6 +426,7 @@ The shared `ml/model_compatibility_engine.py` loader checks the sidecar before u
 | Table | Column | Description |
 |---|---|---|
 | `quant_signals` | `ml_confidence_score` | Score 0–100. Updated daily by inference |
+| `price_band_accuracy` | all columns | Price band accuracy per exchange and day group (§9), written by each quantile training run |
 | `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant/quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
 | `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant/quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
 

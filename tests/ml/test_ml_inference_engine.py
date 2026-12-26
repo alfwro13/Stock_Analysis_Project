@@ -422,12 +422,13 @@ class TestAlertUnscoredHoldings:
 
 
 class TestQuantileScoringStampsBands:
-    def test_each_written_band_carries_quantile_scored_at(self, fake_inference_df, tmp_path):
+    @pytest.mark.parametrize("q10_return, q90_return", [(-0.05, 0.10), (0.10, -0.05)], ids=["ordered", "crossed"])
+    def test_each_written_band_is_ordered_and_carries_quantile_scored_at(self, fake_inference_df, tmp_path, q10_return, q90_return):
         tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
         fake_df = fake_inference_df(tickers, date_str=_session_date())
         q10_model, q90_model = MagicMock(), MagicMock()
-        q10_model.predict.return_value = np.array([-0.05])
-        q90_model.predict.return_value = np.array([0.10])
+        q10_model.predict.return_value = np.array([q10_return])
+        q90_model.predict.return_value = np.array([q90_return])
 
         from ml.ml_inference_engine import score_quantile_predictions
         with patch("ml.ml_inference_engine.QUANTILE_Q10_PATH") as q10_path, \

@@ -1512,6 +1512,23 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS price_band_accuracy (
+                trained_at    TEXT NOT NULL,
+                exchange      TEXT NOT NULL,
+                market_days   TEXT NOT NULL,
+                first_date    TEXT NOT NULL,
+                last_date     TEXT NOT NULL,
+                dates         INTEGER NOT NULL,
+                rows          INTEGER NOT NULL,
+                inside        REAL NOT NULL,
+                below_q10     REAL NOT NULL,
+                above_q90     REAL NOT NULL,
+                pinball_loss  REAL NOT NULL,
+                PRIMARY KEY (trained_at, exchange, market_days)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS stable_shortlist_snapshots (
                 id               INTEGER PRIMARY KEY AUTOINCREMENT,
                 signal_type      TEXT NOT NULL,
