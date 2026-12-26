@@ -762,6 +762,21 @@ class TestSettledBarsYahooLeavesOut:
         written = self._write(tmp_path, "KO", week, answer, tuple(str(d.date()) for d in week.index[:4]))
         assert written["Close"].tolist() == [100.0, 103.0, 103.0, 103.0, 100.0]
 
+    @pytest.mark.parametrize("copy_holds_it", [False, True])
+    def test_a_unit_correction_of_the_whole_answer_does_not_lose_a_missing_session(self, tmp_path, copy_holds_it):
+        """Yahoo sends the whole history in pounds and one day off scale: the repair marks every other day, and the cleaning drops that day."""
+        good = _bars([171000.0, 169500.0, 171100.0, 171875.0, 171725.0, 171950.0], 1000)
+        answer = good.copy()
+        answer.iloc[3] = [355854.0, 355854.0, 355854.0, 355854.0, 0]
+        answer = writer.prepare_daily_history("VOD.L", answer, None)
+        assert len(answer) == 5
+        stored = good.iloc[:5]
+        if copy_holds_it:
+            recent_bars.save("VOD.L", stored)
+            stored = stored.drop(good.index[3])
+        written = self._write(tmp_path, "VOD.L", stored, answer, tuple(str(d.date()) for d in answer.index))
+        assert written["Close"].tolist() == good["Close"].tolist()
+
     def test_a_kept_ex_dividend_bar_keeps_its_price_and_books_its_dividend_once(self, tmp_path):
         """Stored before Yahoo adjusted the earlier closes; yfinance then books the omitted day's dividend on the bar before it."""
         stored = _bars([100.0, 100.0, 100.0, 98.0], 1000)

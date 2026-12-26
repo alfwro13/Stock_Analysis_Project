@@ -1,4 +1,7 @@
 """Data Source Health: one warning per problem episode, closed by the source's next success, never by a day rollover."""
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from constants import FINVIZ_SYMBOL_REDIRECTS_AS_LAYOUT
@@ -8,6 +11,7 @@ from data_sources.gate import ProviderGate
 from data_sources.registry import ADAPTERS
 from db import data_sources as store
 from db.database import get_connection
+from notifications.notification_engine import clear_job_source, current_job_source, set_job_source
 from tests.data_sources import test_finviz as tf
 from tests.data_sources import test_lsedata as tl
 
@@ -376,3 +380,54 @@ def test_the_seven_day_alert_state_prune_keeps_open_episodes(notes):
         conn.commit()
     finally:
         conn.close()
+
+
+class TestNoticeThread:
+    @pytest.fixture
+    def pool(self, monkeypatch):
+        with ThreadPoolExecutor(max_workers=1) as notices:
+            monkeypatch.setattr(health, "_notices", notices)
+            yield notices
+
+    def test_a_slow_notice_holds_neither_the_reporting_nor_the_recovering_thread(self, pool, monkeypatch):
+        release, sent = threading.Event(), []
+
+        def slow(source, message_type, text):
+            assert release.wait(10)
+            sent.append((message_type, threading.current_thread() is not caller))
+
+        caller = threading.current_thread()
+        monkeypatch.setattr("notifications.notification_engine.notify", slow)
+        try:
+            health.report("finviz", health.COOLDOWN, "paused")
+            health.recovered("finviz")
+            assert sent == [] and alert_rows() == []
+        finally:
+            release.set()
+        pool.shutdown()
+        assert sent == [("Warning", True), ("Info", True)]
+
+    def test_a_notice_after_the_pool_stopped_is_sent_by_the_caller(self, pool, notes):
+        pool.shutdown()
+        health.report("finviz", health.COOLDOWN, "paused")
+        assert notes == [("data_source_health", "Warning", "paused")]
+
+    def test_a_notice_keeps_the_job_of_the_thread_that_raised_it(self, pool, monkeypatch):
+        seen = []
+        monkeypatch.setattr("notifications.notification_engine.notify", lambda *args: seen.append(current_job_source()))
+        set_job_source("quant_analysis_job")
+        try:
+            health.report("finviz", health.COOLDOWN, "paused")
+        finally:
+            clear_job_source()
+        health.recovered("finviz")
+        pool.shutdown()
+        assert seen == ["quant_analysis_job", None]
+
+    def test_a_failing_notice_reaches_neither_the_fetch_nor_the_next_notice(self, monkeypatch):
+        def boom(*args):
+            raise OSError("talk down")
+        monkeypatch.setattr("notifications.notification_engine.notify", boom)
+        health.report("finviz", health.COOLDOWN, "paused")
+        health.recovered("finviz")
+        assert alert_rows() == []

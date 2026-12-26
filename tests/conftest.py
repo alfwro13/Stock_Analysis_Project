@@ -286,6 +286,17 @@ def _block_real_nextcloud_send():
         yield
 
 
+class InlineNotices:
+    def submit(self, fn, *args):
+        fn(*args)
+
+
+@pytest.fixture(autouse=True)
+def _data_source_health_notices_inline(monkeypatch):
+    """The notice thread would write to the test database after the test that caused the notice has ended."""
+    monkeypatch.setattr("data_sources.health._notices", InlineNotices())
+
+
 @pytest.fixture(autouse=True)
 def _block_background_totals_refresh():
     """The portfolio-totals cache queues its recompute on a cache-refresh worker; a stray worker would read the shared test DB while other tests run and outlive the session. A test asserting on the queueing patches `portfolio_metrics_engine.request_cache_refresh` itself."""

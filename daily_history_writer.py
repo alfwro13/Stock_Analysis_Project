@@ -343,7 +343,7 @@ def _store_recent_bars(ticker: str, answer: pd.DataFrame, held: Optional[pd.Data
     if held is not None and not held.empty:
         if own.index[0] > held.index[0] and len(own) < len(held):
             return
-        own, _ = _keep_settled_bars(ticker, own, held, fills, (), set())
+        own, _ = _keep_settled_bars(ticker, own, held, fills, set(), set())
     recent_bars.save(ticker, own)
 
 
@@ -362,13 +362,13 @@ def _fits_neighbours(df: pd.DataFrame, stamp: pd.Timestamp, close: float) -> boo
     return bool(movement(close) <= movement(held) + 1e-9)
 
 
-def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]], repaired_days: Sequence[str], rebuilt: set) -> tuple[pd.DataFrame, List[str]]:
-    """Yahoo can leave a finished session out of its answers for every US ticker at once; the stored bar of such a session stays, on the answer's basis, and also replaces the approximate bar yfinance rebuilt for it. A stored bar on a day without a session is not kept, so a phantom bar Yahoo withdraws still goes. Returns the frame and the kept days."""
-    days, answer_days, repaired = iso_days(stored), iso_days(df), set(repaired_days)
-    answered = set(answer_days)
-    candidates = stored[[day not in fills and (day not in answered or day in rebuilt) for day in days]]
+def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fills: Dict[str, Optional[float]], rebuilt: set, replaceable: set) -> tuple[pd.DataFrame, List[str]]:
+    """Yahoo can leave a finished session out of its answers for every US ticker at once; the stored bar of such a session stays, on the answer's basis, and also replaces the approximate bar yfinance rebuilt for it. A stored bar on a day without a session is not kept, so a phantom bar Yahoo withdraws still goes. The basis comes from days yfinance did not rebuild; the days it only rescaled count, because a changed quote unit marks the whole answer as repaired. `replaceable` are the rebuilt days not yet replaced. Returns the frame and the kept days."""
+    days = iso_days(stored)
+    answered = set(iso_days(df))
+    candidates = stored[[day not in fills and (day not in answered or day in replaceable) for day in days]]
     candidates = candidates[candidates.index > df.index[0]]
-    common = df.index.intersection(stored.index[~np.isin(days, [*fills, *repaired])])
+    common = df.index.intersection(stored.index[~np.isin(days, [*fills, *rebuilt])])
     if candidates.empty or common.empty:
         return df, []
     sessions = set(time_engine.exchange_sessions(history_exchange(ticker), candidates.index[0].date(), candidates.index[-1].date()))
@@ -416,12 +416,12 @@ def _keep_settled_bars(ticker: str, df: pd.DataFrame, stored: pd.DataFrame, fill
     return cleaned, list(iso_days(kept))
 
 
-def _keep_own_bars(ticker: str, df: pd.DataFrame, recent: Optional[pd.DataFrame], fills: Dict[str, Optional[float]], repaired_days: Sequence[str], rebuilt: set) -> tuple[pd.DataFrame, set]:
+def _keep_own_bars(ticker: str, df: pd.DataFrame, recent: Optional[pd.DataFrame], fills: Dict[str, Optional[float]], rebuilt: set) -> tuple[pd.DataFrame, set]:
     """Keeps the bars of the app's own copy and returns the rebuilt days it could not replace; a fault in the copy never stops the history write."""
     if recent is None:
         return df, rebuilt
     try:
-        kept, days = _keep_settled_bars(ticker, df, recent, fills, repaired_days, rebuilt)
+        kept, days = _keep_settled_bars(ticker, df, recent, fills, rebuilt, rebuilt)
     except Exception as e:
         logger.error("The recent daily bars of %s could not be used: %s", ticker, e)
         return df, rebuilt
@@ -564,8 +564,8 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
             df = _prepend_stored_bars(ticker, stored[(stored.index >= window_start) & (stored.index < df.index[0])], stored, df)
         if fills is not None:
             # The app's own copy first, because the file may hold a rebuilt bar where the copy holds Yahoo's.
-            df, still_rebuilt = _keep_own_bars(ticker, df, recent, fills, repaired_days, rebuilt)
-            df, days = _keep_settled_bars(ticker, df, stored, fills, repaired_days, still_rebuilt)
+            df, still_rebuilt = _keep_own_bars(ticker, df, recent, fills, rebuilt)
+            df, days = _keep_settled_bars(ticker, df, stored, fills, rebuilt, still_rebuilt)
             _log_kept(ticker, days, "the history file")
         if fills:
             df = _keep_open_fills(ticker, df, stored, fills)
@@ -577,7 +577,7 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
                 stored_in_window.index[0].date(), df.index[0].date(),
             )
     elif recent is not None:
-        df, _ = _keep_own_bars(ticker, df, recent, fills, repaired_days, rebuilt)
+        df, _ = _keep_own_bars(ticker, df, recent, fills, rebuilt)
     write_parquet_atomic(df, path)
     if fills is not None and not answer.empty:
         try:

@@ -1,3 +1,4 @@
+import atexit
 import logging
 import math
 import queue
@@ -77,6 +78,8 @@ def _ensure_writer() -> None:
             return
         _writer_started = True
     threading.Thread(target=_writer, name="data-source-writer", daemon=True).start()
+    # A notice still being sent at exit records its call after a child job's own flush; this runs after that thread is joined.
+    atexit.register(flush)
 
 
 def _writer() -> None:
