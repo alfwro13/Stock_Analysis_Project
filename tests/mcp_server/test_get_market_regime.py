@@ -329,6 +329,34 @@ class TestGetMarketRegime:
         assert part["crash_veto"] == "the market stress score, 0.90, is at or above the 0.75 threshold"
         assert part["label"] == "Bull"
 
+    def test_a_newest_row_with_only_the_regime_keeps_the_veto_from_the_earlier_stress_score(self, mcp_client):
+        _stress(_day(1), score=0.9)
+        _hmm(_day(0))
+        with patch("config.load_config", return_value={}):
+            data = self._regime(mcp_client)["data"]
+        assert data["market_regime"]["as_of"] == _day(0)
+        assert data["market_regime"]["crash_veto"] == "the market stress score, 0.90, is at or above the 0.75 threshold"
+        assert (data["market_stress"]["as_of"], data["market_stress"]["score"]) == (_day(1), 0.9)
+
+    def test_a_newest_row_with_only_stress_keeps_the_veto_from_the_earlier_regime(self, mcp_client):
+        _hmm(_day(1), label="High Volatility", state=2)
+        _stress(_day(0), score=0.1)
+        with patch("config.load_config", return_value={}):
+            data = self._regime(mcp_client)["data"]
+        assert data["market_regime"]["as_of"] == _day(1)
+        assert "was not stored" in data["market_regime"]["crash_veto"]
+
+    def test_a_stress_score_past_the_age_limit_is_shown_without_a_veto(self, mcp_client):
+        _stress(_day(30), score=0.9)
+        _hmm(_day(0))
+        with patch("config.load_config", return_value={}):
+            data = self._regime(mcp_client)["data"]
+        assert "crash_veto" not in data["market_regime"]
+        assert data["market_stress"]["score"] == 0.9 and data["market_stress"]["stale"] is True
+
+    def test_the_threshold_unit_names_the_age_limit(self, mcp_client):
+        assert "over 5 trading days old does not count" in tool._REGIME_UNITS["market_stress.crash_veto_threshold"]
+
     def test_crash_veto_unit_is_listed_for_the_regime_part(self, mcp_client):
         assert "omitted while it is off" in tool._REGIME_UNITS["market_regime.crash_veto"]
 

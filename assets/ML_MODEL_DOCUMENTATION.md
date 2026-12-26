@@ -78,9 +78,7 @@ Up to 350 tickers per training run, composed of:
 252 trading days (1 full year) per ticker. Tickers with fewer rows are skipped during backfill and named together in one INFO line at the end of the run (the Daily Quant Screener does the same for tickers under `QUANT_SCAN_MIN_BARS` = 100 bars). This ensures a valid SMA-200 and a full set of momentum lookbacks.
 
 ### Stored rows
-After applying the 252-day momentum warmup constraint and `dropna()`:
-- Approximately 82,633 rows across 350 tickers
-- Average ~236 rows per ticker
+A ticker's first year of bars only warms up the 12-month momentum, so two years of prices give about one year of usable rows. `TRAINING_HISTORY_QUERY` leaves out rows with a missing momentum, volatility or relative-strength value.
 
 ### Filled daily bars
 When Yahoo has no daily bar for a settled US or London session, the Data Source Collector can fill it from a Finviz quote page (US) or LSE Data's daily candles (UK) (`daily_bar_fills`). Global Model Training (Walk-Forward) leaves out a ticker's rows from the first filled day on, and the 10-day labels that reach into it, until Yahoo's own bar has replaced the fill and the nightly data update has recomputed the ticker's `quant_signals` indicator rows from that day on.

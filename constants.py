@@ -429,7 +429,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.328" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.329" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -450,6 +450,7 @@ ML_MIN_BARS = 253  # bars before Daily ML Inference can score a ticker: its feat
 ML_FEATURE_MAX_AGE_TRADING_DAYS = 3  # newest quant_signals row inference accepts, and the age past which a stored ML score is not shown
 VAR_MAX_AGE_DAYS = 14  # universe-only tickers get VaR once a week (Universe Deep Sync Pipeline); two weeks keeps the last figure over the trading days after one missed run
 REPORT_QUANT_MAX_AGE_TRADING_DAYS = 5  # a ticker whose newest quant_signals row is older is left out of the screener and reports, so a row Quant Scan stopped refreshing is never served as current
+REGIME_INPUT_MAX_AGE_TRADING_DAYS = 5  # an older HMM regime or market stress score does not count as current in the Crash Veto and the Regime-Weighted Conviction Score
 REPORT_LIQUIDITY_WINDOW_ROWS = 20  # newest quant_signals rows per ticker the Mean Reversion and Momentum Leaders liquidity floor reads
 REPORT_MIN_AVG_VALUE_TRADED = 100_000  # average close*volume over that window in the ticker's major unit; below it a thin stock's RSI says nothing about a tradable setup
 REPORT_MIN_DISTINCT_CLOSES = 10  # distinct closes in that window; a near-constant series is an untraded or stale quote whose RSI and SMAs are artefacts

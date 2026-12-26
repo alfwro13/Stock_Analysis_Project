@@ -125,8 +125,8 @@
             sev = 3;
             title = 'Systemic crisis — both market structure and macro are broken';
             narrative = 'The broad market is in a confirmed High Volatility regime (HMM) and the macro stress model is simultaneously in alert territory. '
-                + 'VIX is spiking, credit spreads are widening, and the joint distribution of macro signals is in its most anomalous 5% of the past two years. '
-                + 'This combination historically accompanies the most damaging drawdown phases. Defensive positioning is strongly warranted.';
+                + 'The stress model reads VIX, credit, the 10-year yield and SPY together, and finds them far from their usual pattern. '
+                + 'Both the market regime and the stress model are at their warning level. Defensive positioning is strongly warranted.';
             watch = ['HYG (credit ETF) daily return — accelerating spread widening is the most dangerous leading signal',
                      'VIX term structure — backwardation (near-term VIX above long-term) signals acute fear',
                      'Watch for capitulation volume signatures in the ticker table — that would mark the final flush'];
@@ -137,7 +137,7 @@
             narrative = 'SPY is in a confirmed High Volatility regime and macro conditions are deteriorating but not yet at full-alert levels. '
                 + 'The stress model is reading elevated readings across VIX and/or credit. This is a worsening picture that warrants reduced risk exposure. '
                 + 'The key question is whether macro stress continues to build toward a full systemic event.';
-            watch = ['Stress score trajectory — two consecutive days above 0.75 would trigger the systemic alert',
+            watch = ['Stress score trajectory — 0.75 or above would turn this card into the systemic crisis reading',
                      'HYG and 10Y yield — if both are moving adversely simultaneously, credit is the driver',
                      'An HMM transition back to Chop would be the first sign of stabilisation'];
 
@@ -145,7 +145,7 @@
             sev = 3;
             title = 'Bull Trap risk inside a High Volatility regime — high danger';
             narrative = 'SPY volatility is in High Volatility territory and individual stocks are bouncing on low volume — the most dangerous pattern on this page. '
-                + 'A Bull Trap forming within a confirmed High Volatility regime typically precedes a secondary, often sharper, leg down. '
+                + 'A Bull Trap forming within a confirmed High Volatility regime can come before a second leg down. '
                 + 'The bounce lacks institutional conviction: down-day volume significantly exceeds up-day volume. '
                 + 'Crucially, macro conditions are not yet acutely stressed, suggesting this is a market-structure correction rather than a credit event — which means recovery is possible, but not yet signalled.';
             watch = ['Volume on the next up-day — any increase would be the first sign of genuine buying interest',
@@ -156,7 +156,7 @@
             sev = 2;
             title = 'Possible true bottom — capitulation forming in a High Volatility regime';
             narrative = 'The market is in a confirmed High Volatility regime and multiple monitored tickers are showing capitulation volume signatures: panic-selling climaxes with RSI below 30. '
-                + 'When this occurs while the macro plumbing is intact (credit spreads fine, VIX not spiking to extremes), it is often the final flush before institutional absorption establishes a genuine bottom. '
+                + 'When this occurs while the macro plumbing is intact (credit spreads fine, VIX not spiking to extremes), it can be the last wave of selling before a bottom, or a step in a longer fall. '
                 + 'This is not a buy signal yet — confirmation requires the volume to dry up in subsequent sessions.';
             watch = ['Wick patterns — a candle closing in the upper half of its range signals absorption',
                      'Volume in subsequent sessions — the Wyckoff pattern requires volume to contract after the flush',
@@ -166,7 +166,7 @@
             sev = 2;
             title = 'High Volatility regime, but bases are quietly forming';
             narrative = 'SPY volatility is elevated (High Volatility regime) while individual tickers are entering Wyckoff accumulation patterns: Bollinger Bands squeezing, ATR contracting, volume drying up. '
-                + 'Base-building in a High Volatility regime historically precedes the fastest recoveries — institutions absorb supply quietly before the breakout. '
+                + 'A base that forms in a High Volatility regime can come before a recovery, as buyers absorb the supply, but it can also fail and break lower. '
                 + 'Macro conditions are not acutely stressed, which is supportive of a genuine base forming.';
             watch = ['Volume-confirmed breakout above the squeeze range — this is the entry signal',
                      'HMM — a transition to Chop is the first confirmation of regime stabilisation',
@@ -185,9 +185,9 @@
         } else if (stressAlert && !hmmHighVol) {
             sev = 3;
             title = 'Macro stress alert — market structure hasn\'t broken yet';
-            narrative = 'The macro stress model is detecting statistically abnormal conditions: the joint reading of VIX, credit spreads, yield volatility, and SPY dynamics is in its most anomalous 5% of the past two years. '
+            narrative = 'The macro stress model is detecting statistically abnormal conditions: the joint reading of VIX, credit, the 10-year yield and SPY is far from its usual pattern. '
                 + 'Crucially, SPY itself has not yet transitioned into a High Volatility regime — meaning the macro warning is leading the market reaction, not confirming it. '
-                + 'Historically, macro stress signals that precede a High Volatility regime transition give a short but actionable window to reduce exposure.';
+                + 'A stress reading that comes before a High Volatility regime can leave time to reduce exposure, but it can also pass without one.';
             watch = ['HMM state — a transition to High Volatility would confirm the macro stress is feeding into equities',
                      'HYG daily return — the most sensitive real-time credit indicator',
                      'Individual ticker phases — any widespread ACTIVE_SELLOFF signals would confirm broadening'];
@@ -207,7 +207,7 @@
             sev = 1;
             title = 'Capitulation signatures in a choppy market — possible local bottom';
             narrative = 'The broad market is in a Chop regime with no clear trend, while some tickers are hitting capitulation volume: extreme selling climaxes with oversold RSI. '
-                + 'Capitulation during a Chop regime (rather than full High Volatility) often produces faster recoveries — the broader tape has not broken down, providing a supportive backdrop. '
+                + 'Capitulation during a Chop regime (rather than full High Volatility) can recover faster — the broader tape has not broken down, providing a supportive backdrop. '
                 + 'Macro conditions are calm, which further reduces the risk of a more serious leg down.';
             watch = ['Wick patterns and closing prices to confirm institutional absorption',
                      'Volume dry-up in subsequent sessions — the prerequisite for a Wyckoff base'];
@@ -216,7 +216,7 @@
             sev = 1;
             title = 'Accumulation bases forming — pre-breakout setup in choppy market';
             narrative = 'Individual tickers are forming Wyckoff accumulation bases (tight Bollinger squeeze, contracting ATR) while the broader market drifts in a Chop regime. '
-                + 'Base-building typically precedes a directional breakout. The neutral macro backdrop provides no headwind. '
+                + 'A base can come before a directional breakout. The neutral macro backdrop provides no headwind. '
                 + 'The open question is whether the breakout comes to the upside or downside — HMM direction will be the confirming signal.';
             watch = ['Volume surge on breakout above the squeeze range — this is the entry signal',
                      'SPY — an HMM transition to Bull would provide the strongest confirmation'];

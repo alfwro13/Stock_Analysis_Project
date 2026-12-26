@@ -122,14 +122,21 @@ Score" card, `id="meta-scoring-card"`):
 | Chop | 25% | 25% | 35% | 15% |
 | High Volatility | 20% | 20% | 30% | 30% |
 
-Regime is read from `macro.regime_engine.get_latest_regime()`'s `price_hmm_label`
+Regime is read from `macro.regime_engine.crash_veto_inputs()`'s `price_hmm_label`
 (Bull/Chop/High Volatility — the same 3-state Gaussian HMM classification the Market Regime page shows).
+
+**Source and age of the regime inputs.** Each job writes only its own columns of a day's `market_regimes`
+row, so `crash_veto_inputs()` reads each input from the newest row that holds it: `price_hmm_label` and
+`price_hmm_mean_return` from the newest row with a `price_hmm_state`, and `market_stress_score` from the
+newest row with a score. An input older than `constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS` (5 sessions on
+NYSE or the home exchange) does not count. Without a current regime there is no score. Without a current
+stress score there is no stress veto. A failed read gives neither input.
 
 **Crash veto.** Suppressed entirely — `None`, never a reweighted number — whenever:
 - `price_hmm_label == "High Volatility"` and that state's fitted `price_hmm_mean_return` is below `META_SCORING.CRASH_VETO.HMM_MEAN_RETURN_FLOOR` (default 0.0 percent per day, negative allowed) or is `NULL`, or
-- `market_regimes.market_stress_score` (the Isolation Forest market-wide stress score) is at
+- the current `market_stress_score` (the Isolation Forest market-wide stress score) is at
   or above `META_SCORING.CRASH_VETO.MARKET_STRESS_THRESHOLD` (default 0.75), or
-- no regime has been computed yet (`get_latest_regime()` returns `None`).
+- there is no current regime.
 
 A High Volatility state whose fitted mean return is at or above the floor is scored with its own weight row.
 

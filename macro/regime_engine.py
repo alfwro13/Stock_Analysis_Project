@@ -1,13 +1,14 @@
 # GUI name: "Market Regime (HMM)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Dict, Any, List, Optional
 
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 
+import time_engine
 from db.database import get_connection, get_auction_summary
 from helpers.cpu_helpers import compute_threads
 from helpers.macro_indicator_helpers import latest_macro_values
@@ -20,6 +21,7 @@ from data_sources import lsedata, provenance, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 from constants import (
+    REGIME_INPUT_MAX_AGE_TRADING_DAYS,
     PRICE_HMM_N_ITER, PRICE_HMM_N_STATES, REGIME_EXTREME_VOL, REGIME_RAISED_VOL,
     HMM_CACHE_MAX_ABS_LOG_RETURN, HMM_CACHE_MAX_GAP_DAYS, HMM_CACHE_MIN_ROWS, HMM_MIN_STATE_FRACTION,
     IF_STRESS_N_ESTIMATORS, IF_STRESS_CONTAMINATION, IF_STRESS_MIN_ROWS,
@@ -569,17 +571,25 @@ def classify_macro_regime() -> None:
             conn.close()
 
 
-def get_latest_regime() -> Optional[Dict[str, Any]]:
+def crash_veto_inputs() -> Dict[str, Any]:
+    """The HMM regime with its fitted average daily return, and the market stress score, each from the newest market_regimes row that holds it: every job writes only its own part of a day's row. A part older than REGIME_INPUT_MAX_AGE_TRADING_DAYS is None; so is every part when the read fails."""
+    parts = {"price_hmm_state": ("price_hmm_label", "price_hmm_mean_return"), "market_stress_score": ("market_stress_score",)}
+    unknown: Dict[str, Any] = {column: None for columns in parts.values() for column in columns}
+    today = time_engine.now_local().date()
+    inputs = dict(unknown)
     conn = None
     try:
         conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM market_regimes ORDER BY date DESC LIMIT 1")
-        row = cursor.fetchone()
-        return dict(row) if row else None
+        for stored, columns in parts.items():
+            row = conn.execute(
+                f"SELECT date, {', '.join(columns)} FROM market_regimes WHERE {stored} IS NOT NULL ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            if row and time_engine.trading_days_since(date.fromisoformat(row["date"]), today) <= REGIME_INPUT_MAX_AGE_TRADING_DAYS:
+                inputs.update({column: row[column] for column in columns})
+        return inputs
     except Exception as e:
-        logger.error("Failed to fetch latest regime: %s", e)
-        return None
+        logger.error("Failed to read the Crash Veto inputs: %s", e)
+        return unknown
     finally:
         if conn:
             conn.close()

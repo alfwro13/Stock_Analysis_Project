@@ -43,7 +43,7 @@ def load_feature_stats(path: Path) -> Optional[Dict[str, Any]]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# FEATURE REGISTRY  (18 features — 6 fundamental features removed 2026-05-29)
+# FEATURE REGISTRY  (18 model features)
 #
 # TECHNICAL FEATURES (10):
 #   rsi_14, macd_pct, macd_signal_pct, macd_hist_pct, volume_surge,
@@ -58,48 +58,11 @@ def load_feature_stats(path: Path) -> Optional[Dict[str, Any]]:
 # RELATIVE STRENGTH VS SPY (2):
 #   rel_strength_5d, rel_strength_20d
 #
-# FUNDAMENTAL FACTORS (6) — Fama-French value/quality/growth:
-#   trailing_pe     — Valuation. Fama-French HML value factor proxy.
-#                     Negative PE (loss-making) → NaN → median-imputed.
-#                     Capped at 100 to prevent growth-stock outliers
-#                     dominating the cross-sectional z-score.
-#
-#   price_to_book   — Value factor. Low P/B = deep value.
-#                     Capped at 20 (covers Amazon/tech at peak multiples).
-#
-#   profit_margin   — Quality factor. Already a ratio [-1, 1].
-#                     Negative margin = the company is burning cash.
-#
-#   roe             — Quality factor (Fama-French QMJ). Return on Equity.
-#                     Capped at 2.0 to handle asset-light businesses with
-#                     very high ROE (e.g. NVIDIA at 120% ROE → clipped to 2.0).
-#
-#   revenue_growth  — Growth factor. YoY revenue change as a decimal.
-#                     Capped at 3.0 (300%) to remove post-merger spikes.
-#
-#   debt_to_equity  — Leverage/risk factor. Yahoo Finance returns this as
-#                     a percentage (100 = 1.0x D/E ratio). Capped at 500
-#                     (= 5.0x D/E) to handle financial stocks and REITs
-#                     whose leverage is structural not distress-driven.
-#
-# KNOWN LIMITATION — POINT-IN-TIME BIAS:
-#   stock_signals stores only the most recent fundamental snapshot (ticker
-#   is the PRIMARY KEY). When this snapshot is joined to historical
-#   quant_signals rows during training, it applies today's fundamentals
-#   to rows from 18 months ago — mild lookahead bias.
-#   Acceptable for a hobbyist project where fundamentals change slowly
-#   (margins, ROE) or the signal direction is stable (high-PE stocks tend
-#   to remain high-PE within a 2-year window). Documented here for
-#   transparency. A production system would store time-stamped fundamental
-#   snapshots and join on the closest prior date.
-#
-# NULL HANDLING — CROSS-SECTIONAL MEDIAN IMPUTATION:
-#   ETFs, futures, and stocks without reported fundamentals return NULL
-#   from yfinance. Rather than dropping these tickers entirely (which would
-#   bias the universe toward pure equities), NULLs are filled with the
-#   cross-sectional median for that date before z-scoring. These stocks
-#   receive a neutral z-score of ~0.0 — they are neither rewarded nor
-#   penalised for absent fundamentals.
+# FUNDAMENTALS (6) are not model features: stock_signals keeps only the latest
+#   snapshot, so joining them to older rows would show the model future data, and
+#   a model with them scored no measurably better on PR-AUC. They are built only
+#   for the drift statistics: clipped to FUNDAMENTAL_BOUNDS, missing values
+#   filled with the date's median, then z-scored.
 # ─────────────────────────────────────────────────────────────────────────────
 
 FEATURE_COLS = [
@@ -113,23 +76,6 @@ FEATURE_COLS = [
     'atr_pct_z', 'hist_vol_20_z',
     # Relative strength vs SPY
     'rel_strength_5d_z', 'rel_strength_20d_z',
-    #
-    # FUNDAMENTAL FACTORS REMOVED — 2026-05-29 (audit item 2a)
-    # A one-off A/B diagnostic script (since removed) ran 5 seeds
-    # comparing 24-feature vs 18-feature model on 250k rows / 1,060 tickers:
-    #
-    #   WITH    fundamentals (24 feats): mean PR-AUC 0.4015  lift +0.0746
-    #   WITHOUT fundamentals (18 feats): mean PR-AUC 0.4047  lift +0.0778
-    #   Delta: −0.0032 ± 0.0043  SNR 0.7×  (18-feat arm won all 5 seeds)
-    #
-    # Delta is statistically indistinguishable from zero (noise > signal).
-    # The 18-feature model never scored lower across any seed.
-    # Removing them closes the documented point-in-time lookahead bias
-    # (stock_signals stores only the latest snapshot; joining it to
-    # historical rows applies today's fundamentals to 18-month-old data).
-    #
-    # 'trailing_pe_z', 'price_to_book_z', 'profit_margin_z',
-    # 'roe_z', 'revenue_growth_z', 'debt_to_equity_z',
 ]
 
 SECTOR_MAP = {
@@ -163,13 +109,12 @@ FUNDAMENTAL_FEATURES = [
 # Winsorization bounds per fundamental feature.
 # (lower_bound, upper_bound) — None means no bound on that side.
 FUNDAMENTAL_BOUNDS: Dict[str, Tuple[Optional[float], Optional[float]]] = {
-    'trailing_pe':    (0.0,   300.0),   # raised: p95=265, was clipping 15%
-    'price_to_book':  (-20.0, 80.0),    # raised cap: p95=65, was clipping 27%
-                                         # floor lowered: negative P/B is valid data
-    'profit_margin':  (-1.0,  1.0),     # correct — no change
-    'roe':            (-1.0,  1.5),     # correct — no change
-    'revenue_growth': (-1.0,  5.0),     # raised: p95=2.04, minor headroom added
-    'debt_to_equity': (0.0,   500.0),   # correct — no change
+    'trailing_pe':    (0.0,   300.0),
+    'price_to_book':  (-20.0, 80.0),    # negative P/B is valid data
+    'profit_margin':  (-1.0,  1.0),
+    'roe':            (-1.0,  1.5),
+    'revenue_growth': (-1.0,  5.0),
+    'debt_to_equity': (0.0,   500.0),
 }
 
 
