@@ -633,7 +633,7 @@ When no usable refresh can be obtained, the response contains `html: ""` and `re
 
 ### `GET /api/freshness`
 
-Returns how up-to-date the ML model file and latest quant-signal daily bar are (a row without a close price does not count), along with CSS state classes for the UI freshness badge. The navbar labels the latter **Quant**; its date is the latest scanned daily bar, not a live quote timestamp.
+Returns how up-to-date the ML model file and the quant-signal daily bars are, along with CSS state classes for the UI freshness badge. The navbar labels the latter **Quant**; its date is the date of a scanned daily bar, not a live quote timestamp. `prices_date` is the newest day that at least half of the scored New York shares, or half of those of `HOME_EXCHANGE`, have reached (`db.helpers.get_latest_quant_date()`). Only shares with a close price count; other exchanges, `^` indexes, `=X` currencies and `=F` futures do not, so neither a market open while London and New York are shut nor a ticker refreshed alone moves the date past a failed nightly scan.
 
 **Response**
 

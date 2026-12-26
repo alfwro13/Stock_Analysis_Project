@@ -56,7 +56,7 @@ _UNITS = {
     "expectation_gap": EXPECTATION_GAP_UNITS,
     "dcf_verdict": f"{DCF_VERDICT_UNITS}. Context only: never changes a goal's ranking",
     "heat_index_effect": "not computed here: run pretrade_check on the two or three finalists",
-    "as_of": "the older of the newest price/technicals date and the X-ray risk-cache date behind correlations and sector weights",
+    "as_of": "the older of the price/technicals date half of a main market has reached and the X-ray risk-cache date behind correlations and sector weights",
 }
 
 

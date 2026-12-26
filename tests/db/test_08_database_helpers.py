@@ -273,19 +273,45 @@ def test_get_universe_tickers_leaves_out_conventional_gilts(freetrade_only, incl
 
 # ── get_latest_quant_date ─────────────────────────────────────────────────────
 
-@pytest.mark.db
-@pytest.mark.restore_tables("quant_signals", "stock_signals")
-def test_get_latest_quant_date_ignores_later_sentiment_only_and_unscored_rows():
+def _latest_quant_date(newest_by_ticker, home="LSE"):
     conn = _conn()
     try:
-        conn.executemany("INSERT OR REPLACE INTO stock_signals (ticker) VALUES (?)", [("LQD_PRICED",), ("LQD_SENT",)])
-        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price) VALUES ('LQD_PRICED', '2099-01-02', 10.0)")
-        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, sentiment_score) VALUES ('LQD_SENT', '2099-01-03', 0.4)")
-        conn.execute("INSERT OR REPLACE INTO quant_signals (ticker, date, close_price) VALUES ('LQD_UNSCORED', '2099-01-04', 10.0)")
+        conn.execute("DELETE FROM stock_signals")
+        conn.execute("DELETE FROM quant_signals")
+        conn.executemany("INSERT INTO stock_signals (ticker) VALUES (?)", [(t,) for t in newest_by_ticker])
+        conn.executemany("INSERT INTO quant_signals (ticker, date, close_price) VALUES (?, ?, 10.0)", [(t, d) for t, d in newest_by_ticker.items() if d])
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('LQD_UNSCORED', '2099-01-09', 10.0)")
+        for ticker in newest_by_ticker:
+            conn.execute("INSERT INTO quant_signals (ticker, date, sentiment_score) VALUES (?, '2099-01-08', 0.4)", (ticker,))
         conn.commit()
     finally:
         conn.close()
-    assert db_helpers.get_latest_quant_date() == "2099-01-02"
+    with patch("db.helpers.load_config", return_value={"HOME_EXCHANGE": home}):
+        return db_helpers.get_latest_quant_date()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
+@pytest.mark.parametrize("newest_by_ticker, expected", [
+    pytest.param({"AAA": "2099-01-02", "BBB": "2099-01-02", "000001.SS": "2099-01-05", "DX-Y.NYB": "2099-01-04", "^N225": "2099-01-05",
+                  "GBPUSD=X": "2099-01-05", "CL=F": "2099-01-04"}, "2099-01-02", id="other markets, indexes, currencies and futures do not count"),
+    pytest.param({"AAA": "2099-01-05", "BBB": "2099-01-02", "CCC": "2099-01-02"}, "2099-01-02", id="one refreshed ticker does not count"),
+    pytest.param({"AAA": "2099-01-05", "BBB": "2099-01-02"}, "2099-01-05", id="half is enough"),
+    pytest.param({"AAA": "2099-01-02", "BBB": "2099-01-02", "A.L": "2099-01-05", "B.L": "2099-01-05"}, "2099-01-05", id="London open, New York shut"),
+    pytest.param({"AAA": "2099-01-05", "A.L": "2099-01-02", "B.L": "2099-01-02"}, "2099-01-05", id="New York open, London shut"),
+    pytest.param({"AAA": "2099-01-02", "BBB": None}, "2099-01-02", id="a ticker without a price does not count"),
+    pytest.param({"AAA": None}, None, id="nothing priced"),
+])
+def test_get_latest_quant_date_is_the_day_half_of_a_main_market_has_reached(newest_by_ticker, expected):
+    assert _latest_quant_date(newest_by_ticker) == expected
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "stock_signals")
+def test_get_latest_quant_date_counts_the_configured_home_exchange():
+    newest_by_ticker = {"AAA": "2099-01-02", "SAP.DE": "2099-01-05"}
+    assert _latest_quant_date(newest_by_ticker, home="XETRA") == "2099-01-05"
+    assert _latest_quant_date(newest_by_ticker, home="LSE") == "2099-01-02"
 
 
 # ── get_ml_inference_tickers ──────────────────────────────────────────────────

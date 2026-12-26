@@ -661,7 +661,7 @@ def get_data_freshness():
     else:
         model_days, model_date, model_state = None, None, "freshness-stale"
 
-    # Price data freshness (latest priced row in quant_signals)
+    # Price data freshness (see get_latest_quant_date)
     latest_quant_date = get_latest_quant_date()
     if latest_quant_date:
         prices_d     = datetime.strptime(latest_quant_date, "%Y-%m-%d").date()

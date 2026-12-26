@@ -94,7 +94,7 @@ _UNITS = {
     "insider_buying rows": f"buyers: distinct insiders; value_usd US dollars; largest_*: the biggest buy; cluster_insiders: most insiders buying within {INSIDER_CLUSTER_DAYS} days, omitted below 2",
     "change_1d, perf_*": "sector_performance: fractions (0.05 = 5%), pe ratios; is_final false: not closing figures; a left-out figure is null",
     "excluded_by_freetrade_switch": "new tickers the Settings Freetrade switch (Freetrade-listed only) left out; 0 for sector_trends, absent for sector_performance",
-    "as_of": "newest price/technical date behind the screen (nightly Quant Scan; fundamentals refresh weekly); sector_relative_momentum, predicted_movers: their scores' date; insider_buying: newest trade; sector_performance: session",
+    "as_of": "latest price/technical date half of a main market has reached (nightly Quant Scan; fundamentals refresh weekly); sector_relative_momentum, predicted_movers: their scores' date; insider_buying: newest trade; sector_performance: session",
 }
 
 
