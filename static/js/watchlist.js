@@ -1,43 +1,4 @@
-function renderPositionSizing() {
-    document.querySelectorAll(".ps-cell").forEach(function (cell) {
-        const row = cell.closest("tr");
-        const entryPrice = parseFloat(cell.dataset.entryPrice);
-        const atrPctRaw = cell.dataset.atrPct;
-        const atrPct = atrPctRaw === "" ? null : parseFloat(atrPctRaw);
-        const currency = cell.dataset.currency || "USD";
-
-        const result = window.PositionSizing.calculateForRow(entryPrice, atrPct, currency);
-        const sharesCell = row ? row.querySelector('[data-col-key="shares"]') : null;
-        const stopCell = row ? row.querySelector('[data-col-key="stop_price"]') : null;
-        const riskCell = row ? row.querySelector('[data-col-key="risk_amount"]') : null;
-
-        if (result.positionValue != null && result.shares != null && result.shares > 0) {
-            cell.textContent = formatCurrency(result.positionValue, window.BASE_CURRENCY);
-            cell.setAttribute("data-sort", result.positionValue);
-            if (sharesCell) {
-                sharesCell.textContent = result.shares.toLocaleString();
-                sharesCell.setAttribute("data-sort", result.shares);
-            }
-            if (stopCell) {
-                stopCell.textContent = formatCurrency(result.stopPrice, currency);
-                stopCell.setAttribute("data-sort", result.stopPrice);
-            }
-            if (riskCell) {
-                riskCell.textContent = formatCurrency(result.riskAmount, window.BASE_CURRENCY);
-                riskCell.setAttribute("data-sort", result.riskAmount);
-            }
-        } else {
-            cell.textContent = "—";
-            if (sharesCell) sharesCell.textContent = "—";
-            if (stopCell) stopCell.textContent = "—";
-            if (riskCell) riskCell.textContent = "—";
-        }
-    });
-}
-
 $(document).ready(function () {
-    renderPositionSizing();
-
     var allCols = window.WATCHLIST_COLUMNS || [];
     var colPrefs = window.WATCHLIST_COLUMN_PREFS || { hidden_core_columns: [], shown_optional_columns: [] };
     var hiddenIndices = [];

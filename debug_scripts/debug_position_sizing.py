@@ -2,7 +2,7 @@
 """
 debug_position_sizing.py
 
-Diagnostic script to audit the `atr_pct` data pipeline for the Position Sizing feature.
+Diagnostic script to audit the `atr_pct` data pipeline for Risk-Based Position Sizing.
 Issues NO writes. Performs SELECT queries only.
 """
 
@@ -14,7 +14,7 @@ DB_PATH = Path("data/analysis.db")
 
 def run_diagnostics():
     print("\n" + "="*60)
-    print(" 🔎 POSITION SIZING PIPELINE DIAGNOSTIC")
+    print(" 🔎 RISK-BASED POSITION SIZING PIPELINE DIAGNOSTIC")
     print("="*60)
 
     if not DB_PATH.exists():

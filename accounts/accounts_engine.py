@@ -415,9 +415,10 @@ def export_transactions_csv(account_id: int) -> str:
     return buf.getvalue()
 
 
-def holdings_with_market_value(account_id: int, inputs: Optional[AccountInputs] = None) -> list:
+def holdings_with_market_value(account_id: int, inputs: Optional[AccountInputs] = None, cached_rates: bool = False) -> list:
     """Open holdings for one account enriched with current price, market value, allocation %,
-    and unrealized performance — shape required by the account detail page's Holdings table."""
+    and unrealized performance — shape required by the account detail page's Holdings table.
+    `cached_rates` never fetches an exchange rate, for callers that render a page."""
     if inputs is None:
         inputs = AccountInputs(account_id)
     holdings = derive_account_holdings(account_id, inputs)
@@ -433,7 +434,7 @@ def holdings_with_market_value(account_id: int, inputs: Optional[AccountInputs] 
     for ticker, h in holdings.items():
         total_investment = h["accounts"][0]["total_investment"]
         priced = prices.get(ticker)
-        rate = get_rate_to_base(priced[1] or h["currency"]) if priced and priced[0] else None
+        rate = get_rate_to_base(priced[1] or h["currency"], cache_only=cached_rates) if priced and priced[0] else None
         has_price = rate is not None
         if has_price:
             price, currency = priced

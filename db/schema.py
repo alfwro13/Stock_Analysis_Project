@@ -945,7 +945,7 @@ def init_db() -> None:
         cursor.execute(_TICKER_RISK_CONTRIBUTION_DDL.format(table="ticker_risk_contribution"))
 
         # Pre-Trade Gatekeeper (Pillar A) — append-only audit trail of every what-if check run
-        # from the Stock Detail Position Sizing panel. Not a snapshot table like the two above:
+        # from the Stock Detail Risk-Based Position Sizing panel. Not a snapshot table like the two above:
         # a verdict can be produced many times a day for the same ticker as the user adjusts
         # size, so it is keyed on an autoincrement id, not (ticker, scope).
         cursor.execute('''

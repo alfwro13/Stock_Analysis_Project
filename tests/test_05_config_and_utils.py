@@ -63,12 +63,8 @@ def test_load_config_ui_preferences_has_required_keys():
 
 @pytest.mark.config
 def test_load_config_position_sizing_has_required_keys():
-    """POSITION_SIZING must contain the three keys used by the sizing calculator."""
-    from config import load_config
-    ps = load_config().get("POSITION_SIZING", {})
-    required = {"ACCOUNT_VALUE", "RISK_PCT", "STOP_MULTIPLE"}
-    missing = required - set(ps.keys())
-    assert not missing, f"POSITION_SIZING missing keys: {missing}"
+    from config import DEFAULT_CONFIG, load_config
+    assert set(DEFAULT_CONFIG["POSITION_SIZING"]) <= set(load_config()["POSITION_SIZING"])
 
 
 @pytest.mark.config
@@ -325,7 +321,7 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
     saved = tmp_path / "retired.json"
     saved.write_text(json.dumps({
         "META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.9}},
-        "POSITION_SIZING": {"RISK_PCT": 2.0, "MIN_RISK_REWARD": 1.8},
+        "POSITION_SIZING": {"ACCOUNT_VALUE": 500, "RISK_PCT": 2.0, "MIN_RISK_REWARD": 1.8, "STOP_MULTIPLE": 3.0},
         "UI_PREFERENCES": preferences,
     }))
 
@@ -333,8 +329,7 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
         result = _config.load_config()
 
     assert "META_SCORING" not in result
-    assert "MIN_RISK_REWARD" not in result["POSITION_SIZING"]
-    assert result["POSITION_SIZING"]["RISK_PCT"] == 2.0
+    assert result["POSITION_SIZING"] == {**_config.DEFAULT_CONFIG["POSITION_SIZING"], "STOP_MULTIPLE": 3.0}
     ui = result["UI_PREFERENCES"]
     for page in ("PORTFOLIO", "WATCHLIST"):
         for name in ("COLUMN_ORDER", "HIDDEN_CORE_COLUMNS", "SHOWN_OPTIONAL_COLUMNS"):

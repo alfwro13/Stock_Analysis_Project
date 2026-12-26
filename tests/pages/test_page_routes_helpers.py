@@ -366,38 +366,33 @@ class TestBuildPositionSizingContext:
         return _Row({"currency": currency})
 
     def test_returns_required_keys(self):
-        with patch("pages.page_helpers.get_position_sizing_config", return_value={}), \
-             patch("pages.page_helpers.get_rate_to_base", return_value=1.25):
+        with patch("pages.page_helpers.get_rate_to_base", return_value=1.25):
             result = _build_position_sizing_context({"BASE_CURRENCY": "GBP"}, [])
-        assert set(result.keys()) == {"config", "fx_rates", "fx_status", "base_currency"}
+        assert set(result.keys()) == {"fx_rates", "fx_status", "base_currency"}
         assert result["fx_status"] == []
 
     def test_base_currency_always_has_rate_1(self):
-        with patch("pages.page_helpers.get_position_sizing_config", return_value={}), \
-             patch("pages.page_helpers.get_rate_to_base", return_value=1.25):
+        with patch("pages.page_helpers.get_rate_to_base", return_value=1.25):
             result = _build_position_sizing_context({"BASE_CURRENCY": "GBP"}, [])
         assert result["fx_rates"]["GBP"] == 1.0
 
     def test_foreign_currency_from_rows_included(self):
         rows = [self._make_row("USD")]
-        with patch("pages.page_helpers.get_position_sizing_config", return_value={}), \
-             patch("pages.page_helpers.get_rate_to_base", return_value=0.79):
+        with patch("pages.page_helpers.get_rate_to_base", return_value=0.79):
             result = _build_position_sizing_context({"BASE_CURRENCY": "GBP"}, rows)
         assert "USD" in result["fx_rates"]
         assert result["fx_rates"]["USD"] == pytest.approx(0.79)
 
     def test_failed_fx_lookup_does_not_raise(self):
         rows = [self._make_row("EUR")]
-        with patch("pages.page_helpers.get_position_sizing_config", return_value={}), \
-             patch("pages.page_helpers.get_rate_to_base", side_effect=Exception("network")):
+        with patch("pages.page_helpers.get_rate_to_base", side_effect=Exception("network")):
             result = _build_position_sizing_context({"BASE_CURRENCY": "GBP"}, rows)
         assert result["fx_rates"]["GBP"] == 1.0
         assert "EUR" not in result["fx_rates"]
 
     def test_none_rate_excluded(self):
         rows = [self._make_row("JPY")]
-        with patch("pages.page_helpers.get_position_sizing_config", return_value={}), \
-             patch("pages.page_helpers.get_rate_to_base", return_value=None):
+        with patch("pages.page_helpers.get_rate_to_base", return_value=None):
             result = _build_position_sizing_context({"BASE_CURRENCY": "GBP"}, rows)
         assert "JPY" not in result["fx_rates"]
 

@@ -128,7 +128,7 @@ def test_global_value_and_pnl_carry_the_base_currency(client, monkeypatch, base,
     config_data = {**load_config(), "BASE_CURRENCY": base}
     monkeypatch.setattr("pages.page_routes_portfolio.load_config", lambda: config_data)
     monkeypatch.setattr("pages.page_routes_portfolio._build_position_sizing_context",
-                        lambda *_: {"config": {}, "fx_rates": {"GBP": 1.0}, "fx_status": {}, "base_currency": base})
+                        lambda *_: {"fx_rates": {"GBP": 1.0}, "fx_status": {}, "base_currency": base})
 
     html = client.get(f"/portfolio?account_id=acct:{aid}").text
 

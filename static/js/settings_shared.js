@@ -121,6 +121,14 @@ var settingsMainDirtyCards = new Set();
 var settingsSaving = false;
 var SETTINGS_SAVE_LABEL = '💾 Save & Apply System Settings';
 
+// A line without "=" is sent with an empty group, which the server refuses, so a typing error never drops a fund silently.
+function parseIndexFunds(text) {
+    return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+        const at = line.indexOf('=');
+        return at < 0 ? { TICKER: line, GROUP: '' } : { TICKER: line.slice(0, at).trim(), GROUP: line.slice(at + 1).trim() };
+    });
+}
+
 function registerSaveGroup(id, label, send) {
     saveGroups[id] = { label: label, send: send, dirty: false };
 }
@@ -316,9 +324,14 @@ async function saveSettings(silent = false) {
             "FONT_SIZE_HERO": parseInt(document.getElementById('FONT_SIZE_HERO').value) || 40
         },
         "POSITION_SIZING": {
-            "ACCOUNT_VALUE":   parseFloat(document.getElementById('POSITION_SIZING_ACCOUNT_VALUE').value) || 10000,
-            "RISK_PCT":        parseFloat(document.getElementById('POSITION_SIZING_RISK_PCT').value) || 1.0,
-            "STOP_MULTIPLE":   parseFloat(document.getElementById('POSITION_SIZING_STOP_MULTIPLE').value) || 2.0
+            "DEFAULT_ACCOUNT": document.getElementById('POSITION_SIZING_DEFAULT_ACCOUNT').value,
+            "RISK_PER_POSITION_PCT": parseFloat(document.getElementById('POSITION_SIZING_RISK_PER_POSITION_PCT').value) || 0.2,
+            "STOP_MULTIPLE": parseFloat(document.getElementById('POSITION_SIZING_STOP_MULTIPLE').value) || 2.0,
+            "GAP_PCT": parseFloat(document.getElementById('POSITION_SIZING_GAP_PCT').value) || 30,
+            "PURCHASE_CAP_PCT": parseFloat(document.getElementById('POSITION_SIZING_PURCHASE_CAP_PCT').value) || 5,
+            "SHARE_CAP_PCT": parseFloat(document.getElementById('POSITION_SIZING_SHARE_CAP_PCT').value) || 10,
+            "FUND_CAP_PCT": parseFloat(document.getElementById('POSITION_SIZING_FUND_CAP_PCT').value) || 20,
+            "INDEX_FUNDS": parseIndexFunds(document.getElementById('POSITION_SIZING_INDEX_FUNDS').value)
         },
         "SCHEDULING": {
             "GHOSTFOLIO_SYNC": {

@@ -17,6 +17,7 @@ from pages.page_helpers import (
     get_all_scope_heat_tier,
     get_portfolio_heat_row,
 )
+from risk.position_sizing import SizingAccount
 from pages.page_data_signal_rows import fetch_portfolio_signal_rows, fetch_watchlist_signal_rows
 from pages.page_data_portfolio import (
     build_portfolio_rows,
@@ -56,6 +57,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
         db_rows, macro_regime, global_updated = fetch_portfolio_signal_rows(BENCHMARK_SYMBOL, portfolio_tickers)
     with measure_request_stage("fx_context"):
         position_sizing_context = _build_position_sizing_context(config_data, db_rows)
+        sizing_account = SizingAccount(account_id, config_data)
 
     account_options = portfolio_account_options(config_data)
     portfolio_data = build_portfolio_rows(db_rows, portfolio_tickers)
@@ -87,6 +89,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
             change_period=change_period,
             position_sizing_context=position_sizing_context,
             all_holding_limits=get_all_holding_price_limits(),
+            sizing_account=sizing_account,
         )
 
     optional_columns = table_columns_helpers.columns_for_page("portfolio")

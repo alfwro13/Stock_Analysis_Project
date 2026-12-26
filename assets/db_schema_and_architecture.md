@@ -391,7 +391,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Key Columns:** `ticker` (PK), `risk_score`, `risk_tier`, `marginal_var_contribution_pct`, `max_pairwise_correlation`, `stop_distance_pct`, `last_updated`. `risk_score` and `risk_tier` are `NULL` when any of the three inputs is missing.
 
 #### `pretrade_check_log`
-* **Purpose:** Append-only audit trail of every Pre-Trade Gatekeeper (Pillar A) what-if check run from the Stock Detail Position Sizing panel (`GET /api/risk-orchestrator/pretrade-check`). Not a snapshot table like the two above — a verdict can be produced many times a day for the same ticker as the user adjusts size, so it's keyed on an autoincrement id rather than `(ticker, scope)`. See `assets/risk_orchestrator.md` §6.
+* **Purpose:** Append-only audit trail of every Pre-Trade Gatekeeper (Pillar A) what-if check run from the Stock Detail Risk-Based Position Sizing panel (`GET /api/risk-orchestrator/pretrade-check`). Not a snapshot table like the two above — a verdict can be produced many times a day for the same ticker as the user adjusts size, so it's keyed on an autoincrement id rather than `(ticker, scope)`. See `assets/risk_orchestrator.md` §6.
 * **Key Columns:** `id` (PK autoincrement), `ticker`, `scope`, `proposed_value`, `verdict`, `breached_constraint`, `phi_score`, `var_pct_of_equity`, `weighted_correlation`, `max_correlation` (not written; holds the highest pair on rows that have it), `suggested_reduced_value`, `created_at`. `verdict` is `approve`, `warn`, `reject`, or `unavailable` when an input could not be computed.
 
 #### `atr_stop_history`

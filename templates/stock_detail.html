@@ -437,74 +437,97 @@
             </div>
         </div>
 
-        {# ─── Position Sizing Panel ─── #}
+        {# ─── Risk-Based Position Sizing Panel ─── #}
         {% if stock.currency %}
-        <details id="position-sizing-panel" class="ps-details" data-currency="{{ stock.currency }}">
+        <details id="position-sizing-panel" class="ps-details">
             <summary class="ps-panel-header">
-                <h2 class="ps-panel-title">&#128208; Position Sizing (Risk Parity)</h2>
+                <h2 class="ps-panel-title">&#128208; Risk-Based Position Sizing</h2>
                 <span class="ps-hint-primary">(Click to expand)</span>
             </summary>
             <div class="ps-panel-body">
                 <p class="ps-subtitle mt-0">
-                    Equalises monetary risk across trades regardless of volatility.
-                    A more volatile stock will receive a smaller capital allocation.
+                    How much of this ticker still fits the limits you set, in one account. It is not advice to buy.
                 </p>
 
                 <div class="ps-inputs">
                     <div class="ps-input-group">
-                        <label for="ps-account-value">Account Size ({{ position_sizing.base_currency }})</label>
-                        <input type="number" id="ps-account-value"
-                            value="{{ position_sizing.config.ACCOUNT_VALUE }}" min="0" step="100">
+                        <label for="ps-account">Account</label>
+                        <select id="ps-account" class="form-select">
+                            {% for account in position_sizing.accounts %}
+                            <option value="{{ account.id }}"{% if account.id == position_sizing.account %} selected{% endif %}>{{ account.name }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                     <div class="ps-input-group">
-                        <label for="ps-risk-pct">Risk per Trade (%)</label>
+                        <label for="ps-risk-pct">Risk per Position (%)</label>
                         <input type="number" id="ps-risk-pct"
-                            value="{{ position_sizing.config.RISK_PCT }}" min="0.1" max="5" step="0.1">
+                            value="{{ position_sizing.config.RISK_PER_POSITION_PCT }}" min="0.05" max="5" step="0.05">
                     </div>
                     <div class="ps-input-group">
                         <label for="ps-stop-multiple">Stop Multiple (&#215; ATR)</label>
                         <input type="number" id="ps-stop-multiple"
-                            value="{{ position_sizing.config.STOP_MULTIPLE }}" min="1" max="5" step="0.5">
+                            value="{{ position_sizing.config.STOP_MULTIPLE }}" min="0.5" max="10" step="0.5">
                     </div>
                 </div>
 
                 <div class="ps-split-grid">
                     <div class="ps-results">
+                        <p class="text-warning mb-1 d-none" id="ps-problem" role="status"></p>
                         <div class="ps-result-row">
                             <span class="ps-label">Current price:</span>
                             <span class="ps-value" id="ps-current-price">—</span>
                         </div>
                         <div class="ps-result-row">
-                            <span class="ps-label">
-                                <abbr title="Average True Range over the last 14 trading days (almost 3 weeks). It measures the average daily price swing to calculate a safe, volatility-adjusted stop-loss." class="help-abbr">ATR (14):</abbr>
-                            </span>
+                            <span class="ps-label"><abbr title="Account value from live prices, including cash.">Account value:</abbr></span>
+                            <span class="ps-value" id="ps-account-value">—</span>
+                        </div>
+                        <div class="ps-result-row">
+                            <span class="ps-label"><abbr title="Average True Range over the last 14 trading days: the average daily price swing.">ATR (14):</abbr></span>
                             <span class="ps-value" id="ps-atr">—</span>
                         </div>
                         <div class="ps-result-row">
-                            <span class="ps-label">Stop loss at:</span>
+                            <span class="ps-label"><abbr title="The price a normal swing should not reach on most days: Stop Multiple times ATR below the current price. It measures risk; no order is placed, and the price can still touch it.">Sizing stop price:</abbr></span>
                             <span class="ps-value" id="ps-stop-loss">—</span>
                         </div>
                         <div class="ps-result-row">
-                            <span class="ps-label">Risk per share:</span>
-                            <span class="ps-value" id="ps-risk-per-share">—</span>
+                            <span class="ps-label">Already held:</span>
+                            <span class="ps-value" id="ps-held">—</span>
                         </div>
                         <hr class="ps-divider">
                         <div class="ps-result-row ps-headline">
-                            <span class="ps-label">Recommended:</span>
-                            <span class="ps-value ps-shares" id="ps-shares">—</span>
+                            <span class="ps-label">Most you can add:</span>
+                            <span class="ps-value ps-shares" id="ps-amount">—</span>
                         </div>
                         <div class="ps-result-row">
-                            <span class="ps-label">Position value:</span>
-                            <span class="ps-value" id="ps-position-value">—</span>
+                            <span class="ps-label">Shares:</span>
+                            <span class="ps-value" id="ps-shares">—</span>
                         </div>
                         <div class="ps-result-row">
-                            <span class="ps-label">At risk:</span>
-                            <span class="ps-value" id="ps-at-risk">—</span>
+                            <span class="ps-label"><abbr title="The strictest of your limits gives the size.">Decided by:</abbr></span>
+                            <span class="ps-value" id="ps-rule">—</span>
+                        </div>
+                        <div class="ps-result-row">
+                            <span class="ps-label"><abbr title="The smaller of the amount above and the cash recorded in this account. Recorded cash can be out of date, and a cash reserve you want to keep is not taken off.">Covered by cash now:</abbr></span>
+                            <span class="ps-value" id="ps-buy-now">—</span>
                         </div>
                         <hr class="ps-divider">
                         <div class="ps-result-row">
+                            <span class="ps-label">Whole position after it:</span>
+                            <span class="ps-value" id="ps-position-value">—</span>
+                        </div>
+                        <div class="ps-result-row">
+                            <span class="ps-label"><abbr title="Loss on the whole position if it is sold at the sizing stop price.">Loss at the stop:</abbr></span>
+                            <span class="ps-value" id="ps-at-risk">—</span>
+                        </div>
+                        <div class="ps-result-row">
+                            <span class="ps-label"><abbr title="Loss on the whole position if the price opens this far down, below the stop, as it can after bad news.">Loss in a gap down:</abbr></span>
+                            <span class="ps-value" id="ps-gap-loss">—</span>
+                        </div>
+                        <ul class="ps-notes d-none" id="ps-notes"></ul>
+                        <hr class="ps-divider">
+                        <div class="ps-result-row">
                             <span class="ps-label">
-                                <abbr title="Advisory-only what-if check: simulates adding this position to the portfolio and re-scores VaR and correlation against the same thresholds as the Portfolio Heat Index. This app has no trade execution, so it can never actually block a buy.">Pre-Trade Check:</abbr>
+                                <abbr title="Advisory-only what-if check: simulates adding this amount to the chosen account and re-scores VaR and correlation against the same thresholds as the Portfolio Heat Index. This app has no trade execution, so it can never actually block a buy.">Pre-Trade Check:</abbr>
                             </span>
                             <span class="ps-value" id="ps-pretrade-verdict">—</span>
                         </div>
@@ -516,18 +539,18 @@
 
                     <div class="ps-explanation">
                         <h4 class="text-accent-cyan m-0 mb-10">&#128214; How it Works</h4>
-                        <p>This tool uses risk-parity to calculate exactly how many shares you should buy so you never lose more than your strict risk budget.</p>
-                        <p>First, it calculates your maximum allowed loss in cash based on your settings (e.g., risking 1% of a £10,000 account = £100 max loss).</p>
-                        <p>Next, it looks at the stock's recent volatility envelope to place a mathematically safe stop-loss tailored to this specific asset's normal daily price swings.</p>
-                        <p>It then divides your total cash risk budget by the risk-per-share (the distance from your entry price down to the stop-loss).</p>
-                        <p>The final result is an institutional position size that dynamically shrinks your share count for highly volatile stocks, and expands it for slow-moving, stable ones.</p>
+                        <p>The size is the smallest of three limits: the amount that would lose your risk per position at the stop, your cap per purchase ({{ position_sizing.config.PURCHASE_CAP_PCT }}% of the account), and what is left under your limit for one share ({{ position_sizing.config.SHARE_CAP_PCT }}%).</p>
+                        <p>A more volatile share gets a wider stop and so a smaller position. Shares you already hold count, so only the extra amount is shown. If the price is more than one stop distance below your average cost, nothing is suggested.</p>
+                        <p>Broad index funds you mark in Settings have only one limit: {{ position_sizing.config.FUND_CAP_PCT }}% of the account for all funds on the same index together.</p>
+                        <p>A stop is not a guarantee. After bad news a price can open far below it, so the loss in a gap down can be many times the loss at the stop. Several positions can also fall together.</p>
+                        <p>The limits are your own settings. They are not read from your investment policy, so keep the two the same.</p>
                     </div>
                 </div>
             </div>
         </details>
         {% else %}
         <div class="portfolio-box mb-3">
-            <h2 class="m-0 border-none p-0">Position Sizing (Risk Parity)</h2>
+            <h2 class="m-0 border-none p-0">Risk-Based Position Sizing</h2>
             <p class="text-muted mb-0">Currency not known, so a position size cannot be worked out.</p>
         </div>
         {% endif %}
@@ -910,19 +933,15 @@
     window.IS_DIP_MONITORED  = {{ 'true' if is_dip_monitored else 'false' }};
     window.STOCK_CURRENCY    = {{ stock.currency | tojson }};
     window.STOCK_CURRENT_PRICE = {{ stock.current_price | tojson }};
-    window.STOCK_ATR_PCT     = {{ stock.atr_pct | tojson }};
     window.ENABLE_LIVE_ASSETS = {% if config and config.UI_PREFERENCES and config.UI_PREFERENCES.LIVE_DETAILS %}true{% else %}false{% endif %};
     window.SHOW_EXTENDED_HOURS = true;
     window.REFRESH_RATE_MS   = {{ config.UI_PREFERENCES.REFRESH_RATE | default(60) }} * 1000;
-    window.POSITION_SIZING_CONFIG = {{ position_sizing.config | tojson }};
     window.BASE_CURRENCY     = "{{ position_sizing.base_currency }}";
-    window.FX_RATES          = {{ position_sizing.fx_rates | tojson }};
     window.TARGET_ACCOUNTS   = {{ target_accounts | tojson }};
     window.HOLDING_PRICE_LIMITS = {{ holding_price_limits | tojson }};
 </script>
 <script src="/static/js/chart_fullscreen.js?v={{ css_version }}"></script>
 <script src="/static/js/ai_prompt_btn.js?v={{ css_version }}"></script>
-<script src="/static/js/position_sizing.js?v={{ css_version }}"></script>
 <script src="/static/js/stock_detail.js?v={{ css_version }}"></script>
 {% if live_view_available %}<script src="/static/js/live_price_chart.js?v={{ css_version }}"></script>{% endif %}
 {% endblock %}

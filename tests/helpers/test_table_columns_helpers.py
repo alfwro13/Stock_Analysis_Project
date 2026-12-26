@@ -38,7 +38,7 @@ def test_core_columns_have_a_known_fmt(core_columns):
     every core column needs one even though _format_value() never touches this list."""
     known_fmts = {
         "pct_from_fraction", "pp_from_fraction", "pct_raw", "ratio2", "price", "price_raw",
-        "money_quote", "money_reported", "volume", "date", "text", "bool01", "int", "client",
+        "money_quote", "money_reported", "money_base", "volume", "date", "text", "bool01", "int",
     }
     for col in core_columns:
         assert "fmt" in col, f"{col['key']} missing fmt"
@@ -153,10 +153,10 @@ def test_format_value_missing_returns_placeholder():
 
 
 @pytest.mark.config
-def test_format_value_client_fmt_is_a_noop():
-    sort, display = tch._format_value(123, "client", None)
-    assert sort == ""
-    assert display == ""
+@pytest.mark.parametrize("base, shown", [("GBP", "£543.20"), ("USD", "$543.20")])
+def test_format_value_money_base_ignores_the_row_currency(monkeypatch, base, shown):
+    monkeypatch.setattr(tch, "BASE_CURRENCY", base)
+    assert tch._format_value(543.2, "money_base", "GBp") == (543.2, shown)
 
 
 # ── build_optional_column_cells ─────────────────────────────────────────────
@@ -170,19 +170,22 @@ def test_build_optional_column_cells_matches_columns_for_page_order():
 
 
 @pytest.mark.config
-def test_build_optional_column_cells_marks_client_rendered_entries():
-    row = {"currency": "USD"}
+@pytest.mark.parametrize("value, na_reason, note", [(None, "why not", None), (0, None, "which limit")])
+def test_sizing_cells_carry_the_reason_when_empty_and_the_note_when_filled(value, na_reason, note):
+    row = {"currency": "USD", "sizing_na_reason": "why not", "sizing_note": "which limit",
+           **dict.fromkeys(tch.SIZING_KEYS, value)}
     cells = {c["key"]: c for c in tch.build_optional_column_cells(row, "portfolio")}
-    assert cells["shares"]["client"] is True
-    assert cells["trailing_pe"]["client"] is False
+    for key in tch.SIZING_KEYS:
+        assert (cells[key]["na_reason"], cells[key]["note"]) == (na_reason, note), key
+    assert cells["trailing_pe"]["na_reason"] is None and cells["trailing_pe"]["note"] is None
 
 
 @pytest.mark.config
-def test_deferred_column_keys_are_the_hidden_non_client_columns():
+def test_deferred_column_keys_are_all_the_hidden_columns():
     columns = tch.columns_for_page("watchlist")
-    client = {c["key"] for c in columns if c["fmt"] == "client"}
-    deferred = tch.deferred_column_keys("watchlist", {"shown_optional_columns": ["trailing_pe"]})
-    assert client and deferred == {c["key"] for c in columns} - client - {"trailing_pe"}
+    deferred = tch.deferred_column_keys("watchlist", {"shown_optional_columns": ["trailing_pe", "shares"]})
+    assert deferred == {c["key"] for c in columns} - {"trailing_pe", "shares"}
+    assert "position_value" in deferred
 
 
 @pytest.mark.config

@@ -36,13 +36,13 @@ Single source of truth for every column on both pages:
   order. Passed to the template as `window.PORTFOLIO_COLUMNS`/`WATCHLIST_COLUMNS` so
   `column_picker.js` never hand-counts indices.
 - `deferred_column_keys(page, column_prefs)` — the optional columns the saved preferences
-  hide, minus the Position Sizing ones (see "Deferred columns (Watchlist)").
+  hide (see "Deferred columns (Watchlist)").
 - `build_optional_column_cells(row_dict, page, columns=None, deferred=frozenset())` — per-row
-  cells `{key, sort, display, client, css, na_reason, note}` for the page's optional columns
+  cells `{key, sort, display, css, na_reason, note}` for the page's optional columns
   (or `columns`); a key in `deferred` gets only `{key, deferred}`. Values are
   computed server-side by `_format_value()` from a `fmt`
   type (`pct_from_fraction`, `pct_raw`, `ratio2`, `price`, `price_raw`,
-  `money_quote`, `money_reported`, `volume`, `date`, `text`, `bool01`, `int`, `client`). `price`/
+  `money_quote`, `money_reported`, `money_base`, `volume`, `date`, `text`, `bool01`, `int`). `price`/
   `price_raw` reuse `pages.page_helpers._fmt_price()` (GBp-aware); `money_quote`/`money_reported`
   reuse `pages.page_helpers._fmt_currency()` and `volume` reuses `_fmt_volume()`.
   `money_quote` (Market Cap) is in the quote currency's major unit (pounds for a `GBp`
@@ -51,12 +51,13 @@ Single source of truth for every column on both pages:
   columns of the `price`, `money_quote` and `money_reported` types show $, £ or € for USD, sterling or EUR, the code behind the number for
   any other currency, and the bare number when the currency is not known (for the cash
   flows: a ticker without a `reverse_dcf` row, or one whose row holds no currency).
-- `fmt == "client"` marks the 4 Position Sizing columns (`shares`, `position_value`,
-  `stop_price`, `risk_amount`) — these have no server-computed value; the templates
-  render placeholder `<td class="ps-cell...">` markup and `renderPositionSizing()`
-  (`portfolio.js`/`watchlist.js`) fills them in after DataTables initializes, using
-  `data-col-key` lookups scoped to the row (not sibling-chaining, since a hidden
-  column doesn't change DOM order but could sit between them).
+- The 4 Risk-Based Position Sizing columns (`position_value` "Suggested Purchase", `shares`
+  "Suggested Shares", `stop_price` "Sizing Stop Price", `risk_amount` "Loss at Stop") are
+  server-filled like the others, by `risk.position_sizing.SizingAccount.add_to_row()`;
+  `money_base` formats an amount in `BASE_CURRENCY`. The Portfolio page sizes in the account chosen
+  there, so "All Accounts" leaves them empty even with a single Trading account; the Watchlist sizes in
+  the Default Account, or the only Trading account when none is chosen, and otherwise leaves them empty. An empty cell carries the reason as `na_reason`, and a
+  filled one names the account and the deciding limit in `note`.
 
 **Adding a new optional column:** add one entry to `OPTIONAL_COLUMNS`. If the
 source field isn't already in the row dict, add it to the relevant `SELECT` in
@@ -143,7 +144,7 @@ from `GET /api/watchlist/columns` the first time the Columns picker, a View or a
 condition needs them; they stay in the table until the page is reloaded.
 
 - Hidden core columns are always sent with their values.
-- Position Sizing columns are never deferred: the browser computes them from the row.
+- The Risk-Based Position Sizing columns are deferred like any other hidden column.
 - Embedded pages (`?embed=true`) carry every column, because the embed token cannot reach `/api`.
 - Portfolio sends all its columns.
 - The search box matches only columns whose values are loaded.
@@ -274,7 +275,7 @@ to pin missing rows to the bottom/top of a sort (e.g. `-999`, `9999-12-31`) woul
 satisfy an unrelated numeric/date range filter — a missing RSI (`data-sort="-999"`)
 matching `rsi < 70` would be wrong, not just unhelpful.
 
-**Cell lookup uses stable DataTables column names.** Both pages initialize each column's `name` from its registry key. The picker, quick filters and Advanced Filter use `table.column(key + ':name')`, so reordered positions cannot redirect filtering or visibility changes to another column. Score filtering resolves its current index by name before reading DataTables' search data. Position Sizing and live price updates retain their existing cell-key/element-ID lookups.
+**Cell lookup uses stable DataTables column names.** Both pages initialize each column's `name` from its registry key. The picker, quick filters and Advanced Filter use `table.column(key + ':name')`, so reordered positions cannot redirect filtering or visibility changes to another column. Score filtering resolves its current index by name before reading DataTables' search data. Live price updates use cell-key/element-ID lookups.
 
 **Persistence has two independent layers, exactly mirroring how Views already treat
 column visibility:**
@@ -374,4 +375,4 @@ The complete order is stored as stable keys, including hidden columns, through t
 
 Save Current records `column_order` alongside the visible `columns` and Advanced Filter. Applying a View restores all three; older/built-in Views without an order use registry order. The Active indicator compares the full order too. Hiding/showing a column preserves its position. Reordering the live table does not overwrite a named View until Save Current is used with that name.
 
-Operator browser checklist: on both pages drag Price/Score, reload, hide/show a moved column, save a View, change order, apply the View and verify the Active badge. Check sorting, Signal/Tags/Score and Advanced Filter, live Change/Price and Position Sizing. Confirm Ticker cannot move or hide, and neither phone nor touch input starts a drag.
+Operator browser checklist: on both pages drag Price/Score, reload, hide/show a moved column, save a View, change order, apply the View and verify the Active badge. Check sorting, Signal/Tags/Score and Advanced Filter, live Change/Price and the Risk-Based Position Sizing columns. Confirm Ticker cannot move or hide, and neither phone nor touch input starts a drag.

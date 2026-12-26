@@ -18,7 +18,7 @@ from typing import Annotated, Any, List, Literal, Optional
 import time_engine
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from api.deps import FiniteModel, job_busy_response, limiter, reject_non_finite, require_step_up, restore_busy_response, _error_500
 from ops import dependency_update
@@ -31,10 +31,10 @@ from config import (
     validate_xray_targets,
 )
 from constants import (
-    CPU_RESERVED_CORES_MAX,
+    ACCOUNT_SCOPE_MAX_CHARS, CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
-    LIVE_PRICE_STREAM_MODES, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC, TIMELINE_OVERRIDES_MAX_CHARS,
+    LIVE_PRICE_STREAM_MODES, POSITION_SIZING_GROUP_MAX_CHARS, POSITION_SIZING_INDEX_FUNDS_MAX, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC, TIMELINE_OVERRIDES_MAX_CHARS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
@@ -57,7 +57,7 @@ from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from alerts.analyst_engine import run_analyst_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
-from utils import TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, pip_install_command, requirements_lock_path
+from utils import INVALID_TICKER_MESSAGE, TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, normalize_ticker, pip_install_command, requirements_lock_path
 from data_sources.yahoo_engine import yahoo_engine
 from curl_cffi import requests as cffi_requests
 
@@ -129,10 +129,35 @@ class UIPreferencesConfig(FiniteModel):
 
     _finite_views = field_validator("PORTFOLIO_VIEWS", "WATCHLIST_VIEWS")(reject_non_finite)
 
+class IndexFund(BaseModel):
+    TICKER: str
+    GROUP: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=POSITION_SIZING_GROUP_MAX_CHARS)]
+
+    @field_validator("TICKER")
+    @classmethod
+    def _valid_ticker(cls, value):
+        ticker = normalize_ticker(value)
+        if not is_valid_ticker(ticker):
+            raise ValueError(INVALID_TICKER_MESSAGE)
+        return ticker
+
 class PositionSizingConfig(FiniteModel):
-    ACCOUNT_VALUE: Optional[float] = None
-    RISK_PCT: Optional[float] = None
-    STOP_MULTIPLE: Optional[float] = None
+    DEFAULT_ACCOUNT: Optional[str] = Field(default=None, max_length=ACCOUNT_SCOPE_MAX_CHARS)
+    RISK_PER_POSITION_PCT: Optional[float] = Field(default=None, gt=0, le=100)
+    STOP_MULTIPLE: Optional[float] = Field(default=None, gt=0, le=20)
+    GAP_PCT: Optional[float] = Field(default=None, gt=0, le=100)
+    PURCHASE_CAP_PCT: Optional[float] = Field(default=None, gt=0, le=100)
+    SHARE_CAP_PCT: Optional[float] = Field(default=None, gt=0, le=100)
+    FUND_CAP_PCT: Optional[float] = Field(default=None, gt=0, le=100)
+    INDEX_FUNDS: Optional[List[IndexFund]] = Field(default=None, max_length=POSITION_SIZING_INDEX_FUNDS_MAX)
+
+    @field_validator("INDEX_FUNDS")
+    @classmethod
+    def _one_group_per_fund(cls, funds):
+        tickers = [fund.TICKER for fund in funds or []]
+        if len(tickers) != len(set(tickers)):
+            raise ValueError("A fund can be in one index group only.")
+        return funds
 
 # An empty time is stored as the default of that schedule.
 TimeOfDay = Annotated[Optional[str], Field(pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9])?$")]

@@ -31,6 +31,8 @@ from helpers import fundamentals_helpers as fh
 from helpers.portfolio_service import get_rate_from_base, get_fx_cache_status
 from tools.fx_drag_engine import compute_fx_breakdown
 from quant.quant_signals import get_candlestick_patterns
+from pages.page_data_portfolio import portfolio_account_options
+from risk.position_sizing import default_account, get_position_sizing_config
 from pages.page_helpers import intraday_chart_revision, _build_position_sizing_context, calculate_pnl
 
 logger = logging.getLogger(__name__)
@@ -312,6 +314,9 @@ def position_sizing_for(config_data, stock_data, user_asset):
     position_sizing_context = _build_position_sizing_context(config_data, [{"currency": stock_data["currency"]}])
     if user_asset:
         position_sizing_context["fx_status"].extend(get_fx_cache_status([stock_data["currency"]], from_base=True))
+    position_sizing_context["config"] = get_position_sizing_config(config_data)
+    position_sizing_context["accounts"] = portfolio_account_options(config_data)
+    position_sizing_context["account"] = default_account(config_data)
     return position_sizing_context
 
 

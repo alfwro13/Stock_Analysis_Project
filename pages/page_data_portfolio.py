@@ -1,4 +1,4 @@
-from config import BASE_CURRENCY
+from config import BASE_CURRENCY, load_config
 from utils import normalize_ticker, measure_request_stage, upcoming_iso_date
 from db.helpers import report_liquid_tickers, report_quant_fresh_since
 from helpers.fundamentals_helpers import compute_quality_grade
@@ -6,6 +6,7 @@ from helpers.portfolio_service import get_rate_to_base
 from helpers.price_history_helpers import pct_from_anchor
 from helpers import table_columns_helpers
 from pages.page_helpers import compute_badge_tags, get_pattern_tags_by_ticker
+from risk.position_sizing import SizingAccount, default_account
 
 
 def portfolio_scope_tickers(portfolio_json, account_id, ignored_tickers):
@@ -154,7 +155,7 @@ def _value_position(row_dict, asset, account_id, current_price, position_sizing_
 
 
 def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live_pulse, anchor_closes,
-                            change_period, position_sizing_context, all_holding_limits):
+                            change_period, position_sizing_context, all_holding_limits, sizing_account):
     totals = {"value": 0.0, "cost": 0.0, "missing_fx": False}
     optional_columns = table_columns_helpers.columns_for_page("portfolio")
     asset_by_ticker = {}
@@ -175,6 +176,7 @@ def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live
 
         if asset and current_price:
             _value_position(row_dict, asset, account_id, current_price, position_sizing_context, totals)
+        sizing_account.add_to_row(row_dict, current_price, position_sizing_context["fx_rates"].get(row_dict['currency']))
 
         row_dict['quality_grade'] = compute_quality_grade(row_dict)
         row_dict['low_target'], row_dict['high_target'] = _holding_targets(asset, ticker, account_id, all_holding_limits)
@@ -229,21 +231,48 @@ def _enriched_watchlist_rows(db_rows, watchlist_tickers):
         yield row_dict
 
 
+def _watchlist_sizing_account(columns):
+    """The Default Account, or None when no column to fill needs it."""
+    if not any(c["key"] in table_columns_helpers.SIZING_KEYS for c in columns):
+        return None
+    config_data = load_config()
+    return SizingAccount(default_account(config_data), config_data)
+
+
+def _live_prices(tickers):
+    from accounts.accounts_engine import current_price_map
+    return current_price_map(list(tickers))
+
+
+def _add_watchlist_sizing(row_dict, sizing_account, prices):
+    if sizing_account is not None:
+        price, currency = prices.get(row_dict['ticker']) or (None, None)
+        sizing_account.add_to_row(row_dict, price, get_rate_to_base(currency, cache_only=True) if currency else None)
+
+
 def watchlist_column_cells(db_rows, watchlist_tickers, columns):
     """{ticker: [cell, ...]} for optional `columns`, the same cells build_watchlist_rows() renders."""
-    return {row_dict['ticker']: table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", columns)
-            for row_dict in _enriched_watchlist_rows(db_rows, watchlist_tickers)}
+    sizing_account = _watchlist_sizing_account(columns)
+    prices = _live_prices(watchlist_tickers) if sizing_account else {}
+    cells = {}
+    for row_dict in _enriched_watchlist_rows(db_rows, watchlist_tickers):
+        _add_watchlist_sizing(row_dict, sizing_account, prices)
+        cells[row_dict['ticker']] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", columns)
+    return cells
 
 
 def build_watchlist_rows(db_rows, watchlist_tickers, *, watchlist_account_id, all_holding_limits,
                          cached_pulse, anchor_closes, change_period, deferred_columns=frozenset()):
     optional_columns = table_columns_helpers.columns_for_page("watchlist")
+    sizing_account = _watchlist_sizing_account([c for c in optional_columns if c["key"] not in deferred_columns])
+    prices = _live_prices(watchlist_tickers) if sizing_account else {}
     rows = []
     for row_dict in _enriched_watchlist_rows(db_rows, watchlist_tickers):
         ticker = row_dict['ticker']
         limits = all_holding_limits.get((watchlist_account_id, ticker), {})
         row_dict['low_target'] = limits.get('low_limit')
         row_dict['high_target'] = limits.get('high_limit')
+        _add_watchlist_sizing(row_dict, sizing_account, prices)
         row_dict['optional_cols'] = table_columns_helpers.build_optional_column_cells(row_dict, "watchlist", optional_columns, deferred_columns)
 
         apply_change_period(row_dict, cached_pulse.get(ticker), anchor_closes.get(ticker, {}), change_period)

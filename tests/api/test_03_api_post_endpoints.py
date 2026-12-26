@@ -25,7 +25,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import pytest
 from starlette.background import BackgroundTasks as _StarletteBackgroundTasks
 
-from constants import RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC
+from constants import POSITION_SIZING_GROUP_MAX_CHARS, POSITION_SIZING_INDEX_FUNDS_MAX, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC
 
 pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "alert_state", "asset_profiles", "freetrade_listings", "market_pulse_cache", "market_universe", "quant_scan_states", "stock_signals", "system_notifications", "xray_returns_cache", "data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
@@ -48,6 +48,19 @@ def _assert_success(resp, endpoint: str):
     assert data.get("status") == "success", (
         f"{endpoint}: Expected {{status: 'success'}}, got: {data}"
     )
+
+
+@pytest.fixture
+def restore_config_file():
+    import config as _config
+    path = _config.SECRETS_PATH
+    before = path.read_bytes() if path.exists() else None
+    yield
+    if before is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_bytes(before)
+    _config._clear_config_cache()
 
 
 # ── Index refresh ─────────────────────────────────────────────────────────────
@@ -667,7 +680,7 @@ def test_post_settings_rejects_out_of_range_stable_shortlist_values(client, step
 @pytest.mark.api
 @pytest.mark.parametrize("literal", ["Infinity", "-Infinity", "NaN", "1e999"])
 @pytest.mark.parametrize("template", [
-    '{"POSITION_SIZING": {"ACCOUNT_VALUE": %s}}',
+    '{"POSITION_SIZING": {"GAP_PCT": %s}}',
     '{"REPORTS_DEFAULTS": {"DIV_MIN_YIELD": %s}}',
     '{"SCHEDULING": {"SYNC_INDICES": {"FLASH_CRASH_THRESHOLD": %s}}}',
     '{"SCHEDULING": {"RISK_ORCHESTRATOR": {"WEIGHTS": {"VAR": %s}}}}',
@@ -687,15 +700,15 @@ def test_post_settings_rejects_non_finite_numbers(client, step_up_headers, templ
 
 
 @pytest.mark.api
-def test_post_settings_still_accepts_finite_numbers_in_free_form_blocks(client, step_up_headers):
+def test_post_settings_still_accepts_finite_numbers_in_free_form_blocks(client, step_up_headers, restore_config_file):
     import config as _config
     payload = {"XRAY_TARGETS": {"concentration_targets": {"max_single_position_pct": 22.5}},
-               "POSITION_SIZING": {"ACCOUNT_VALUE": 12345.5}}
+               "POSITION_SIZING": {"GAP_PCT": 45.5}}
     resp = client.post("/api/settings", json=payload, headers=step_up_headers)
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
     saved = _config.load_config()
     assert saved["XRAY_TARGETS"]["concentration_targets"]["max_single_position_pct"] == 22.5
-    assert saved["POSITION_SIZING"]["ACCOUNT_VALUE"] == 12345.5
+    assert saved["POSITION_SIZING"]["GAP_PCT"] == 45.5
 
 
 @pytest.mark.api
@@ -789,20 +802,49 @@ def test_post_settings_ghostfolio_enabled_does_not_purge(client, step_up_headers
     mock_purge.assert_not_called()
 
 
+def _post_sizing(client, headers, **sizing):
+    return client.post("/api/settings", json={"POSITION_SIZING": sizing}, headers=headers)
+
+
+def _saved_sizing():
+    import config as _config
+    return _config.load_config()["POSITION_SIZING"]
+
+
 @pytest.mark.api
-def test_post_settings_with_position_sizing(client, step_up_headers):
-    """POST /api/settings with position sizing values must return status=success."""
-    payload = {
-        "POSITION_SIZING": {
-            "ACCOUNT_VALUE": 50000.0,
-            "RISK_PCT": 1.0,
-            "STOP_MULTIPLE": 2.0,
-        }
-    }
-    resp = client.post("/api/settings", json=payload, headers=step_up_headers)
-    assert resp.status_code == 200
-    data = _json(resp)
-    assert data.get("status") == "success"
+def test_post_settings_with_position_sizing(client, step_up_headers, restore_config_file):
+    values = {"DEFAULT_ACCOUNT": "acct:1", "RISK_PER_POSITION_PCT": 0.5, "STOP_MULTIPLE": 3.0, "GAP_PCT": 40.0,
+              "PURCHASE_CAP_PCT": 4.0, "SHARE_CAP_PCT": 8.0, "FUND_CAP_PCT": 25.0}
+    resp = _post_sizing(client, step_up_headers, **values)
+    _assert_success(resp, "/api/settings")
+    assert {key: _saved_sizing()[key] for key in values} == values
+
+
+@pytest.mark.api
+def test_post_settings_saves_index_funds_and_a_shorter_list_stays_shorter(client, step_up_headers, restore_config_file):
+    sent = [{"TICKER": "zzfunda.l", "GROUP": "  World  "}, {"TICKER": "ZZFUNDB.L", "GROUP": "World"}]
+    stored = [{"TICKER": "ZZFUNDA.L", "GROUP": "World"}, {"TICKER": "ZZFUNDB.L", "GROUP": "World"}]
+    for funds, expected in ((sent, stored), (sent[:1], stored[:1]), ([], [])):
+        _assert_success(_post_sizing(client, step_up_headers, INDEX_FUNDS=funds), "/api/settings")
+        assert _saved_sizing()["INDEX_FUNDS"] == expected
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("sizing", [
+    *({key: value} for key, maximum in (("RISK_PER_POSITION_PCT", 100), ("STOP_MULTIPLE", 20), ("GAP_PCT", 100),
+                                        ("PURCHASE_CAP_PCT", 100), ("SHARE_CAP_PCT", 100), ("FUND_CAP_PCT", 100))
+      for value in (0, maximum + 0.5)),
+    {"INDEX_FUNDS": [{"TICKER": "zzfunda.l", "GROUP": "World"}, {"TICKER": "ZZFUNDA.L", "GROUP": "Europe"}]},
+    {"INDEX_FUNDS": [{"TICKER": "ZZFUNDA.L", "GROUP": "  "}]},
+    {"INDEX_FUNDS": [{"TICKER": "../x", "GROUP": "World"}]},
+    {"INDEX_FUNDS": [{"TICKER": "ZZFUNDA.L", "GROUP": "x" * (POSITION_SIZING_GROUP_MAX_CHARS + 1)}]},
+    {"INDEX_FUNDS": [{"TICKER": f"ZZ{i}.L", "GROUP": "World"} for i in range(POSITION_SIZING_INDEX_FUNDS_MAX + 1)]},
+])
+def test_post_settings_refuses_a_bad_position_sizing_value(client, step_up_headers, restore_config_file, sizing):
+    before = _saved_sizing()
+    resp = _post_sizing(client, step_up_headers, **sizing)
+    assert resp.status_code == 422, resp.text
+    assert _saved_sizing() == before
 
 
 # ── Watchlist (native store, no Ghostfolio) ──────────────────────────────────
