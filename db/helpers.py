@@ -1752,6 +1752,11 @@ def get_ticker_registry(enabled_only: bool = True) -> List[dict]:
             conn.close()
 
 
+def get_rate_tickers() -> set:
+    """Registry tickers whose value is a yield, not a price (^TNX, ^TYX, UK10YG)."""
+    return {row["ticker"] for row in get_ticker_registry(enabled_only=False) if row["asset_type"] == "Rate"}
+
+
 def get_registry_spot_future_tickers(enabled_only: bool = True) -> List[str]:
     """Pure registry ticker/future_ticker list (no live market-state read), shared by data_engine and markets_engine so neither depends on the other."""
     tickers: List[str] = []

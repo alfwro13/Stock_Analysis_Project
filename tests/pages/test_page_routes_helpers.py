@@ -172,68 +172,43 @@ class TestBuildRssBaseUrl:
 # _parse_cb_nlp_message
 # ---------------------------------------------------------------------------
 
-HAWKISH_MSG = (
-    "**Event:** ECB Rate Decision (EUR)\n"
-    "**Calculated Tone:** HAWKISH\n"
-    "**Expected Equity Impact:** Negative — rate hike expected\n"
-    "**Analyzed FinBERT Score:** -0.82"
+CB_MSG = (
+    "🏛️ **CENTRAL BANK NEWS** 🏛️\n\n"
+    "**Event:** Official Bank Rate (GBP)\n"
+    "**Headlines:**\n"
+    "- Bank holds rates\n"
+    "- Inflation outlook (update)"
 )
 
-DOVISH_MSG = (
+OLD_TONE_MSG = (
     "**Event:** Fed Press Conference (USD)\n"
     "**Calculated Tone:** DOVISH\n"
-    "**Expected Equity Impact:** Positive — pivot signalled\n"
+    "**Expected Equity Impact:** Positive\n"
     "**Analyzed FinBERT Score:** +0.71"
 )
 
-NEUTRAL_MSG = (
-    "**Event:** BoE Minutes (GBP)\n"
-    "**Calculated Tone:** NEUTRAL\n"
-    "**Expected Equity Impact:** Mixed\n"
-    "**Analyzed FinBERT Score:** +0.05"
-)
-
-INCOMPLETE_MSG = "Some message with no tone field at all."
-
 
 class TestParseCbNlpMessage:
-    def test_hawkish_returns_red_class(self):
-        result = _parse_cb_nlp_message(HAWKISH_MSG, "2026-06-08 09:00:00")
-        assert result is not None
-        assert result["css_class"] == "risk-summary-red"
-        assert result["header_class"] == "red"
+    def test_parses_the_event_currency_and_headlines(self):
+        result = _parse_cb_nlp_message(CB_MSG, "2026-06-08 09:00:00")
+        assert set(result) == {"timestamp", "event_name", "currency", "headlines"}
+        assert (result["event_name"], result["currency"]) == ("Official Bank Rate", "GBP")
+        assert result["headlines"] == ["Bank holds rates", "Inflation outlook (update)"]
 
-    def test_dovish_returns_green_class(self):
-        result = _parse_cb_nlp_message(DOVISH_MSG, "2026-06-08 09:00:00")
-        assert result is not None
-        assert result["css_class"] == "risk-summary-green"
-        assert result["header_class"] == "green"
+    def test_an_event_name_with_brackets_keeps_them(self):
+        result = _parse_cb_nlp_message(CB_MSG.replace("Official Bank Rate", "Rate (Prelim)"), "2026-06-08 09:00:00")
+        assert (result["event_name"], result["currency"]) == ("Rate (Prelim)", "GBP")
 
-    def test_neutral_returns_yellow_class(self):
-        result = _parse_cb_nlp_message(NEUTRAL_MSG, "2026-06-08 09:00:00")
-        assert result is not None
-        assert result["css_class"] == "risk-summary-yellow"
-        assert result["header_class"] == "yellow"
-
-    def test_missing_tone_returns_none(self):
-        result = _parse_cb_nlp_message(INCOMPLETE_MSG, "2026-06-08 09:00:00")
-        assert result is None
-
-    def test_event_name_parsed_correctly(self):
-        result = _parse_cb_nlp_message(HAWKISH_MSG, "2026-06-08 09:00:00")
-        assert result["event_name"] == "ECB Rate Decision"
-
-    def test_currency_parsed_correctly(self):
-        result = _parse_cb_nlp_message(HAWKISH_MSG, "2026-06-08 09:00:00")
-        assert result["currency"] == "EUR"
+    @pytest.mark.parametrize("message", [OLD_TONE_MSG, "Some message with no headline list."])
+    def test_a_message_without_a_headline_list_returns_none(self, message):
+        assert _parse_cb_nlp_message(message, "2026-06-08 09:00:00") is None
 
     def test_timestamp_converted_to_local_time(self):
         """Regression: the raw UTC timestamp must be converted for display, not passed through
         as-is — otherwise the page shows the wrong hour whenever local time differs from UTC."""
         from datetime import datetime, timezone
         import time_engine
-        ts = "2026-06-08 09:30:00"
-        result = _parse_cb_nlp_message(DOVISH_MSG, ts)
+        result = _parse_cb_nlp_message(CB_MSG, "2026-06-08 09:30:00")
         expected = time_engine.fmt_datetime(datetime(2026, 6, 8, 9, 30, 0, tzinfo=timezone.utc))
         assert result["timestamp"] == expected
 

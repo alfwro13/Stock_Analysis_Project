@@ -14,14 +14,14 @@ from data_sources.yahoo_engine import yahoo_engine, news_item_published_at, news
 from notifications.notification_engine import notify
 from news.news_feed_engine import fetch_articles, headline_key, mentions_ticker
 from db.database import get_connection
-from db.helpers import article_summary, get_repeated_news_summaries, sentiment_max_age_days
-from config import load_config
+from db.helpers import article_summary, get_rate_tickers, get_repeated_news_summaries, sentiment_max_age_days
 from constants import (
     NLP_FINBERT_MAX_TOKENS, NLP_FINBERT_REVISION, NLP_TEXT_TRUNCATE_CHARS,
-    NLP_NEWS_FETCH_LIMIT, NLP_CB_NEWS_FETCH_LIMIT, NLP_CB_TONE_THRESHOLD,
+    NLP_NEWS_FETCH_LIMIT, NLP_CB_HEADLINE_MAX_CHARS, NLP_CB_HEADLINES_SHOWN, NLP_CB_NEWS_FETCH_LIMIT,
     NLP_SENTIMENT_MIN_COVERAGE, NLP_FINVIZ_ROWS_SCANNED, NLP_GOOGLE_ROWS_SCANNED,
 )
 from data_sources.providers import watch
+from utils import clean_display_text
 
 logger = logging.getLogger(__name__)
 
@@ -222,9 +222,9 @@ def _store_sentiment(ticker: str, score: Optional[float]) -> None:
 
 
 def update_all_sentiment(tickers: List[str]) -> None:
-    """Score FinBERT sentiment for all tickers and upsert into quant_signals, from Yahoo and Finviz headlines or else stored Google News; NULL when none has a fresh headline."""
+    """Score FinBERT sentiment for all tickers and upsert into quant_signals, from Yahoo and Finviz headlines or else stored Google News; NULL when none has a fresh headline. Yield indexes are left out: FinBERT reads a surging yield as good news."""
     macro_tickers = ["^GSPC", "^NDX", "^FTSE", "^FTMC", "GBPUSD=X", "DX-Y.NYB"]
-    combined_tickers = list(set((tickers if tickers else []) + macro_tickers))
+    combined_tickers = list(set((tickers if tickers else []) + macro_tickers) - get_rate_tickers())
 
     if not combined_tickers:
         logger.warning("Ticker list is empty. Aborting FinBERT sentiment scan.")
@@ -290,14 +290,8 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
 # Triggered by run_central_bank_nlp_check() in scheduling/scheduler_jobs.py, which polls macro_calendar for same-day central bank events.
 def run_central_bank_nlp_alert(event_name: str, currency: str, event_at: datetime) -> bool:
-    """Classify FOMC/BoE tone as Hawkish/Dovish/Neutral from the headlines published since event_at and dispatch to Nextcloud Talk; False while there are none yet."""
-    logger.info("Intercepting Central Bank Event for NLP Analysis: %s", event_name)
-    config = load_config()
-
-    analyzer = _get_finbert_analyzer()
-    if not analyzer:
-        logger.error("FinBERT pipeline unavailable. Aborting Central Bank NLP.")
-        return False
+    """Send the headlines about an FOMC/BoE event published since event_at; False while there are none yet. No tone is given: FinBERT scores the wording, so a rate cut can read as negative."""
+    logger.info("Collecting headlines for central bank event: %s", event_name)
 
     if currency == "USD":
         target_entity = "Federal Reserve"
@@ -316,48 +310,24 @@ def run_central_bank_nlp_alert(event_name: str, currency: str, event_at: datetim
         if not news:
             return False
 
-        scores = []
-        parsed_headlines = []
-
+        headlines = {}
         for item in news[:NLP_CB_NEWS_FETCH_LIMIT]:
             title, summary, _ = news_item_text(item)
-
-            text_to_analyze = f"{title}. {summary}"
-            if not _CB_TOPIC_RE.search(text_to_analyze) and target_entity.lower() not in text_to_analyze.lower():
+            text = f"{title}. {summary}"
+            if not _CB_TOPIC_RE.search(text) and target_entity.lower() not in text.lower():
                 continue
+            headline = clean_display_text(title, NLP_CB_HEADLINE_MAX_CHARS)
+            if headline:
+                headlines.setdefault(headline_key(headline), headline.replace("@", "@ "))  # "@all" in a title would notify the whole Talk conversation
 
-            scores.append(_score_text(analyzer, text_to_analyze))
-            parsed_headlines.append(title)
-
-        if not scores:
+        if not headlines:
             logger.info("No relevant Central Bank headlines found in the immediate fetch window.")
             return False
 
-        avg_score = sum(scores) / len(scores)
+        lines = "\n".join(f"- {headline}" for headline in list(headlines.values())[:NLP_CB_HEADLINES_SHOWN])
+        notify("cb_nlp_alert", "Macro NLP", f"🏛️ **CENTRAL BANK NEWS** 🏛️\n\n**Event:** {event_name} ({currency})\n**Headlines:**\n{lines}")
 
-        # Negative FinBERT score = bad for equities = Hawkish; Positive = good for equities = Dovish.
-        if avg_score < -NLP_CB_TONE_THRESHOLD:
-            tone = "🦅 HAWKISH (Restrictive)"
-            equity_impact = "Bearish for Equities"
-        elif avg_score > NLP_CB_TONE_THRESHOLD:
-            tone = "🕊️ DOVISH (Accommodative)"
-            equity_impact = "Bullish for Equities"
-        else:
-            tone = "⚖️ NEUTRAL"
-            equity_impact = "Market pricing unchanged"
-
-        msg = (
-            f"🏛️ **CENTRAL BANK NLP ANALYSIS** 🏛️\n\n"
-            f"**Event:** {event_name} ({currency})\n"
-            f"**Calculated Tone:** {tone}\n"
-            f"**Expected Equity Impact:** {equity_impact}\n\n"
-            f"**Analyzed FinBERT Score:** {avg_score:+.3f}\n"
-            f"*Top Headline Parsed:* {parsed_headlines[0]}"
-        )
-
-        notify("cb_nlp_alert", "Macro NLP", msg)
-
-        logger.info("Central Bank NLP successfully dispatched: %s", tone)
+        logger.info("Central Bank NLP Alert sent with %d headline(s).", min(len(headlines), NLP_CB_HEADLINES_SHOWN))
         return True
 
     except Exception as e:

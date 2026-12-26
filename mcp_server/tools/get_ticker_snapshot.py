@@ -10,7 +10,7 @@ from constants import MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_next_earnings_dates, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
+from db.helpers import get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
@@ -139,7 +139,9 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     scored_at = row["sentiment_scored_at"]
     if row["sentiment_score"] is None or scored_at is None or scored_at < sentiment_fresh_since():
         job_id = _SENTIMENT_DAILY_JOB if row["ticker"] in DataEngine().get_all_tickers() else _SENTIMENT_WEEKLY_JOB
-        if freshness.stamp_on_schedule(get_sentiment_checked_at(row["ticker"]), job_id):
+        if row["ticker"] in get_rate_tickers():
+            missing.append(ExpectedGap("News sentiment is not scored for a yield index: sentiment is null by design, not a fault"))
+        elif freshness.stamp_on_schedule(get_sentiment_checked_at(row["ticker"]), job_id):
             missing.append(ExpectedGap(
                 f"No news sentiment in the last {sentiment_max_age_days()} days because the latest sentiment check found no headline about this ticker in either news feed, "
                 f"and no {job_label(job_id)} run has been missed since: sentiment is null"

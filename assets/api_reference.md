@@ -5710,7 +5710,7 @@ Queues one Seasonal Windows run (`seasonality_job`). Session cookie and CSRF tok
 
 **Body:** `{"ticker": "^GSPC"}`
 
-Manual Refresh button on `/index/{ticker}`: refreshes the ticker's Market Pulse row, daily history, quant signals, tail risk and sentiment from Yahoo Finance, then returns `{"status": "success"}`. A ticker for which `utils.is_excluded_from_yahoo_fetch()` is true (registry series sourced elsewhere such as `UK10YG`, synthetic `TBILL-*`/`PENSION-*` tickers, and the Settings Ignored Tickers list) is rejected before any fetch with `422` and `{"status": "error", "message": "This instrument is not sourced from Yahoo Finance and cannot be refreshed here."}`; the button is not rendered for `UK10YG`. `500` when the data fetch fails.
+Manual Refresh button on `/index/{ticker}`: refreshes the ticker's Market Pulse row, daily history, quant signals, tail risk and sentiment (none for a yield index, asset type `Rate`) from Yahoo Finance, then returns `{"status": "success"}`. A ticker for which `utils.is_excluded_from_yahoo_fetch()` is true (registry series sourced elsewhere such as `UK10YG`, synthetic `TBILL-*`/`PENSION-*` tickers, and the Settings Ignored Tickers list) is rejected before any fetch with `422` and `{"status": "error", "message": "This instrument is not sourced from Yahoo Finance and cannot be refreshed here."}`; the button is not rendered for `UK10YG`. `500` when the data fetch fails.
 
 ---
 
