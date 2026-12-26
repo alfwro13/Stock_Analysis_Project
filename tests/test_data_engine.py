@@ -7,6 +7,7 @@ Covers the pure business logic in DataEngine that does not touch the network:
 
 import sqlite3
 import sys
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1429,6 +1430,14 @@ def test_universe_history_keeps_the_first_answer_when_the_repaired_one_does_not_
     universe_notify.assert_not_called()
 
 
+def test_universe_history_keeps_a_storable_first_answer_over_a_longer_one_with_impossible_prices(tmp_path):
+    gappy, broken = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0]), _ohlcv(FULL_WEEK, [-10.0, -11.0, -12.0, -13.0, 14.0])
+
+    _universe_download(tmp_path, ["LARK"], lambda batch, repair: {t: (broken if repair else gappy).copy() for t in batch})
+
+    assert pd.read_parquet(tmp_path / "LARK.parquet")["Close"].tolist() == [10.0, 14.0]
+
+
 def test_universe_history_keeps_the_stored_bar_of_a_session_yahoo_leaves_out_of_every_ticker(tmp_path):
     """Yahoo omits one finished session for the whole market: tickers that hold it need no repaired download, however many they are."""
     for ticker in ("AAA", "BBB", "CCC"):
@@ -2167,6 +2176,137 @@ def test_universe_history_strike_failure_does_not_fail_the_step(tmp_path, caplog
             engine.bulk_download_historical([], universe=["AAA", "BBB"])
 
     assert "Counting unwritten universe history tickers failed: locked" in caplog.text
+
+
+# ── Universe history: impossible prices ──────────────────────────────────────
+
+def _rejecting_night(tmp_path, universe, answers):
+    """Runs the universe step with `answers(batch, rejected)` as Yahoo; returns the (batch, repair) calls and the strike mock."""
+    calls = []
+
+    def fake_history(batch, **kwargs):
+        calls.append((list(batch), kwargs["repair"]))
+        return answers(batch, kwargs.get("rejected"))
+
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
+         patch("data_engine.UNIVERSE_HISTORY_MIN_WRITTEN", 0), \
+         patch("data_engine.time_engine.is_market_open", return_value=False), \
+         patch("data_engine.yahoo_engine.get_price_history", side_effect=fake_history), \
+         patch("data_engine.profile_engine.record_universe_history_night") as strikes:
+        _universe_engine().bulk_download_historical([], universe=universe)
+    return calls, strikes
+
+
+def _impossible(dates=tuple(FULL_WEEK)):
+    return _ohlcv(list(dates), [-5.0] * len(dates))
+
+
+def _impossible_price_warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and r.getMessage().startswith("Yahoo gave impossible prices")]
+
+
+def test_universe_history_does_not_ask_again_for_an_impossible_answer_or_strike_it(tmp_path, caplog):
+    calls, strikes = _rejecting_night(
+        tmp_path, ["BAD", "BAD.L", "GONE"], lambda batch, rejected: {t: _impossible() for t in batch if t != "GONE"})
+
+    assert calls == [(["BAD", "GONE"], False), (["BAD.L"], True), (["GONE"], False)]
+    strikes.assert_called_once_with(["GONE"])
+    assert list(tmp_path.iterdir()) == []
+    [warning] = _impossible_price_warnings(caplog)
+    assert warning.startswith("Yahoo gave impossible prices (0 or less) for 2 universe assets") and warning.endswith(": BAD, BAD.L")
+
+
+def test_universe_history_asks_again_when_the_download_without_repair_failed_and_never_strikes_it(tmp_path, caplog):
+    def answers(batch, rejected):
+        if rejected is not None and "LOST.L" in batch:
+            rejected.add("LOST.L")
+        return {}
+
+    calls, strikes = _rejecting_night(tmp_path, ["GONE.L", "LOST.L"], answers)
+
+    assert calls == [(["GONE.L", "LOST.L"], True)] * 2
+    strikes.assert_called_once_with(["GONE.L"])
+    [warning] = _impossible_price_warnings(caplog)
+    assert warning.endswith(": LOST.L")
+
+
+def test_universe_history_a_ticker_written_on_the_second_attempt_is_neither_reported_nor_struck(tmp_path, caplog):
+    asked = []
+
+    def answers(batch, rejected):
+        asked.append(batch)
+        failed = batch if len(asked) == 1 else ["LOST.L"]
+        if rejected is not None:
+            rejected.update(failed)
+        return {t: _ohlcv(FULL_WEEK, [10.0] * 5) for t in batch if t not in failed}
+
+    calls, strikes = _rejecting_night(tmp_path, ["BACK.L", "LOST.L"], answers)
+
+    assert calls == [(["BACK.L", "LOST.L"], True)] * 2
+    strikes.assert_called_once_with([])
+    assert [p.name for p in tmp_path.iterdir()] == ["BACK.L.parquet"]
+    [warning] = _impossible_price_warnings(caplog)
+    assert "for 1 universe assets" in warning and warning.endswith(": LOST.L")
+
+
+def test_universe_history_reports_an_impossible_repaired_answer_for_a_gapped_ticker(tmp_path, caplog):
+    gappy = (FULL_WEEK[0], FULL_WEEK[4])
+
+    calls, strikes = _rejecting_night(tmp_path, ["HOLE"], lambda batch, rejected: {"HOLE": _impossible(gappy)})
+
+    assert calls == [(["HOLE"], False), (["HOLE"], True)]
+    strikes.assert_called_once_with([])
+    [warning] = _impossible_price_warnings(caplog)
+    assert warning.endswith(": HOLE")
+
+
+def test_universe_history_still_asks_again_after_a_storing_error(tmp_path, caplog):
+    def persist(ticker, df, df_live):
+        if ticker == "AAA":
+            raise ValueError("bad frame")
+        return True
+
+    with patch("data_engine.persist_daily_history", side_effect=persist):
+        calls, strikes = _rejecting_night(
+            tmp_path, ["AAA", "BBB"], lambda batch, rejected: {t: _ohlcv(FULL_WEEK, [10.0] * 5) for t in batch})
+
+    assert calls == [(["AAA", "BBB"], False), (["AAA"], False)]
+    strikes.assert_called_once_with([])
+    assert _impossible_price_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("newest, today, notified", [
+    ("2026-12-04", "2026-12-04", False),  # 0 sessions behind
+    ("2026-12-04", "2026-12-10", False),  # 4
+    ("2026-12-04", "2026-12-11", True),   # 5
+    ("2026-12-04", "2026-12-14", False),  # 6
+    ("2026-12-04", "2026-12-18", True),   # 10
+    ("2026-12-05", "2026-12-11", True),   # 5; the newest stored bar is on a day without a session
+])
+def test_universe_history_notifies_impossible_prices_every_fifth_session_behind(tmp_path, caplog, universe_notify, newest, today, notified):
+    _ohlcv(["2026-12-03", newest], [10.0, 11.0]).to_parquet(tmp_path / "BAD.parquet")
+
+    with patch("data_engine.time_engine.exchange_local_date", return_value=date.fromisoformat(today)):
+        _rejecting_night(tmp_path, ["BAD", "NEW"], lambda batch, rejected: {t: _impossible() for t in batch})
+
+    assert _impossible_price_warnings(caplog)[0].endswith(": BAD, NEW")
+    assert pd.read_parquet(tmp_path / "BAD.parquet")["Close"].tolist() == [10.0, 11.0]
+    if not notified:
+        universe_notify.assert_not_called()
+        return
+    universe_notify.assert_called_once()
+    source, message_type, text = universe_notify.call_args.args
+    assert (source, message_type) == ("universe_history_degraded", "Warning")
+    assert universe_notify.call_args.kwargs == {"level": "warning"}
+    assert "for 1 universe ticker(s)" in text and text.endswith(f": BAD (last price {newest}).") and "NEW" not in text
+
+
+def test_universe_history_strikes_are_counted_when_reporting_impossible_prices_fails(tmp_path, caplog):
+    with patch("data_engine.history_days", side_effect=RuntimeError("unreadable")):
+        _, strikes = _rejecting_night(tmp_path, ["BAD", "GONE"], lambda batch, rejected: {t: _impossible() for t in batch if t != "GONE"})
+
+    strikes.assert_called_once_with(["GONE"])
+    assert "Reporting the universe tickers with impossible prices failed: unreadable" in caplog.text
 
 
 # ── Refresh Values (single ticker) ────────────────────────────────────────────

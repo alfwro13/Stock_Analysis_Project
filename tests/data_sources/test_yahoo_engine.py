@@ -557,6 +557,43 @@ class TestUnusableRepairedPrices:
         assert calls[-1][0] == ["AAPL"] and calls[-1][1]["repair"] is False
         assert self.eng.get_price_history(["AAPL"], repair=True).get("AAPL") is None
 
+    @pytest.mark.parametrize("plain, expected", [("raises", {"AAPL"}), ("empty", {"AAPL"}), ("clean", set())])
+    def test_rejected_names_the_ticker_the_second_download_leaves_without_prices(self, plain, expected):
+        self._serve(plain=plain)
+        rejected = set()
+
+        result = self.eng.get_price_history(["AAPL", "MSFT"], repair=True, force_refresh=True, rejected=rejected)
+
+        assert rejected == expected
+        assert set(result) == {"AAPL", "MSFT"} - expected
+
+    @pytest.mark.parametrize("repair", [True, False])
+    def test_rejected_leaves_out_a_ticker_yahoo_did_not_answer(self, repair):
+        def download(asked, **kwargs):
+            frame = _yf_multi_df(list(asked))
+            frame["AAPL"] = np.nan
+            return frame
+
+        self.monkeypatch.setattr("data_sources.yahoo_engine.yf.download", download)
+        rejected = set()
+
+        result = self.eng.get_price_history(["AAPL", "MSFT"], repair=repair, force_refresh=True, rejected=rejected)
+
+        assert set(result) == {"MSFT"} and rejected == set()
+
+    def test_rejected_leaves_out_an_answer_that_is_impossible_without_repair_too(self):
+        def download(asked, **kwargs):
+            frame = _yf_multi_df(list(asked))
+            frame.loc[frame.index[3], ("AAPL", "Close")] = -5.0
+            return frame
+
+        self.monkeypatch.setattr("data_sources.yahoo_engine.yf.download", download)
+        rejected = set()
+
+        result = self.eng.get_price_history(["AAPL", "MSFT"], repair=True, force_refresh=True, rejected=rejected)
+
+        assert result["AAPL"]["Close"].min() == -5.0 and rejected == set()
+
     def test_a_plain_request_is_never_downloaded_twice(self):
         calls = []
 

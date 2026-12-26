@@ -10,14 +10,15 @@ from typing import Set, List, Dict, Any, Optional, Sequence, Tuple
 from config import HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
 from constants import (
     CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS, SINGLE_TICKER_REFRESH_BUDGET_SECONDS, SINGLE_TICKER_REFRESH_WAITS,
-    UNIVERSE_HISTORY_MAX_GAP_REPAIRS, UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN, UNIVERSE_HISTORY_SETTLE_SECONDS,
+    UNIVERSE_HISTORY_MAX_GAP_REPAIRS, UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN,
+    UNIVERSE_HISTORY_REJECTED_SESSIONS, UNIVERSE_HISTORY_SETTLE_SECONDS,
 )
 from db.database import (
     get_connection, get_watchlist_tickers, get_all_account_tickers, get_mutual_fund_tickers, get_registry_spot_future_tickers,
     get_stock_signal_tickers,
 )
 from db.helpers import average_value_traded
-from daily_history_writer import fetch_daily_history, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
+from daily_history_writer import fetch_daily_history, history_days, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
 from data_sources.session_loss import SessionTally
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
@@ -165,6 +166,8 @@ class DataEngine:
         last_started: Optional[float] = None
         written: Set[str] = set()
         unstorable: Set[str] = set()
+        impossible: Set[str] = set()
+        unreplaced: Set[str] = set()
         gapped: Dict[str, pd.DataFrame] = {}
         displaced: Set[str] = set()
         session_tally = SessionTally()
@@ -190,7 +193,7 @@ class DataEngine:
                 wait_seconds = last_started - wait_started
                 download_seconds = write_seconds = 0.0
                 try:
-                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=repair, dividends=True)
+                    frames = yahoo_engine.get_price_history(batch, period="2y", interval="1d", force_refresh=True, repair=repair, dividends=True, rejected=unreplaced)
                     download_seconds = time.monotonic() - last_started
                     for ticker, df in frames.items():
                         try:
@@ -200,6 +203,8 @@ class DataEngine:
                                 continue
                             if attempt == "gaps":
                                 first = gapped[ticker]
+                                if unusable_price_rows(ticker, df).any() and not unusable_price_rows(ticker, first).any():
+                                    continue
                                 if len(df) > len(first) or (len(df) == len(first) and len(lasting_price_jumps(df["Close"])) < len(lasting_price_jumps(first["Close"]))):
                                     gapped[ticker] = df
                                 continue
@@ -218,7 +223,7 @@ class DataEngine:
                             if persist_daily_history(ticker, df, None):
                                 written.add(ticker)
                             elif unusable_price_rows(ticker, df).any():
-                                unstorable.add(ticker)
+                                impossible.add(ticker)
                         except Exception as e:
                             unstorable.add(ticker)
                             logger.error('Storing the universe history of %s failed: %s', ticker, e)
@@ -234,7 +239,8 @@ class DataEngine:
                     batch_count, attempt, 'on' if repair else 'off', len(batch), download_seconds, write_seconds, wait_seconds,
                 )
             if attempt == "1":
-                pending = [t for t in pending if t not in written and t not in gapped]
+                # An answer with impossible prices was already asked for without repair, so the same request again tells nothing new.
+                pending = [t for t in pending if t not in written and t not in gapped and t not in impossible]
                 if pending:
                     logger.info('Retrying %s universe assets that came back without history...', len(pending))
             elif attempt == "2" and gapped:
@@ -247,7 +253,7 @@ class DataEngine:
                 if persist_daily_history(ticker, df, None):
                     written.add(ticker)
                 elif unusable_price_rows(ticker, df).any():
-                    unstorable.add(ticker)
+                    impossible.add(ticker)
             except Exception as e:
                 unstorable.add(ticker)
                 logger.error('Storing the universe history of %s failed: %s', ticker, e)
@@ -256,6 +262,7 @@ class DataEngine:
         except Exception as e:
             logger.error('Checking the universe history for a session missing from a whole market failed: %s', e)
         pending = [t for t in tickers if t not in written]
+        rejected = sorted((impossible | unreplaced) - written)
         elapsed = time.monotonic() - started
         logger.info(
             'Universe history timing: %d batches, download %.0fs, write %.0fs, pacing wait %.0fs, total %.0fs, %.2fs per asset.',
@@ -263,10 +270,14 @@ class DataEngine:
         )
         rate_limit_pauses = yahoo_rate_limit_trips() - trips_at_start
         self._report_universe_history(len(written), len(tickers), pending, rate_limit_pauses)
+        try:
+            self._report_rejected_histories(rejected)
+        except Exception as e:
+            logger.error('Reporting the universe tickers with impossible prices failed: %s', e)
         if not rate_limit_pauses and len(written) / len(tickers) >= UNIVERSE_HISTORY_MIN_WRITTEN:
             try:
                 # A ticker Yahoo answered but this app could not store earns no strike.
-                profile_engine.record_universe_history_night([t for t in pending if t not in unstorable])
+                profile_engine.record_universe_history_night([t for t in pending if t not in unstorable and t not in rejected])
             except Exception as e:
                 logger.error('Counting unwritten universe history tickers failed: %s', e)
 
@@ -323,6 +334,30 @@ class DataEngine:
             f"Not written: {sample}.",
             level="warning",
         )
+
+    @staticmethod
+    def _report_rejected_histories(rejected: List[str]) -> None:
+        """Such a ticker earns no blacklist strike, so without this its daily history would stop without a word."""
+        if not rejected:
+            return
+        logger.warning('Yahoo gave impossible prices (0 or less) for %s universe assets, which keep their previous daily history: %s', len(rejected), ', '.join(rejected))
+        lasting = []
+        for ticker in rejected:
+            newest = max(history_days(ticker), default=None)
+            if newest is None:
+                continue
+            exchange = history_exchange(ticker)
+            behind = time_engine.trading_days_since(newest, time_engine.exchange_local_date(exchange), (exchange,))
+            if behind > 0 and behind % UNIVERSE_HISTORY_REJECTED_SESSIONS == 0:
+                lasting.append(f"{ticker} (last price {newest.isoformat()})")
+        if lasting:
+            sample = ', '.join(lasting[:10]) + (', ...' if len(lasting) > 10 else '')
+            notify(
+                "universe_history_degraded", "Warning",
+                f"Yahoo Finance keeps sending impossible prices (0 or less) for {len(lasting)} universe ticker(s). "
+                f"Their daily history and quant scores stay on the last good close: {sample}.",
+                level="warning",
+            )
 
     def bulk_download_intraday(self, tickers: List[str]) -> None:
         if not tickers:
