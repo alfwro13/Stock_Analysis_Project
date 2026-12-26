@@ -47,7 +47,7 @@ from visuals.macro import (
     create_yield_vs_gdp_chart,
 )
 from constants import CSS_VERSION, MACRO_HIGH_IMPACT
-from pages.page_helpers import get_unread_count, intraday_chart_revision
+from pages.page_helpers import get_unread_count, intraday_chart_revision, quote_currency
 
 logger = logging.getLogger(__name__)
 
@@ -412,13 +412,11 @@ def index_detail(request: Request, ticker: str):
         tail_risk = get_latest_var([ticker]).get(ticker, {})
         quant.update(var_95=tail_risk.get("var_95"), cvar_95=tail_risk.get("cvar_95"))
 
-        cursor.execute("SELECT currency FROM asset_profiles WHERE ticker = ?", (ticker,))
-        ap = cursor.fetchone()
-        currency = ap["currency"] if ap else ((registry_row or {}).get("currency") or "USD")
     finally:
         if conn:
             conn.close()
 
+    currency = quote_currency(ticker)
     intraday_revision = intraday_chart_revision(ticker, currency)
     price_action = None
     # Prefer fresh per-ticker parquet (written by /api/index/refresh); fall back to shared baseline

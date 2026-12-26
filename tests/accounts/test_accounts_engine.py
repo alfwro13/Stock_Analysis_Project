@@ -2861,3 +2861,33 @@ def test_account_scraper_job_repeat_with_same_price_is_silent():
                 scheduler_jobs._run_account_scraper_job(aid)
     assert notify.call_count == 2
     assert resnapshot.call_count == 2
+
+
+def test_native_currencies_falls_back_to_the_asset_profile_and_leaves_out_unknown_tickers():
+    _seed_stock_signal("NCSIG.L", 500.0, "GBp")
+    _seed_stock_signal("NCNULL.L", 500.0, None)
+    conn = get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES (?, ?)",
+            [("NCSIG.L", "GBP"), ("NCNULL.L", "GBp"), ("NCPROF.DE", "EUR"), ("NCNONE.L", None)],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    currencies = accounts_engine.native_currencies(["NCSIG.L", "NCNULL.L", "NCPROF.DE", "NCNONE.L", "NCMISSING.L"])
+
+    assert currencies == {"NCSIG.L": "GBp", "NCNULL.L": "GBp", "NCPROF.DE": "EUR"}
+
+
+def test_current_price_map_takes_the_profile_currency_when_the_signal_has_none():
+    _seed_stock_signal("NCLIVE.L", 637.0, None)
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES ('NCLIVE.L', 'GBp')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert accounts_engine.current_price_map(["NCLIVE.L"])["NCLIVE.L"][1] == "GBp"

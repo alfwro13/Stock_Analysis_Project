@@ -119,11 +119,11 @@
         </div>
         <div class="data-row">
             <span class="data-label">Total Assets:</span>
-            <span class="data-value">{% if stock.total_assets %}{{ "{:,.0f}".format(stock.total_assets) }} {{ stock.currency }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.total_assets %}{{ "{:,.0f}".format(stock.total_assets) }} {{ stock.currency or '' }}{% else %}N/A{% endif %}</span>
         </div>
         <div class="data-row">
             <span class="data-label">NAV Price:</span>
-            <span class="data-value">{% if stock.nav_price %}{{ "{:,.2f}".format(stock.nav_price) }} {{ stock.currency }}{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.nav_price %}{{ "{:,.2f}".format(stock.nav_price) }} {{ stock.currency or '' }}{% else %}N/A{% endif %}</span>
         </div>
         <div class="data-row">
             <span class="data-label">Dividend Yield:</span>

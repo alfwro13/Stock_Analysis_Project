@@ -138,7 +138,7 @@ def _price_targets_chart(ticker, price, currency):
     targets = [info.get(key) for key in ("targetHighPrice", "targetMedianPrice", "targetLowPrice")]
     if not price or not all(targets):
         return {"html": None}
-    return {"html": create_price_targets_chart(price, *targets, lambda value: format_currency(value, currency)),
+    return {"html": create_price_targets_chart(price, *targets, lambda value: format_currency(value, currency) if currency else f"{value:,.2f}"),
             "analysts": info.get("numberOfAnalystOpinions")}
 
 
@@ -158,7 +158,8 @@ def position_targets(ticker, stock_data, user_asset, is_in_watchlist):
     from accounts.accounts_engine import current_price_map, position_target_accounts
 
     portfolio_math = None
-    if user_asset and stock_data.get('current_price'):
+    # Without the quote currency a pence price cannot be told from a pound one, so the result could be 100 times out.
+    if user_asset and stock_data.get('current_price') and stock_data['currency']:
         priced = current_price_map([ticker]).get(ticker)
         live_current_price = priced[0] if priced and priced[0] else stock_data['current_price']
         with measure_request_stage("fx_rate"):
@@ -308,7 +309,7 @@ def price_chart_panels(ticker, currency):
 
 
 def position_sizing_for(config_data, stock_data, user_asset):
-    position_sizing_context = _build_position_sizing_context(config_data, [{"currency": stock_data.get("currency", "USD")}])
+    position_sizing_context = _build_position_sizing_context(config_data, [{"currency": stock_data["currency"]}])
     if user_asset:
         position_sizing_context["fx_status"].extend(get_fx_cache_status([stock_data["currency"]], from_base=True))
     return position_sizing_context

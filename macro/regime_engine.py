@@ -571,11 +571,14 @@ def classify_macro_regime() -> None:
             conn.close()
 
 
+def _is_current_input(day: str) -> bool:
+    return time_engine.trading_days_since(date.fromisoformat(day), time_engine.now_local().date()) <= REGIME_INPUT_MAX_AGE_TRADING_DAYS
+
+
 def crash_veto_inputs() -> Dict[str, Any]:
     """The HMM regime with its fitted average daily return, and the market stress score, each from the newest market_regimes row that holds it: every job writes only its own part of a day's row. A part older than REGIME_INPUT_MAX_AGE_TRADING_DAYS is None; so is every part when the read fails."""
     parts = {"price_hmm_state": ("price_hmm_label", "price_hmm_mean_return"), "market_stress_score": ("market_stress_score",)}
     unknown: Dict[str, Any] = {column: None for columns in parts.values() for column in columns}
-    today = time_engine.now_local().date()
     inputs = dict(unknown)
     conn = None
     try:
@@ -584,7 +587,7 @@ def crash_veto_inputs() -> Dict[str, Any]:
             row = conn.execute(
                 f"SELECT date, {', '.join(columns)} FROM market_regimes WHERE {stored} IS NOT NULL ORDER BY date DESC LIMIT 1"
             ).fetchone()
-            if row and time_engine.trading_days_since(date.fromisoformat(row["date"]), today) <= REGIME_INPUT_MAX_AGE_TRADING_DAYS:
+            if row and _is_current_input(row["date"]):
                 inputs.update({column: row[column] for column in columns})
         return inputs
     except Exception as e:
@@ -687,6 +690,7 @@ def market_stress_snapshot() -> Dict[str, Any]:
             "score": round(float(latest["market_stress_score"]), 4),
             "features": features,
             "date": latest["date"],
+            "is_current": _is_current_input(latest["date"]),
         }
         history = [
             {"date": r["date"], "score": round(float(r["market_stress_score"]), 4)}

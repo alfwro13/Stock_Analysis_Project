@@ -258,6 +258,24 @@ def get_all_scope_heat_tier() -> Optional[str]:
     return row["tier"] if row else None
 
 
+def quote_currency(ticker: str) -> Optional[str]:
+    """The currency a page shows prices in, also from the Markets registry. Unknown is USD only for a ticker without a dot that is not an index, so a pence quote is never read as dollars."""
+    from accounts.accounts_engine import native_currencies
+    from db.database import get_ticker_registry_row, get_ticker_registry_row_by_future
+    conn = None
+    try:
+        conn = get_connection()
+        # The profile first: stock_signals can hold USD for a foreign index.
+        row = conn.execute("SELECT currency FROM asset_profiles WHERE ticker = ?", (ticker,)).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    known = (row and row["currency"]) or native_currencies([ticker]).get(ticker)
+    if not known:
+        known = (get_ticker_registry_row(ticker) or get_ticker_registry_row_by_future(ticker) or {}).get("currency")
+    return known or (None if "." in ticker or ticker.startswith("^") else "USD")
+
+
 def intraday_chart_revision(ticker: str, currency: str = "USD") -> str:
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:

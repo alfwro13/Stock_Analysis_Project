@@ -1480,6 +1480,40 @@ def test_market_stress_null_on_fresh_db(client):
     assert data["history"] == []
 
 
+@pytest.mark.api
+@pytest.mark.parametrize("threshold, level", [(0.75, 0.75), (0.6, 0.6), (0.9, 0.75)])
+def test_market_stress_alert_level_is_the_lower_of_075_and_the_veto_threshold(client, threshold, level):
+    with patch("api.routes_analysis.crash_veto_stress_threshold", return_value=threshold):
+        assert _json(client.get("/api/market-stress"))["alert_level"] == level
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("score, vetoed", [(0.2, False), (0.95, True)])
+def test_market_stress_gives_the_crash_veto_reason_only_while_the_veto_is_on(client, score, vetoed):
+    import time_engine
+    from db import database as _db
+
+    conn = _db.get_connection()
+    try:
+        conn.execute("DELETE FROM market_regimes")
+        conn.execute(
+            "INSERT INTO market_regimes (date, price_hmm_state, price_hmm_label, price_hmm_mean_return, market_stress_score) "
+            "VALUES (?, 0, 'Bull', 0.05, ?)",
+            (time_engine.now_local().date().isoformat(), score),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    data = _json(client.get("/api/market-stress"))
+
+    assert data["current"]["is_current"] is True
+    if vetoed:
+        assert "0.95" in data["crash_veto"]
+    else:
+        assert data["crash_veto"] is None
+
+
 # ── Macro Conditions ──────────────────────────────────────────────────────────
 
 @pytest.mark.api

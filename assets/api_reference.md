@@ -3620,6 +3620,8 @@ Triggers `run_price_regime_hmm()` as a background task (job id `market_regime_hm
 
 Returns the latest market-wide Isolation Forest stress score and the last 30 daily values. The score is fitted on the canonical daily histories of `^VIX`, `HYG`, `^TNX` and `SPY` (a stale file is refetched through the single-ticker daily-history writer) over the sessions on which all four have a bar. Used by the Market Stress panel on `/trap-monitor`.
 
+`current.is_current` is `false` when the score is older than 5 trading days (`constants.REGIME_INPUT_MAX_AGE_TRADING_DAYS`, the Crash Veto's age limit); `current` is still returned. `regime_is_current` says the same of the Market Regime (HMM) reading, and is `false` when there is none. `alert_level` is the score that counts as an alert on `/trap-monitor`: the lower of 0.75 and the Crash Veto stress threshold in Settings. `crash_veto` states why the Crash Veto is on, and is `null` when it is off.
+
 **Response:**
 ```json
 {
@@ -3630,9 +3632,13 @@ Returns the latest market-wide Isolation Forest stress score and the last 30 dai
       "vix_level": 18.4, "vix_ma_ratio": 0.92, "hyg_return": -0.12,
       "tnx_change": 0.02, "spy_vol_zscore": 0.8, "spy_return": -0.31
     },
-    "date": "2026-06-11"
+    "date": "2026-06-11",
+    "is_current": true
   },
-  "history": [{ "date": "2026-05-13", "score": 0.38 }, "..."]
+  "history": [{ "date": "2026-05-13", "score": 0.38 }, "..."],
+  "regime_is_current": true,
+  "alert_level": 0.75,
+  "crash_veto": null
 }
 ```
 `current` is `null` when no score has been computed yet (first run pending). `history` is ordered oldest-first, up to 30 entries.

@@ -65,7 +65,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
     ticker_notes = ticker_notes_for_display(ticker)
     fx_breakdown = fx_breakdown_for(ticker, stock_data, portfolio_math)
 
-    charts = price_chart_panels(ticker, stock_data.get("currency", "USD"))
+    charts = price_chart_panels(ticker, stock_data["currency"])
 
     config_data = load_config()
     position_sizing_context = position_sizing_for(config_data, stock_data, user_asset)
@@ -91,6 +91,7 @@ def stock_detail(request: Request, ticker: str, embed: bool = False, embed_token
             "anomaly_radar_html": anomaly_radar_html,
             "anomaly_percentile": anomaly_percentile,
             "portfolio_math": portfolio_math,
+            "is_held": bool(user_asset),
             "target_accounts": target_accounts,
             "holding_price_limits": holding_price_limits,
             "ticker_notes": ticker_notes,

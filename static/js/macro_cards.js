@@ -195,7 +195,7 @@ function updateAssetPrices(assets) {
             const currencyCode = rowEl ? rowEl.getAttribute('data-currency') : 'USD';
 
             let numPrice = parseFloat(asset.price);
-            let symbol = '$';
+            let symbol = currencyCode === 'USD' ? '$' : '';
 
             // Live GBp (Pence) to GBP conversion
             if (currencyCode === 'GBp') {
@@ -205,8 +205,6 @@ function updateAssetPrices(assets) {
                 symbol = '£';
             } else if (currencyCode === 'EUR') {
                 symbol = '€';
-            } else if (currencyCode && currencyCode !== 'USD') {
-                symbol = '';
             }
 
             let formattedPrice = symbol + numPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
