@@ -224,13 +224,13 @@ Both require a password step-up (`POST /api/step-up`).
 
 ---
 
-## 5. The Yield Exclusion Thesis (Critical Safeguard)
+## 5. Yield Headlines (Known Limit)
 
-Sovereign bond yields (`^TNX`, `^TYX`, UK Gilts) are **excluded from NLP scoring**.
+Headlines about sovereign bond yields are **not filtered out** of NLP scoring. The nightly scan covers the registry's `^TNX` and `^TYX` tickers, the News Feed scores every stored article, and the Central Bank NLP Alert reads `^TNX` news for Federal Reserve events.
 
-**Why:** FinBERT classifies action verbs like "surging" or "soaring" as positive. In fixed income, surging yields are bearish for equities — they compress multiples and raise the cost of capital. A headline like *"Bond yields surge to 5% on inflation fears"* would incorrectly map to an Euphoria badge during a toxic equity sell-off.
+**Why it matters:** FinBERT can classify action verbs like "surging" or "soaring" as positive. Surging yields are usually bearish for equities — they compress multiples and raise the cost of capital. A headline like *"Bond yields surge to 5% on inflation fears"* can be scored too favourably.
 
-Yield metrics rely entirely on quantitative rate-of-change math and bypass the NLP pipeline completely.
+Yield levels and rates of change are computed from the numbers themselves and do not pass through the NLP pipeline.
 
 ---
 
