@@ -4,7 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS
-from db.helpers import get_split_suspect_tickers
+from db.helpers import get_latest_quant_date, get_split_suspect_tickers
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows
@@ -51,8 +51,8 @@ _UNITS = {
     "dcf_verdict": DCF_VERDICT_UNITS,
     "implied_revenue_cagr": "fraction: the yearly revenue growth that delivers the implied free-cash-flow growth at the target margin; only for negative or unusable free cash flow",
     "split_suspect": "true when the stored prices look like they miss a share split, so the price, averages, scores and ML confidence can be wrong; else left out",
-    "price_date": "date of the row's price and technicals, only on a row older than as_of",
-    "as_of": "date of the newest price/technical row behind the screen (nightly Quant Scan); fundamentals refresh weekly",
+    "price_date": "date of the row's price and technicals, only on a row from another day than as_of",
+    "as_of": "newest price/technical day (nightly Quant Scan) that at least half of the New York or home-market shares have reached; fundamentals refresh weekly",
 }
 
 
@@ -145,7 +145,7 @@ def screen_universe(
         if low is not None and high is not None and low > high:
             raise ToolError(f"min_{name} must not be greater than max_{name}.")
     rows = get_screener_rows(freetrade_only=False)
-    newest = max((row["date"] for row in rows if row.get("date")), default=None)
+    newest = get_latest_quant_date() if rows else None
     epoch = date_epoch(newest)
     kept, excluded = scoped_rows(rows, scope)
     verdicts = [
