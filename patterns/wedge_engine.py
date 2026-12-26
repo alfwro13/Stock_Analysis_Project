@@ -53,8 +53,8 @@ def _detect_and_build(
     both negative for a Falling Wedge, each at least `min_slope_pct` steep — but the two lines
     must still be converging: the support line's slope must exceed the resistance line's slope
     by at least `min_convergence_diff_pct` (support catching up from below in a Rising Wedge;
-    resistance falling away faster in a Falling Wedge), otherwise the channel is parallel (a
-    Flag) rather than a genuine wedge. Both sides need >=2 swing points to fit a line."""
+    resistance falling away faster in a Falling Wedge), otherwise the channel is parallel
+    rather than a genuine wedge. Both sides need >=2 swing points to fit a line."""
     n = len(close)
     today_idx = n - 1
     window_start = today_idx - window_days + 1

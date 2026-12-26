@@ -169,7 +169,7 @@ def format_weakness_message(
 
     if tail is not None and mean_tail is not None:
         tail_line = (
-            f"Bid quality (yield tail): the gap between the priciest accepted bid and the average bid was "
+            f"Bid quality (yield tail): the gap between the priciest accepted bid and the middle (median) bid was "
             f"{tail:.1f} basis points, vs a recent average of {mean_tail:.1f}"
             + (" — wider than usual, meaning buyers demanded an extra premium." if weak_tail else ".")
         )
