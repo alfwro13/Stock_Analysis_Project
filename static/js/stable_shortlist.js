@@ -27,28 +27,19 @@ function _slMovement(row) {
     return delta > 0 ? `<span class="text-success">&#9650; ${delta}</span>` : `<span class="text-danger">&#9660; ${-delta}</span>`;
 }
 
-function _slSignalHeader(signal) {
-    return signal === 'ml_upside'
-        ? '<th class="tm-th-amber tm-th-right"><abbr title="Predicted move from the reference close to the middle of the 10-trading-day quantile price band.">Predicted Upside</abbr></th>'
-        : '<th class="tm-th-amber tm-th-right"><abbr title="Composite quant score (-100 to +100) on the signal date.">Quant Score</abbr></th>';
+const _SL_SIGNAL_HEADER = '<th class="tm-th-amber tm-th-right"><abbr title="Composite quant score (-100 to +100) on the signal date.">Quant Score</abbr></th>';
+
+function _slSignalCell(row) {
+    return `<td class="tm-th-right">${_slNum(row.signal_value, 0)}</td>`;
 }
 
-function _slSignalCell(signal, row) {
-    if (row.signal_value == null) return '<td class="tm-th-right">—</td>';
-    return signal === 'ml_upside'
-        ? `<td class="tm-th-right ${_slReturnClass(row.signal_value)}">${_slSigned(row.signal_value, 2, '%')}</td>`
-        : `<td class="tm-th-right">${_slNum(row.signal_value, 0)}</td>`;
-}
-
-function _slMembersHeader(signal) {
-    const band = signal === 'ml_upside'
-        ? '<th class="tm-th-muted tm-th-right">Q10</th><th class="tm-th-muted tm-th-right">Q90</th>' : '';
+function _slMembersHeader() {
     return `<tr>
         <th class="tm-th-amber tm-th-right">Rank</th>
         <th class="tm-th-blue tm-th-left">Ticker</th>
         <th class="tm-th-muted tm-th-left">Company</th>
         <th class="tm-th-muted tm-th-left">Sector</th>
-        ${_slSignalHeader(signal)}${band}
+        ${_SL_SIGNAL_HEADER}
         <th class="tm-th-muted tm-th-right"><abbr title="The completed close the signal was computed on. Outcomes are measured from this price.">Reference Close</abbr></th>
         <th class="tm-th-dimmed tm-th-right">Signal Date</th>
         <th class="tm-th-muted tm-th-right"><abbr title="Consecutive weekly snapshots this name has been on the list, including the latest.">Weeks Held</abbr></th>
@@ -57,14 +48,12 @@ function _slMembersHeader(signal) {
     </tr>`;
 }
 
-function _slMemberRow(signal, row) {
-    const band = signal === 'ml_upside'
-        ? `<td class="tm-th-right">${_slNum(row.price_q10, 2)}</td><td class="tm-th-right">${_slNum(row.price_q90, 2)}</td>` : '';
+function _slMemberRow(row) {
     return `<tr>
         <td class="tm-th-right">${row.rank}</td>
         ${_slTickerCells(row)}
         <td class="tm-th-left">${escapeHtml(row.sector || '—')}</td>
-        ${_slSignalCell(signal, row)}${band}
+        ${_slSignalCell(row)}
         <td class="tm-th-right">${_slNum(row.reference_close, 2)}</td>
         <td class="tm-th-right tm-th-dimmed">${escapeHtml(row.signal_date || '')}</td>
         <td class="tm-th-right">${row.cycles_held}</td>
@@ -86,23 +75,22 @@ function _slRenderMeta(pane, data) {
     const c = snap.config;
     meta.innerHTML = `Snapshot ${escapeHtml(snap.cycle_key)} taken ${escapeHtml(snap.decision_local)} from ${escapeHtml(snap.signal_version || 'unknown signal')};
         newest signal dated ${escapeHtml(snap.signal_as_of || '—')}. ${snap.candidate_count} names tracked, ${snap.member_count} on the list.
-        Settings used: list size ${c.TOPK}, at most ${c.N_DROP} swaps per snapshot, ${c.HOLD_THRESH} snapshot(s) minimum hold, ${c.SECTOR_CAP} per sector${data.signal_type === 'quant_score' ? `, minimum score ${c.MIN_QUANT_SCORE}` : ''}. ${when}`;
+        Settings used: list size ${c.TOPK}, at most ${c.N_DROP} swaps per snapshot, ${c.HOLD_THRESH} snapshot(s) minimum hold, ${c.SECTOR_CAP} per sector, minimum score ${c.MIN_QUANT_SCORE}. ${when}`;
 }
 
 function _slRenderMembers(pane, data) {
     const tbody = document.getElementById(`sl-${pane.id}-tbody`);
-    document.getElementById(`sl-${pane.id}-thead`).innerHTML = _slMembersHeader(pane.signal);
+    document.getElementById(`sl-${pane.id}-thead`).innerHTML = _slMembersHeader();
     document.getElementById(`sl-${pane.id}-count`).textContent = `(${data.members.length})`;
-    const cols = pane.signal === 'ml_upside' ? 12 : 10;
     if (!data.snapshot) {
-        tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center p-4 text-muted">No snapshot yet — the weekly Stable Shortlist job (or Run Now) creates the first one.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="text-center p-4 text-muted">No snapshot yet — the weekly Stable Shortlist job (or Run Now) creates the first one.</td></tr>`;
         return;
     }
     if (!data.members.length) {
-        tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center p-4 text-muted">No name qualified at the latest snapshot.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="text-center p-4 text-muted">No name qualified at the latest snapshot.</td></tr>`;
         return;
     }
-    tbody.innerHTML = data.members.map(r => _slMemberRow(pane.signal, r)).join('');
+    tbody.innerHTML = data.members.map(r => _slMemberRow(r)).join('');
 }
 
 function _slRenderChanges(pane, data) {
@@ -126,14 +114,14 @@ function _slRenderOthers(pane, data) {
         <th class="tm-th-blue tm-th-left">Ticker</th>
         <th class="tm-th-muted tm-th-left">Company</th>
         <th class="tm-th-muted tm-th-left">Sector</th>
-        ${_slSignalHeader(pane.signal)}
+        ${_SL_SIGNAL_HEADER}
         <th class="tm-th-muted tm-th-left">Status</th>
     </tr>`;
     document.getElementById(`sl-${pane.id}-others`).innerHTML = data.others.map(r => `<tr>
         <td class="tm-th-right">${r.rank != null ? r.rank : '—'}</td>
         ${_slTickerCells(r)}
         <td class="tm-th-left">${escapeHtml(r.sector || '—')}</td>
-        ${_slSignalCell(pane.signal, r)}
+        ${_slSignalCell(r)}
         <td class="tm-th-left">${escapeHtml(r.ineligible_label || r.reason_label)}</td>
     </tr>`).join('');
 }
@@ -154,9 +142,6 @@ function _slRenderEvaluation(pane, data) {
         `members averaged ${_slSigned(s.avg_member_return_pct, 2, '%')} against ${_slSigned(s.avg_other_return_pct, 2, '%')} for the other tracked names`,
         `members ahead in ${s.snapshots_beating_others} of ${s.snapshots_comparable} snapshot(s)`,
     ];
-    if (s.direction_accuracy != null) {
-        parts.push(`predicted direction right ${_slNum(s.direction_accuracy, 1)}% of the time, final price inside the Q10–Q90 band ${_slNum(s.within_band_accuracy, 1)}%`);
-    }
     if (s.snapshots_pending) parts.push(`${s.snapshots_pending} more still pending`);
     summary.textContent = parts.join('; ') + '.';
     body.innerHTML = ev.snapshots.map(r => `<tr>
@@ -170,7 +155,7 @@ function _slRenderEvaluation(pane, data) {
 }
 
 function _slLoad(pane) {
-    fetch(`/api/predicted-movers/shortlist?signal=${encodeURIComponent(pane.signal)}&scope=${encodeURIComponent(pane.scope)}`)
+    fetch(`/api/predicted-movers/shortlist?scope=${encodeURIComponent(pane.scope)}`)
         .then(r => r.json())
         .then(data => {
             if (data.status !== 'success') throw new Error(data.message || 'Failed to load');
@@ -181,7 +166,7 @@ function _slLoad(pane) {
             _slRenderEvaluation(pane, data);
         })
         .catch(() => {
-            document.getElementById(`sl-${pane.id}-tbody`).innerHTML = '<tr><td class="text-center p-4 text-danger">Failed to load the shortlist.</td></tr>';
+            document.getElementById(`sl-${pane.id}-tbody`).innerHTML = '<tr><td colspan="10" class="text-center p-4 text-danger">Failed to load the shortlist.</td></tr>';
         });
 }
 
@@ -200,7 +185,7 @@ function _slRun(pane) {
 }
 
 function _slInitPane(el) {
-    const pane = { id: el.dataset.slId, signal: el.dataset.slSignal, scope: 'portfolio', loaded: false };
+    const pane = { id: el.dataset.slId, scope: 'portfolio', loaded: false };
     _slPanes[pane.id] = pane;
     el.querySelectorAll(`input[name="sl-${pane.id}-scope"]`).forEach(radio => radio.addEventListener('change', () => {
         pane.scope = radio.value;

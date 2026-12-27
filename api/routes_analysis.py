@@ -495,21 +495,18 @@ def get_pattern_detection_chart(request: Request, ticker: str):
             conn.close()
 
 
-@analysis_router.get("/predicted-movers/leaderboard")
+@analysis_router.get("/predicted-movers/ranges")
 @limiter.limit("20/minute")
-def get_predicted_movers_leaderboard(
+def get_price_ranges_data(
     request: Request,
-    scope: str = Query(default="portfolio", pattern=r"^(portfolio|watchlist|universe)$"),
-    sort: str = Query(default="movers", pattern=r"^(gainers|losers|movers)$"),
-    limit: int = Query(default=200, ge=1, le=1000),
+    scope: str = Query(default="portfolio", pattern=r"^(portfolio|watchlist)$"),
 ):
-    """Returns tickers ranked by ML-predicted 10-trading-day forward % move (quantile band midpoint vs the close the band was built on) for `scope`, sorted by `sort`."""
+    """Returns the latest 10-Day Price Range of every ticker in `scope`, in alphabetical order."""
     try:
-        from ml.predicted_movers_engine import get_leaderboard
-        results = get_leaderboard(scope=scope, sort_mode=sort, limit=limit)
-        return JSONResponse(content={"status": "success", "results": results})
+        from ml.predicted_movers_engine import get_price_ranges
+        return JSONResponse(content={"status": "success", "results": get_price_ranges(scope)})
     except Exception as e:
-        logger.error("predicted-movers/leaderboard failed: %s", e)
+        logger.error("predicted-movers/ranges failed: %s", e)
         return _error_500(e)
 
 
@@ -552,7 +549,7 @@ def get_predicted_movers_accuracy_data(
     request: Request,
     scope: str = Query(default="portfolio", pattern=r"^(portfolio|watchlist)$"),
 ):
-    """Returns per-ticker + overall direction-match and within-band-match hit rates for the predictions logged for `scope`."""
+    """Returns how often prices finished inside, below and above the 10-Day Price Range: live per market and per ticker for `scope`, and per market on the newest training run's test period."""
     try:
         from ml.predicted_movers_engine import get_accuracy_summary
         data = get_accuracy_summary(scope)
@@ -566,13 +563,13 @@ def get_predicted_movers_accuracy_data(
 @limiter.limit("20/minute")
 async def get_stable_shortlist(
     request: Request,
-    signal: str = Query(default="ml_upside", pattern=r"^(ml_upside|quant_score)$"),
     scope: str = Query(default="portfolio", pattern=r"^(portfolio|watchlist)$"),
 ):
-    """Returns the latest Stable Shortlist snapshot for `signal` and `scope`: members, the changes since the previous snapshot, the other candidates with their reasons, and the forward-only evaluation."""
+    """Returns the latest Stable Shortlist snapshot for `scope`: members, the changes since the previous snapshot, the other candidates with their reasons, and the forward-only evaluation."""
     try:
+        from backtesting.stable_shortlist_engine import SIGNAL_QUANT
         from backtesting.stable_shortlist_reads import get_shortlist
-        data = await run_in_threadpool(get_shortlist, signal, scope)
+        data = await run_in_threadpool(get_shortlist, SIGNAL_QUANT, scope)
         return JSONResponse(content={"status": "success", **data})
     except Exception as e:
         logger.error("predicted-movers/shortlist failed: %s", e)

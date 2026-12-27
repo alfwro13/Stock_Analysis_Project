@@ -11,7 +11,7 @@ quant_signals.ml_scored_at, and:
     also returns that score's own ml_scored_at, and its universe-scan-only row applies the same cutoff
   - the readers of the latest row's own score (Dividend Harvest and GARP reports, AI prompt, alert metadata,
     Screener) hide a score once it is older than the cutoff
-  - the ML Quantile Price Band readers do the same with quant_signals.quantile_scored_at, on the latest row
+  - the 10-Day Price Range readers do the same with quant_signals.quantile_scored_at, on the latest row
     (Portfolio/Watchlist rows, Stock Detail) and carried forward (get_latest_quantile_bands)
   - the universe indicator refresh reads Parquet only and does not sleep
 """

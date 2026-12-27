@@ -19,7 +19,7 @@ from backtesting.fx_conversion_helpers import BaseCurrencyConverter
 from backtesting.portfolio_optimizer_engine import list_candidates
 from helpers.portfolio_service import fx_pair
 from helpers.price_history_helpers import normalized_close
-from backtesting.stable_shortlist_engine import SIGNAL_ML, SIGNAL_QUANT
+from backtesting.stable_shortlist_engine import SIGNAL_QUANT
 from backtesting.stable_shortlist_reads import get_shortlist
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename
@@ -40,7 +40,7 @@ COST_PRESETS = {
 }
 BENCHMARK_COLUMN = "__benchmark__"
 SHORTLIST_BASKETS = (
-    (SIGNAL_ML, "portfolio"), (SIGNAL_ML, "watchlist"), (SIGNAL_QUANT, "portfolio"), (SIGNAL_QUANT, "watchlist"),
+    (SIGNAL_QUANT, "portfolio"), (SIGNAL_QUANT, "watchlist"),
 )
 
 _prepare_state: Dict[str, str] = {}

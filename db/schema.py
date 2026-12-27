@@ -1507,6 +1507,8 @@ def init_db() -> None:
                 direction_correct    INTEGER,
                 within_band_correct  INTEGER,
                 scope                TEXT,
+                price_q50            REAL,
+                hist_vol_20          REAL,
                 UNIQUE(ticker, predicted_date)
             )
         ''')
@@ -1524,6 +1526,15 @@ def init_db() -> None:
                 below_q10     REAL NOT NULL,
                 above_q90     REAL NOT NULL,
                 pinball_loss  REAL NOT NULL,
+                plain_inside        REAL,
+                plain_below         REAL,
+                plain_above         REAL,
+                plain_pinball_loss  REAL,
+                q50_error           REAL,
+                no_change_error     REAL,
+                usual_return_error  REAL,
+                q50_vs_no_change_se     REAL,
+                q50_vs_usual_return_se  REAL,
                 PRIMARY KEY (trained_at, exchange, market_days)
             )
         ''')
@@ -2634,7 +2645,7 @@ def _correct_momentum_history(conn, cursor) -> None:
         corrected = cursor.rowcount
         cursor.execute("INSERT INTO data_migrations (name) VALUES ('momentum_12_1_and_band_horizon')")
         conn.commit()
-        logger.info("[MIGRATION] Corrected the 12-month momentum of %d quant_signals row(s) and cleared their ML price bands; Global Model Training (Walk-Forward) retrains and Daily ML Inference rewrites the bands.", corrected)
+        logger.info("[MIGRATION] Corrected the 12-month momentum of %d quant_signals row(s) and cleared their 10-Day Price Range; Global Model Training (Walk-Forward) retrains and Daily ML Inference rewrites the ranges.", corrected)
     except Exception as e:
         conn.rollback()
         raise StartupMigrationError("The 12-month momentum history could not be corrected") from e
@@ -3020,6 +3031,7 @@ def migrate_db(conn, cursor) -> None:
         'kc_exit_signal': 'INTEGER',
         'price_q10': 'REAL',
         'price_q90': 'REAL',
+        'price_q50': 'REAL',
         'quantile_scored_at': 'TEXT',
     }
 
@@ -4032,6 +4044,22 @@ def migrate_db(conn, cursor) -> None:
             _tag_predicted_movers_history_scope()
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to add scope column to predicted_movers_history: %s", e)
+
+    for table, columns in (
+        ('predicted_movers_history', ('price_q50', 'hist_vol_20')),
+        ('price_band_accuracy', ('plain_inside', 'plain_below', 'plain_above', 'plain_pinball_loss', 'q50_error', 'no_change_error',
+                                 'usual_return_error', 'q50_vs_no_change_se', 'q50_vs_usual_return_se')),
+    ):
+        try:
+            cursor.execute(f"PRAGMA table_info({table})")
+            existing = {info['name'] for info in cursor.fetchall()}
+            for column in columns:
+                if column not in existing:
+                    logger.info("[MIGRATION] Adding column: %s to %s...", column, table)
+                    cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} REAL")
+            conn.commit()
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed to add columns to %s: %s", table, e)
 
     # One-time copy: head_shoulders_results/_history -> generic pattern_detection_results/_history,
     # folding Head & Shoulders in as the first pattern_family under the unified Pattern Detection

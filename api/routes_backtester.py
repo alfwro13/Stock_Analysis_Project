@@ -36,7 +36,7 @@ class StrategyBacktestRunRequest(BaseModel):
     basket_type: Literal["account", "shortlist"] = "account"
     account_id: str = "all"
     include_tickers: List[str] = Field(default_factory=list, max_length=MAX_TICKERS)
-    shortlist_signal: Optional[Literal["ml_upside", "quant_score"]] = None
+    shortlist_signal: Optional[Literal["quant_score"]] = None
     shortlist_scope: Optional[Literal["portfolio", "watchlist"]] = None
     currency: Optional[str] = Field(None, max_length=8)
     convert_currency: bool = False

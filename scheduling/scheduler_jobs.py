@@ -870,7 +870,7 @@ def run_ml_inference():
             from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
             resolved = backfill_actual_outcomes()
             logged = log_predictions()
-            logger.info("Predicted Movers: logged %d new predictions, resolved %d outcomes.", logged, resolved)
+            logger.info("10-Day Price Range: logged %d new ranges, resolved %d outcomes.", logged, resolved)
         logger.info("Daily ML Inference complete.")
         _notify_scan_job_done("ml_inference_job", scan_finished)
     except Exception as e:

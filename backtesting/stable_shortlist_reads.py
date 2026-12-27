@@ -32,7 +32,6 @@ REASON_LABELS = {
 INELIGIBLE_LABELS = {
     "stale_signal": "Signal too old",
     "split_suspect": "Price history looks like an unadjusted reverse split",
-    "not_positive": "Predicted upside is not positive",
     "below_min_score": "Quant score below the minimum",
     "no_signal": "No signal on file",
     "left_scope": "No longer in this list",
@@ -49,8 +48,7 @@ def get_evaluation(signal_type: str, scope: str) -> dict:
     try:
         conn = get_connection()
         rows = conn.execute(
-            """SELECT s.id, s.cycle_key, s.decision_ts, m.selected, m.forward_return_pct,
-                      m.direction_correct, m.within_band_correct
+            """SELECT s.id, s.cycle_key, s.decision_ts, m.selected, m.forward_return_pct
                FROM stable_shortlist_snapshots s
                JOIN stable_shortlist_members m ON m.snapshot_id = s.id
                WHERE s.signal_type=? AND s.scope=? AND m.forward_return_pct IS NOT NULL
@@ -75,12 +73,8 @@ def get_evaluation(signal_type: str, scope: str) -> dict:
     for r in rows:
         snap = by_snapshot.setdefault(r["id"], {
             "cycle_key": r["cycle_key"], "decision_ts": r["decision_ts"], "members": [], "others": [],
-            "direction": [], "band": [],
         })
         (snap["members"] if r["selected"] else snap["others"]).append(r["forward_return_pct"])
-        if r["selected"] and r["direction_correct"] is not None:
-            snap["direction"].append(r["direction_correct"])
-            snap["band"].append(r["within_band_correct"])
 
     snapshots = []
     for snap in by_snapshot.values():
@@ -92,8 +86,6 @@ def get_evaluation(signal_type: str, scope: str) -> dict:
             "excess_pct": member_avg - other_avg if member_avg is not None and other_avg is not None else None,
         })
     comparable = [s["excess_pct"] for s in snapshots if s["excess_pct"] is not None]
-    direction = [d for s in by_snapshot.values() for d in s["direction"]]
-    band = [b for s in by_snapshot.values() for b in s["band"]]
     summary = {
         "snapshots_evaluated": len(snapshots),
         "snapshots_pending": pending,
@@ -102,8 +94,6 @@ def get_evaluation(signal_type: str, scope: str) -> dict:
         "avg_excess_pct": _mean(comparable),
         "snapshots_beating_others": sum(1 for x in comparable if x > 0),
         "snapshots_comparable": len(comparable),
-        "direction_accuracy": _mean(direction) * 100.0 if direction else None,
-        "within_band_accuracy": _mean(band) * 100.0 if band else None,
     }
     return {"snapshots": snapshots[::-1], "summary": summary}
 
@@ -158,7 +148,7 @@ def get_shortlist(signal_type: str, scope: str) -> dict:
 
 
 def get_column_values(tickers: list[str]) -> dict[str, dict]:
-    """{ticker: {ml_shortlist_member, ml_shortlist_rank, quant_shortlist_member, quant_shortlist_rank}} from each list's latest snapshot, for the optional Portfolio/Watchlist columns."""
+    """{ticker: {quant_shortlist_member, quant_shortlist_rank}} from each list's latest snapshot, for the optional Portfolio/Watchlist columns."""
     if not tickers:
         return {}
     conn = None
@@ -166,13 +156,13 @@ def get_column_values(tickers: list[str]) -> dict[str, dict]:
         conn = get_connection()
         placeholders = ",".join("?" * len(tickers))
         rows = conn.execute(
-            f"""SELECT s.signal_type, s.decision_ts, m.ticker, m.selected, m.rank
+            f"""SELECT s.decision_ts, m.ticker, m.selected, m.rank
                 FROM stable_shortlist_snapshots s
                 JOIN stable_shortlist_members m ON m.snapshot_id = s.id
-                WHERE s.id IN (SELECT MAX(id) FROM stable_shortlist_snapshots GROUP BY signal_type, scope)
+                WHERE s.id IN (SELECT MAX(id) FROM stable_shortlist_snapshots WHERE signal_type = ? GROUP BY scope)
                   AND m.ticker IN ({placeholders})
                 ORDER BY s.decision_ts""",
-            tickers,
+            [SIGNAL_QUANT, *tickers],
         ).fetchall()
     except Exception as e:
         logger.error("stable shortlist get_column_values failed: %s", e)
@@ -180,11 +170,4 @@ def get_column_values(tickers: list[str]) -> dict[str, dict]:
     finally:
         if conn:
             conn.close()
-    prefix = {SIGNAL_ML: "ml_shortlist", SIGNAL_QUANT: "quant_shortlist"}
-    values: dict[str, dict] = {}
-    for r in rows:
-        values.setdefault(r["ticker"], {}).update({
-            f"{prefix[r['signal_type']]}_member": r["selected"],
-            f"{prefix[r['signal_type']]}_rank": r["rank"],
-        })
-    return values
+    return {r["ticker"]: {"quant_shortlist_member": r["selected"], "quant_shortlist_rank": r["rank"]} for r in rows}

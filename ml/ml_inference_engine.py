@@ -10,7 +10,7 @@ from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml
 from ml.model_compatibility_engine import load_sklearn_artifact
 from db.database import get_connection, log_notification
 from ml.ml_features import (
-    MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
+    MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q50_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
     CONTINUOUS_FEATURES, INFERENCE_WINDOW_QUERY, build_model_features,
     inference_cross_section, load_feature_stats, newest_row_per_ticker,
 )
@@ -244,11 +244,12 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
 
 def score_quantile_predictions(tickers: List[str]) -> None:
     """
-    Loads the Q10/Q90 quantile regressors and writes price_q10 / price_q90
+    Loads the quantile regressors and writes price_q10 / price_q50 / price_q90
     into quant_signals for each requested ticker.
 
     price_q10 = close_price * (1 + Q10_return)  — pessimistic 10-day floor
     price_q90 = close_price * (1 + Q90_return)  — optimistic 10-day ceiling
+    price_q50 is kept inside that range, and NULL without a Q50 model
     """
     if not tickers:
         return
@@ -260,12 +261,13 @@ def score_quantile_predictions(tickers: List[str]) -> None:
         )
         return
 
-    logger.info('Scoring quantile price bands for %s tickers...', len(tickers))
+    logger.info('Scoring the 10-Day Price Range for %s tickers...', len(tickers))
 
     conn = None
     try:
         q10_model = load_sklearn_artifact(QUANTILE_Q10_PATH, "ml_training_job", ML_FEATURES)
         q90_model = load_sklearn_artifact(QUANTILE_Q90_PATH, "ml_training_job", ML_FEATURES)
+        q50_model = load_sklearn_artifact(QUANTILE_Q50_PATH, "ml_training_job", ML_FEATURES) if QUANTILE_Q50_PATH.exists() else None
         conn = get_connection()
         df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
 
@@ -284,7 +286,7 @@ def score_quantile_predictions(tickers: List[str]) -> None:
 
         target_set = set(tickers)
         scored_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        payloads: List[Tuple[float, float, str, str, str]] = []
+        payloads: List[Tuple[float, Optional[float], float, str, str, str]] = []
 
         for _, row in df.iterrows():
             if row['ticker'] not in target_set:
@@ -298,17 +300,20 @@ def score_quantile_predictions(tickers: List[str]) -> None:
             close     = float(row['close_price'])
             price_q10 = close * (1.0 + q10_ret)
             price_q90 = close * (1.0 + q90_ret)
-            payloads.append((price_q10, price_q90, scored_at, row['ticker'], row['date']))
+            price_q50 = None
+            if q50_model is not None:
+                price_q50 = close * (1.0 + min(max(float(q50_model.predict(X_infer)[0]), q10_ret), q90_ret))
+            payloads.append((price_q10, price_q50, price_q90, scored_at, row['ticker'], row['date']))
 
         if payloads:
             cursor = conn.cursor()
             cursor.executemany("""
                 UPDATE quant_signals
-                SET price_q10 = ?, price_q90 = ?, quantile_scored_at = ?
+                SET price_q10 = ?, price_q50 = ?, price_q90 = ?, quantile_scored_at = ?
                 WHERE ticker = ? AND date = ?
             """, payloads)
             conn.commit()
-            logger.info('✅ Quantile price bands written for %s assets.', len(payloads))
+            logger.info('✅ 10-Day Price Range written for %s assets.', len(payloads))
         else:
             logger.warning("No valid quantile payloads generated.")
 

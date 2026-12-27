@@ -593,6 +593,10 @@ class TestRetentionAndCleanup:
         assert listed[run_id]["state"] == "completed"
         assert listed[run_id]["tickers"] == 2 and listed[run_id]["currency"] == "GBP"
 
+    def test_a_saved_ml_upside_basket_keeps_its_label(self):
+        label = sbq._basket_label({"shortlist": {"signal_type": "ml_upside", "scope": "portfolio"}})
+        assert label == "ML Upside Shortlist (Portfolio)"
+
 
 class TestShortlistBasket:
     def test_shortlist_members_become_the_basket(self, histories):
@@ -602,7 +606,7 @@ class TestShortlistBasket:
         }
         with patch("backtesting.strategy_backtest_data.get_shortlist", return_value=payload):
             basket = sbd.resolve_basket({
-                "basket_type": "shortlist", "shortlist_signal": "ml_upside", "shortlist_scope": "portfolio",
+                "basket_type": "shortlist", "shortlist_signal": "quant_score", "shortlist_scope": "portfolio",
                 "currency": None, "account_id": "all",
             })
         assert basket["tickers"] == [SBT_A, SBT_B, SBT_C]
@@ -612,12 +616,19 @@ class TestShortlistBasket:
     def test_missing_snapshot_is_rejected(self):
         with patch("backtesting.strategy_backtest_data.get_shortlist", return_value={"snapshot": None, "members": []}):
             with pytest.raises(sbd.BasketError, match="no snapshot"):
-                sbd.resolve_basket({"basket_type": "shortlist", "shortlist_signal": "ml_upside", "shortlist_scope": "watchlist"})
+                sbd.resolve_basket({"basket_type": "shortlist", "shortlist_signal": "quant_score", "shortlist_scope": "watchlist"})
+
+    def test_the_retired_ml_upside_basket_is_refused(self, client):
+        response = client.post("/api/strategy-backtester/run", json={
+            "basket_type": "shortlist", "shortlist_signal": "ml_upside", "shortlist_scope": "portfolio",
+        })
+        assert response.status_code == 422
+        assert "shortlist_signal" in response.text
 
     def test_listing_only_includes_lists_with_a_snapshot(self, histories):
         def fake(signal, scope):
-            if (signal, scope) == ("ml_upside", "portfolio"):
-                return {"label": "ML Upside Shortlist", "snapshot": {"id": 1, "decision_ts": "2026-10-02 19:30:00"},
+            if (signal, scope) == ("quant_score", "portfolio"):
+                return {"label": "Quant Score Shortlist", "snapshot": {"id": 1, "decision_ts": "2026-10-02 19:30:00"},
                         "members": [{"ticker": SBT_A, "company_name": "A"}, {"ticker": SBT_USD, "company_name": "U"}]}
             return {"label": "x", "snapshot": None, "members": []}
         with patch("backtesting.strategy_backtest_data.get_shortlist", side_effect=fake):

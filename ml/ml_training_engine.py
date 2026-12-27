@@ -24,7 +24,7 @@ from constants import (
 from ml.band_accuracy import Q_HIGH, Q_LOW, band_accuracy_text, log_band_accuracy, measure_band_accuracy, save_band_accuracy
 from ml.ml_calibration import ExchangeRankBetaEnsemble, calibrate, fit_exchange_calibrators, rank_quantile
 from ml.ml_features import (
-    MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
+    MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q50_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
     CONTINUOUS_FEATURES, FUNDAMENTAL_FEATURES, TRAINING_HISTORY_QUERY, TRAINING_REQUIRED_COLS,
     build_model_features, save_feature_stats, within_exchange,
 )
@@ -463,8 +463,8 @@ def train_global_ml_model() -> bool:
 
 
 def train_quantile_models() -> bool:
-    """Q10/Q90 XGBoost regressors on the classifier's feature pipeline with a clipped 10-day return target (inference converts it to prices). False when training did not finish."""
-    logger.info("Initiating Quantile Regression model training (Q10 / Q90)...")
+    """Q10/Q50/Q90 XGBoost regressors on the classifier's feature pipeline with a clipped 10-day return target (inference converts it to prices). False when training did not finish."""
+    logger.info("Initiating Quantile Regression model training (Q10 / Q50 / Q90)...")
 
     if not _enough_memory_before_load("Quantile training"):
         return False
@@ -520,15 +520,21 @@ def train_quantile_models() -> bool:
         )
 
         q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_LOW, **_xgb_params)
+        q50 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.50, **_xgb_params)
         q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_HIGH, **_xgb_params)
         q10.fit(X_train, y_train)
+        q50.fit(X_train, y_train)
         q90.fit(X_train, y_train)
 
         q10_preds = q10.predict(X_test)
         q90_preds = q90.predict(X_test)
         crossing_pct = float(np.mean(q10_preds >= q90_preds))
-        accuracy = measure_band_accuracy(df.iloc[test_idx][['date', 'exchange_group', 'hist_vol_20']].assign(
-            actual=y_test, q10=np.minimum(q10_preds, q90_preds), q90=np.maximum(q10_preds, q90_preds),
+        low, high = np.minimum(q10_preds, q90_preds), np.maximum(q10_preds, q90_preds)
+        usual_return = y_train.groupby(df['exchange_group'].iloc[train_idx]).median()
+        holdout = df.iloc[test_idx][['date', 'exchange_group', 'hist_vol_20']]
+        accuracy = measure_band_accuracy(holdout.assign(
+            actual=y_test, q10=low, q50=np.clip(q50.predict(X_test), low, high), q90=high,
+            usual_return=holdout['exchange_group'].map(usual_return).fillna(float(y_train.median())),
         ))
         log_band_accuracy(accuracy)
         logger.info(
@@ -538,27 +544,31 @@ def train_quantile_models() -> bool:
             format(crossing_pct, '.2%'),
         )
 
-        del q10, q90, X_train, y_train, X_test, y_test, df
+        del q10, q50, q90, X_train, y_train, X_test, y_test, holdout, df
 
         final_q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_LOW, **_xgb_params)
+        final_q50 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.50, **_xgb_params)
         final_q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_HIGH, **_xgb_params)
         final_q10.fit(X_full, y_full)
+        final_q50.fit(X_full, y_full)
         final_q90.fit(X_full, y_full)
         final_q10.label_ = ML_FEATURES
+        final_q50.label_ = ML_FEATURES
         final_q90.label_ = ML_FEATURES
 
         dump_sklearn_artifact(final_q10, QUANTILE_Q10_PATH)
         dump_sklearn_artifact(final_q90, QUANTILE_Q90_PATH)
+        dump_sklearn_artifact(final_q50, QUANTILE_Q50_PATH)
         logger.info(
-            '✅ Quantile models saved — Q10: %s, Q90: %s', QUANTILE_Q10_PATH, QUANTILE_Q90_PATH
+            '✅ Quantile models saved — Q10: %s, Q50: %s, Q90: %s', QUANTILE_Q10_PATH, QUANTILE_Q50_PATH, QUANTILE_Q90_PATH
         )
         try:
             save_band_accuracy(accuracy)
         except sqlite3.Error as e:
-            logger.error('Price band accuracy not stored: %s', e)
+            logger.error('10-Day Price Range accuracy not stored: %s', e)
         log_notification(
             "Success",
-            f"Quantile Regression models trained — Q10/Q90 price bands ready. "
+            f"Quantile Regression models trained — 10-Day Price Range ready. "
             f"Test crossing rate: {crossing_pct:.2%}.{band_accuracy_text(accuracy)}{_peak_rss_text()}"
         )
         return True
