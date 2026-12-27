@@ -28,21 +28,35 @@ pytestmark = pytest.mark.restore_tables("buy_recommendation_history", "macro_cal
 class TestRunMlInferenceWiresPredictedMovers:
     def test_logs_and_backfills_when_tickers_present(self):
         call_order = []
+        clock = [datetime(2024, 2, 9, 23, 59, 50, tzinfo=timezone.utc)]
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock[0]
+
+        def score(tickers):
+            clock[0] += timedelta(minutes=5)
+
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("scheduling.scheduler_jobs.datetime", Clock), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
              patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
-             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions", side_effect=score), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes",
                    side_effect=lambda: call_order.append("backfill") or 0) as mock_backfill, \
              patch("ml.predicted_movers_engine.log_predictions",
                    side_effect=lambda: call_order.append("log") or 0) as mock_log, \
+             patch("ml.predicted_movers_engine.log_liquid_ranges",
+                   side_effect=lambda since: call_order.append("liquid") or 0) as mock_liquid, \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
 
         mock_backfill.assert_called_once_with()
         mock_log.assert_called_once_with()
-        assert call_order == ["backfill", "log"]
+        assert call_order == ["backfill", "log", "liquid"]
+        mock_liquid.assert_called_once_with("2024-02-09 23:59:50")
 
     def test_logs_predicted_movers_and_reports_success(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \

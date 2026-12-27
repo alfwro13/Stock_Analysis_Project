@@ -18,6 +18,7 @@ Covers:
 from datetime import date, datetime, timezone
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 from db import database as db
@@ -29,12 +30,13 @@ from ml.predicted_movers_engine import (
     backfill_actual_outcomes,
     get_accuracy_summary,
     get_price_ranges,
+    log_liquid_ranges,
     log_predictions,
 )
 from time_engine import fmt_stored_utc
 from utils import trading_days_forward
 
-pytestmark = pytest.mark.restore_tables("predicted_movers_history", "quant_signals", "price_band_accuracy")
+pytestmark = pytest.mark.restore_tables("predicted_movers_history", "quant_signals", "price_band_accuracy", "price_range_log", "stock_signals")
 
 
 def _target_date(predicted_date: str) -> str:
@@ -98,6 +100,115 @@ def _ranges(tickers, prices=None, scope=SCOPE_PORTFOLIO):
          patch("ml.predicted_movers_engine.current_price_map", return_value=prices), \
          patch("ml.predicted_movers_engine.get_company_names", return_value={}):
         return get_price_ranges(scope)
+
+
+class TestLogLiquidRanges:
+    SCORED = "2024-02-10 01:40:00"
+
+    def _seed(self, ticker, currency="USD", close=100.0, volume=20_000, sessions=20, scored_at=SCORED, q50=None):
+        """`sessions` closes ending on 2024-02-09; the newest one holds the range."""
+        days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range(end="2024-02-09", periods=sessions)]
+        conn = db.get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, currency) VALUES (?, ?)", (ticker, currency))
+            conn.executemany("INSERT INTO quant_signals (ticker, date, close_price, volume) VALUES (?, ?, ?, ?)",
+                             [(ticker, d, close, volume) for d in days])
+            conn.execute("""UPDATE quant_signals SET price_q10 = 90, price_q50 = ?, price_q90 = 110, hist_vol_20 = 0.25, quantile_scored_at = ?
+                            WHERE ticker = ? AND date = ?""", (q50, scored_at, ticker, days[-1]))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _rows(self):
+        conn = db.get_connection()
+        try:
+            return {r["ticker"]: dict(r) for r in conn.execute("SELECT * FROM price_range_log WHERE ticker LIKE 'RL%'")}
+        finally:
+            conn.close()
+
+    def test_a_liquid_ticker_on_no_list_is_copied_with_all_its_values(self):
+        self._seed("RL_A", q50=101.0)
+        assert log_liquid_ranges(self.SCORED) == 1
+        assert self._rows()["RL_A"] == {
+            "date": "2024-02-09", "ticker": "RL_A", "scored_at": self.SCORED, "currency": "USD", "close_price": 100.0,
+            "price_q10": 90.0, "price_q50": 101.0, "price_q90": 110.0, "hist_vol_20": 0.25, "median_value_traded": 2_000_000.0,
+        }
+
+    def test_the_floor_is_one_million_in_the_major_unit(self):
+        self._seed("RL_AT", volume=10_000)
+        self._seed("RL_UNDER", volume=9_999)
+        self._seed("RL_PENCE.L", currency="GBp", volume=20_000)
+        self._seed("RL_POUND.L", currency="GBp", volume=1_000_000)
+        log_liquid_ranges(self.SCORED)
+        rows = self._rows()
+        assert set(rows) == {"RL_AT", "RL_POUND.L"}
+        assert rows["RL_POUND.L"]["median_value_traded"] == 1_000_000.0
+
+    def test_a_single_huge_day_does_not_make_a_ticker_liquid(self):
+        self._seed("RL_SPIKE", volume=10)
+        conn = db.get_connection()
+        conn.execute("UPDATE quant_signals SET volume = 1000000000 WHERE ticker = 'RL_SPIKE' AND date = '2024-02-09'")
+        conn.commit()
+        conn.close()
+        assert log_liquid_ranges(self.SCORED) == 0
+
+    def _set(self, ticker, sql):
+        conn = db.get_connection()
+        try:
+            conn.execute(f"UPDATE quant_signals SET {sql} AND ticker = ?", (ticker,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_sessions_after_the_range_date_do_not_count(self):
+        self._seed("RL_LATER", volume=10)
+        conn = db.get_connection()
+        try:
+            conn.executemany("INSERT INTO quant_signals (ticker, date, close_price, volume) VALUES ('RL_LATER', ?, 100, 1000000000)",
+                             [(d.strftime("%Y-%m-%d"),) for d in pd.bdate_range(start="2024-02-12", periods=20)])
+            conn.commit()
+        finally:
+            conn.close()
+        assert log_liquid_ranges(self.SCORED) == 0
+
+    def test_only_the_newest_twenty_sessions_count(self):
+        self._seed("RL_FADED", volume=1_000_000_000, sessions=40)
+        self._set("RL_FADED", "volume = 10 WHERE date >= '2024-01-15'")
+        assert log_liquid_ranges(self.SCORED) == 0
+
+    def test_a_longer_history_is_judged_on_its_newest_twenty_sessions(self):
+        self._seed("RL_GREW", volume=20_000, sessions=40)
+        self._set("RL_GREW", "volume = 10 WHERE date < '2024-01-15'")
+        assert log_liquid_ranges(self.SCORED) == 1
+        assert self._rows()["RL_GREW"]["median_value_traded"] == 2_000_000.0
+
+    def test_a_missing_volume_among_the_twenty_sessions_leaves_the_ticker_out(self):
+        self._seed("RL_GAP", sessions=25)
+        self._set("RL_GAP", "volume = NULL WHERE date = '2024-02-01'")
+        assert log_liquid_ranges(self.SCORED) == 0
+
+    def test_unknown_currency_short_history_and_older_scores_are_left_out(self):
+        self._seed("RL_NOCUR", currency=None)
+        self._seed("RL_SHORT", sessions=19)
+        self._seed("RL_OLD", scored_at="2024-02-09 01:40:00")
+        assert log_liquid_ranges(self.SCORED) == 0
+        assert self._rows() == {}
+
+    def test_a_later_rewrite_never_changes_a_logged_row(self):
+        self._seed("RL_A")
+        assert log_liquid_ranges(self.SCORED) == 1
+        before = self._rows()
+        conn = db.get_connection()
+        conn.execute("UPDATE quant_signals SET close_price = 50, hist_vol_20 = 0.9, price_q10 = 1 WHERE ticker = 'RL_A'")
+        conn.commit()
+        conn.close()
+        assert log_liquid_ranges(self.SCORED) == 0
+        assert self._rows() == before
+
+    def test_a_database_error_is_logged_and_does_not_stop_the_job(self, caplog):
+        with patch("ml.predicted_movers_engine.get_connection", side_effect=RuntimeError("locked")):
+            assert log_liquid_ranges(self.SCORED) == 0
+        assert "log_liquid_ranges failed: locked" in caplog.text
 
 
 class TestGetPriceRanges:
