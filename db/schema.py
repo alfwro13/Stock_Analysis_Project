@@ -1514,6 +1514,21 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS price_range_log (
+                date                 TEXT NOT NULL,
+                ticker               TEXT NOT NULL,
+                scored_at            TEXT NOT NULL,
+                currency             TEXT NOT NULL,
+                close_price          REAL NOT NULL,
+                price_q10            REAL NOT NULL,
+                price_q50            REAL,
+                price_q90            REAL NOT NULL,
+                hist_vol_20          REAL,
+                median_value_traded  REAL NOT NULL,
+                PRIMARY KEY (date, ticker)
+            )
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS price_band_accuracy (
                 trained_at    TEXT NOT NULL,
                 exchange      TEXT NOT NULL,

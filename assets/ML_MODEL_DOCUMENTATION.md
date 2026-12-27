@@ -400,6 +400,8 @@ Each measure is taken per exchange, first within each date and then averaged ove
 * **Errors of the middle:** the mean absolute error, in return units, of Q50 (`q50_error`), of "no change" (`no_change_error`) and of the exchange's usual return, its median return in the training rows (`usual_return_error`).
 * **Standard errors** of Q50's error minus each of the other two (`q50_vs_no_change_se`, `q50_vs_usual_return_se`), for the all-days rows only. The daily outcomes overlap, so the variance is averaged over the 10 non-overlapping sub-series; the value is `NULL` with fewer than 20 dates.
 
+**Live test data:** each training run measures nearly the same dates again, so it cannot settle these comparisons. Daily ML Inference therefore freezes the nightly range of every liquid ticker in `price_range_log` (`ml.predicted_movers_engine.log_liquid_ranges()`).
+
 All figures are written to the `price_band_accuracy` table and the model range's own to the log, the 10-Day Price Range Accuracy page shows the newest run's all-days coverage per exchange, and the training-finished notification gives the inside share per exchange.
 
 ---
@@ -434,6 +436,7 @@ The shared `ml/model_compatibility_engine.py` loader checks the sidecar before u
 |---|---|---|
 | `quant_signals` | `ml_confidence_score` | Score 0–100. Updated daily by inference |
 | `quant_signals` | `price_q10`, `price_q50`, `price_q90`, `quantile_scored_at` | The 10-Day Price Range and the stored-only median. Updated daily by inference |
+| `price_range_log` | all columns | Frozen nightly range of every ticker with a median traded value of at least 1 million a day, for the live test (§9). Append-only |
 | `price_band_accuracy` | all columns | 10-Day Price Range accuracy per exchange and day group (§9), written by each quantile training run |
 | `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant/quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
 | `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant/quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |

@@ -866,11 +866,13 @@ def run_ml_inference():
         if tickers:
             scan_finished = run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
             alert_unscored_holdings(update_daily_ml_predictions(tickers))
+            scoring_started = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             score_quantile_predictions(tickers)
-            from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
+            from ml.predicted_movers_engine import backfill_actual_outcomes, log_liquid_ranges, log_predictions
             resolved = backfill_actual_outcomes()
             logged = log_predictions()
-            logger.info("10-Day Price Range: logged %d new ranges, resolved %d outcomes.", logged, resolved)
+            liquid = log_liquid_ranges(scoring_started)
+            logger.info("10-Day Price Range: logged %d new ranges and %d ranges of liquid tickers, resolved %d outcomes.", logged, liquid, resolved)
         logger.info("Daily ML Inference complete.")
         _notify_scan_job_done("ml_inference_job", scan_finished)
     except Exception as e:

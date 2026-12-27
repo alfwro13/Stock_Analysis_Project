@@ -6,8 +6,10 @@ from datetime import datetime, timezone
 from statistics import fmean
 from typing import Optional
 
+import pandas as pd
+
 from accounts.accounts_engine import current_price_map
-from constants import PREDICTION_HORIZON_DAYS
+from constants import PREDICTION_HORIZON_DAYS, RANGE_LOG_LIQUIDITY_SESSIONS, RANGE_LOG_MIN_MEDIAN_VALUE_TRADED
 from db.database import get_connection
 from db.helpers import (
     batch_update_predicted_movers_actuals,
@@ -23,7 +25,7 @@ from db.helpers import (
 )
 from ml.band_accuracy import Q_HIGH, Q_LOW, latest_band_accuracy
 from time_engine import fmt_stored_utc, ticker_exchange_from_suffix
-from utils import trading_days_forward
+from utils import price_in_major_unit, trading_days_forward
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,48 @@ def log_predictions(tickers: Optional[list[str]] = None) -> int:
         if conn:
             conn.close()
     return inserted
+
+
+def log_liquid_ranges(scored_since: str) -> int:
+    """Copies the ranges scored since `scored_since` (UTC) of every liquid ticker into price_range_log. The copy is never changed: later backfills rewrite close_price and hist_vol_20 in quant_signals, and the plain volatility range can only be tested on the values known on the night. Only that test may read the table. Split suspects are kept, because the test judges them itself. Returns the number of new rows."""
+    conn = None
+    try:
+        conn = get_connection()
+        scored = pd.read_sql_query(
+            """SELECT q.date, q.ticker, q.quantile_scored_at AS scored_at, s.currency, q.close_price, q.price_q10, q.price_q50, q.price_q90, q.hist_vol_20
+               FROM quant_signals q JOIN stock_signals s ON s.ticker = q.ticker
+               WHERE q.quantile_scored_at >= ? AND s.currency IS NOT NULL AND s.currency != ''
+                 AND q.close_price IS NOT NULL AND q.price_q10 IS NOT NULL AND q.price_q90 IS NOT NULL""",
+            conn, params=(scored_since,))
+        if scored.empty:
+            return 0
+        traded = pd.read_sql_query(
+            "SELECT ticker, date, close_price * volume AS value FROM quant_signals WHERE date >= date(?, '-60 days')",
+            conn, params=(scored["date"].min(),))
+        traded = traded.merge(scored[["ticker", "date"]], on="ticker", suffixes=("", "_scored"))
+        traded = traded[traded["date"] <= traded["date_scored"]].sort_values("date").groupby("ticker").tail(RANGE_LOG_LIQUIDITY_SESSIONS)
+        by_ticker = traded.groupby("ticker")["value"]
+        median = by_ticker.median()[by_ticker.count() == RANGE_LOG_LIQUIDITY_SESSIONS]
+        rows = []
+        for row in scored.itertuples(index=False):
+            value = price_in_major_unit(float(median.get(row.ticker, 0.0)), row.currency)
+            if value >= RANGE_LOG_MIN_MEDIAN_VALUE_TRADED:
+                rows.append(tuple(None if pd.isna(v) else v for v in row) + (value,))
+        before = conn.total_changes
+        conn.executemany(
+            """INSERT OR IGNORE INTO price_range_log
+               (date, ticker, scored_at, currency, close_price, price_q10, price_q50, price_q90, hist_vol_20, median_value_traded)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows)
+        conn.commit()
+        return conn.total_changes - before
+    except Exception as e:
+        logger.error("log_liquid_ranges failed: %s", e)
+        if conn:
+            conn.rollback()
+        return 0
+    finally:
+        if conn:
+            conn.close()
 
 
 def backfill_actual_outcomes() -> int:

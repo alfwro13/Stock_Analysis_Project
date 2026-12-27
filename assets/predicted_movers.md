@@ -18,7 +18,7 @@ Page routes: `GET /predicted-movers` (price ranges and shortlist tab), `GET /pre
 (linked from the range page; the range page is linked from the Reports hub, `/reports`)
 Engine: `ml/predicted_movers_engine.py` (ranges, logging, live accuracy), `ml/band_accuracy.py` (training test)
 Scheduler job: none of its own. It uses `ml_inference_job` and `ml_training_job`
-DB tables: `predicted_movers_history`, `price_band_accuracy` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
+DB tables: `predicted_movers_history`, `price_band_accuracy`, `price_range_log` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
 
 ---
 
@@ -34,16 +34,23 @@ passed) run inside `run_ml_inference()`, right after `score_quantile_predictions
 
 ```python
 score_quantile_predictions(tickers)
-from ml.predicted_movers_engine import backfill_actual_outcomes, log_predictions
+from ml.predicted_movers_engine import backfill_actual_outcomes, log_liquid_ranges, log_predictions
 resolved = backfill_actual_outcomes()
 logged = log_predictions()
+liquid = log_liquid_ranges(scoring_started)
 ```
 
 Logging must happen in the same run as scoring: `quant_signals.price_q10`/`price_q90` are overwritten
 in place with no history kept, so a range that is not logged into `predicted_movers_history` before the
 next run is lost.
 
-In the Workflow Monitor, `ml_inference_job`'s `JOB_GRAPH` entry `produces` `predicted_movers_history`,
+`log_liquid_ranges()` copies the ranges of **every liquid ticker**, not only your own, into
+`price_range_log`. It exists for one test, made once enough dates are stored: whether a plain volatility
+range, or the stored median, does better than the models. Your own tickers alone are too few to tell. No
+page, API route or MCP tool reads the table.
+
+In the Workflow Monitor, `ml_inference_job`'s `JOB_GRAPH` entry `produces` `predicted_movers_history` and
+`price_range_log`,
 `ml_training_job` produces `price_band_accuracy`, and the pages' read side is the
 `predicted_movers_leaderboard_source` `non_job` entry, labelled **10-Day Price Range**.
 
@@ -81,7 +88,7 @@ The table shows Ticker, Company, Current Price, Close Used, Low (Q10), High (Q90
 
 A third model, Q50 (the median), is trained with the other two (`models/quantile_q50.joblib`). Its
 prediction is kept inside the Q10 to Q90 range and stored in `quant_signals.price_q50` and
-`predicted_movers_history.price_q50`. It is **not shown or sent anywhere**: it is recorded so that it can
+`predicted_movers_history.price_q50`, and for liquid tickers in `price_range_log`. It is **not shown or sent anywhere**: it is recorded so that it can
 first be tested against "no change" and the exchange's usual return (section 6).
 
 ## 5. Live record
