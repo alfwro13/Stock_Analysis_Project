@@ -115,6 +115,7 @@ def test_training_load_closes_connection_after_partial_read_failure():
         connections[0].execute("SELECT 1")
 
 
+@pytest.mark.restore_tables("price_band_accuracy")
 @pytest.mark.parametrize("kind", ["classifier", "quantile"])
 def test_training_completes_after_releasing_intermediates(training_history, tmp_path, kind):
     from ml import ml_training_engine as engine
@@ -480,7 +481,8 @@ def test_a_row_without_a_feature_still_counts_as_a_bar_of_its_tickers_label(trai
         assert rows.loc[("MID", dates[gap - 1]), "target"] == 0
 
 
-def test_quantile_training_splits_80_20_by_label_exit_date(training_history, tmp_path):
+@pytest.mark.restore_tables("price_band_accuracy")
+def test_quantile_training_splits_80_20_by_label_exit_date_and_stores_the_band_accuracy_of_the_20(training_history, tmp_path, small_exchange_threshold):
     from ml import ml_training_engine as engine
     from constants import PREDICTION_HORIZON_DAYS
 
@@ -505,14 +507,41 @@ def test_quantile_training_splits_80_20_by_label_exit_date(training_history, tmp
         assert engine.train_quantile_models() is True
 
     unique = captured["unique"]
+    conn = None
+    try:
+        conn = _db_module.get_connection()
+        stored = {r["market_days"]: r for r in conn.execute("SELECT * FROM price_band_accuracy")}
+    finally:
+        if conn:
+            conn.close()
+    first_test = unique[captured["ends"][0]]
+    assert set(stored) == {"all", "calm", "middle", "stressed"}
+    assert (stored["all"]["first_date"], stored["all"]["last_date"]) == (first_test, unique[-1])
+    assert stored["all"]["inside"] + stored["all"]["below_q10"] + stored["all"]["above_q90"] == pytest.approx(1.0)
     assert captured["ends"] == [int(len(unique) * 0.80)]
     train_idx, test_idx = captured["regions"]
-    first_test = unique[captured["ends"][0]]
     assert (captured["exits"].iloc[train_idx] < first_test).all()
     assert captured["dates"].iloc[test_idx].min() == first_test
     calendar = pd.Index(np.sort(training_history["date"].unique()))
     bars_ahead = calendar.get_indexer(captured["exits"]) - calendar.get_indexer(captured["dates"])
     assert (bars_ahead == PREDICTION_HORIZON_DAYS).all()
+
+
+@pytest.mark.restore_tables("price_band_accuracy")
+def test_a_failed_accuracy_write_does_not_lose_the_trained_bands(training_history, tmp_path, small_exchange_threshold):
+    import sqlite3
+    from ml import ml_training_engine as engine
+
+    regressor_class = engine.XGBRegressor
+    with patch.object(engine, "save_band_accuracy", side_effect=sqlite3.OperationalError("database is locked")), \
+         patch.object(engine, "QUANTILE_Q10_PATH", tmp_path / "q10.joblib"), \
+         patch.object(engine, "QUANTILE_Q90_PATH", tmp_path / "q90.joblib"), \
+         patch.object(engine, "log_notification") as notified, \
+         patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
+         patch.object(engine, "XGBRegressor", side_effect=lambda **kw: regressor_class(**{**kw, "n_estimators": 2, "max_depth": 2})):
+        assert engine.train_quantile_models() is True
+    assert (tmp_path / "q10.joblib").exists() and (tmp_path / "q90.joblib").exists()
+    assert "inside the band (target 80%)" in notified.call_args.args[1]
 
 
 def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_later():

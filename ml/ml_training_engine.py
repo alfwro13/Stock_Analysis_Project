@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 from bisect import bisect_right
 from typing import Any, Dict, List, NamedTuple, Tuple
 
@@ -20,6 +21,7 @@ from constants import (
     ML_TRAINING_SEARCH_ITERATIONS,
     ML_LABEL, ML_LABEL_MAX_LATE_SESSIONS, ML_FEATURES, ML_CONFIDENCE_HIGH, ML_CONFIDENCE_LOW, PREDICTION_HORIZON_DAYS,
 )
+from ml.band_accuracy import Q_HIGH, Q_LOW, band_accuracy_text, log_band_accuracy, measure_band_accuracy, save_band_accuracy
 from ml.ml_calibration import ExchangeRankBetaEnsemble, calibrate, fit_exchange_calibrators, rank_quantile
 from ml.ml_features import (
     MODEL_PATH, FEATURE_STATS_PATH, QUANTILE_Q10_PATH, QUANTILE_Q90_PATH, FEATURE_COLS,
@@ -479,7 +481,8 @@ def train_quantile_models() -> bool:
 
         _add_label_bars(df)
         df.dropna(subset=TRAINING_REQUIRED_COLS, inplace=True)
-        df = _model_frame(build_model_features(df))
+        df = build_model_features(df)
+        df = _model_frame(df).assign(hist_vol_20=df['hist_vol_20'].astype(np.float32))
         memory_helpers.log_sample("Quantile training after the feature build")
         df.dropna(subset=FEATURE_COLS + LABEL_COLS, inplace=True)
 
@@ -492,7 +495,7 @@ def train_quantile_models() -> bool:
         df.sort_values('date', inplace=True)
         df.reset_index(drop=True, inplace=True)
 
-        df = df[FEATURE_COLS + ['date', 'exit_date', 'return_target']]
+        df = df[FEATURE_COLS + ['date', 'exit_date', 'return_target', 'exchange_group', 'hist_vol_20']]
         X_full = df[FEATURE_COLS]
         y_full = df['return_target']
 
@@ -516,14 +519,18 @@ def train_quantile_models() -> bool:
             random_state=42, n_jobs=compute_threads(),
         )
 
-        q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.10, **_xgb_params)
-        q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.90, **_xgb_params)
+        q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_LOW, **_xgb_params)
+        q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_HIGH, **_xgb_params)
         q10.fit(X_train, y_train)
         q90.fit(X_train, y_train)
 
         q10_preds = q10.predict(X_test)
         q90_preds = q90.predict(X_test)
         crossing_pct = float(np.mean(q10_preds >= q90_preds))
+        accuracy = measure_band_accuracy(df.iloc[test_idx][['date', 'exchange_group', 'hist_vol_20']].assign(
+            actual=y_test, q10=np.minimum(q10_preds, q90_preds), q90=np.maximum(q10_preds, q90_preds),
+        ))
+        log_band_accuracy(accuracy)
         logger.info(
             'Test-set quantile diagnostics — Q10 median: %s, Q90 median: %s, crossing rate: %s',
             format(float(np.median(q10_preds)), '.4f'),
@@ -533,8 +540,8 @@ def train_quantile_models() -> bool:
 
         del q10, q90, X_train, y_train, X_test, y_test, df
 
-        final_q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.10, **_xgb_params)
-        final_q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=0.90, **_xgb_params)
+        final_q10 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_LOW, **_xgb_params)
+        final_q90 = XGBRegressor(objective='reg:quantileerror', quantile_alpha=Q_HIGH, **_xgb_params)
         final_q10.fit(X_full, y_full)
         final_q90.fit(X_full, y_full)
         final_q10.label_ = ML_FEATURES
@@ -545,10 +552,14 @@ def train_quantile_models() -> bool:
         logger.info(
             '✅ Quantile models saved — Q10: %s, Q90: %s', QUANTILE_Q10_PATH, QUANTILE_Q90_PATH
         )
+        try:
+            save_band_accuracy(accuracy)
+        except sqlite3.Error as e:
+            logger.error('Price band accuracy not stored: %s', e)
         log_notification(
             "Success",
             f"Quantile Regression models trained — Q10/Q90 price bands ready. "
-            f"Test crossing rate: {crossing_pct:.2%}.{_peak_rss_text()}"
+            f"Test crossing rate: {crossing_pct:.2%}.{band_accuracy_text(accuracy)}{_peak_rss_text()}"
         )
         return True
 
