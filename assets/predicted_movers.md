@@ -1,37 +1,36 @@
-# Predicted Movers
+# 10-Day Price Range
 
-Predicted Movers ranks tickers by ML-**predicted** forward price move — the midpoint of the
-10-trading-day-forward quantile regression price band (`price_q10`/`price_q90`) versus the close
-the band was built on (`quant_signals_date`) — as opposed to the Relative Strength Leaders report (`/relative-strength-leaders`), which
-ranks by *actual* historical movement. A second, linked page tracks how reliable those
-predictions have actually been. The page also hosts the two **Stable Shortlist** tabs (weekly,
-slow-moving lists — see `assets/stable_shortlist.md`).
+The 10-Day Price Range is where the price of a share should finish 10 trading days ahead in about 8 of
+10 cases. It runs from `price_q10` (Low) to `price_q90` (High), two XGBoost quantile regression
+predictions written nightly into `quant_signals`. A second, linked page, **10-Day Price Range
+Accuracy**, shows how often prices finished inside it. The range page also holds the **Quant Score
+Shortlist** tab (a weekly, slow-moving list, see `assets/stable_shortlist.md`).
 
-Tickers whose price history looks like an unadjusted reverse split
-(`db.helpers.get_split_suspect_tickers()`) are left out of the leaderboard in every scope and are not
-logged for the accuracy page: the band is predicted from momentum values the jump makes meaningless.
-The Stable Shortlist does not let them qualify.
+The range shows **risk, not direction**:
 
-Page routes: `GET /predicted-movers` (leaderboard + shortlist tabs), `GET /predicted-movers/accuracy`
-(linked from the Reports hub, `/reports`, via the leaderboard page)
-Engine: `ml/predicted_movers_engine.py`
-Scheduler job: none dedicated — piggybacks on the existing `ml_inference_job`
-DB tables: `predicted_movers_history` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
+- The middle is not a forecast, and neither end is a stop, a support level or a target.
+- Both ends describe the closing price on the last day only. The price passes an end on the way more
+  often than it finishes beyond it.
+- The page is no ranking. Neither the middle nor the width of the range has shown any use as a
+  forecast, and plain volatility says as much about the size of a move.
+
+Page routes: `GET /predicted-movers` (price ranges and shortlist tab), `GET /predicted-movers/accuracy`
+(linked from the range page; the range page is linked from the Reports hub, `/reports`)
+Engine: `ml/predicted_movers_engine.py` (ranges, logging, live accuracy), `ml/band_accuracy.py` (training test)
+Scheduler job: none of its own. It uses `ml_inference_job` and `ml_training_job`
+DB tables: `predicted_movers_history`, `price_band_accuracy` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
 
 ---
 
 ## 1. No scheduled job of its own
 
-Unlike Pairs Spread Monitor, the leaderboard is a pure **on-demand live SELECT** — it reads
-already-computed `quant_signals.price_q10`/`price_q90` (written nightly by
-`ml.ml_inference_engine.score_quantile_predictions()`, called from `run_ml_inference()` /
-`ml_inference_job`), so there's no scan to trigger and no "Run Scan Now" button. All three scopes
-(Portfolio, Watchlist and Universe) are computed identically on every page load. The only scheduled
-work tied to this page is the weekly Stable Shortlist job (`assets/stable_shortlist.md`).
+The range page is an **on-demand live SELECT** over `quant_signals.price_q10`/`price_q90`, written by
+`ml.ml_inference_engine.score_quantile_predictions()` (called from `run_ml_inference()` /
+`ml_inference_job`), so there is no scan to trigger. The only scheduled work tied to the page itself is
+the weekly Stable Shortlist job (`assets/stable_shortlist.md`).
 
-The accuracy-tracking writes — logging today's prediction and resolving past predictions whose
-horizon has elapsed — piggyback directly on `run_ml_inference()`, called right after
-`score_quantile_predictions()`:
+The accuracy writes (logging today's range and resolving past ranges whose 10 trading days have
+passed) run inside `run_ml_inference()`, right after `score_quantile_predictions()`:
 
 ```python
 score_quantile_predictions(tickers)
@@ -40,121 +39,111 @@ resolved = backfill_actual_outcomes()
 logged = log_predictions()
 ```
 
-This must happen the same run `score_quantile_predictions()` executes — `quant_signals.price_q10`/
-`price_q90` are overwritten in place with no history retained, so if a day's prediction isn't
-logged into `predicted_movers_history` before the next run overwrites it, that day's prediction
-is lost forever, not just delayed.
+Logging must happen in the same run as scoring: `quant_signals.price_q10`/`price_q90` are overwritten
+in place with no history kept, so a range that is not logged into `predicted_movers_history` before the
+next run is lost.
 
-Represented in the Workflow Monitor: `ml_inference_job`'s `JOB_GRAPH` entry also `produces`
-`predicted_movers_history`; the two pages' read surface is covered by the
-`predicted_movers_leaderboard_source` `non_job` entry (mirrors `monte_carlo_source`).
+In the Workflow Monitor, `ml_inference_job`'s `JOB_GRAPH` entry `produces` `predicted_movers_history`,
+`ml_training_job` produces `price_band_accuracy`, and the pages' read side is the
+`predicted_movers_leaderboard_source` `non_job` entry, labelled **10-Day Price Range**.
 
-## 2. Scope: Portfolio, Watchlist and Universe
+## 2. Scope: Portfolio and Watchlist
 
-The leaderboard has a three-way scope toggle (`portfolio_watchlist` is not a valid scope):
+- **Portfolio**: held tickers, `db.helpers.get_portfolio_tickers()`
+  (`accounts.accounts_engine.get_combined_holdings()`, ignored tickers filtered out).
+- **Watchlist**: Watchlist tickers you do **not** hold, `db.helpers.get_watchlist_only_tickers()`.
+  A ticker that is both held and watched appears under Portfolio only.
 
-- **Portfolio** — held tickers, `db.helpers.get_portfolio_tickers()`
-  (`accounts.accounts_engine.get_combined_holdings()`, ignored-ticker-filtered).
-- **Watchlist** — Watchlist tickers you do **not** hold, `db.helpers.get_watchlist_only_tickers()`.
-  A ticker that is both held and watched appears under Portfolio only, so each ticker is in exactly
-  one list. `get_portfolio_watchlist_tickers()` (the union) still exists for other features.
-- **Universe** — the full market universe via `db.helpers.get_universe_tickers()`.
+`predicted_movers_history` holds Portfolio and Watchlist tickers only. Each row carries the `scope` its
+ticker belonged to **when the row was logged**, so a ticker moved between lists keeps its earlier ranges
+in the list they were made for. Rows of tickers in neither list carry no scope and are not shown on the
+accuracy page.
 
-The **accuracy page** has a Portfolio / Watchlist toggle and no Universe option —
-`predicted_movers_history` is only ever populated for Portfolio and Watchlist tickers
-(`log_predictions()` never logs the full universe list already in scope inside `run_ml_inference()`).
-This is a deliberate asymmetry: tracking prediction accuracy for the entire ~4,000-ticker universe
-every day would be a large, mostly-unused write volume for data nobody is actually holding or
-watching.
+## 3. The price ranges
 
-Each history row carries the `scope` its ticker belonged to **when the row was logged**
-(`portfolio` or `watchlist`), so a ticker later moved between lists keeps its earlier predictions in
-the list they were made for. Rows that pre-date the column were tagged once by current membership
-(`db.schema._tag_predicted_movers_history_scope()`); rows of tickers in neither list stay untagged and
-do not appear on the accuracy page.
+`get_price_ranges(scope)`:
 
-## 3. Leaderboard ranking
+1. Resolve the scope's tickers.
+2. Read each ticker's newest `quant_signals` row with a range scored inside the
+   `db.helpers.ml_fresh_since()` window (`quantile_scored_at`), through
+   `db.helpers.get_latest_quantile_bands()`. A ticker with a newer close than its range is absent until
+   it is scored again.
+3. Leave out tickers whose price history looks like an unadjusted reverse split
+   (`db.helpers.get_split_suspect_tickers()`): the range is predicted from momentum values the jump makes
+   meaningless. They are not logged either.
+4. Add the current price (`accounts.accounts_engine.current_price_map()`, shown only) and company name.
+5. Order alphabetically by ticker.
 
-`get_leaderboard(scope, sort_mode, limit=200)`:
+The table shows Ticker, Company, Current Price, Close Used, Low (Q10), High (Q90), 20-Day Volatility
+(`hist_vol_20`, scaled to a year) and Date. Nothing is stored; each request reads the columns again.
 
-1. Resolve scope tickers.
-2. Pull each ticker's **latest** `quant_signals` row with non-null `price_q10`/`price_q90` scored
-   inside the `db.helpers.ml_fresh_since()` window (`quantile_scored_at`; the same inline "latest row per ticker" correlated-subquery idiom used throughout the codebase —
-   `ml/ml_inference_engine.py`, `pages/page_routes.py`, `markets/market_pulse.py`) through
-   `db.helpers.get_latest_quantile_bands()`, which drops a ticker whose latest `quant_signals` row is
-   newer than the band's (the band is superseded until the ticker is re-scored; thin or late LSE bars
-   stay unscored and have no band until then).
-3. Resolve current price via `accounts.accounts_engine.current_price_map()` (AGENTS.md rule 16), shown
-   as the Current Price column only. Rows with no resolvable current price or no positive
-   `quant_signals.close_price` are dropped.
-4. `predicted_mid = (price_q10 + price_q90) / 2`; `predicted_move_pct = (predicted_mid -
-   close_price) / close_price * 100`, measured from the band's own close because the live price would
-   count the move since that close as predicted upside. Tickers whose band close is below one major
-   currency unit (`constants.PREDICTED_MOVERS_MIN_PRICE`; LSE GBp closes are divided by 100 first,
-   via `utils.price_in_major_unit`) are left out of the leaderboard in every scope, as are tickers flagged
-   as unadjusted reverse splits. ML scoring covers both; `predicted_movers_history` logging covers the
-   sub-unit-price tickers but not the split-flagged ones.
-5. Sort: **Gainers** — highest `predicted_move_pct`. **Losers** — lowest (most negative).
-   **Movers** (default) — highest `abs(predicted_move_pct)`.
+## 4. The stored median (Q50)
 
-No results table is persisted — this is recomputed on every request, since it's a cheap read
-over already-computed columns rather than an expensive pairwise computation like Pairs Spread
-Monitor's correlation matrix.
+A third model, Q50 (the median), is trained with the other two (`models/quantile_q50.joblib`). Its
+prediction is kept inside the Q10 to Q90 range and stored in `quant_signals.price_q50` and
+`predicted_movers_history.price_q50`. It is **not shown or sent anywhere**: it is recorded so that it can
+first be tested against "no change" and the exchange's usual return (section 6).
 
-## 4. Prediction accuracy tracking
+## 5. Live record
 
-`predicted_movers_history` — one row per (ticker, predicted_date):
+`predicted_movers_history` has one row per (ticker, predicted_date):
 
 | Column | Meaning |
 |---|---|
-| `predicted_date` | The `quant_signals.date` the prediction was scored on |
-| `close_price` | `quant_signals.close_price` at prediction time (the model's input price) |
-| `price_q10` / `price_q90` | The predicted band, snapshotted at logging time |
-| `target_date` | ~10 *trading* days forward of `predicted_date` |
-| `actual_price` / `actual_date` | First `quant_signals` close on/after `target_date`, once resolved |
-| `scope` | `portfolio` or `watchlist` — the list the ticker belonged to when the row was logged |
-| `direction_correct` | `NULL` until resolved; `1`/`0` — did the actual price move the same direction as the predicted midpoint? |
-| `within_band_correct` | `NULL` until resolved; `1`/`0` — did the actual price land within `[price_q10, price_q90]`? |
+| `predicted_date` | The `quant_signals.date` the range was scored on |
+| `predicted_ts` | When the row was logged (UTC) |
+| `close_price` | `quant_signals.close_price`, the close the range was calculated from |
+| `price_q10` / `price_q50` / `price_q90` | The range and the median, copied at logging time |
+| `hist_vol_20` | 20-day volatility at logging time |
+| `target_date` | 10 trading days after `predicted_date` |
+| `actual_price` / `actual_date` | First `quant_signals` close on or after `target_date`, once resolved |
+| `scope` | `portfolio` or `watchlist` |
+| `within_band_correct` | `NULL` until resolved; `1`/`0`: did the price finish inside `[price_q10, price_q90]`? |
+| `direction_correct` | Unused |
 
-**`target_date` computation** (`_target_date()`): `numpy.busday_offset(predicted_date,
-PREDICTION_HORIZON_DAYS, roll="forward")` — a Mon-Fri business-day approximation with no
-exchange-holiday awareness. This is an accepted simplification: the only consumer is
-`backfill_actual_outcomes()`'s "first `quant_signals` close on/after `target_date`" lookup,
-which self-corrects for the few-day slack a missed holiday introduces (it just finds the next
-available close after the target, whatever day that turns out to be).
+**`target_date`** comes from `utils.trading_days_forward()`, a Monday-to-Friday calendar with no
+exchange holidays. The lookup of the first close on or after it corrects for the few days of slack.
 
-**Logging** (`log_predictions()`) — `INSERT OR IGNORE` on `UNIQUE(ticker, predicted_date)`, so a
-same-day rerun of `ml_inference_job` is a safe no-op. A ticker whose history looks like an unadjusted
-reverse split is not logged. Each row is tagged with its `scope`
-(`portfolio` or `watchlist`).
+**Logging** (`log_predictions()`): `INSERT OR IGNORE` on `UNIQUE(ticker, predicted_date)`, so a second
+run on the same day changes nothing.
 
-**Resolving** (`backfill_actual_outcomes()`) — every run, scans the *entire* unresolved set
-(`WHERE direction_correct IS NULL AND target_date <= today`), not just the newest rows, per
-AGENTS.md's catch-up-loop discipline: a missed scheduler run must not permanently strand a
-day's prediction unresolved. For each unresolved row, resolves the actual outcome via
-`SELECT close_price FROM quant_signals WHERE ticker=? AND date>=? ORDER BY date ASC LIMIT 1`
-(mirrors `risk.bubble_radar_engine._backfill_outcomes()`'s resolution idiom — reads `quant_signals`
-directly rather than parquet, since these tickers are already tracked there).
+**Resolving** (`backfill_actual_outcomes()`): every run scans the whole unresolved set
+(`actual_price IS NULL AND target_date <= today`), so a missed run strands nothing.
 
-**Scoring timeline:** a prediction logged today cannot be graded until ~10 trading days later.
-The accuracy page shows every row — resolved or pending — with `resolved`/`pending` counts
-alongside the accuracy percentages (computed over resolved rows only), rather than hiding
-in-flight predictions. For the first ~10 trading days after this feature first runs, every
-ticker will show 0 resolved predictions — expected, not a bug.
+**Summary** (`get_accuracy_summary(scope)`):
 
-## 5. Company Name Enrichment
+- `goals`: 80% inside, 10% below, 10% above.
+- `live`: per market, the shares of resolved ranges that finished inside, below and above. The share is
+  taken within each date and then averaged over the dates, so each date counts once. It also gives
+  checked and pending counts, the first and last date, `dates` and `independent_periods`. Ranges logged
+  from the current models and from models with another forecast target (logged before the
+  `momentum_12_1_and_band_horizon` data migration) are listed apart as `current` and `earlier`.
+- `training`: per market, the newest training run's test period (section 6).
+- `by_ticker`: counts only (checked, inside, below, above, pending). One ticker has too few independent
+  outcomes for a percentage.
 
-Like Pairs Spread Monitor, company names are not stored on either table — both
-`GET /api/predicted-movers/leaderboard` and `GET /api/predicted-movers/accuracy` join them in at
-read time via `db.helpers.get_company_names()`.
+**Independent periods** are `dates // 10`. Ranges made on neighbouring days cover almost the same 10
+trading days, so they are not separate tests. Below about 20 periods, chance alone can move the shares by
+several points.
 
-## 6. Deliberate simplifications
+A range is checked about 10 trading days after it is logged, so a ticker shows only pending ranges until
+then.
 
-- **No model-retraining feedback loop.** `predicted_movers_history` is a genuine
-  prediction-vs-actual dataset that could, in principle, feed back into calibrating or
-  retraining `train_quantile_models()` — but this was explicitly scoped out when the feature was
-  built. Revisit once a few weeks of resolved predictions have accumulated.
-- **No alerting.** Unlike Pairs Spread Monitor's Portfolio + Watchlist scope, Predicted Movers
-  never fires a notification — it's a leaderboard/scorecard the operator checks, not a
-  condition-severity alert engine, so it doesn't participate in the `alert_state` dedup/cooldown
-  model (AGENTS.md rule 19).
+## 6. Training test
+
+Each Global Model Training (Walk-Forward) run tests the models on the newest 20% of dates and stores the
+result in `price_band_accuracy`, for the whole market per exchange. The accuracy page shows the newest
+run's all-days rows. Beside the range itself, the table stores a plain volatility range with no model and
+the errors of Q50, "no change" and the exchange's usual return. See
+`assets/ML_MODEL_DOCUMENTATION.md` §9.
+
+## 7. Company names
+
+Company names are not stored on either table. `GET /api/predicted-movers/ranges` and
+`GET /api/predicted-movers/accuracy` join them in at read time via `db.helpers.get_company_names()`.
+
+## 8. Limits
+
+- The live record is not fed back into training.
+- No alerting: the pages are for looking things up, not a condition-severity alert engine, so they do not
+  use the `alert_state` dedup and cooldown model.

@@ -1351,9 +1351,9 @@ def get_unresolved_predicted_movers(cutoff: str) -> list:
     try:
         conn = get_connection()
         rows = conn.execute(
-            """SELECT id, ticker, close_price, price_q10, price_q90, target_date
+            """SELECT id, ticker, price_q10, price_q90, target_date
                FROM predicted_movers_history
-               WHERE direction_correct IS NULL AND target_date <= ?
+               WHERE actual_price IS NULL AND target_date <= ?
                ORDER BY target_date""",
             (cutoff,),
         ).fetchall()
@@ -1367,21 +1367,21 @@ def get_unresolved_predicted_movers(cutoff: str) -> list:
 
 
 def batch_update_predicted_movers_actuals(
-    payloads: list[tuple[int, float, str, int, int]],
+    payloads: list[tuple[int, float, str, int]],
 ) -> None:
     """Single-transaction update; each payload is
-    (row_id, actual_price, actual_date, direction_correct, within_band_correct)."""
+    (row_id, actual_price, actual_date, within_band_correct)."""
     if not payloads:
         return
     conn = None
     try:
         conn = get_connection()
-        for row_id, actual_price, actual_date, direction_correct, within_band_correct in payloads:
+        for row_id, actual_price, actual_date, within_band_correct in payloads:
             conn.execute(
                 """UPDATE predicted_movers_history
-                   SET actual_price=?, actual_date=?, direction_correct=?, within_band_correct=?
+                   SET actual_price=?, actual_date=?, within_band_correct=?
                    WHERE id=?""",
-                (actual_price, actual_date, direction_correct, within_band_correct, row_id),
+                (actual_price, actual_date, within_band_correct, row_id),
             )
         conn.commit()
     except Exception as e:
@@ -1393,48 +1393,17 @@ def batch_update_predicted_movers_actuals(
             conn.close()
 
 
-def get_predicted_movers_accuracy(scope: str) -> dict:
-    """Per-ticker + overall direction-match / within-band-match hit rates for rows logged under `scope`. `resolved` counts
-    rows whose ~10-trading-day target_date has passed and been graded; `pending` are still
-    within that window. Accuracy percentages are computed over resolved rows only."""
+def get_predicted_movers_history(scope: str) -> list:
+    """Every logged 10-Day Price Range of `scope`, resolved or not (actual_price is None until its target date has passed)."""
     conn = None
     try:
         conn = get_connection()
-        by_ticker = [
-            dict(r) for r in conn.execute(
-                """SELECT
-                    ticker,
-                    COUNT(*) AS total,
-                    SUM(CASE WHEN direction_correct IS NOT NULL THEN 1 ELSE 0 END) AS resolved,
-                    SUM(CASE WHEN direction_correct IS NULL THEN 1 ELSE 0 END) AS pending,
-                    ROUND(AVG(CASE WHEN direction_correct IS NOT NULL
-                              THEN direction_correct END) * 100, 1) AS direction_accuracy,
-                    ROUND(AVG(CASE WHEN within_band_correct IS NOT NULL
-                              THEN within_band_correct END) * 100, 1) AS within_band_accuracy
-                   FROM predicted_movers_history
-                   WHERE scope = ?
-                   GROUP BY ticker
-                   ORDER BY ticker""",
-                (scope,),
-            ).fetchall()
-        ]
-        overall = dict(conn.execute(
-            """SELECT
-                COUNT(*) AS total,
-                SUM(CASE WHEN direction_correct IS NOT NULL THEN 1 ELSE 0 END) AS resolved,
-                SUM(CASE WHEN direction_correct IS NULL THEN 1 ELSE 0 END) AS pending,
-                ROUND(AVG(CASE WHEN direction_correct IS NOT NULL
-                          THEN direction_correct END) * 100, 1) AS direction_accuracy,
-                ROUND(AVG(CASE WHEN within_band_correct IS NOT NULL
-                          THEN within_band_correct END) * 100, 1) AS within_band_accuracy
-               FROM predicted_movers_history
-               WHERE scope = ?""",
+        rows = conn.execute(
+            """SELECT ticker, predicted_date, predicted_ts, price_q10, price_q90, actual_price
+               FROM predicted_movers_history WHERE scope = ? ORDER BY predicted_date, ticker""",
             (scope,),
-        ).fetchone())
-        return {"by_ticker": by_ticker, "overall": overall}
-    except Exception as e:
-        logger.error("get_predicted_movers_accuracy failed: %s", e)
-        return {"by_ticker": [], "overall": {}}
+        ).fetchall()
+        return [dict(r) for r in rows]
     finally:
         if conn:
             conn.close()
@@ -1480,7 +1449,7 @@ _NO_NEWER_CLOSE_SQL = """AND NOT EXISTS (
 
 
 def get_latest_quantile_bands(tickers: list, newest_close_only: bool = True) -> list:
-    """Latest quant_signals row per ticker with a price_q10/price_q90 scored inside the ml_fresh_since() window; the one reader of the ML Quantile Price Band. By default a ticker with a newer close is skipped (Predicted Movers, Stable Shortlist, position sizing, /earnings-volatility compare the band with the latest close); newest_close_only=False keeps it for display with its own quantile_scored_at (Stock Detail, MCP snapshot)."""
+    """Latest quant_signals row per ticker with a price_q10/price_q90 scored inside the ml_fresh_since() window; the one reader of the 10-Day Price Range. price_q50 is recorded for a later test and must not be shown or sent anywhere. By default a ticker with a newer close is skipped (10-Day Price Range, /earnings-volatility); newest_close_only=False keeps it for display with its own quantile_scored_at (Stock Detail, MCP snapshot)."""
     if not tickers:
         return []
     fresh_since = ml_fresh_since()
@@ -1490,7 +1459,7 @@ def get_latest_quantile_bands(tickers: list, newest_close_only: bool = True) -> 
         placeholders = ",".join("?" * len(tickers))
         newer_close_clause = _NO_NEWER_CLOSE_SQL if newest_close_only else ""
         rows = conn.execute(
-            f"""SELECT qs.ticker, qs.date, qs.close_price, qs.price_q10, qs.price_q90, qs.quantile_scored_at
+            f"""SELECT qs.ticker, qs.date, qs.close_price, qs.price_q10, qs.price_q50, qs.price_q90, qs.hist_vol_20, qs.quantile_scored_at
                 FROM quant_signals qs
                 WHERE qs.ticker IN ({placeholders})
                   AND qs.price_q10 IS NOT NULL AND qs.price_q90 IS NOT NULL

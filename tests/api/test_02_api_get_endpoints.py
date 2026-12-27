@@ -709,7 +709,7 @@ def test_no_endpoint_returns_500(client):
         "/api/macro-regime-allocation",
         "/api/pairs-spread/results",
         "/api/sector-relative-momentum/results",
-        "/api/predicted-movers/leaderboard",
+        "/api/predicted-movers/ranges",
         "/api/predicted-movers/accuracy",
         "/api/predicted-movers/shortlist",
         "/api/earnings-volatility/accuracy",
@@ -1143,48 +1143,38 @@ def test_pretrade_check_hides_text_of_any_other_error(client):
     assert "secret.db" not in resp.text
 
 
-# ── Predicted Movers ──────────────────────────────────────────────────────────
+# ── 10-Day Price Range ────────────────────────────────────────────────────────
 
 @pytest.mark.api
-def test_predicted_movers_leaderboard_returns_200(client):
-    """GET /api/predicted-movers/leaderboard must return 200 with a 'results' list."""
-    resp = client.get("/api/predicted-movers/leaderboard")
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
+@pytest.mark.restore_tables("quant_signals")
+def test_price_ranges_are_answered_without_the_median(client):
+    """GET /api/predicted-movers/ranges returns the range of each ticker of the list and never price_q50."""
+    from unittest.mock import patch
+    from db.database import get_connection
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO quant_signals (ticker, date, close_price, price_q10, price_q50, price_q90, hist_vol_20, quantile_scored_at) "
+            "VALUES ('APIRNG', '2099-01-01', 100.0, 90.0, 101.2345, 120.0, 0.3, datetime('now'))")
+        conn.commit()
+    finally:
+        conn.close()
+    with patch("ml.predicted_movers_engine.get_portfolio_tickers", return_value=["APIRNG"]), \
+         patch("ml.predicted_movers_engine.current_price_map", return_value={}):
+        resp = client.get("/api/predicted-movers/ranges")
+    assert resp.status_code == 200
     data = _json(resp)
-    assert data.get("status") == "success", f"Expected success status: {data}"
-    assert "results" in data, f"Missing 'results' key: {data}"
-    assert isinstance(data["results"], list), "'results' must be a list"
+    assert data["status"] == "success"
+    assert [(r["ticker"], r["price_q10"], r["price_q90"]) for r in data["results"]] == [("APIRNG", 90.0, 120.0)]
+    assert "q50" not in resp.text and "101.2345" not in resp.text
 
 
 @pytest.mark.api
-def test_predicted_movers_leaderboard_accepts_universe_scope_and_all_sorts(client):
-    """GET /api/predicted-movers/leaderboard must accept scope=universe and every sort mode."""
-    for scope in ("portfolio", "watchlist", "universe"):
-        for sort in ("gainers", "losers", "movers"):
-            resp = client.get(f"/api/predicted-movers/leaderboard?scope={scope}&sort={sort}")
-            assert resp.status_code == 200, f"scope={scope} sort={sort} → {resp.status_code}"
-            assert _json(resp).get("status") == "success"
-
-
-@pytest.mark.api
-def test_predicted_movers_leaderboard_rejects_invalid_scope(client):
-    """GET /api/predicted-movers/leaderboard?scope=bogus must 422, not 500."""
-    resp = client.get("/api/predicted-movers/leaderboard?scope=bogus")
-    assert resp.status_code == 422, f"Expected 422, got {resp.status_code}"
-
-
-@pytest.mark.api
-def test_predicted_movers_leaderboard_rejects_the_retired_combined_scope(client):
-    """The combined portfolio_watchlist scope was split into portfolio and watchlist."""
-    resp = client.get("/api/predicted-movers/leaderboard?scope=portfolio_watchlist")
-    assert resp.status_code == 422, f"Expected 422, got {resp.status_code}"
-
-
-@pytest.mark.api
-def test_predicted_movers_leaderboard_rejects_invalid_sort(client):
-    """GET /api/predicted-movers/leaderboard?sort=bogus must 422, not 500."""
-    resp = client.get("/api/predicted-movers/leaderboard?sort=bogus")
-    assert resp.status_code == 422, f"Expected 422, got {resp.status_code}"
+@pytest.mark.parametrize("scope", ["universe", "portfolio_watchlist", "bogus"])
+def test_price_ranges_reject_other_scopes(client, scope):
+    assert client.get(f"/api/predicted-movers/ranges?scope={scope}").status_code == 422
+    assert client.get("/api/predicted-movers/ranges?scope=watchlist").status_code == 200
 
 
 @pytest.mark.api
@@ -1201,33 +1191,32 @@ def test_predicted_movers_accuracy_accepts_each_scope_and_rejects_others(client)
 @pytest.mark.api
 def test_predicted_movers_shortlist_returns_empty_payload_without_a_snapshot(client):
     """GET /api/predicted-movers/shortlist must return the list shape even before the first snapshot."""
-    for signal in ("ml_upside", "quant_score"):
-        for scope in ("portfolio", "watchlist"):
-            resp = client.get(f"/api/predicted-movers/shortlist?signal={signal}&scope={scope}")
-            assert resp.status_code == 200, f"{signal}/{scope} → {resp.status_code}"
-            data = _json(resp)
-            assert data.get("status") == "success"
-            for key in ("snapshot", "members", "changes", "others", "evaluation", "schedule", "label"):
-                assert key in data, f"Missing '{key}': {data}"
-            assert isinstance(data["members"], list)
+    for scope in ("portfolio", "watchlist"):
+        resp = client.get(f"/api/predicted-movers/shortlist?scope={scope}")
+        assert resp.status_code == 200, f"{scope} → {resp.status_code}"
+        data = _json(resp)
+        assert data.get("status") == "success"
+        for key in ("snapshot", "members", "changes", "others", "evaluation", "schedule", "label"):
+            assert key in data, f"Missing '{key}': {data}"
+        assert isinstance(data["members"], list)
+        assert (data["signal_type"], data["label"]) == ("quant_score", "Quant Score Shortlist")
 
 
 @pytest.mark.api
 def test_predicted_movers_shortlist_rejects_invalid_parameters(client):
-    """GET /api/predicted-movers/shortlist with an unknown signal or scope must 422, not 500."""
-    assert client.get("/api/predicted-movers/shortlist?signal=bogus").status_code == 422
+    """GET /api/predicted-movers/shortlist with an unknown scope must 422, not 500."""
     assert client.get("/api/predicted-movers/shortlist?scope=universe").status_code == 422
 
 
 @pytest.mark.api
 def test_predicted_movers_accuracy_returns_200(client):
-    """GET /api/predicted-movers/accuracy must return 200 with by_ticker/overall shape."""
+    """GET /api/predicted-movers/accuracy must return 200 with goals, live, training and by_ticker."""
     resp = client.get("/api/predicted-movers/accuracy")
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     data = _json(resp)
     assert data.get("status") == "success", f"Expected success status: {data}"
-    assert "by_ticker" in data
-    assert "overall" in data
+    assert set(data) >= {"goals", "live", "training", "by_ticker"}
+    assert "overall" not in data
     assert isinstance(data["by_ticker"], list)
 
 

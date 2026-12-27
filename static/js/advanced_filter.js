@@ -304,6 +304,8 @@ window.AdvancedFilter = (function () {
 
         function applyFilter(rawSpec, persist) {
             var spec = normalizeFilterSpec(rawSpec);
+            // A saved filter can name a column that does not exist; in an OR filter such a condition would match every row.
+            spec.conditions = spec.conditions.filter(function (c) { return columnByKey(c.key); });
             onChange();
             var request = lastRequested = {};
             var isCurrent = function () { return lastRequested === request; };

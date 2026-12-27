@@ -136,7 +136,7 @@ def test_training_completes_after_releasing_intermediates(training_history, tmp_
         kwargs["max_depth"] = 2
         return regressor_class(**kwargs)
 
-    paths = ["MODEL_PATH", "FEATURE_STATS_PATH", "QUANTILE_Q10_PATH", "QUANTILE_Q90_PATH"]
+    paths = ["MODEL_PATH", "FEATURE_STATS_PATH", "QUANTILE_Q10_PATH", "QUANTILE_Q50_PATH", "QUANTILE_Q90_PATH"]
     from contextlib import ExitStack
 
     with ExitStack() as stack:
@@ -161,7 +161,7 @@ def test_training_completes_after_releasing_intermediates(training_history, tmp_
         else:
             assert engine.train_quantile_models() is True
             assert "Peak RSS" in notify.call_args.args[1]
-            for path in [engine.QUANTILE_Q10_PATH, engine.QUANTILE_Q90_PATH]:
+            for path in [engine.QUANTILE_Q10_PATH, engine.QUANTILE_Q50_PATH, engine.QUANTILE_Q90_PATH]:
                 model = joblib.load(path)
                 scores = model.predict(pd.DataFrame(np.zeros((2, len(engine.FEATURE_COLS))), columns=engine.FEATURE_COLS))
                 assert np.isfinite(scores).all()
@@ -500,6 +500,7 @@ def test_quantile_training_splits_80_20_by_label_exit_date_and_stores_the_band_a
 
     with patch.object(engine, "_purged_row_indices", side_effect=spy), \
          patch.object(engine, "QUANTILE_Q10_PATH", tmp_path / "q10.joblib"), \
+         patch.object(engine, "QUANTILE_Q50_PATH", tmp_path / "q50.joblib"), \
          patch.object(engine, "QUANTILE_Q90_PATH", tmp_path / "q90.joblib"), \
          patch.object(engine, "log_notification"), \
          patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
@@ -515,6 +516,12 @@ def test_quantile_training_splits_80_20_by_label_exit_date_and_stores_the_band_a
         if conn:
             conn.close()
     first_test = unique[captured["ends"][0]]
+    assert joblib.load(tmp_path / "q50.joblib").get_params()["quantile_alpha"] == 0.5
+    from constants import ML_FEATURES
+    assert joblib.load(tmp_path / "q50.joblib").label_ == ML_FEATURES
+    for column in ("plain_inside", "plain_below", "plain_above", "plain_pinball_loss",
+                   "q50_error", "no_change_error", "usual_return_error"):
+        assert all(row[column] is not None for row in stored.values()), column
     assert set(stored) == {"all", "calm", "middle", "stressed"}
     assert (stored["all"]["first_date"], stored["all"]["last_date"]) == (first_test, unique[-1])
     assert stored["all"]["inside"] + stored["all"]["below_q10"] + stored["all"]["above_q90"] == pytest.approx(1.0)
@@ -535,13 +542,14 @@ def test_a_failed_accuracy_write_does_not_lose_the_trained_bands(training_histor
     regressor_class = engine.XGBRegressor
     with patch.object(engine, "save_band_accuracy", side_effect=sqlite3.OperationalError("database is locked")), \
          patch.object(engine, "QUANTILE_Q10_PATH", tmp_path / "q10.joblib"), \
+         patch.object(engine, "QUANTILE_Q50_PATH", tmp_path / "q50.joblib"), \
          patch.object(engine, "QUANTILE_Q90_PATH", tmp_path / "q90.joblib"), \
          patch.object(engine, "log_notification") as notified, \
          patch.object(engine.memory_helpers, "available_mib", return_value=8 * 1024.0), \
          patch.object(engine, "XGBRegressor", side_effect=lambda **kw: regressor_class(**{**kw, "n_estimators": 2, "max_depth": 2})):
         assert engine.train_quantile_models() is True
     assert (tmp_path / "q10.joblib").exists() and (tmp_path / "q90.joblib").exists()
-    assert "inside the band (target 80%)" in notified.call_args.args[1]
+    assert "inside the range (target 80%)" in notified.call_args.args[1]
 
 
 def test_band_return_starts_at_the_signal_close_and_the_classifier_return_a_day_later():

@@ -46,7 +46,7 @@ The dashboard holds the operator's own accounts, Watchlist, signals and market d
 | Brief me on my Watchlist | `get_watchlist`; for rows whose data is behind (stale signals, no ML Confidence, old fundamentals), `research_tickers` on the few that matter, then `get_ticker_snapshot` |
 | My policy blocks most ideas: what should I change? | Load the policy-review skill and follow it |
 
-The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion`, `dividend_harvest`, `sector_relative_momentum`, `predicted_movers`, `insider_buying` and `sector_performance`. They cover the whole market universe, not only the Watchlist (the last two US-listed companies only).
+The market reports are `quality_compounders`, `garp_tenbaggers`, `quality_on_sale`, `sector_trends`, `relative_strength_leaders`, `mean_reversion`, `dividend_harvest`, `sector_relative_momentum`, `insider_buying` and `sector_performance`. They cover the whole market universe, not only the Watchlist (the last two US-listed companies only).
 
 The operator can also pick a ready-made prompt (Review my portfolio, Pre-trade check, What's coming up?, Deploy cash, Diversify account, What should I add to my watchlist?, Lower my Heat Index, Clean up targets, Protect profits, Explain this alert, What changed since last week?, Review my policy, Should I sell or trim?, Buy ideas from the news, Watch for a bottom, Follow up on Dip Radar), or one of the Stock Detail and Market Regime AI prompts. Answer a plain question with the same depth as its prompt.
 

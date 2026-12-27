@@ -919,7 +919,7 @@ Rebuilds 2 years of historical feature rows used to train the ML model. Only nee
 
 ### `POST /api/ml/trigger-training`
 
-Trains the global XGBoost/RF ensemble and its per-exchange Beta calibration using the historical feature backfill (`train_global_ml_model()`, saved to `models/ml_ensemble.joblib`), then trains the Q10/Q90 quantile regressors (`train_quantile_models()`, saved to `models/quantile_q10.joblib`/`quantile_q90.joblib`; their test-period price band accuracy is stored in `price_band_accuracy`) — matching the scheduled `ml_training_job`'s two-step behavior via `bg_execute_ml_training()`. The two steps run in two child processes one after the other (`job_process.run_ml_training_children()`), so an out-of-memory kill takes down a child and not the web server, and the quantile step runs even when the classifier step fails; a failed or killed child is reported as a `Global Model Training (Walk-Forward) failed: ...` Error notification. Runs asynchronously — may take 10–30 minutes.
+Trains the global XGBoost/RF ensemble and its per-exchange Beta calibration using the historical feature backfill (`train_global_ml_model()`, saved to `models/ml_ensemble.joblib`), then trains the Q10/Q50/Q90 quantile regressors (`train_quantile_models()`, saved to `models/quantile_q10.joblib`/`quantile_q50.joblib`/`quantile_q90.joblib`; their test-period accuracy is stored in `price_band_accuracy`) — matching the scheduled `ml_training_job`'s two-step behavior via `bg_execute_ml_training()`. The two steps run in two child processes one after the other (`job_process.run_ml_training_children()`), so an out-of-memory kill takes down a child and not the web server, and the quantile step runs even when the classifier step fails; a failed or killed child is reported as a `Global Model Training (Walk-Forward) failed: ...` Error notification. Runs asynchronously — may take 10–30 minutes.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -928,7 +928,7 @@ Trains the global XGBoost/RF ensemble and its per-exchange Beta calibration usin
 
 ### `POST /api/ml/trigger-inference`
 
-Runs daily ML inference on the scored set (`db.helpers.get_ml_inference_tickers()`: every `market_universe` ticker plus every Portfolio and Watchlist ticker, or the nightly fetch set when the universe is empty): first refreshes every ticker's latest indicator row from the local Parquet history (`run_daily_quant_scan(..., scan_type='universe_refresh', read_only=True)`), then writes `ml_confidence_score` and `ml_scored_at` (`update_daily_ml_predictions()`, which raises the stale-features warning for unscored Portfolio/Watchlist tickers) and `price_q10`/`price_q90` ML Quantile Bands with `quantile_scored_at` (`score_quantile_predictions()`) — matching the scheduled `ml_inference_job` via `bg_execute_ml_inference()`. Runs asynchronously.
+Runs daily ML inference on the scored set (`db.helpers.get_ml_inference_tickers()`: every `market_universe` ticker plus every Portfolio and Watchlist ticker, or the nightly fetch set when the universe is empty): first refreshes every ticker's latest indicator row from the local Parquet history (`run_daily_quant_scan(..., scan_type='universe_refresh', read_only=True)`), then writes `ml_confidence_score` and `ml_scored_at` (`update_daily_ml_predictions()`, which raises the stale-features warning for unscored Portfolio/Watchlist tickers) and the 10-Day Price Range (`price_q10`/`price_q90`, plus the stored-only `price_q50`) with `quantile_scored_at` (`score_quantile_predictions()`) — matching the scheduled `ml_inference_job` via `bg_execute_ml_inference()`. Runs asynchronously.
 
 **Request body:** none  
 **Response:** standard background task response
@@ -5879,21 +5879,21 @@ Recomputes aligned price history for both tickers from parquet on demand — not
 }
 ```
 
-## 27. Predicted Movers
+## 27. 10-Day Price Range
 
-Leaderboard ranking tickers by ML-predicted 10-trading-day forward price move (quantile regression band midpoint vs the close the band was built on), a linked prediction-accuracy scorecard for Portfolio and Watchlist tickers, and the Stable Shortlist tabs. Portfolio and Watchlist are separate lists: a ticker that is both held and watched belongs to Portfolio only. See `assets/predicted_movers.md` for the leaderboard, scope and scoring-timeline reference and `assets/stable_shortlist.md` for the shortlists.
+The 10-Day Price Range of each Portfolio and Watchlist ticker, a linked accuracy page, and the Quant Score Shortlist tab. Portfolio and Watchlist are separate lists: a ticker that is both held and watched belongs to Portfolio only. The range shows risk, not direction: its middle is not a forecast, and its ends are no stop, support or target. See `assets/predicted_movers.md` for the range and accuracy reference and `assets/stable_shortlist.md` for the shortlists.
 
 ### `GET /predicted-movers`
 
-HTML page with three tabs. **Live Leaderboard**: table for the selected scope with a Portfolio/Watchlist/Universe scope toggle and a Gainers/Losers/Movers sort toggle — a live query recomputed on every load, no scan trigger. **ML Upside Shortlist** and **Quant Score Shortlist**: the latest weekly Stable Shortlist snapshot with a Portfolio/Watchlist toggle, the changes at that snapshot, the other candidates and the forward-only track record.
+HTML page with two tabs. **Price Ranges**: the Low (Q10), High (Q90) and 20-day volatility of the selected scope (Portfolio/Watchlist toggle), in alphabetical order, read live on every load. **Quant Score Shortlist**: the latest weekly Stable Shortlist snapshot with a Portfolio/Watchlist toggle, the changes at that snapshot, the other candidates and the forward-only track record.
 
 ### `GET /predicted-movers/accuracy`
 
-HTML page. Per-ticker prediction accuracy scorecard with a Portfolio/Watchlist toggle (no Universe option) — total/resolved/pending counts, direction-match %, within-band-match %.
+HTML page, **10-Day Price Range Accuracy**: the Training Test and the Live Record per market, and counts per ticker for the selected Portfolio/Watchlist scope.
 
-### `GET /api/predicted-movers/leaderboard`
+### `GET /api/predicted-movers/ranges`
 
-Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `portfolio_watchlist` value is not accepted and returns 422), `sort` (`movers` default, or `gainers`/`losers`), `limit` (default `200`, max `1000`). Returns tickers ranked by predicted % move for `scope`, ordered per `sort`. `predicted_move_pct` is measured from `close_price` (the close on `quant_signals_date`), not from `current_price`. A ticker with a newer `quant_signals` close than its band has no band and is absent until re-scored. A ticker whose band close is below 1 in its major currency (LSE GBp closes divided by 100) is absent in every scope, and so is one whose history looks like an unadjusted reverse split (`quant_signals.split_suspect`).
+Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns 422). Returns the latest range of every ticker in `scope`, in alphabetical order. A ticker with a newer `quant_signals` close than its range is absent until scored again, and so is one whose history looks like an unadjusted reverse split (`quant_signals.split_suspect`). Rate limit 20/minute.
 
 **Response**
 
@@ -5905,56 +5905,64 @@ Query params: `scope` (`portfolio` default, `watchlist` or `universe`; the `port
       "ticker": "AAPL", "company_name": "Apple Inc.",
       "current_price": 210.50, "currency": "USD",
       "quant_signals_date": "2026-07-15",
-      "close_price": 208.90, "price_q10": 205.00, "price_q90": 228.00,
-      "predicted_mid": 216.50, "predicted_move_pct": 2.85
+      "close_price": 208.90, "price_q10": 196.00, "price_q90": 222.00,
+      "hist_vol_20": 0.24
     }
   ]
 }
 ```
 
+`hist_vol_20` is the 20-day volatility scaled to a year, as a fraction.
+
 ### `GET /api/predicted-movers/accuracy`
 
-Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns 422). Returns per-ticker + overall direction-match and within-band-match hit rates for the predictions logged under that list (each prediction keeps the list its ticker belonged to when it was logged). A ticker whose history looks like an unadjusted reverse split is not logged. `resolved`/`pending` reflect whether each prediction's ~10-trading-day target date has passed; accuracy percentages are computed over resolved rows only.
+Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns 422). `scope` applies to `live` and `by_ticker`; `training` covers the whole market. All shares are fractions (`0.8` = 80%).
+
+- `goals`: the target shares `inside`, `below_q10` and `above_q90`.
+- `live`: one row per market and `models` (`current`, or `earlier` for models with another forecast target): `resolved`, `pending`, `dates`, `independent_periods` (`dates // 10`), `first_date`, `last_date`, `inside`, `below_q10`, `above_q90` (each date counts once; `null` before the first resolved range).
+- `training`: the newest training run's all-days rows of `price_band_accuracy`, one per market, with `independent_periods`; empty until a run has stored one.
+- `by_ticker`: counts only.
 
 **Response**
 
 ```json
 {
   "status": "success",
-  "by_ticker": [
-    {
-      "ticker": "AAPL", "company_name": "Apple Inc.",
-      "total": 12, "resolved": 9, "pending": 3,
-      "direction_accuracy": 66.7, "within_band_accuracy": 77.8
-    }
+  "goals": {"inside": 0.8, "below_q10": 0.1, "above_q90": 0.1},
+  "live": [
+    {"models": "current", "exchange": "NYSE", "resolved": 240, "pending": 60, "dates": 12, "independent_periods": 1,
+     "first_date": "2026-10-01", "last_date": "2026-10-16", "inside": 0.78, "below_q10": 0.13, "above_q90": 0.09}
   ],
-  "overall": {
-    "total": 12, "resolved": 9, "pending": 3,
-    "direction_accuracy": 66.7, "within_band_accuracy": 77.8
-  }
+  "training": [
+    {"trained_at": "2026-10-04 04:12:09", "trained_local": "2026-10-04 05:12 BST", "exchange": "NYSE", "first_date": "2025-08-01", "last_date": "2026-09-18",
+     "dates": 285, "rows": 410000, "inside": 0.79, "below_q10": 0.11, "above_q90": 0.10, "independent_periods": 28}
+  ],
+  "by_ticker": [
+    {"ticker": "AAPL", "company_name": "Apple Inc.", "resolved": 9, "pending": 3, "inside": 7, "below": 1, "above": 1}
+  ]
 }
 ```
 
 ### `GET /api/predicted-movers/shortlist`
 
-Query params: `signal` (`ml_upside` default, or `quant_score`), `scope` (`portfolio` default, or `watchlist`; anything else returns 422). Returns the latest Stable Shortlist snapshot for that signal and list, read from `stable_shortlist_snapshots` / `stable_shortlist_members`. Before the first snapshot, `snapshot` is `null` and the lists are empty.
+Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns 422). Returns the latest Quant Score Shortlist snapshot for that list, read from `stable_shortlist_snapshots` / `stable_shortlist_members`. Before the first snapshot, `snapshot` is `null` and the lists are empty.
 
 - `snapshot` — `id`, `cycle_key` (ISO week, e.g. `2026-W41`), `decision_ts` (UTC) and `decision_local`, `config` (the settings used), `signal_version`, `signal_as_of`, `candidate_count`, `member_count`.
-- `members` — selected rows ordered by `rank`: `ticker`, `company_name`, `sector`, `signal_date`, `signal_value` (ML: signed predicted upside in %; Quant: composite score), `reference_close`, `price_q10`/`price_q90` (ML only), `rank`, `prev_rank`, `cycles_held`, `reason`/`reason_label`.
+- `members` — selected rows ordered by `rank`: `ticker`, `company_name`, `sector`, `signal_date`, `signal_value` (composite score), `reference_close`, `rank`, `prev_rank`, `cycles_held`, `reason`/`reason_label`.
 - `changes` — rows that entered (`reason: entered`) or left (`reason: dropped_rank|dropped_ineligible|dropped_sector_cap`) at this snapshot.
 - `others` — every other tracked name with the reason it was not selected (`not_selected`, `blocked_sector_cap`, `ineligible` with `ineligible_reason`/`ineligible_label`).
-- `evaluation` — `snapshots` (per resolved snapshot: member and other counts, average 10-session returns, `excess_pct`) and `summary` (forward-only totals; `direction_accuracy`/`within_band_accuracy` for the ML list only).
+- `evaluation` — `snapshots` (per resolved snapshot: member and other counts, average 10-session returns, `excess_pct`) and `summary` (forward-only totals).
 - `schedule` — `enabled`, `days`, `time` of the weekly job.
 
 ```json
 {
-  "status": "success", "signal_type": "ml_upside", "scope": "portfolio", "label": "ML Upside Shortlist",
+  "status": "success", "signal_type": "quant_score", "scope": "portfolio", "label": "Quant Score Shortlist",
   "snapshot": {"id": 7, "cycle_key": "2026-W41", "decision_ts": "2026-10-09 19:30:00", "decision_local": "2026-10-09 20:30 BST",
                "config": {"TOPK": 10, "N_DROP": 2, "HOLD_THRESH": 2, "SECTOR_CAP": 2, "MAX_SIGNAL_AGE_DAYS": 4, "MIN_QUANT_SCORE": 50},
-               "signal_version": "quantile models saved 2026-10-04 04:12:09", "signal_as_of": "2026-10-08",
+               "signal_version": "composite_score as of <signal_as_of>", "signal_as_of": "2026-10-08",
                "candidate_count": 18, "member_count": 9},
-  "members": [{"ticker": "AAPL", "company_name": "Apple Inc.", "sector": "Technology", "signal_value": 4.1, "reference_close": 227.5,
-               "price_q10": 221.0, "price_q90": 245.0, "rank": 1, "prev_rank": 2, "cycles_held": 3, "reason": "retained"}],
+  "members": [{"ticker": "AAPL", "company_name": "Apple Inc.", "sector": "Technology", "signal_value": 65, "reference_close": 227.5,
+               "rank": 1, "prev_rank": 2, "cycles_held": 3, "reason": "retained"}],
   "changes": [], "others": [],
   "evaluation": {"snapshots": [], "summary": {"snapshots_evaluated": 0, "snapshots_pending": 1}},
   "schedule": {"enabled": true, "days": ["fri"], "time": "19:30"}
@@ -5963,7 +5971,7 @@ Query params: `signal` (`ml_upside` default, or `quant_score`), `scope` (`portfo
 
 ### `POST /api/predicted-movers/shortlist/run`
 
-Triggers the Stable Shortlist job in the background: it resolves any finished outcomes, then takes this ISO week's snapshot for each of the four lists (ML Upside and Quant Score, Portfolio and Watchlist). A list that already has a snapshot for the current week, has no tickers, or has no signal newer than the Signal Max Age is skipped and reported in the job's notification. Rate limit 4/minute. Returns `{"status": "success", "message": "Stable Shortlist run triggered."}` immediately.
+Triggers the Stable Shortlist job in the background: it resolves any finished outcomes, then takes this ISO week's snapshot for the Portfolio list and the Watchlist list. A list that already has a snapshot for the current week, has no tickers, or has no signal newer than the Signal Max Age is skipped and reported in the job's notification. Rate limit 4/minute. Returns `{"status": "success", "message": "Stable Shortlist run triggered."}` immediately.
 
 ---
 
@@ -6431,7 +6439,7 @@ Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Op
 
 ### `GET /api/strategy-backtester/shortlists`
 
-Rate limit 10/minute. `baskets`: the latest snapshot of each Stable Shortlist that has one (`signal_type` `ml_upside` / `quant_score`, `scope` `portfolio` / `watchlist`, `label`, `snapshot_id`, `decision_ts`, `members` with `symbol`, `name`, `currency`, and `by_currency` mapping each currency bucket to its member tickers).
+Rate limit 10/minute. `baskets`: the latest snapshot of each Stable Shortlist that has one (`signal_type` `quant_score`, `scope` `portfolio` / `watchlist`, `label`, `snapshot_id`, `decision_ts`, `members` with `symbol`, `name`, `currency`, and `by_currency` mapping each currency bucket to its member tickers).
 
 ### `GET /api/strategy-backtester/history-status`
 
@@ -6450,7 +6458,7 @@ Rate limit 10/minute. Validates and queues a run; the computation continues in t
 | `basket_type` | `"account"` \| `"shortlist"` | `"account"` | Where the tickers come from |
 | `account_id` | string | `"all"` | Scope for held weights (account baskets) |
 | `include_tickers` | array of strings | `[]` | Checked candidates (account baskets); at most 40 |
-| `shortlist_signal`, `shortlist_scope` | `"ml_upside"` \| `"quant_score"`, `"portfolio"` \| `"watchlist"` | null | Both required when `basket_type` is `shortlist`; the latest snapshot's members are used |
+| `shortlist_signal`, `shortlist_scope` | `"quant_score"`, `"portfolio"` \| `"watchlist"` | null | Both required when `basket_type` is `shortlist`; the latest snapshot's members are used |
 | `currency` | string | null | Currency bucket to keep when the tickers span several |
 | `convert_currency` | bool | false | Convert every ticker (and the benchmark) to `BASE_CURRENCY` with each day's FX close instead of requiring one currency; `currency` is ignored |
 | `strategies` | array of ids | required (1-7) | `buy_hold_ew`, `rebalanced_ew`, `current_weights`, `inverse_vol`, `tolerance_band`, `min_variance`, `max_sharpe` |

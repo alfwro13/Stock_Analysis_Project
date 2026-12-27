@@ -1,39 +1,35 @@
 # Stable Shortlist
 
-Stable Shortlist turns two nightly rankings into slow-moving weekly shortlists. A strict top-N
+Stable Shortlist turns the nightly Quant Score ranking into slow-moving weekly shortlists. A strict top-N
 re-rank whipsaws on small score changes; this keeps a list for a week, swaps only a few names at a
 time, records why every name was in or out, and judges the lists only on what happens after each
 snapshot. It makes suggestions only — the app has no order execution.
 
-Page: `GET /predicted-movers`, tabs **ML Upside Shortlist** and **Quant Score Shortlist**
+Page: `GET /predicted-movers`, tab **Quant Score Shortlist**
 Engines: `backtesting/stable_shortlist_engine.py` (selection, snapshots, outcome resolution, job entry point) and `backtesting/stable_shortlist_reads.py` (page/API payload, forward-only track record, Portfolio/Watchlist column values)
 Scheduler job: `stable_shortlist_job` (Settings → Stable Shortlist card; default Friday 23:00 local, enabled)
 DB tables: `stable_shortlist_snapshots`, `stable_shortlist_members`
 Endpoints: `GET /api/predicted-movers/shortlist`, `POST /api/predicted-movers/shortlist/run` (see `assets/api_reference.md` §27)
-Optional Portfolio/Watchlist columns: ML Upside / Quant Score Shortlist Member and Rank (see `assets/configurable_columns.md`)
+Optional Portfolio/Watchlist columns: Quant Score Shortlist Member and Rank (see `assets/configurable_columns.md`)
 
 ---
 
-## 1. Four lists
+## 1. Two lists
 
-Two signals × two scopes, each with its own membership, snapshots and track record:
-
-| Signal | Ranks by | Qualifies when |
-|---|---|---|
-| **ML Upside** (`ml_upside`) | Signed predicted upside, `((Q10 + Q90) / 2) / reference_close − 1`, from the existing 10-trading-day quantile models | Upside is positive. The list is never padded with non-positive names, so it can be shorter than the list size |
-| **Quant Score** (`quant_score`) | The nightly composite quant score (−100 to +100) | Score is at least **Min Quant Score** (default 50) |
-
-Scopes are **Portfolio** (`db.helpers.get_portfolio_tickers()`) and **Watchlist**
-(`get_watchlist_only_tickers()` — Watchlist tickers you do not hold). A ticker in both belongs to
-Portfolio only. The two signals are never blended into one score.
+The signal is the **Quant Score** (`quant_score`), the nightly composite quant score (−100 to +100). A
+name qualifies when its score is at least **Min Quant Score** (default 50). There are two lists, each
+with its own membership, snapshots and track record: **Portfolio**
+(`db.helpers.get_portfolio_tickers()`) and **Watchlist** (`get_watchlist_only_tickers()`, Watchlist
+tickers you do not hold). A ticker in both belongs to Portfolio only.
 
 A ticker whose price history looks like an unadjusted reverse split
-(`db.helpers.get_split_suspect_tickers()`) cannot qualify on either signal (`split_suspect`), and no
-outcome is tracked for it.
+(`db.helpers.get_split_suspect_tickers()`) cannot qualify (`split_suspect`), and no outcome is tracked
+for it.
 
-The reference close is `quant_signals.close_price` on the signal date — the completed close the
-prediction was made from, in the same quote units as `price_q10`/`price_q90` (so pence-quoted
-tickers need no conversion). It is not the live price, and the live leaderboard is never called.
+The reference close is `quant_signals.close_price` on the signal date, the completed close the score
+belongs to. It is not the live price.
+
+The tables also hold `ml_upside` snapshots. They are not shown; their pending outcomes are still resolved.
 
 ## 2. Selection (turnover-controlled top-k)
 
@@ -41,7 +37,7 @@ tickers need no conversion). It is not the live price, and the live leaderboard 
 
 1. Rank eligible candidates by signal, highest first; ties break alphabetically by ticker.
 2. Carry over previous members that are still eligible. A member that has stopped being eligible (stale
-   signal, split-flagged history, non-positive upside, below the minimum score, left the Portfolio/Watchlist, no signal) is
+   signal, split-flagged history, below the minimum score, left the Portfolio/Watchlist, no signal) is
    dropped (`dropped_ineligible`); over-cap sectors (`dropped_sector_cap`) and a shrunken list size
    (`dropped_rank`) trim the worst-ranked carried members. These forced exits do **not** use up the
    swap allowance.
@@ -58,10 +54,9 @@ sector on file share one `Unknown` group with the same cap.
 
 ## 3. Snapshots
 
-- One snapshot per signal, scope and **ISO week** (`UNIQUE(signal_type, scope, cycle_key)`). A second
+- One snapshot per list and **ISO week** (`UNIQUE(signal_type, scope, cycle_key)`). A second
   run in the same week writes nothing for lists that already have one.
-- A snapshot stores the config in force, the signal version (ML: the quantile model files' save time;
-  Quant: the score date), the decision time (UTC) and **every tracked candidate** with its rank,
+- A snapshot stores the config in force, the signal version (the score date), the decision time (UTC) and **every tracked candidate** with its rank,
   eligibility, reason and the previous snapshot's rank (rank movement is kept separately from
   membership changes).
 - **Signal Max Age** (default 4 calendar days): a signal older than this at snapshot time is stale,
@@ -72,28 +67,27 @@ sector on file share one `Unknown` group with the same cap.
 
 ## 4. Forward-only track record
 
-History is never rebuilt backwards: the training pipeline does not persist dated out-of-sample
-predictions, so replaying today's model on past dates would use information that did not exist.
+History is never rebuilt backwards: rebuilding past lists would use information that was not available at
+the time.
 
 `resolve_outcomes()` runs at the start of every job run and scans the **whole** unresolved backlog
 (a missed run strands nothing, per the catch-up rule). For each tracked row whose `target_date`
 (≈10 trading days after the signal date) has passed, the outcome is the first `quant_signals` close on
 or after it (`db.helpers.get_first_close_on_or_after()`, shared with
 `ml.predicted_movers_engine.backfill_actual_outcomes()`), giving `forward_return_pct` from the frozen
-reference close. ML rows also get `direction_correct` and `within_band_correct`.
+reference close.
 
 The page compares each snapshot's **members' equal-weight average return** with the average of the
 snapshot's **other tracked names**, and shows the share of snapshots where members were ahead.
 Weekly snapshots overlap (10-session windows, a new snapshot every 5), so the figures are not
-independent trades. Predicted Movers' own daily accuracy (`predicted_movers_history`) is unchanged.
+independent trades. The 10-Day Price Range keeps its own daily record (`predicted_movers_history`).
 
 ## 5. Scheduling and Settings
 
 `stable_shortlist_job` runs on the weekday and local time set in **Settings → Stable Shortlist**. The
 default Friday 23:00 sits after the Quantamental Analysis Engine (default 21:20, which writes the
-composite scores) and the morning ML Inference job (default 01:40, which writes the quantile bands);
-the Workflow Monitor flags a backwards order. `JOB_GRAPH["stable_shortlist_job"]` consumes
-`quant_signals`, `ml_predictions`, `portfolio` and `stock_signals` and produces
+composite scores); the Workflow Monitor flags a backwards order. `JOB_GRAPH["stable_shortlist_job"]` consumes
+`quant_signals`, `portfolio` and `stock_signals` and produces
 `stable_shortlist_snapshots`.
 
 The card has: enable, snapshot day, run time, a **Preset** (Calm / Balanced / Active / Custom), List

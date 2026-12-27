@@ -19,7 +19,7 @@ Every run is a **fixed-current-basket test**: it takes the tickers chosen today 
 Basket sources:
 
 - **Account Holdings** — the same account-scope picker as the Portfolio Optimizer. Held tickers are ticked, Watchlist tickers can be ticked in.
-- **Stable Shortlist** — the members of the latest snapshot of one of the four lists (ML Upside / Quant Score x Portfolio / Watchlist). The list is frozen at that snapshot, so this tests today's members over the past. Shortlists only exist from their first snapshot onwards; nothing is back-filled.
+- **Stable Shortlist** — the members of the latest snapshot of one of the two Quant Score Shortlists (Portfolio or Watchlist). The list is frozen at that snapshot, so this tests today's members over the past. Shortlists only exist from their first snapshot onwards; nothing is back-filled.
 
 **One currency per run, or convert to the base currency.** Pence and pound quotes (GBp/GBX/GBP) share one bucket (`utils.normalize_currency_bucket`); the currency of a ticker is `stock_signals.currency`, else `asset_profiles.currency`. By default a basket spanning several currencies is rejected and the page asks for one; tickers in other currencies are named as excluded, and the benchmark must be quoted in the same bucket (default `SWDA.L` for GBP, `SPY` for USD, editable, or `none`).
 

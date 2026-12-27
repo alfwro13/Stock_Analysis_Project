@@ -205,17 +205,6 @@
                 {% if not stock.currency %}<p class="text-muted mb-0">Currency not known, so targets cannot be set here.</p>{% endif %}
 
                 <div id="setTargetsPanel" class="set-targets-panel d-none">
-                    <div class="target-suggestion-row">
-                        <span class="text-muted">
-                            <abbr title="Statistical 10-day price range from the ML Quantile Regression model (same model behind the ML Quantile Bands chart below) — a starting point, not a guarantee.">ML Suggested</abbr>:
-                        </span>
-                        <span>
-                            Low: <strong>{% if stock.price_q10 is not none %}{{ display_price(stock.price_q10, stock.currency) }}{% else %}N/A{% endif %}</strong>
-                            &nbsp;|&nbsp;
-                            High: <strong>{% if stock.price_q90 is not none %}{{ display_price(stock.price_q90, stock.currency) }}{% else %}N/A{% endif %}</strong>
-                        </span>
-                    </div>
-
                     <div class="form-check mt-10 mb-10">
                         <input type="checkbox" class="form-check-input" id="targetSetForAll" onchange="toggleTargetAllAccountsMode()">
                         <label class="form-check-label" for="targetSetForAll">Set for all accounts</label>
@@ -661,7 +650,7 @@
                     </div>
                     {% if stock.price_q10 is not none and stock.price_q90 is not none %}
                     <div class="data-row">
-                        <span class="data-label"><abbr title="ML Quantile Band for 10 trading days ahead: the price should finish below the low about 1 time in 10 and above the high about 1 time in 10. The high is the optimistic case, not a target.">10-Day Low / High (ML):</abbr></span>
+                        <span class="data-label"><abbr title="The price should finish 10 trading days ahead below the low about 1 time in 10 and above the high about 1 time in 10. It shows risk, not direction: neither end is a stop or a target.">10-Day Price Range:</abbr></span>
                         <span class="data-value">{{ display_price(stock.price_q10, stock.currency) }} / {{ display_price(stock.price_q90, stock.currency) }}</span>
                     </div>
                     {% endif %}
@@ -781,22 +770,16 @@
 
                 {% if stock.price_q10 is not none and stock.price_q90 is not none %}
                 <div class="data-card">
-                    <h3><abbr title="ML Quantile Regression estimates a statistical price range for the next 10 trading days using the same feature set as the binary ML ensemble. The price is expected to finish below the floor (Q10) about 1 time in 10 and above the ceiling (Q90) about 1 time in 10.">ML Quantile Bands</abbr></h3>
+                    <h3><abbr title="Where the price should finish 10 trading days ahead in about 8 of 10 cases, estimated by two machine learning models. It shows risk, not direction: the middle is not a forecast.">10-Day Price Range</abbr></h3>
                     <div class="data-row">
-                        <span class="data-label"><abbr title="10th-percentile predicted closing price in 10 trading days: about 1 time in 10 the price should finish below it. It can fall through it on the way.">Floor (Q10):</abbr></span>
-                        <span class="data-value"><span class="metric-excellent">{{ display_price(stock.price_q10, stock.currency) }}</span></span>
+                        <span class="data-label"><abbr title="About 1 time in 10 the price should finish below it. It can fall through it on the way, so it is not a support level or a stop.">Low (Q10):</abbr></span>
+                        <span class="data-value">{{ display_price(stock.price_q10, stock.currency) }}</span>
                     </div>
                     <div class="data-row">
-                        <span class="data-label"><abbr title="90th-percentile predicted closing price in 10 trading days: about 1 time in 10 the price should finish above it. It is the optimistic case, not the expected one.">Ceiling (Q90):</abbr></span>
-                        <span class="data-value">
-                            {% if portfolio_math %}
-                                <span class="metric-poor">{{ display_price(stock.price_q90, stock.currency) }}</span>
-                            {% else %}
-                                {{ display_price(stock.price_q90, stock.currency) }}
-                            {% endif %}
-                        </span>
+                        <span class="data-label"><abbr title="About 1 time in 10 the price should finish above it. It is not a price target.">High (Q90):</abbr></span>
+                        <span class="data-value">{{ display_price(stock.price_q90, stock.currency) }}</span>
                     </div>
-                    <p class="text-muted-desc">10-day statistical range. Retrain via Settings &#8594; Machine Learning &amp; AI Engine (Run Backfill Now, then Run Training Now).</p>
+                    <p class="text-muted-desc">See <a href="/predicted-movers/accuracy">how often prices stayed inside</a>. Retrain via Settings &#8594; Machine Learning &amp; AI Engine (Run Backfill Now, then Run Training Now).</p>
                 </div>
                 {% endif %}
 

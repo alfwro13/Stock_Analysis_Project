@@ -155,6 +155,7 @@ def scan_model_compatibility() -> None:
         models_dir / "ml_ensemble.joblib": ML_LABEL,
         models_dir / "quantile_q10.joblib": ML_FEATURES,
         models_dir / "quantile_q90.joblib": ML_FEATURES,
+        models_dir / "quantile_q50.joblib": ML_FEATURES,
     }
     families: list[tuple[str, list[Path]]] = [
         (
@@ -163,6 +164,7 @@ def scan_model_compatibility() -> None:
                 models_dir / "ml_ensemble.joblib",
                 models_dir / "quantile_q10.joblib",
                 models_dir / "quantile_q90.joblib",
+                models_dir / "quantile_q50.joblib",
             ],
         ),
     ]

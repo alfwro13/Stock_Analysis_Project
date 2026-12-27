@@ -421,35 +421,68 @@ class TestAlertUnscoredHoldings:
         assert self._alert(["MLHA"]).call_count == 0
 
 
+def _score_quantiles(fake_inference_df, tmp_path, q10_return, q90_return, q50_return=None, old_q50=None):
+    """Runs score_quantile_predictions on two of the seeded tickers; q50_return None means no Q50 model file."""
+    tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
+    fake_df = fake_inference_df(tickers, date_str=_session_date())
+    models = []
+    for value in (q10_return, q90_return) + (() if q50_return is None else (q50_return,)):
+        model = MagicMock()
+        model.predict.return_value = np.array([value])
+        models.append(model)
+    if old_q50 is not None:
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET price_q50 = ? WHERE ticker LIKE 'MLU%' AND date = ?", (old_q50, _session_date()))
+            conn.commit()
+        finally:
+            conn.close()
+
+    from ml.ml_inference_engine import score_quantile_predictions
+    with patch("ml.ml_inference_engine.QUANTILE_Q10_PATH") as q10_path, \
+         patch("ml.ml_inference_engine.QUANTILE_Q50_PATH") as q50_path, \
+         patch("ml.ml_inference_engine.QUANTILE_Q90_PATH") as q90_path, \
+         patch("ml.ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
+         patch("ml.ml_inference_engine.load_sklearn_artifact", side_effect=models), \
+         patch("ml.ml_inference_engine.pd.read_sql_query", return_value=fake_df):
+        q10_path.exists.return_value = True
+        q50_path.exists.return_value = q50_return is not None
+        q90_path.exists.return_value = True
+        score_quantile_predictions(tickers[:2])
+
+    conn = _db_module.get_connection()
+    try:
+        rows = {r["ticker"]: r for r in conn.execute(
+            "SELECT ticker, price_q10, price_q50, price_q90, quantile_scored_at FROM quant_signals "
+            "WHERE ticker LIKE 'MLU%' AND date = ?", (_session_date(),))}
+    finally:
+        conn.close()
+    return tickers, fake_df.set_index("ticker")["close_price"], rows
+
+
 class TestQuantileScoringStampsBands:
     @pytest.mark.parametrize("q10_return, q90_return", [(-0.05, 0.10), (0.10, -0.05)], ids=["ordered", "crossed"])
     def test_each_written_band_is_ordered_and_carries_quantile_scored_at(self, fake_inference_df, tmp_path, q10_return, q90_return):
-        tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
-        fake_df = fake_inference_df(tickers, date_str=_session_date())
-        q10_model, q90_model = MagicMock(), MagicMock()
-        q10_model.predict.return_value = np.array([q10_return])
-        q90_model.predict.return_value = np.array([q90_return])
-
-        from ml.ml_inference_engine import score_quantile_predictions
-        with patch("ml.ml_inference_engine.QUANTILE_Q10_PATH") as q10_path, \
-             patch("ml.ml_inference_engine.QUANTILE_Q90_PATH") as q90_path, \
-             patch("ml.ml_inference_engine.FEATURE_STATS_PATH", tmp_path / "absent.json"), \
-             patch("ml.ml_inference_engine.load_sklearn_artifact", side_effect=[q10_model, q90_model]), \
-             patch("ml.ml_inference_engine.pd.read_sql_query", return_value=fake_df):
-            q10_path.exists.return_value = True
-            q90_path.exists.return_value = True
-            score_quantile_predictions(tickers[:2])
-
-        conn = _db_module.get_connection()
-        try:
-            rows = {r["ticker"]: r for r in conn.execute(
-                "SELECT ticker, price_q10, price_q90, quantile_scored_at FROM quant_signals "
-                "WHERE ticker LIKE 'MLU%' AND date = ?", (_session_date(),))}
-        finally:
-            conn.close()
-        closes = fake_df.set_index("ticker")["close_price"]
+        tickers, closes, rows = _score_quantiles(fake_inference_df, tmp_path, q10_return, q90_return)
         for ticker in tickers[:2]:
             assert rows[ticker]["price_q10"] == pytest.approx(closes[ticker] * 0.95)
             assert rows[ticker]["price_q90"] == pytest.approx(closes[ticker] * 1.10)
             assert rows[ticker]["quantile_scored_at"] is not None
         assert rows[tickers[2]]["quantile_scored_at"] is None
+
+    @pytest.mark.parametrize("q10_return, q90_return", [(-0.05, 0.10), (0.10, -0.05)], ids=["ordered", "crossed"])
+    @pytest.mark.parametrize("q50_return, stored", [(0.02, 0.02), (0.50, 0.10), (-0.50, -0.05)], ids=["inside", "above", "below"])
+    def test_the_median_is_kept_inside_the_range_and_never_moves_it(self, fake_inference_df, tmp_path, q10_return, q90_return,
+                                                                     q50_return, stored):
+        tickers, closes, rows = _score_quantiles(fake_inference_df, tmp_path, q10_return, q90_return, q50_return)
+        for ticker in tickers[:2]:
+            assert rows[ticker]["price_q50"] == pytest.approx(closes[ticker] * (1 + stored))
+            assert rows[ticker]["price_q10"] == pytest.approx(closes[ticker] * 0.95)
+            assert rows[ticker]["price_q90"] == pytest.approx(closes[ticker] * 1.10)
+
+    def test_without_a_median_model_the_range_is_written_and_the_median_is_cleared(self, fake_inference_df, tmp_path):
+        tickers, closes, rows = _score_quantiles(fake_inference_df, tmp_path, -0.05, 0.10, old_q50=123.0)
+        for ticker in tickers[:2]:
+            assert rows[ticker]["price_q50"] is None
+            assert rows[ticker]["price_q10"] == pytest.approx(closes[ticker] * 0.95)
+            assert rows[ticker]["price_q90"] == pytest.approx(closes[ticker] * 1.10)

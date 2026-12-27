@@ -1,37 +1,60 @@
 function _pmaPct(value) {
-    return value != null ? `${Number(value).toFixed(1)}%` : '—';
+    return value != null ? `${(Number(value) * 100).toFixed(1)}%` : '—';
 }
 
-function _pmaRenderSummary(overall) {
-    document.getElementById('pma-summary-total').textContent = overall.total ?? 0;
-    document.getElementById('pma-summary-resolved').textContent = overall.resolved ?? 0;
-    document.getElementById('pma-summary-pending').textContent = overall.pending ?? 0;
-    document.getElementById('pma-summary-direction').textContent = _pmaPct(overall.direction_accuracy);
-    document.getElementById('pma-summary-band').textContent = _pmaPct(overall.within_band_accuracy);
+function _pmaMessage(id, cols, text, cls = 'text-muted') {
+    document.getElementById(id).innerHTML = `<tr><td colspan="${cols}" class="text-center p-4 ${cls}">${text}</td></tr>`;
 }
 
-function _pmaRenderTable(rows) {
-    const tbody = document.getElementById('pma-tbody');
-    document.getElementById('pma-count').textContent = `(${rows.length})`;
+function _pmaMarketRow(row, first, count) {
+    const period = row.first_date ? `${row.first_date} / ${row.last_date}` : '—';
+    return `<tr>
+        <td class="tm-th-left">${escapeHtml(row.exchange)}</td>
+        <td class="tm-th-left">${escapeHtml(first)}</td>
+        <td class="tm-th-right">${_pmaPct(row.inside)}</td>
+        <td class="tm-th-right">${_pmaPct(row.below_q10)}</td>
+        <td class="tm-th-right">${_pmaPct(row.above_q90)}</td>
+        <td class="tm-th-right">${escapeHtml(count)}</td>
+        <td class="tm-th-right">${row.dates}</td>
+        <td class="tm-th-right">${row.independent_periods || (row.dates ? 'under 1' : 0)}</td>
+        <td class="tm-th-right tm-th-dimmed">${escapeHtml(period)}</td>
+    </tr>`;
+}
+
+function _pmaRenderTraining(rows) {
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center p-4 text-muted">No predictions logged yet — the nightly ML Inference job populates this data.</td></tr>';
+        _pmaMessage('pma-training', 9, 'Not measured yet — Global Model Training (Walk-Forward) fills this table at its next run.');
         return;
     }
-    tbody.innerHTML = '';
-    rows.forEach(row => {
-        const tr = document.createElement('tr');
-        const resolved = row.resolved || 0;
-        tr.innerHTML = `
-            <td class="tm-th-left"><a href="/stock/${encodeURIComponent(row.ticker)}" class="ticker-link">${escapeHtml(row.ticker)}</a></td>
-            <td class="tm-th-left">${escapeHtml(row.company_name || '—')}</td>
-            <td class="tm-th-right">${row.total ?? 0}</td>
-            <td class="tm-th-right">${resolved}</td>
-            <td class="tm-th-right">${row.pending ?? 0}</td>
-            <td class="tm-th-right">${resolved ? _pmaPct(row.direction_accuracy) : 'Pending'}</td>
-            <td class="tm-th-right">${resolved ? _pmaPct(row.within_band_accuracy) : 'Pending'}</td>
-        `;
-        tbody.appendChild(tr);
-    });
+    document.getElementById('pma-training').innerHTML = rows
+        .map(row => _pmaMarketRow(row, row.trained_local, Number(row.rows).toLocaleString())).join('');
+}
+
+function _pmaRenderLive(rows) {
+    if (!rows.length) {
+        _pmaMessage('pma-live', 9, 'No ranges logged yet — Daily ML Inference logs them on weekday nights.');
+        return;
+    }
+    document.getElementById('pma-live').innerHTML = rows.map(row => _pmaMarketRow(
+        row, row.models === 'current' ? 'Current' : 'Earlier', `${row.resolved} checked, ${row.pending} pending`,
+    )).join('');
+}
+
+function _pmaRenderTickers(rows) {
+    document.getElementById('pma-count').textContent = `(${rows.length})`;
+    if (!rows.length) {
+        _pmaMessage('pma-tbody', 7, 'No ranges logged yet.');
+        return;
+    }
+    document.getElementById('pma-tbody').innerHTML = rows.map(row => `<tr>
+        <td class="tm-th-left"><a href="/stock/${encodeURIComponent(row.ticker)}" class="ticker-link">${escapeHtml(row.ticker)}</a></td>
+        <td class="tm-th-left">${escapeHtml(row.company_name || '—')}</td>
+        <td class="tm-th-right">${row.resolved}</td>
+        <td class="tm-th-right">${row.inside}</td>
+        <td class="tm-th-right">${row.below}</td>
+        <td class="tm-th-right">${row.above}</td>
+        <td class="tm-th-right">${row.pending}</td>
+    </tr>`).join('');
 }
 
 function _pmaLoad() {
@@ -40,11 +63,12 @@ function _pmaLoad() {
         .then(r => r.json())
         .then(data => {
             if (data.status !== 'success') throw new Error(data.message || 'Failed to load');
-            _pmaRenderSummary(data.overall || {});
-            _pmaRenderTable(data.by_ticker || []);
+            _pmaRenderTraining(data.training);
+            _pmaRenderLive(data.live);
+            _pmaRenderTickers(data.by_ticker);
         })
         .catch(() => {
-            document.getElementById('pma-tbody').innerHTML = '<tr><td colspan="7" class="text-center p-4 text-danger">Failed to load accuracy data.</td></tr>';
+            [['pma-training', 9], ['pma-live', 9], ['pma-tbody', 7]].forEach(([id, cols]) => _pmaMessage(id, cols, 'Failed to load accuracy data.', 'text-danger'));
         });
 }
 

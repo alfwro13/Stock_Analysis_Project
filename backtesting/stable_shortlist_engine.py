@@ -14,7 +14,6 @@ from db.database import get_connection
 from db.helpers import (
     get_first_close_on_or_after,
     get_latest_composite_scores,
-    get_latest_quantile_bands,
     get_portfolio_tickers,
     get_sectors,
     get_split_suspect_tickers,
@@ -27,9 +26,9 @@ logger = logging.getLogger(__name__)
 
 # GUI name: "Stable Shortlist". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
-SIGNAL_ML = "ml_upside"
+SIGNAL_ML = "ml_upside"  # takes no snapshots; its stored ones are still resolved and named
 SIGNAL_QUANT = "quant_score"
-SIGNAL_TYPES = (SIGNAL_ML, SIGNAL_QUANT)
+SIGNAL_TYPES = (SIGNAL_QUANT,)
 SCOPES = (SCOPE_PORTFOLIO, SCOPE_WATCHLIST)
 
 UNKNOWN_SECTOR = "Unknown"
@@ -157,20 +156,6 @@ def _age_days(signal_date: str, today: str) -> int:
     return int((np.datetime64(today, "D") - np.datetime64(signal_date, "D")).astype(int))
 
 
-def _ml_signals(tickers: list[str]) -> dict[str, dict]:
-    signals = {}
-    for row in get_latest_quantile_bands(tickers):
-        close = row["close_price"]
-        if not close or close <= 0:
-            continue
-        mid = (row["price_q10"] + row["price_q90"]) / 2.0
-        signals[row["ticker"]] = {
-            "signal_date": row["date"], "signal_value": (mid / close - 1.0) * 100.0,
-            "reference_close": close, "price_q10": row["price_q10"], "price_q90": row["price_q90"],
-        }
-    return signals
-
-
 def _quant_signals(tickers: list[str]) -> dict[str, dict]:
     signals = {}
     for row in get_latest_composite_scores(tickers):
@@ -178,31 +163,18 @@ def _quant_signals(tickers: list[str]) -> dict[str, dict]:
             continue
         signals[row["ticker"]] = {
             "signal_date": row["date"], "signal_value": float(row["composite_score"]),
-            "reference_close": row["close_price"], "price_q10": None, "price_q90": None,
+            "reference_close": row["close_price"],
         }
     return signals
 
 
-def _signal_version(signal_type: str, signal_as_of: Optional[str]) -> str:
-    if signal_type == SIGNAL_QUANT:
-        return f"composite_score as of {signal_as_of}"
-    try:
-        from ml.ml_features import QUANTILE_Q10_PATH, QUANTILE_Q90_PATH
-        trained = max(QUANTILE_Q10_PATH.stat().st_mtime, QUANTILE_Q90_PATH.stat().st_mtime)
-        return "quantile models saved " + datetime.fromtimestamp(trained, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    except OSError:
-        return "quantile models (file time unavailable)"
-
-
-def _eligibility(signal_type: str, signal: dict, today: str, params: dict, split_suspect: bool) -> Optional[str]:
+def _eligibility(signal: dict, today: str, params: dict, split_suspect: bool) -> Optional[str]:
     """Why a signal cannot qualify (None when it can)."""
     if split_suspect:
         return "split_suspect"
     if _age_days(signal["signal_date"], today) > params["MAX_SIGNAL_AGE_DAYS"]:
         return "stale_signal"
-    if signal_type == SIGNAL_ML and signal["signal_value"] <= 0:
-        return "not_positive"
-    if signal_type == SIGNAL_QUANT and signal["signal_value"] < params["MIN_QUANT_SCORE"]:
+    if signal["signal_value"] < params["MIN_QUANT_SCORE"]:
         return "below_min_score"
     return None
 
@@ -243,7 +215,7 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
         tickers = _scope_tickers(scope)
         if not tickers:
             return {**result, "status": "empty_scope"}
-        signals = (_ml_signals if signal_type == SIGNAL_ML else _quant_signals)(tickers)
+        signals = _quant_signals(tickers)
         if not any(_age_days(s["signal_date"], today) <= params["MAX_SIGNAL_AGE_DAYS"] for s in signals.values()):
             return {**result, "status": "no_fresh_signals"}
 
@@ -252,7 +224,7 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
         prior, prev_rank = _load_previous(conn, signal_type, scope)
         candidates, ineligible_reason = [], {}
         for ticker, sig in signals.items():
-            reason = _eligibility(signal_type, sig, today, params, ticker in split_suspects)
+            reason = _eligibility(sig, today, params, ticker in split_suspects)
             ineligible_reason[ticker] = reason
             candidates.append({"ticker": ticker, "sector": sector_bucket(sectors.get(ticker)),
                                "signal_value": sig["signal_value"], "eligible": reason is None})
@@ -274,7 +246,7 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
                 candidate_count, member_count)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (signal_type, scope, cycle_key, now.strftime("%Y-%m-%d %H:%M:%S"), json.dumps(params, sort_keys=True),
-             _signal_version(signal_type, signal_as_of), signal_as_of, len(candidates), member_count),
+             f"composite_score as of {signal_as_of}", signal_as_of, len(candidates), member_count),
         )
         snapshot_id = cur.lastrowid
         for cand in candidates:
@@ -285,13 +257,12 @@ def take_snapshot(signal_type: str, scope: str, params: dict, now: Optional[date
             tracked = sig is not None and reason not in ("stale_signal", "split_suspect")
             conn.execute(
                 """INSERT INTO stable_shortlist_members
-                   (snapshot_id, ticker, sector, signal_date, signal_value, reference_close, price_q10, price_q90,
+                   (snapshot_id, ticker, sector, signal_date, signal_value, reference_close,
                     rank, prev_rank, eligible, ineligible_reason, selected, reason, cycles_held, target_date)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (snapshot_id, ticker, cand["sector"],
                  sig["signal_date"] if sig else None, sig["signal_value"] if sig else None,
-                 sig["reference_close"] if sig else None, sig["price_q10"] if sig else None,
-                 sig["price_q90"] if sig else None,
+                 sig["reference_close"] if sig else None,
                  dec["rank"], prev_rank.get(ticker), int(cand["eligible"]), reason,
                  int(dec["selected"]), dec["reason"], dec["cycles_held"],
                  trading_days_forward(sig["signal_date"], PREDICTION_HORIZON_DAYS) if tracked else None),
@@ -328,16 +299,14 @@ def resolve_outcomes() -> int:
             if not future or not future["close_price"]:
                 continue
             actual, ref = future["close_price"], row["reference_close"]
-            direction = within_band = None
+            within_band = None
             if row["price_q10"] is not None:
-                mid = (row["price_q10"] + row["price_q90"]) / 2.0
-                direction = 1 if actual != ref and np.sign(mid - ref) == np.sign(actual - ref) else 0
                 within_band = 1 if row["price_q10"] <= actual <= row["price_q90"] else 0
             conn.execute(
                 """UPDATE stable_shortlist_members
-                   SET actual_price=?, actual_date=?, forward_return_pct=?, direction_correct=?, within_band_correct=?
+                   SET actual_price=?, actual_date=?, forward_return_pct=?, within_band_correct=?
                    WHERE snapshot_id=? AND ticker=?""",
-                (actual, future["date"], (actual / ref - 1.0) * 100.0, direction, within_band,
+                (actual, future["date"], (actual / ref - 1.0) * 100.0, within_band,
                  row["snapshot_id"], row["ticker"]),
             )
             resolved += 1
@@ -354,7 +323,7 @@ def resolve_outcomes() -> int:
 
 
 def run_stable_shortlist() -> dict:
-    """Resolves past outcomes, then takes this week's snapshot for both signals and both lists."""
+    """Resolves past outcomes, then takes this week's snapshot for both lists."""
     params = load_params()
     resolved = resolve_outcomes()
     snapshots = [take_snapshot(signal, scope, params) for signal in SIGNAL_TYPES for scope in SCOPES]

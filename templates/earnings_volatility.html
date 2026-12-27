@@ -4,14 +4,14 @@
 
 {% block content %}
 <h1 class="mb-1">Earnings Volatility</h1>
-<p class="text-secondary mb-3">Post-Earnings Drift, ML Quantile Band and Earnings Moves</p>
+<p class="text-secondary mb-3">Post-Earnings Drift, 10-Day Price Range and Earnings Moves</p>
 
 <div class="mb-3">
     <a href="/earnings-volatility/accuracy" class="btn btn-outline-secondary btn-sm">Prediction Accuracy &rarr;</a>
 </div>
 
 <h2>Upcoming Earnings — What's Happened Before, and What the Model Sees Next</h2>
-<p>For each ticker with earnings in the next 14 days: how it has historically moved 1, 5, and 20 trading days after past earnings reports (signed — up or down, not just magnitude), plus the general-purpose ML Quantile Price Band as a secondary forward-looking reference. The last columns set the move the options price in beside the size of past earnings moves.</p>
+<p>For each ticker with earnings in the next 14 days: how it has historically moved 1, 5, and 20 trading days after past earnings reports (signed — up or down, not just magnitude), plus the general-purpose 10-Day Price Range as a secondary reference. The last columns set the move the options price in beside the size of past earnings moves.</p>
 
 <div class="guide-grid mb-3">
     <div class="guide-card border-top-purple">
@@ -19,8 +19,8 @@
         <p>Shows how many of the last (up to) 4 earnings reports saw the price higher at each horizon, and the average signed move. A ticker that has drifted up 3 of the last 4 times isn't guaranteed to do so again — the sample is small — but it's a useful, ticker-specific historical baseline a generic market average can't give you.</p>
     </div>
     <div class="guide-card border-top-blue">
-        <h4 class="text-accent-blue"><abbr title="ML Quantile Regression estimates a statistical price range for the next 10 trading days using the same feature set as the binary ML ensemble. The price is expected to finish below the floor (Q10) about 1 time in 10 and above the ceiling (Q90) about 1 time in 10.">ML Quantile Band</abbr></h4>
-        <p>This is the same general-purpose 10-trading-day price band shown on the Stock Detail and Predicted Movers pages. It is <strong>not</strong> earnings-conditioned — it's provided here as a secondary reference point alongside the earnings-specific drift stats.</p>
+        <h4 class="text-accent-blue"><abbr title="Where the price should finish 10 trading days ahead in about 8 of 10 cases. It shows risk, not direction: the middle is not a forecast.">10-Day Price Range</abbr></h4>
+        <p>This is the same range shown on the Stock Detail and 10-Day Price Range pages. It is <strong>not</strong> earnings-conditioned — it's provided here as a secondary reference point alongside the earnings-specific drift stats.</p>
     </div>
 </div>
 
@@ -41,7 +41,7 @@
             <th data-priority="3">Drift 1D</th>
             <th data-priority="4">Drift 5D</th>
             <th data-priority="3">Drift 20D</th>
-            <th data-priority="5">ML Quantile Band</th>
+            <th data-priority="5">10-Day Price Range</th>
             <th data-priority="6"><abbr title="Average move, up or down, that option prices hold for the report, with ordinary daily movement taken out. Context, not a buy or sell signal.">Implied Move</abbr></th>
             <th data-priority="7"><abbr title="Smallest and largest move, up or down, after the last reports, and how many reports were used. Measured over the same number of sessions as the Implied Move.">Past Moves</abbr></th>
             <th data-priority="8"><abbr title="Open contracts of the call and the put used for the Implied Move. A low number makes the Implied Move unreliable.">Open Interest</abbr></th>

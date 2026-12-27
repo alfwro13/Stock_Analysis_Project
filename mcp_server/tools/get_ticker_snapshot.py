@@ -39,8 +39,8 @@ _MISSING_ML_CONFIDENCE = (
     f"Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none"
 )
 _MISSING_ML_BAND = (
-    f"No ML price band from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
-    "Daily ML Inference has not written a band for this ticker in that window"
+    f"No 10-Day Price Range from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days: ml.price_q10 and ml.price_q90 are null; "
+    "Daily ML Inference has not written a range for this ticker in that window"
 )
 _WEEKLY_STALE_AFTER_SECONDS = 9 * 86400
 _SENTIMENT_DAILY_JOB = "sentiment_scan_job"  # DataEngine.get_all_tickers(): held, watched and account-traded
@@ -93,8 +93,9 @@ _UNITS = {
     "reverse_dcf": "equity-based reverse DCF at the CAPM cost of equity (not EV/WACC): the yearly free-cash-flow growth over 10 years the market cap implies. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth, risk_free are fractions (0.07 = 7%), beta a ratio; expectation_gap is implied minus historical in fraction points (anchor_type: fcf_cagr or revenue_cagr); historical_cagr, expectation_gap and verdict use the last 4-5 years. long_term_* are the same against up to 10 years (long_term_years; averages of the first and last 3), the main verdict where present, else long_term_na_reason. reading combines both. verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null unless status is ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable, out_of_range (na_reason says why). fcf_base (fcf_base_type ttm, or normalised_3y: median of 3 annual FCF margins x latest revenue), market_cap, enterprise_value in assumptions.currency (reporting currency, major unit)",
     "forensic_scores": "piotroski_f_score 0-9 (higher is stronger); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1-2.6 grey, below 1.1 distress); beneish_m_score above -1.78 flags possible manipulation; each null when too few inputs. Held, watched and account-traded tickers only",
     "ml": (
-        f"confidence: {ML_CONFIDENCE_UNITS}; confidence_as_of is its UTC scoring time. price_q10/price_q90: the ML Quantile Price Band in "
-        f"price.currency, scored at price_band_as_of, null over {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days old. as_of is the older time"
+        f"confidence: {ML_CONFIDENCE_UNITS}; confidence_as_of is its UTC scoring time. price_q10/price_q90: the 10-Day Price Range in "
+        f"price.currency (each end should be passed at the finish about 1 time in 10, more often on the way): risk only, "
+        f"never average the ends into a forecast or use them as stop or target levels; scored at price_band_as_of, null over {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days old. as_of is the older time"
     ),
     "tail_risk": "var_95, cvar_95: one-day 95% historical VaR and CVaR (loss beyond VaR) as positive fractions of price (0.03 = a 3% loss); daily for held and watched tickers, weekly for the rest",
     "sentiment": "score: FinBERT mean over recent headlines, -1 to +1 (0 neutral); null when none were scored in the window",

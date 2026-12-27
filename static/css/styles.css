@@ -315,7 +315,6 @@ details.settings-card.danger-zone > summary::after { color: #dc3545; }
 .set-targets-link { font-size: var(--font-size-btn); color: #00ffcc; text-decoration: underline dotted; cursor: pointer; }
 .current-targets-row:empty { display: none; }
 .set-targets-panel { margin-top: 15px; padding-top: 15px; border-top: 1px solid #333; }
-.target-suggestion-row { font-size: var(--font-size-body); margin-bottom: 10px; }
 .target-input-label { font-size: var(--font-size-body); color: #888; margin-left: 10px; }
 .target-input { width: 100px; background-color: #121212; border: 1px solid #333; border-radius: 4px; color: #e0e0e0; padding: 4px 8px; font-size: var(--font-size-form); }
 .set-targets-panel .sub-account-row { flex-wrap: wrap; row-gap: 10px; }

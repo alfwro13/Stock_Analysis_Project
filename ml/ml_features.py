@@ -20,6 +20,7 @@ MODEL_PATH          = MODELS_DIR / "ml_ensemble.joblib"
 FEATURE_STATS_PATH  = MODELS_DIR / "feature_stats.json"
 QUANTILE_Q10_PATH   = MODELS_DIR / "quantile_q10.joblib"
 QUANTILE_Q90_PATH   = MODELS_DIR / "quantile_q90.joblib"
+QUANTILE_Q50_PATH   = MODELS_DIR / "quantile_q50.joblib"
 
 
 def save_feature_stats(stats: Dict[str, Any], path: Path) -> None:

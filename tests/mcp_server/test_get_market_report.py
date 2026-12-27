@@ -1,4 +1,4 @@
-"""get_market_report tool: the eleven reports over the whole universe, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits, argument refusals, third-party text cleaning, per-report units and as_of, read-only."""
+"""get_market_report tool: the ten reports over the whole universe, held/watchlist/new flags and scope, the Freetrade universe rule for new rows, limits, argument refusals, third-party text cleaning, per-report units and as_of, read-only."""
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.restore_tables(*seed.TABLES, "insider_transactions", "s
 
 REPORTS = [
     "quality_compounders", "garp_tenbaggers", "quality_on_sale", "sector_trends", "relative_strength_leaders",
-    "mean_reversion", "dividend_harvest", "sector_relative_momentum", "predicted_movers",
+    "mean_reversion", "dividend_harvest", "sector_relative_momentum",
     "insider_buying", "sector_performance",
 ]
 
@@ -203,45 +203,6 @@ def test_other_reports_keep_the_five_day_age_limit(mcp_client):
     assert "stale" not in result["data"] and result["stale"] is False
 
 
-def test_predicted_movers_ranks_by_the_band_midpoint_against_the_price(mcp_client):
-    data = tool_data(call(mcp_client, "get_market_report", {"report": "predicted_movers", "limit": MCP_DISCOVERY_MAX_ROWS}))["data"]
-    rows = _by_ticker(data["rows"])
-    assert data["sort"] == "gainers"
-    assert rows[seed.NEW_BUYABLE]["predicted_move_pct"] == pytest.approx((160.0 - 130.0) / 130.0 * 100.0, abs=0.005)
-    assert rows[seed.NEW_BUYABLE]["list"] == "new"
-    assert seed.NEW_NOT_BUYABLE not in rows
-    moves = [row["predicted_move_pct"] for row in data["rows"]]
-    assert moves == sorted(moves, reverse=True)
-
-
-def test_predicted_movers_rows_carry_sector_and_exchange_from_stock_signals_and_stay_null_without_a_row(mcp_client, monkeypatch):
-    monkeypatch.setattr("ml.predicted_movers_engine.current_price_map", lambda tickers: {t: (100.0, "USD") for t in tickers})
-    conn = get_connection()
-    try:
-        conn.execute("DELETE FROM stock_signals WHERE ticker = ?", (seed.WATCHED,))
-        conn.commit()
-    finally:
-        conn.close()
-    rows = _by_ticker(_rows(mcp_client, report="predicted_movers", limit=MCP_DISCOVERY_MAX_ROWS))
-    assert rows[seed.NEW_BUYABLE]["sector"] == seed.SECTOR
-    assert rows[seed.NEW_BUYABLE]["exchange"] == "NYSE/AMEX"
-    assert seed.WATCHED in rows
-    assert rows[seed.WATCHED]["sector"] is None and rows[seed.WATCHED]["exchange"] is None
-
-
-def test_predicted_movers_with_pending_bands_names_the_feature_and_no_missing_date(mcp_client, monkeypatch):
-    monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "ML Price Band"} if key == "ml_price_band" else None)
-    monkeypatch.setattr("mcp_server.tools.get_market_report.get_leaderboard", lambda *_args, **_kwargs: [])
-    answer = tool_data(call(mcp_client, "get_market_report", {"report": "predicted_movers"}))
-    assert answer["pending_features"] == [{"feature": "ML Price Band"}]
-    assert answer["missing"] == []
-
-
-def test_predicted_movers_losers_sort(mcp_client):
-    moves = [row["predicted_move_pct"] for row in _rows(mcp_client, report="predicted_movers", sort="losers", limit=MCP_DISCOVERY_MAX_ROWS)]
-    assert moves == sorted(moves)
-
-
 @pytest.mark.parametrize("arguments, word", [
     ({"report": "mean_reversion", "window": 63}, "window"),
     ({"report": "mean_reversion", "sort": "losers"}, "sort"),
@@ -250,8 +211,9 @@ def test_an_argument_that_does_not_apply_to_the_report_is_refused(mcp_client, ar
     assert word in error_text(call(mcp_client, "get_market_report", arguments))
 
 
-def test_unknown_report_is_refused(mcp_client):
-    assert call(mcp_client, "get_market_report", {"report": "nonsense"}).json()["result"]["isError"] is True
+@pytest.mark.parametrize("report", ["nonsense", "predicted_movers"])
+def test_unknown_report_is_refused(mcp_client, report):
+    assert call(mcp_client, "get_market_report", {"report": report}).json()["result"]["isError"] is True
 
 
 def test_envelope_carries_criteria_units_and_the_quant_date(mcp_client):
@@ -318,14 +280,6 @@ def test_an_unknown_sector_trends_exchange_names_the_valid_ones(mcp_client, sect
 
 def test_exchange_is_refused_on_other_reports(mcp_client):
     assert "exchange" in error_text(call(mcp_client, "get_market_report", {"report": "mean_reversion", "exchange": "LSE"}))
-
-
-@pytest.mark.parametrize("scope, expected", [("all", "universe"), ("new", "universe"), ("watchlist", "watchlist"), ("portfolio", "portfolio")])
-def test_predicted_movers_ranks_the_asked_scope_without_a_cap(mcp_client, monkeypatch, scope, expected):
-    asked = []
-    monkeypatch.setattr("mcp_server.tools.get_market_report.get_leaderboard", lambda engine_scope, sort, limit: asked.append((engine_scope, sort, limit)) or [])
-    _rows(mcp_client, report="predicted_movers", scope=scope, sort="losers")
-    assert asked == [(expected, "losers", None)]
 
 
 @pytest.mark.parametrize("report, loader", [("relative_strength_leaders", "get_leaders_laggards"), ("mean_reversion", "get_mean_reversion_setups")])

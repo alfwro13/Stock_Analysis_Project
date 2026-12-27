@@ -2523,8 +2523,8 @@ def test_no_page_route_returns_500(client):
         ("/data-sources/check-log", "Data Source Check Log"),
         ("/pairs-spread",       "Pairs Spread Monitor"),
         ("/sector-relative-momentum", "Sector-Relative Momentum"),
-        ("/predicted-movers",   "Predicted Movers"),
-        ("/predicted-movers/accuracy", "Predicted Movers Accuracy"),
+        ("/predicted-movers",   "10-Day Price Range"),
+        ("/predicted-movers/accuracy", "10-Day Price Range Accuracy"),
         ("/reports",            "Reports"),
         ("/pattern-detection",  "Pattern Detection"),
         ("/pattern-detection/NOTAREALTICKER", "Pattern Detection Detail"),
@@ -2621,24 +2621,25 @@ def test_sector_relative_momentum_page_loads(client):
 
 
 @pytest.mark.pages
-def test_predicted_movers_page_has_leaderboard_and_both_shortlist_tabs(client):
-    """GET /predicted-movers must offer the live leaderboard plus the two Stable Shortlist tabs with a Portfolio/Watchlist split."""
+def test_price_range_page_has_the_ranges_and_the_quant_shortlist_tab(client):
+    """GET /predicted-movers must offer the price ranges plus the Quant Score Shortlist tab with a Portfolio/Watchlist split."""
     resp = client.get("/predicted-movers")
     assert resp.status_code == 200
-    for fragment in (b"Live Leaderboard", b"ML Upside Shortlist", b"Quant Score Shortlist",
-                     b'id="pm-scope-portfolio"', b'id="pm-scope-watchlist"', b'id="pm-scope-universe"',
-                     b'id="sl-ml-scope-watchlist"', b'id="sl-quant-scope-portfolio"',
+    for fragment in (b"Price Ranges", b"Quant Score Shortlist",
+                     b'id="pm-scope-portfolio"', b'id="pm-scope-watchlist"',
+                     b'id="sl-quant-scope-watchlist"', b'id="sl-quant-scope-portfolio"',
                      b"/static/js/stable_shortlist.js"):
         assert fragment in resp.content, f"Missing {fragment!r}"
-    assert b'id="pm-scope-pw"' not in resp.content
+    for gone in (b"ML Upside Shortlist", b'id="pm-scope-universe"', b'id="pm-scope-pw"', b'id="sl-ml-scope'):
+        assert gone not in resp.content, f"Unexpected {gone!r}"
 
 
 @pytest.mark.pages
 def test_settings_stable_shortlist_card_is_searchable_by_page_names(client):
-    """The Stable Shortlist settings card must carry the Predicted Movers tab names as search keywords."""
+    """The Stable Shortlist settings card must carry the page and tab names as search keywords."""
     resp = client.get("/settings")
     assert resp.status_code == 200
-    assert b'id="stable-shortlist-card" data-search-keywords="predicted movers, ml upside shortlist' in resp.content
+    assert b'id="stable-shortlist-card" data-search-keywords="10-day price range, quant score shortlist' in resp.content
 
 
 @pytest.mark.pages

@@ -240,6 +240,10 @@ def _sentences(text: str) -> list[str]:
 class TestTextsMatchTheTools:
     """Skills and prompts restate tool facts by hand; these checks fail CI when a tool changes and its texts do not."""
 
+    def test_no_skill_or_prompt_uses_the_price_range_as_a_level(self, mcp_client):
+        banned = re.compile(r"price_q(10|50|90)|price band|price range", re.IGNORECASE)
+        assert {name: banned.search(text).group(0) for name, text in _every_text(mcp_client).items() if banned.search(text)} == {}
+
     @pytest.mark.parametrize("skill, heading, prompt", MIRRORS, ids=[m[2] for m in MIRRORS])
     def test_skill_and_prompt_mirror_call_the_same_read_tools_in_order(self, mcp_client, skill, heading, prompt):
         section = _skill_section(skill, heading)

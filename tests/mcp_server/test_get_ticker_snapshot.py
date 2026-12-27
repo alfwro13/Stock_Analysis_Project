@@ -102,8 +102,8 @@ def book(fundamentals_dir):
             conn.execute(
                 "INSERT OR REPLACE INTO quant_signals (ticker, date, close_price, volume, rsi_14, macd, macd_signal, macd_hist, sma_50, sma_200, "
                 "volume_surge, bullish_cross, ml_confidence_score, ml_scored_at, mom_1m, mom_3m, mom_6m, mom_12m_skip1m, atr_pct, hist_vol_20, "
-                "rel_strength_5d, rel_strength_20d, price_q10, price_q90, quantile_scored_at, var_95, cvar_95, sentiment_score, sentiment_scored_at) "
-                "VALUES (?, ?, ?, 1000, 55.0, 1.2, 1.0, 0.2, 110.0, 100.0, 1, 0, 72.5, datetime('now'), 0.04, 0.08, 0.12, 0.2, 0.02, 0.25, 0.01, 0.03, 100.0, 140.0, datetime('now'), 0.031, 0.045, 0.35, datetime('now'))",
+                "rel_strength_5d, rel_strength_20d, price_q10, price_q50, price_q90, quantile_scored_at, var_95, cvar_95, sentiment_score, sentiment_scored_at) "
+                "VALUES (?, ?, ?, 1000, 55.0, 1.2, 1.0, 0.2, 110.0, 100.0, 1, 0, 72.5, datetime('now'), 0.04, 0.08, 0.12, 0.2, 0.02, 0.25, 0.01, 0.03, 100.0, 123.4567, 140.0, datetime('now'), 0.031, 0.045, 0.35, datetime('now'))",
                 (ticker, _day(1), close),
             )
         conn.execute(
@@ -303,6 +303,17 @@ class TestHeldTicker:
         assert forensic["as_of"] is not None
         assert body["ml"]["confidence"] == 72.5 and (body["ml"]["price_q10"], body["ml"]["price_q90"]) == (100.0, 140.0)
         assert body["next_earnings"]["date"] == _day(-20)
+
+    def test_the_recorded_median_of_the_range_is_never_answered(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            assert conn.execute("SELECT price_q50 FROM quant_signals WHERE ticker = ?", (HELD,)).fetchone()[0] == 123.4567
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert (data["data"]["ml"]["price_q10"], data["data"]["ml"]["price_q90"]) == (100.0, 140.0)
+        answer = json.dumps(data)
+        assert "q50" not in answer and "123.4" not in answer
 
     def test_ml_carries_the_time_it_was_scored_and_says_what_the_value_means(self, mcp_client, book):
         data = _snapshot(mcp_client)
@@ -767,7 +778,7 @@ class TestForensicMissingWording:
 
 
 def _ml_missing(data):
-    return [line for line in data["missing"] if "ML Confidence" in line or "ML price band" in line]
+    return [line for line in data["missing"] if "ML Confidence" in line or "10-Day Price Range" in line]
 
 
 def _update_quant(ticker, assignments):
@@ -798,7 +809,7 @@ class TestMissingMl:
         _update_quant(HELD, f"{column} = NULL")
         data = _snapshot(mcp_client)
         assert data["missing"] == [get_ticker_snapshot._MISSING_ML_BAND]
-        assert "Daily ML Inference has not written a band" in data["missing"][0]
+        assert "Daily ML Inference has not written a range" in data["missing"][0]
         assert "200 daily bars" not in data["missing"][0]
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] == 72.5
@@ -816,7 +827,7 @@ class TestMissingMl:
         assert (ml["price_q10"], ml["price_q90"]) == (100.0, 140.0)
         assert ml["confidence"] is None and ml["confidence_as_of"] is None
         assert ml["price_band_as_of"] is not None and ml["as_of"] == ml["price_band_as_of"]
-        assert not any("ML price band" in line for line in data["missing"])
+        assert not any("10-Day Price Range" in line for line in data["missing"])
         assert get_ticker_snapshot._MISSING_ML_CONFIDENCE in data["missing"]
 
     def test_as_of_is_the_older_of_the_two_times(self, mcp_client, book):
@@ -832,7 +843,7 @@ class TestMissingMl:
         assert get_ticker_snapshot._MISSING_ML_CONFIDENCE not in data["missing"]
 
     def test_a_pending_band_is_not_named_missing(self, mcp_client, book, monkeypatch):
-        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "ML Price Band"} if key == "ml_price_band" else None)
+        monkeypatch.setattr("mcp_server.freshness.pending", lambda key: {"feature": "10-Day Price Range"} if key == "ml_price_band" else None)
         _update_quant(HELD, "price_q10 = NULL, price_q90 = NULL")
         data = _snapshot(mcp_client)
         assert get_ticker_snapshot._MISSING_ML_BAND not in data["missing"]
@@ -890,7 +901,7 @@ class TestMissingMl:
         ml = data["data"]["ml"]
         assert (ml["price_q10"], ml["price_q90"]) == (100.0, 140.0)
         assert ml["price_band_as_of"] is not None
-        assert not any("ML price band" in line for line in data["missing"])
+        assert not any("10-Day Price Range" in line for line in data["missing"])
 
     def test_a_newer_unbanded_row_beside_a_band_past_the_window_names_the_inference_gap(self, mcp_client, book):
         conn = get_connection()
@@ -903,7 +914,7 @@ class TestMissingMl:
         data = _snapshot(mcp_client)
         assert data["data"]["ml"]["price_q10"] is None and data["data"]["ml"]["price_band_as_of"] is None
         assert get_ticker_snapshot._MISSING_ML_BAND in data["missing"]
-        assert "Daily ML Inference has not written a band" in get_ticker_snapshot._MISSING_ML_BAND
+        assert "Daily ML Inference has not written a range" in get_ticker_snapshot._MISSING_ML_BAND
 
     def test_a_ticker_outside_the_universe_gets_no_ml_line(self, mcp_client, book, yahoo):
         yahoo.get_quote_snapshot.side_effect = None

@@ -3,40 +3,46 @@
         <button class="accordion-button collapsed" type="button"
                 data-bs-toggle="collapse" data-bs-target="#collapse-predicted-movers"
                 aria-expanded="false" aria-controls="collapse-predicted-movers">
-            &#128302; Predicted Movers — Predicted vs Actual Ranking
+            &#128302; 10-Day Price Range and Stable Shortlist
         </button>
     </h2>
     <div id="collapse-predicted-movers" class="accordion-collapse collapse">
         <div class="accordion-body">
 
             <div class="term-box">
-                <span class="term-title">What Predicted Movers Detects</span>
-                <p>The Market Reports leaders/laggards rank tickers by <strong>actual</strong> historical price movement — what already happened. <strong>Predicted Movers</strong> instead ranks by what the ML model currently <em>expects</em> to happen: the midpoint of the ML Quantile Price Band (Q10/Q90, a 10-trading-day-forward price range) versus the close the band was built on, expressed as a percentage move. Tickers priced below 1 in their major currency ($1, &pound;1) are left out of the ranking, and so are tickers whose price history looks like a reverse split that was never adjusted.</p>
-                <p>This is purely a new way of sorting and viewing data the app already computes every night — no new model, no new prediction. Gainers are the tickers with the highest predicted upside, Losers the lowest (most negative), and Movers the largest predicted move in either direction.</p>
+                <span class="term-title">What the 10-Day Price Range Page Shows</span>
+                <p>The <strong>10-Day Price Range</strong> page lists your tickers in alphabetical order. For each it shows a low price (Q10), a high price (Q90) and the <strong>20-Day Volatility</strong>. The range is where the price should finish 10 trading days ahead in about 8 of 10 cases.</p>
+                <p>The range shows <strong>risk, not direction</strong>. The middle is not a forecast. The page does not rank tickers, because neither the middle nor the width of the range has shown any use as a forecast. Plain volatility says as much about the size of a move. A ticker whose price history looks like a reverse split that was never adjusted is left out.</p>
             </div>
 
             <div class="term-box">
-                <span class="term-title">Predicted Movers Scope: Leaderboard vs Accuracy Page</span>
-                <p>The leaderboard has a scope toggle with <strong>Portfolio</strong>, <strong>Watchlist</strong> and <strong>Universe</strong>. A ticker you both hold and watch appears under Portfolio only. Unlike Pairs Spread Monitor, there's nothing to scan or trigger here — every scope is answered by a live database query over data the nightly ML Inference job already wrote, so the leaderboard has no "Run Scan Now" button.</p>
-                <p>The linked <strong>Prediction Accuracy</strong> page splits into Portfolio and Watchlist, with no Universe option — tracking daily prediction accuracy across the entire multi-thousand-ticker market universe would be a large amount of data nobody is actually holding or watching, so only tickers you actually own or follow get their predictions logged and graded. Each prediction keeps the list it belonged to when it was logged.</p>
+                <span class="term-title">10-Day Price Range: Portfolio and Watchlist</span>
+                <p>The page and its accuracy page have a <strong>Portfolio</strong> and a <strong>Watchlist</strong> view. A ticker you both hold and watch appears under Portfolio only. There is no scan to start: the page reads the ranges that the Daily ML Inference job has stored.</p>
+                <p>Each day's range is saved in the list your ticker was in at that time. If you later move the ticker, its older ranges stay in the old list. A ticker with a newer closing price than its range is left out until it is scored again.</p>
             </div>
 
             <div class="term-box">
-                <span class="term-title">Prediction Accuracy: Direction Match vs Within-Band Match</span>
-                <p>Each day, the predicted price band for every Portfolio and Watchlist ticker is snapshotted, unless its price history looks like a reverse split that was never adjusted. Roughly 10 trading days later, once the outcome is known, that prediction is graded two independent ways: <strong>direction match</strong> — did the actual price move the same way (up or down) as the predicted midpoint? — and <strong>within-band match</strong> — did the actual price land anywhere inside the predicted Q10–Q90 range, regardless of which way the midpoint pointed?</p>
-                <p>A prediction can't be graded until its ~10-trading-day horizon has actually passed, so the accuracy page always shows a mix of "Resolved" and "Pending" rows — a newly-tracked ticker shows no accuracy percentage at all for its first couple of weeks. This is expected: the horizon is what the model was trained to predict, so there's no way to grade it sooner.</p>
+                <span class="term-title">10-Day Price Range Accuracy: Inside, Below and Above</span>
+                <p>The <strong>10-Day Price Range Accuracy</strong> page counts where the price finished 10 trading days later: <strong>inside</strong> the range, <strong>below</strong> it or <strong>above</strong> it. The goals are 80% inside, 10% below and 10% above. Fewer inside means the range is too narrow. More inside means it is wider than needed.</p>
+                <p>The <strong>Training Test</strong> measures each market on past dates that the test models had not seen. The <strong>Live Record</strong> checks the ranges saved for your own tickers, and keeps current and earlier models apart. For one ticker the page shows only counts, because one ticker has too few separate outcomes for a percentage.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Independent Periods</span>
+                <p>A range made today and one made tomorrow cover almost the same 10 trading days. They are not two separate tests. <strong>Independent Periods</strong> is the number of dates divided by 10, and it shows how much evidence you really have.</p>
+                <p>With few periods, luck alone can move the shares by several points. Below about 20 periods, do not read much into a gap from the goals.</p>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Stable Shortlist: A Slow-Moving Weekly List</span>
-                <p>A <strong>Stable Shortlist</strong> turns the nightly rankings into a list that changes slowly. Once a week the app takes a snapshot of the best-ranked names — up to the list size you set — and between snapshots the list does not move, even while the live leaderboard keeps updating. There are two lists, one built from the <strong>ML Upside</strong> signal and one from the <strong>Quant Score</strong>, each kept separately for your Portfolio and your Watchlist.</p>
-                <p>Each snapshot is saved with its date, settings and the signal data it used, so a list can always be traced back to why a name was on it. The lists are suggestions to review, not trades: the app has no order execution.</p>
+                <p>A <strong>Stable Shortlist</strong> turns the nightly Quant Score ranking into a list that changes slowly. Once a week the app takes a snapshot of the best-ranked names, up to the list size you set. Between snapshots the list does not move. There is one list for your Portfolio and one for your Watchlist.</p>
+                <p>Each snapshot is saved with its date, settings and the score date it used, so you can trace why a name was on it. The lists are suggestions to review, not trades: the app cannot place orders.</p>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Swap Limit and Minimum Hold</span>
                 <p>To stop the list churning, each snapshot may swap out at most the <strong>Max Swaps per Snapshot</strong> worst-ranked members, and only for better-ranked names that are not already on the list. A member must also stay for the <strong>Minimum Hold</strong> number of snapshots before it can be swapped out, so a name that has just entered cannot leave straight away.</p>
-                <p>A member that stops qualifying — for example its predicted upside turns negative, its signal is too old, or it leaves your Portfolio or Watchlist — is removed regardless of these limits, and does not use up the swap allowance.</p>
+                <p>A member that stops qualifying — for example its score falls below the minimum, its signal is too old, or it leaves your Portfolio or Watchlist — is removed regardless of these limits, and does not use up the swap allowance.</p>
             </div>
 
             <div class="term-box">
@@ -45,15 +51,15 @@
             </div>
 
             <div class="term-box">
-                <span class="term-title">ML Upside and Quant Score Signals</span>
-                <p>The <strong>ML Upside Shortlist</strong> ranks names by their predicted upside: the middle of the 10-trading-day quantile price band compared with the closing price the prediction was made on. Only names with positive predicted upside qualify, so the list can be shorter than its size. The <strong>Quant Score Shortlist</strong> ranks by the nightly composite quant score (−100 to +100), and names below the <strong>Min Quant Score</strong> setting never qualify.</p>
-                <p>Both lists only use a signal that is recent enough: anything older than the <strong>Signal Max Age</strong> is treated as stale and cannot qualify. The two lists are never blended into one combined score. Ties are broken alphabetically by ticker so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify for either list.</p>
+                <span class="term-title">Quant Score Shortlist Signal</span>
+                <p>The <strong>Quant Score Shortlist</strong> ranks names by the nightly composite quant score (−100 to +100). Names below the <strong>Min Quant Score</strong> setting never qualify, so the list can be shorter than its size.</p>
+                <p>The score must also be recent: one older than the <strong>Signal Max Age</strong> is stale and cannot qualify. Ties are broken alphabetically by ticker, so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify.</p>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Forward-Only Track Record</span>
-                <p>The Stable Shortlist is judged only on snapshots recorded from now on. For each snapshot, the app follows every tracked name for 10 trading sessions from its saved reference close, then compares the members' average return with the average return of the other names that snapshot tracked.</p>
-                <p>Weekly snapshots overlap — each follow-up window is 10 sessions long but a new snapshot starts every 5 — so the results are not independent trades. The ML list also shows how often its predicted direction was right and how often the final price landed inside the Q10–Q90 band. History is never rebuilt backwards, because that would use today's model on past dates.</p>
+                <p>The Stable Shortlist is judged only on what happens after each snapshot is taken. For each snapshot, the app follows every tracked name for 10 trading sessions from its saved reference close, then compares the members' average return with the average return of the other names that snapshot tracked.</p>
+                <p>Weekly snapshots overlap — each follow-up window is 10 sessions long but a new snapshot starts every 5 — so the results are not independent trades. History is never rebuilt backwards, because that would use information that was not available at the time.</p>
             </div>
 
         </div>

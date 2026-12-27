@@ -140,7 +140,7 @@ def test_quant_signals_has_required_columns():
     cols = _columns("quant_signals")
     required = {
         "ticker", "date", "rsi_14", "macd", "sma_50", "sma_200",
-        "ml_confidence_score", "ml_scored_at", "price_q10", "price_q90", "quantile_scored_at",
+        "ml_confidence_score", "ml_scored_at", "price_q10", "price_q50", "price_q90", "quantile_scored_at",
         "var_95", "cvar_95", "composite_score",
     }
     missing = required - cols
@@ -1152,6 +1152,55 @@ def test_migrate_db_adds_scope_column_to_predicted_movers_history():
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(predicted_movers_history)").fetchall()}
         assert "scope" in cols
     finally:
+        conn.close()
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("quant_signals", "predicted_movers_history", "price_band_accuracy")
+def test_migrate_db_adds_the_median_and_plain_range_columns_without_losing_rows():
+    added = {
+        "quant_signals": ["price_q50"],
+        "predicted_movers_history": ["price_q50", "hist_vol_20"],
+        "price_band_accuracy": ["plain_inside", "plain_below", "plain_above", "plain_pinball_loss", "q50_error",
+                                "no_change_error", "usual_return_error", "q50_vs_no_change_se", "q50_vs_usual_return_se"],
+    }
+    conn = _conn()
+    try:
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price, price_q10) VALUES ('ZZMIGQ', '2099-01-01', 10.0, 9.0)")
+        conn.execute("INSERT INTO predicted_movers_history (ticker, predicted_date, predicted_ts, close_price, price_q10, price_q90, "
+                     "target_date) VALUES ('ZZMIGQ', '2099-01-01', '2099-01-01 00:00:00', 10.0, 9.0, 11.0, '2099-01-15')")
+        conn.execute("INSERT INTO price_band_accuracy (trained_at, exchange, market_days, first_date, last_date, dates, rows, inside, "
+                     "below_q10, above_q90, pinball_loss) VALUES ('2099-01-01', 'ZZMIG', 'all', 'a', 'b', 1, 2, 0.8, 0.1, 0.1, 0.02)")
+        for table, columns in added.items():
+            for column in columns:
+                conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+        conn.commit()
+
+        def state():
+            return {table: ([r["name"] for r in conn.execute(f"PRAGMA table_info({table})")],
+                            [tuple(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY rowid")]) for table in added}
+
+        old = state()
+        db_schema.migrate_db(conn, conn.cursor())
+        conn.commit()
+        migrated = state()
+        for table, columns in added.items():
+            assert set(columns) <= set(migrated[table][0]), table
+            assert len(migrated[table][1]) == len(old[table][1]), table
+        row = conn.execute("SELECT close_price, price_q10, price_q50 FROM quant_signals WHERE ticker = 'ZZMIGQ'").fetchone()
+        assert tuple(row) == (10.0, 9.0, None)
+        row = conn.execute("SELECT price_q90, price_q50, hist_vol_20 FROM predicted_movers_history WHERE ticker = 'ZZMIGQ'").fetchone()
+        assert tuple(row) == (11.0, None, None)
+        row = conn.execute("SELECT inside, plain_inside FROM price_band_accuracy WHERE exchange = 'ZZMIG'").fetchone()
+        assert tuple(row) == (0.8, None)
+
+        db_schema.migrate_db(conn, conn.cursor())
+        conn.commit()
+        assert state() == migrated
+    finally:
+        cursor = conn.cursor()
+        db_schema.migrate_db(conn, cursor)
+        conn.commit()
         conn.close()
 
 

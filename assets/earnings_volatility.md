@@ -11,7 +11,7 @@ It feeds the **Earnings Volatility** page and the **Earnings Volatility Accuracy
 For each tracked ticker with earnings coming up, the engine shows:
 
 1. **Post-Earnings Drift**: the *signed* (directional) average move at 1, 5 and 20 trading days after each of the ticker's last (up to) 4 earnings reports, and how many of those events were positive.
-2. **ML Quantile Price Band**: the general-purpose 10-trading-day price band shown on the Stock Detail and Predicted Movers pages, as a secondary reference. It is not earnings-conditioned, and is left blank when the band was scored outside the `db.helpers.ml_fresh_since()` window or the ticker has a newer close than the band's date.
+2. **10-Day Price Range**: the general-purpose range shown on the Stock Detail and 10-Day Price Range pages, as a secondary reference. It is not earnings-conditioned, and is left blank when the range was scored outside the `db.helpers.ml_fresh_since()` window or the ticker has a newer close than the range's date.
 3. **Implied Move, Past Moves and Open Interest**: the move the options price in for the next report beside the size of the moves after past reports (section 3).
 
 None of these is a buy or sell signal. A handful of reports cannot show that options are cheap or expensive.

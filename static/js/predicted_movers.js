@@ -1,55 +1,40 @@
-let _pmScope = 'portfolio';
-let _pmSort = 'movers';
+function _pmPrice(value) {
+    return value != null ? Number(value).toFixed(2) : '—';
+}
 
 function _pmRenderTable(results) {
     const tbody = document.getElementById('pm-tbody');
     document.getElementById('pm-count').textContent = `(${results.length})`;
     if (!results.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center p-4 text-muted">No predicted movers found yet — the nightly ML Inference job populates this data.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center p-4 text-muted">No ranges yet — Daily ML Inference writes them on weekday nights.</td></tr>';
         return;
     }
-    tbody.innerHTML = '';
-    results.forEach(row => {
-        const tr = document.createElement('tr');
-        const pct = Number(row.predicted_move_pct) || 0;
-        const pctClass = pct >= 0 ? 'text-success' : 'text-danger';
-        tr.innerHTML = `
+    tbody.innerHTML = results.map(row => `<tr>
             <td class="tm-th-left"><a href="/stock/${encodeURIComponent(row.ticker)}" class="ticker-link">${escapeHtml(row.ticker)}</a></td>
             <td class="tm-th-left">${escapeHtml(row.company_name || '—')}</td>
-            <td class="tm-th-right">${row.current_price != null ? Number(row.current_price).toFixed(2) : '—'} ${escapeHtml(row.currency || '')}</td>
-            <td class="tm-th-right ${pctClass}">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</td>
-            <td class="tm-th-right">${row.price_q10 != null ? Number(row.price_q10).toFixed(2) : '—'}</td>
-            <td class="tm-th-right">${row.price_q90 != null ? Number(row.price_q90).toFixed(2) : '—'}</td>
+            <td class="tm-th-right">${_pmPrice(row.current_price)} ${escapeHtml(row.currency || '')}</td>
+            <td class="tm-th-right">${_pmPrice(row.close_price)}</td>
+            <td class="tm-th-right">${_pmPrice(row.price_q10)}</td>
+            <td class="tm-th-right">${_pmPrice(row.price_q90)}</td>
+            <td class="tm-th-right">${row.hist_vol_20 != null ? `${(Number(row.hist_vol_20) * 100).toFixed(0)}%` : '—'}</td>
             <td class="tm-th-right tm-th-dimmed">${escapeHtml(row.quant_signals_date || '')}</td>
-        `;
-        tbody.appendChild(tr);
-    });
+        </tr>`).join('');
 }
 
-function _pmLoadResults() {
-    fetch(`/api/predicted-movers/leaderboard?scope=${encodeURIComponent(_pmScope)}&sort=${encodeURIComponent(_pmSort)}`)
+function _pmLoad() {
+    const scope = document.querySelector('input[name="pm-scope"]:checked').value;
+    fetch(`/api/predicted-movers/ranges?scope=${encodeURIComponent(scope)}`)
         .then(r => r.json())
         .then(data => {
             if (data.status !== 'success') throw new Error(data.message || 'Failed to load');
             _pmRenderTable(data.results);
         })
         .catch(() => {
-            document.getElementById('pm-tbody').innerHTML = '<tr><td colspan="7" class="text-center p-4 text-danger">Failed to load results.</td></tr>';
+            document.getElementById('pm-tbody').innerHTML = '<tr><td colspan="8" class="text-center p-4 text-danger">Failed to load the ranges.</td></tr>';
         });
 }
 
-function _pmOnScopeChange() {
-    _pmScope = document.querySelector('input[name="pm-scope"]:checked').value;
-    _pmLoadResults();
-}
-
-function _pmOnSortChange() {
-    _pmSort = document.querySelector('input[name="pm-sort"]:checked').value;
-    _pmLoadResults();
-}
-
 document.addEventListener('DOMContentLoaded', () => {
-    _pmLoadResults();
-    document.querySelectorAll('input[name="pm-scope"]').forEach(el => el.addEventListener('change', _pmOnScopeChange));
-    document.querySelectorAll('input[name="pm-sort"]').forEach(el => el.addEventListener('change', _pmOnSortChange));
+    _pmLoad();
+    document.querySelectorAll('input[name="pm-scope"]').forEach(el => el.addEventListener('change', _pmLoad));
 });

@@ -114,8 +114,8 @@ OPTIONAL_COLUMNS = [
     {"key": "kc_z_score", "label": "Keltner Z-Score", "category": "Technicals", "pages": _BOTH, "fmt": "ratio2"},
     {"key": "kc_entry_signal", "label": "Keltner Entry Signal", "category": "Technicals", "pages": _BOTH, "fmt": "bool01"},
     {"key": "kc_exit_signal", "label": "Keltner Exit Signal", "category": "Technicals", "pages": _BOTH, "fmt": "bool01"},
-    {"key": "price_q10", "label": "ML Quantile Low (Q10)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
-    {"key": "price_q90", "label": "ML Quantile High (Q90)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
+    {"key": "price_q10", "label": "10-Day Price Range Low (Q10)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
+    {"key": "price_q90", "label": "10-Day Price Range High (Q90)", "category": "Technicals", "pages": _BOTH, "fmt": "price"},
     {"key": "volume", "label": "Volume", "category": "Technicals", "pages": _BOTH, "fmt": "volume"},
 
     # Reverse DCF — from reverse_dcf; empty (with the reason as a tooltip) when the ticker is not computable
@@ -136,8 +136,6 @@ OPTIONAL_COLUMNS = [
     {"key": "sector_rel_rank_126", "label": "Sector Momentum Rank (126 Sessions)", "category": "Sector-Relative Momentum", "pages": _BOTH, "fmt": "int"},
 
     # Stable Shortlist — from the latest stable_shortlist_snapshots; empty until the weekly job has run for the ticker's list
-    {"key": "ml_shortlist_member", "label": "ML Upside Shortlist Member", "category": "Stable Shortlist", "pages": _BOTH, "fmt": "bool01"},
-    {"key": "ml_shortlist_rank", "label": "ML Upside Shortlist Rank", "category": "Stable Shortlist", "pages": _BOTH, "fmt": "int"},
     {"key": "quant_shortlist_member", "label": "Quant Score Shortlist Member", "category": "Stable Shortlist", "pages": _BOTH, "fmt": "bool01"},
     {"key": "quant_shortlist_rank", "label": "Quant Score Shortlist Rank", "category": "Stable Shortlist", "pages": _BOTH, "fmt": "int"},
 

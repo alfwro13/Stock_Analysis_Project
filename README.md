@@ -23,8 +23,9 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Ensemble ML Prediction Engine](assets/ML_MODEL_DOCUMENTATION.md)** — XGBoost + Random Forest probability that a stock beats the median of its exchange over the next 10 trading days.
 * **Proprietary Scoring (−100 to +100)** — composite technical grade from moving averages, RSI, volatility contraction, MACD and OBV.
 * **[Hierarchical Candlestick Recognition](assets/candlestick_pattern_engine.md)** and **[Pattern Detection](assets/pattern_detection.md)** — scored candlesticks plus a daily scan for swing patterns such as Head & Shoulders, flags, triangles and wedges.
-* **Entry & Exit Zone Analysis** — Volume Profile, Keltner Channel and ML price bands, with **Position Targets** for your own buy/sell alerts.
-* **[Predicted Movers](assets/predicted_movers.md)** and **[Stable Shortlist](assets/stable_shortlist.md)** — a leaderboard of predicted moves, and slow-moving weekly shortlists with a forward-only track record.
+* **Entry & Exit Zone Analysis** — Volume Profile and Keltner Channel, with **Position Targets** for your own buy/sell alerts.
+* **[10-Day Price Range](assets/predicted_movers.md)** — where each price should finish 10 trading days ahead in about 8 of 10 cases (risk, not direction), with a record of how often it did.
+* **[Stable Shortlist](assets/stable_shortlist.md)** — a slow-moving weekly Quant Score list with a forward-only track record.
 * **[Score History & Forward Returns](assets/score_history.md)** — how past signals performed over 3, 6 and 12 months.
 * **[Earnings Volatility](assets/earnings_volatility.md)** and **Analyst ratings & estimates** — post-earnings drift, the move options price in beside past earnings moves, EPS estimates and price targets.
 

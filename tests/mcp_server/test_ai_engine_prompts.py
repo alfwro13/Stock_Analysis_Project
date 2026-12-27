@@ -133,3 +133,19 @@ def test_rendering_writes_nothing(mcp_client, ai_ticker, name):
     prompt_text(get_prompt(mcp_client, name, arguments))
     assert table_counts() == before
 
+
+@pytest.mark.restore_tables("quant_signals")
+def test_no_ai_prompt_mode_names_the_price_range(mcp_client, ai_ticker):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO quant_signals (ticker, date, close_price, price_q10, price_q50, price_q90, quantile_scored_at) "
+            "VALUES (?, '2099-01-01', 50.0, 41.2345, 50.5, 62.3456, datetime('now'))", (ai_ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+    renders = [(name, {"ticker": ai_ticker}) for name in AI_ENGINE_PROMPTS] + [(name, None) for name in REGIME_PROMPTS]
+    for name, arguments in renders:
+        text = prompt_text(get_prompt(mcp_client, name, arguments)).lower()
+        for banned in ("price_q", "price band", "price range", "41.23", "62.34", "62.35"):
+            assert banned not in text, (name, banned)
