@@ -2478,6 +2478,106 @@ def test_only_yfinances_bool_inversion_warning_is_ignored_once_the_engine_is_loa
     assert "shown: ['base.py']" in result.stdout
 
 
+class TestUnitSwitchRepair:
+    """Runs yfinance's own _fix_unit_switch, so a yfinance release that changes or renames it fails here."""
+
+    @staticmethod
+    def _repair(close, volume=None, currency="GBP", market=None):
+        index = pd.bdate_range(end="2026-12-24", periods=len(close), tz="Europe/London")
+        frame = pd.DataFrame({column: close for column in ("Open", "High", "Low", "Close", "Adj Close")}, index=index)
+        frame["Volume"] = 1000 if volume is None else volume
+        frame["Dividends"] = 0.0
+        frame["Stock Splits"] = 0.0
+        history = yahoo_engine_module.PriceHistory(None, "ZZA.L", "Europe/London")
+        history._history_metadata = {"currency": currency, "regularMarketPrice": market}
+        if currency == "GBp":
+            frame, history._history_metadata["currency"], _ = history._standardise_currency(frame, currency)
+        return frame, history._fix_unit_switch(frame.copy(), "1d", "Europe/London"), history
+
+    @staticmethod
+    def _prices(days=300):
+        return 25.0 * np.exp(np.cumsum(np.random.default_rng(7).normal(0, 0.01, days)))
+
+    def test_a_lasting_switch_is_corrected_to_the_newest_unit(self):
+        prices = self._prices()
+        raw = np.where(np.arange(len(prices)) < 200, prices * 100, prices)
+        _, result, _ = self._repair(raw)
+        assert np.allclose(result["Close"], prices, rtol=1e-6)
+        assert result["Repaired?"].iloc[:200].all()
+
+    @pytest.mark.parametrize("day", [120, 257])
+    def test_one_stray_day_never_moves_the_other_prices(self, day):
+        """Yahoo sent one untraded bar in yen for London-listed Japan funds."""
+        raw = self._prices()
+        raw[day] *= 204
+        volume = np.full(len(raw), 1000)
+        volume[day] = 0
+        frame, result, history = self._repair(raw, volume)
+        assert np.allclose(result["Close"], frame["Close"], rtol=1e-6)
+        assert not result["Repaired?"].any()
+        assert history._history_metadata["currency"] == "GBP"
+
+    @pytest.mark.parametrize("volume", [0, 1000])
+    @pytest.mark.parametrize("factor", [204, 150, 1 / 204])
+    def test_a_stray_newest_day_never_moves_the_other_prices(self, factor, volume):
+        raw = self._prices()
+        raw[-1] *= factor
+        volumes = np.full(len(raw), 1000)
+        volumes[-1] = volume
+        frame, result, _ = self._repair(raw, volumes, market=raw[-1])
+        assert np.allclose(result["Close"].iloc[:-1], frame["Close"].iloc[:-1], rtol=1e-6)
+
+    @pytest.mark.parametrize("factor", [100, 0.01])
+    def test_untraded_newest_days_in_the_other_unit_move_to_the_traded_price(self, factor):
+        prices = self._prices()
+        prices[-5:] = prices[-6]
+        raw = prices.copy()
+        raw[-5:] *= factor
+        volume = np.full(len(raw), 1000)
+        volume[-5:] = 0
+        _, result, _ = self._repair(raw, volume, market=raw[-1])
+        assert np.allclose(result["Close"], prices, rtol=1e-6)
+
+    @pytest.mark.parametrize("wrong_days", [slice(-5, None), slice(-30, None), slice(0, 200)], ids=["newest 5", "newest 30", "oldest 200"])
+    def test_days_in_pounds_inside_a_pence_history_are_joined(self, wrong_days):
+        pence = self._prices() * 100
+        raw = pence.copy()
+        raw[wrong_days] /= 100
+        _, result, history = self._repair(raw, currency="GBp", market=pence[-1])
+        converted = history._prices_converted  # yfinance turns converted prices back into pence afterwards
+        assert np.allclose(result["Close"], pence / 100 if converted else pence, rtol=1e-6)
+
+    @pytest.mark.parametrize("wrong", ["everything", "older part"])
+    def test_a_repair_that_removes_no_jump_is_refused(self, wrong):
+        def rescale(self, df, interval, tz_exchange):
+            rows = slice(None) if wrong == "everything" else slice(0, 200)
+            df = df.copy()
+            df.iloc[rows, df.columns.get_loc("Close")] *= 100
+            df["Repaired?"] = True
+            self._history_metadata["currency"] = "changed"
+            return df
+
+        with patch.object(yahoo_engine_module, "_yf_fix_unit_switch", rescale):
+            frame, result, history = self._repair(self._prices())
+        assert np.array_equal(result["Close"], frame["Close"])
+        assert not result["Repaired?"].any()
+        assert history._history_metadata["currency"] == "GBP"
+
+    @pytest.mark.parametrize("market, accepted", [(None, False), (25.0, False), (2500.0, True)])
+    def test_the_newest_price_moves_only_to_the_market_price(self, market, accepted):
+        prices = self._prices()
+        raw = np.where(np.arange(len(prices)) < 200, prices * 100, prices)
+
+        def older_unit(self, df, interval, tz_exchange):
+            df = df.copy()
+            df.iloc[200:, df.columns.get_loc("Close")] *= 100
+            return df
+
+        with patch.object(yahoo_engine_module, "_yf_fix_unit_switch", older_unit):
+            frame, result, _ = self._repair(raw, market=market)
+        assert np.allclose(result["Close"], prices * 100 if accepted else frame["Close"], rtol=1e-6)
+
+
 class TestRepairedMark:
     """Runs yfinance's own _fix_zeroes, so a yfinance release that changes or renames it fails here."""
 

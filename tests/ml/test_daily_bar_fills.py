@@ -147,6 +147,71 @@ class TestAnomalyTrainAll:
         assert len(trained["ZZB"]) == 120
 
 
+class TestRebuildRescaledRows:
+    @pytest.fixture
+    def world(self):
+        from ml.ml_backfill_engine import spy_benchmark_frame
+
+        history = _make_ohlcv_dated(330)
+        with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=spy_benchmark_frame(history.copy())) as spy_call, \
+             patch("ml.ml_backfill_engine.load_or_fetch_daily_history", return_value=history):
+            yield {"history": history, "spy_call": spy_call}
+
+    @staticmethod
+    def seed(ticker, history, off_scale_days, factor=100.0):
+        conn = get_connection()
+        try:
+            closes = history["Close"]
+            for stamp, close in closes.iloc[-40:].items():
+                day = stamp.strftime("%Y-%m-%d")
+                conn.execute("INSERT INTO quant_signals (ticker, date, close_price, sma_50, price_q10, vp_poc) VALUES (?, ?, ?, 1.0, 2.0, 3.0)",
+                             (ticker, day, close * (factor if stamp in closes.index[off_scale_days] else 1.0)))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def closes(ticker):
+        conn = get_connection()
+        try:
+            return [row["close_price"] for row in conn.execute("SELECT close_price FROM quant_signals WHERE ticker = ? ORDER BY date", (ticker,)).fetchall()]
+        finally:
+            conn.close()
+
+    def test_rows_on_another_scale_follow_the_history_file_once(self, world):
+        from ml.ml_backfill_engine import rebuild_rescaled_rows
+
+        self.seed("ZZS", world["history"], slice(-20, -5))
+        assert rebuild_rescaled_rows() == 1
+        assert self.closes("ZZS") == pytest.approx(world["history"]["Close"].iloc[-40:].tolist())
+        conn = get_connection()
+        try:
+            rows = conn.execute("SELECT price_q10, vp_poc FROM quant_signals WHERE ticker = 'ZZS' ORDER BY date").fetchall()
+        finally:
+            conn.close()
+        assert [row["price_q10"] for row in rows] == [2.0] * 20 + [None] * 15 + [2.0] * 5
+        assert [row["vp_poc"] for row in rows[20:35]] == [None] * 15
+        assert rebuild_rescaled_rows() == 0
+
+    def test_a_real_price_range_is_left_alone(self, world):
+        from ml.ml_backfill_engine import rebuild_rescaled_rows
+
+        self.seed("ZZS", world["history"], slice(-20, -5), factor=50.0)
+        before = self.closes("ZZS")
+        assert rebuild_rescaled_rows() == 0
+        assert self.closes("ZZS") == before
+        world["spy_call"].assert_not_called()
+
+    def test_a_jump_the_history_file_holds_too_is_not_recomputed(self, world):
+        from ml.ml_backfill_engine import rebuild_rescaled_rows
+
+        world["history"].loc[world["history"].index[-10:], ["Open", "High", "Low", "Close"]] *= 100
+        self.seed("ZZS", world["history"], slice(0, 0))
+        with patch("ml.ml_backfill_engine.rebuild_quant_history") as rebuild:
+            assert rebuild_rescaled_rows() == 0
+        rebuild.assert_not_called()
+
+
 class TestUpdateAllData:
     @staticmethod
     def run(rebuild):
@@ -172,6 +237,8 @@ class TestUpdateAllData:
         assert names[:3] == ["daily", "rebuild", "intraday"]
 
     def test_a_failing_rebuild_does_not_stop_the_rest_of_the_update(self):
-        with patch("ml.ml_backfill_engine.rebuild_replaced_fills", side_effect=RuntimeError("boom")) as rebuild:
+        with patch("ml.ml_backfill_engine.rebuild_replaced_fills", side_effect=RuntimeError("boom")) as rebuild, \
+             patch("ml.ml_backfill_engine.rebuild_rescaled_rows", side_effect=RuntimeError("boom")) as rescaled:
             _, fundamentals = self.run(rebuild)
+        rescaled.assert_called_once_with()
         fundamentals.assert_called_once_with(["AAPL"])

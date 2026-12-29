@@ -74,6 +74,65 @@ def _fix_zeroes_marking_new_closes(self, df, interval, tz_exchange, prepost):
 
 PriceHistory._fix_zeroes = _fix_zeroes_marking_new_closes
 
+_yf_standardise_currency = PriceHistory._standardise_currency
+_yf_fix_unit_switch = PriceHistory._fix_unit_switch
+
+
+def _standardise_currency_noting_the_conversion(self, df, currency):
+    df, currency, self._prices_converted = _yf_standardise_currency(self, df, currency)
+    return df, currency, self._prices_converted
+
+
+PriceHistory._standardise_currency = _standardise_currency_noting_the_conversion
+
+
+# The two sides of a corrected switch must meet this closely; a stray day in another currency leaves a step of 1.5 to 2.
+_UNIT_SEAM_MAX_RATIO = 1.25
+
+
+def _level_moves(close: pd.Series) -> float:
+    """Sum of the log moves between days; the 3-day median hides a stray day between good ones, so only a level that lasts counts."""
+    return float(np.abs(np.diff(np.log(close.rolling(3, center=True, min_periods=1).median().to_numpy(float)))).sum())
+
+
+def _unit_switch_is_plausible(before: pd.DataFrame, after: pd.DataFrame, market: Optional[float]) -> bool:
+    """Whether yfinance's rescaling joined two units: prices meet at every edge of the rescaled days, a lasting jump is gone, and the newest traded price is untouched or has moved to the scale of the market price."""
+    frame = pd.DataFrame({"old": before["Close"], "new": after["Close"].reindex(before.index), "volume": before["Volume"]})
+    frame = frame[(frame["old"] > 0) & (frame["new"] > 0)]
+    rescaled = ~np.isclose(frame["new"], frame["old"], rtol=1e-6, atol=0)
+    if not rescaled.any():
+        return True
+    steps = np.abs(np.diff(np.log(frame["new"].to_numpy(float))))
+    if (steps[rescaled[1:] != rescaled[:-1]] > math.log(_UNIT_SEAM_MAX_RATIO)).any():
+        return False
+    if _level_moves(frame["new"]) >= _level_moves(frame["old"]) - math.log(10):
+        return False
+    traded = np.flatnonzero(frame["volume"].to_numpy(float) > 0)
+    newest = traded[-1] if len(traded) else len(frame) - 1
+    if not rescaled[newest]:
+        return True
+    return bool(market) and market > 0 and abs(math.log(frame["new"].iloc[newest] / market)) < math.log(10)
+
+
+def _fix_unit_switch_removing_a_jump(self, df, interval, tz_exchange):
+    """yfinance rescales every price by 100 on one side of a stray day it takes for a switch between pence and pounds, which moves a good history to another scale. Its result counts only when it is a plausible switch; otherwise Yahoo's own prices stay, and the history writer cleans them."""
+    before = df.copy()
+    currency = self._history_metadata["currency"]
+    result = _yf_fix_unit_switch(self, df, interval, tz_exchange)
+    market = self._history_metadata.get("regularMarketPrice")
+    if market and getattr(self, "_prices_converted", False):
+        market *= 0.01  # yfinance converted the prices from pence, cents or agorot, but not the market price
+    if _unit_switch_is_plausible(before, result, market):
+        return result
+    logger.info("Kept Yahoo's own prices of %s: the unit repair of its daily bars did not join two price units.", self.ticker)
+    self._history_metadata["currency"] = currency
+    if "Repaired?" not in before.columns:
+        before["Repaired?"] = False
+    return before
+
+
+PriceHistory._fix_unit_switch = _fix_unit_switch_removing_a_jump
+
 
 class _RateLimitAwareLock:
     # Waits on the global 429 circuit-breaker event *before* acquiring the real lock.
