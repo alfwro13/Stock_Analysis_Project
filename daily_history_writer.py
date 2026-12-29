@@ -15,7 +15,7 @@ from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs, repaired_dates
-from utils import contained_ticker_path, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
+from utils import contained_ticker_path, is_currency_code, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 import time_engine
 
@@ -51,6 +51,13 @@ _history_write_lock = threading.Lock()
 def history_exchange(ticker: str) -> str:
     """Registry exchange first (^FTSE is LSE, not NYSE), then the ticker suffix; never HOME_EXCHANGE, which would judge AAPL's bar against the operator's home session."""
     return resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True)
+
+
+def exchange_is_known(ticker: str) -> bool:
+    """False for a currency, future, rate, coin or unknown suffix, which history_exchange() answers with New York although its sessions say nothing about the ticker's bars."""
+    if has_reported_session(ticker) or ("-" in ticker and is_currency_code(ticker.rpartition("-")[2])):
+        return False
+    return "." not in ticker or ticker in cached_registry_exchange_map() or time_engine.ticker_exchange_or_none(ticker) is not None
 
 
 def _learn_reported_session(ticker: str) -> None:
