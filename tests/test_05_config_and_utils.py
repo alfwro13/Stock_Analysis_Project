@@ -322,7 +322,7 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
     saved.write_text(json.dumps({
         "META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.9}},
         "POSITION_SIZING": {"ACCOUNT_VALUE": 500, "RISK_PCT": 2.0, "MIN_RISK_REWARD": 1.8, "STOP_MULTIPLE": 3.0},
-        "NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "THRESHOLD": 0.7}},
+        "NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "THRESHOLD": 0.7, "RETRIGGER_PERCENT": 2.0, "REARM_PERCENT": 3.0}},
         "UI_PREFERENCES": preferences,
     }))
 
@@ -332,7 +332,7 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
     assert "META_SCORING" not in result
     assert result["POSITION_SIZING"] == {**_config.DEFAULT_CONFIG["POSITION_SIZING"], "STOP_MULTIPLE": 3.0}
     anomaly = result["NOTIFICATIONS"]["ANOMALY_ALERTS"]
-    assert "THRESHOLD" not in anomaly
+    assert not {"THRESHOLD", "RETRIGGER_PERCENT", "REARM_PERCENT"} & set(anomaly)
     assert (anomaly["MIN_PERCENTILE"], anomaly["ENABLED"]) == (0.98, False)
     ui = result["UI_PREFERENCES"]
     for page in ("PORTFOLIO", "WATCHLIST"):

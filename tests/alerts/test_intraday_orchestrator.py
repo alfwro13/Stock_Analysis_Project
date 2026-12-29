@@ -9,7 +9,7 @@ Covers the pure helper function that had no tests:
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -454,12 +454,55 @@ class TestAnomalyAlert:
         assert self._scan(tmp_path, self._answer(0.985)) == []
         assert self._scan(tmp_path, self._answer(1.0)) == []
 
+    @staticmethod
+    def _set_state(**values):
+        conn = get_connection()
+        conn.execute(f"UPDATE alert_state SET {', '.join(f'{column} = ?' for column in values)} WHERE engine = 'Anomaly'", list(values.values()))
+        conn.commit()
+
+    @pytest.mark.parametrize("last_price", [50.0, 102.0, 200.0])
+    def test_a_price_move_neither_repeats_nor_rearms_the_alert(self, tmp_path, last_price):
+        assert len(self._scan(tmp_path, self._answer(0.985))) == 1
+        self._set_state(last_fired_utc="2000-01-01 00:00:00", last_price=last_price)
+        assert [self._scan(tmp_path, self._answer(0.985)) for _ in range(2)] == [[], []]
+
+    @pytest.mark.parametrize("low, fires", [(0.94, True), (0.96, False)])
+    def test_alerts_again_only_after_the_score_fell_clearly_below_the_level(self, tmp_path, low, fires):
+        self._scan(tmp_path, self._answer(0.985))
+        self._set_state(last_fired_utc="2000-01-01 00:00:00")
+        assert self._scan(tmp_path, self._answer(low)) == []
+        assert len(self._scan(tmp_path, self._answer(0.985))) == int(fires)
+        assert self._scan(tmp_path, self._answer(0.985)) == []
+
+    def test_a_fall_inside_the_cooldown_counts_once_the_cooldown_has_passed(self, tmp_path):
+        self._scan(tmp_path, self._answer(0.985))
+        assert self._scan(tmp_path, self._answer(0.5)) == []
+        assert self._scan(tmp_path, self._answer(0.985)) == []
+        self._set_state(last_fired_utc="2000-01-01 00:00:00")
+        assert len(self._scan(tmp_path, self._answer(0.985))) == 1
+
+    @pytest.mark.parametrize("percentile", [0.96, 0.985])
+    def test_a_quiet_row_is_kept_from_the_prune(self, tmp_path, percentile):
+        self._scan(tmp_path, self._answer(0.985))
+        self._set_state(state_date=(datetime.now(timezone.utc) - timedelta(days=6)).strftime("%Y-%m-%d"))
+        self._scan(tmp_path, self._answer(percentile))
+        row = get_connection().execute("SELECT state_date, armed FROM alert_state WHERE engine = 'Anomaly'").fetchone()
+        assert (row["state_date"], row["armed"]) == (datetime.now(timezone.utc).strftime("%Y-%m-%d"), 0)
+
     def test_a_crash_alert_takes_the_sentence_instead(self, tmp_path):
         crash = {"price": 102.0, "reason": "SESSION CRASH", "kinds": ["session_crash"], "context": lambda: ""}
         sent = self._scan(tmp_path, self._answer(1.0), crash=crash)
         [(kind, text)] = sent
         assert kind == "Crash"
         assert "more unusual than all of its 400 past days" in text
+        assert self._scan(tmp_path, self._answer(1.0)) == []
+
+    @pytest.mark.parametrize("percentile, rearmed", [(0.92, 1), (0.9201, 0)])
+    def test_a_score_exactly_the_gap_below_the_level_rearms(self, tmp_path, percentile, rearmed):
+        self._scan(tmp_path, self._answer(0.985))
+        conn = get_connection()
+        IntradayOrchestrator()._evaluate_anomaly_gate(self.TICKER, percentile, 0.95, conn)
+        assert conn.execute("SELECT armed FROM alert_state WHERE engine = 'Anomaly'").fetchone()["armed"] == rearmed
 
     def test_a_trained_model_scores_the_running_bar(self, tmp_path):
         """No stand-in for score_live(): a date or type mismatch inside it would only be logged."""
