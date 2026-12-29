@@ -421,13 +421,17 @@ class DataEngine:
         return steps.get("prices", ("failed",))[0] == "done" or steps.get("intraday", ("failed",))[0] == "done"
 
     @staticmethod
-    def _rebuild_replaced_fills() -> None:
-        from ml.ml_backfill_engine import rebuild_replaced_fills
+    def _rebuild_outdated_rows() -> None:
+        from ml.ml_backfill_engine import rebuild_replaced_fills, rebuild_rescaled_rows
 
         try:
             rebuild_replaced_fills()
         except Exception as e:
             logger.error("Recomputing indicator rows on replaced daily bars failed: %s", e)
+        try:
+            rebuild_rescaled_rows()
+        except Exception as e:
+            logger.error("Recomputing indicator rows on another price scale failed: %s", e)
 
     def update_all_data(self, drip_feed: bool = True) -> None:
         """`drip_feed=False` leaves the fundamentals JSON fetch to the caller, which runs it beside the universe child."""
@@ -440,7 +444,7 @@ class DataEngine:
             return
 
         self.bulk_download_historical([*tickers, *self.in_scope_fx_pairs(tickers)])
-        self._rebuild_replaced_fills()
+        self._rebuild_outdated_rows()
         self.bulk_download_intraday(tickers)
         if drip_feed:
             self.drip_feed_fundamentals(tickers)
