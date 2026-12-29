@@ -21,7 +21,7 @@ pytestmark = pytest.mark.restore_tables(
     "vix_percentiles", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
     "system_notifications", "stock_signals", "accounts", "account_transactions", "data_migrations", "scheduler_run_history",
 )
-TODAY = home_exchange_local_date()
+TODAY = None
 _TABLES = (
     "score_history", "portfolio_heat_index", "portfolio_heat_index_history", "market_regimes", "price_hmm_states",
     "vix_percentiles", "fear_greed_history", "watchlist_target_changes", "account_value_history", "news_articles", "quant_signals",
@@ -75,6 +75,11 @@ def closes(*values, end_offset=0):
     """Daily closes on consecutive calendar days ending `end_offset` days ago."""
     index = pd.DatetimeIndex([pd.Timestamp(TODAY - timedelta(days=end_offset + len(values) - 1 - i)) for i in range(len(values))])
     return pd.Series(values, index=index, dtype=float)
+
+
+@pytest.fixture(autouse=True)
+def _today(monkeypatch):
+    monkeypatch.setitem(globals(), "TODAY", home_exchange_local_date())
 
 
 @pytest.fixture

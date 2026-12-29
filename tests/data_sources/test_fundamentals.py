@@ -19,7 +19,7 @@ from universe.universe_fundamentals_engine import _upsert_fundamentals
 pytestmark = pytest.mark.restore_tables("stock_signals", "fundamentals_snapshots", "data_provenance", "quant_signals", "atr_stop_history", "score_history")
 
 US, UK, OTHER = "ZZFILL", "ZZFILL.L", "ZZFILL.DE"
-NOW = datetime.now(timezone.utc)
+NOW = None
 
 
 def day(offset):
@@ -30,10 +30,16 @@ IDENTITY = {"shortName": "Fill Co", "quoteType": "EQUITY", "currency": "USD", "f
 CURRENT = {**IDENTITY, "fiftyTwoWeekHigh": 200.0, "fiftyTwoWeekLow": 100.0, "marketCap": 5e9, "forwardPE": 20.0, "earningsGrowth": 0.2}
 PAGE = {
     "P/E": 25.0, "Forward P/E": 21.0, "P/B": 5.0, "P/S": 4.0, "Market Cap": 6e9, "Profit Margin": 0.2, "ROE": 0.3, "Sales Q/Q": 0.1, "Current Ratio": 1.5,
-    "Debt/Eq": 0.843, "Target Price": 180.0, "Dividend Est. Yield": 0.012, "Dividend Ex-Date": day(-30), "Short Float": 0.04, "Inst Own": 0.7,
+    "Debt/Eq": 0.843, "Target Price": 180.0, "Dividend Est. Yield": 0.012, "Short Float": 0.04, "Inst Own": 0.7,
     "Beta": 1.4, "Recom": 1.9, "52W High": 210.0, "52W Low": 90.0,
     "ROA": 0.9, "Insider Own": 0.9, "PEG": 0.9, "P/FCF": 9.0, "AUM": 9e9, "Expense": 0.0009,
 }
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch):
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc))
+    monkeypatch.setitem(PAGE, "Dividend Ex-Date", day(-30))
 
 
 @pytest.fixture(autouse=True)
@@ -107,10 +113,10 @@ class TestWhatIsFilled:
         assert resolved["price_to_book"].value == pytest.approx(25.0 * 0.3)
         assert resolved["price_to_sales"].value == pytest.approx(25.0 * 0.2)
 
-    @pytest.mark.parametrize("ex_date, expected", [(day(-365), day(-365)), (day(-366), None), (day(20), day(20))])
-    def test_an_ex_dividend_date_over_a_year_old_is_not_taken(self, ex_date, expected):
-        seed(**{"Dividend Ex-Date": ex_date})
-        assert resolve(CURRENT)["ex_dividend_date"].value == expected
+    @pytest.mark.parametrize("offset, taken", [(-365, True), (-366, False), (20, True)])
+    def test_an_ex_dividend_date_over_a_year_old_is_not_taken(self, offset, taken):
+        seed(**{"Dividend Ex-Date": day(offset)})
+        assert resolve(CURRENT)["ex_dividend_date"].value == (day(offset) if taken else None)
 
     def test_a_field_the_page_lacks_stays_yahoo_blank(self):
         seed(Beta=None, Recom=None)

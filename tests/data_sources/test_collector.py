@@ -9,6 +9,7 @@ import pytest
 import requests
 from starlette.background import BackgroundTasks
 
+import config
 import daily_history_writer
 import data_engine
 from constants import DATA_SOURCE_BAR_OVERLAP_DAYS, DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_REDIRECT_RETRY_DAYS
@@ -53,6 +54,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(dividends, "collectable", lambda ticker: False)
     monkeypatch.setattr(collector, "_uk_bar_gaps", lambda tickers: [])
     monkeypatch.setattr(collector, "_collect_analyst_estimates", lambda tickers, counts: None)
+    saved_config = config.SECRETS_PATH.read_bytes() if config.SECRETS_PATH.exists() else None
     conn = get_connection()
     try:
         for table in (*STORES, "data_source_call_stats", "data_source_call_log", "data_source_state", "data_source_symbols"):
@@ -62,6 +64,13 @@ def _isolated(monkeypatch):
         conn.close()
     yield
     gate_module.flush()
+    # A settings save writes config.json and registers cron jobs from it; both outlive the test.
+    if saved_config is None:
+        config.SECRETS_PATH.unlink(missing_ok=True)
+    else:
+        config.SECRETS_PATH.write_bytes(saved_config)
+    config._clear_config_cache()
+    scheduler_engine.scheduler.remove_all_jobs()
 
 
 @pytest.fixture

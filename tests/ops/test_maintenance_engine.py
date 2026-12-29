@@ -9,10 +9,8 @@ Covers:
 """
 
 import time
-import tempfile
 import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -69,6 +67,14 @@ def _count_pulse(ticker: str) -> int:
     row = c.execute("SELECT COUNT(*) FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
     c.close()
     return row[0]
+
+
+new_dir = None
+
+
+@pytest.fixture(autouse=True)
+def _new_dirs(tmp_path_factory, monkeypatch):
+    monkeypatch.setitem(globals(), "new_dir", lambda: tmp_path_factory.mktemp("dir"))
 
 
 def _engine() -> MaintenanceEngine:
@@ -554,13 +560,13 @@ class TestGarbageCollectFiles:
 
     def _make_tmpdir_with_file(self, filename: str, age_days: int):
         """Returns (tmpdir Path, filepath Path) with mtime set to age_days ago."""
-        tmpdir = tempfile.mkdtemp()
-        p = Path(tmpdir) / filename
+        tmpdir = new_dir()
+        p = tmpdir / filename
         p.write_text("dummy")
         mtime = time.time() - (age_days * 86400)
         import os
         os.utime(str(p), (mtime, mtime))
-        return Path(tmpdir), p
+        return tmpdir, p
 
     def test_deletes_orphaned_old_file(self):
         tmpdir, filepath = self._make_tmpdir_with_file("ORPHAN.parquet", age_days=90)
@@ -570,8 +576,8 @@ class TestGarbageCollectFiles:
         with (
             patch.object(eng, "_get_active_tickers", return_value={"SOMETHING_ELSE"}),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             eng.garbage_collect_files()
 
@@ -584,8 +590,8 @@ class TestGarbageCollectFiles:
         with (
             patch.object(eng, "_get_active_tickers", return_value={"ACTIVE"}),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             eng.garbage_collect_files()
 
@@ -599,8 +605,8 @@ class TestGarbageCollectFiles:
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             eng.garbage_collect_files()
 
@@ -613,8 +619,8 @@ class TestGarbageCollectFiles:
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             eng.garbage_collect_files()
 
@@ -627,8 +633,8 @@ class TestGarbageCollectFiles:
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             # _get_active_tickers returns empty set — safety guard fires
             with patch.object(eng, "_get_active_tickers", return_value=set()):
@@ -648,8 +654,8 @@ class TestDryRun:
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             result = eng.dry_run()
 
@@ -663,8 +669,8 @@ class TestDryRun:
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             result = eng.dry_run()
 
@@ -679,8 +685,8 @@ class TestDryRun:
         with (
             patch.object(eng, "_get_active_tickers", return_value={"ACTIVE"}),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             result = eng.dry_run()
 
@@ -688,13 +694,13 @@ class TestDryRun:
         assert result["summary"]["delete_count"] == 0
 
     def test_summary_keys_always_present(self):
-        tmpdir = Path(tempfile.mkdtemp())
+        tmpdir = new_dir()
         eng = _engine()
         with (
             patch.object(eng, "_get_active_tickers", return_value=set()),
             patch("ops.maintenance_engine.HISTORICAL_DIR", tmpdir),
-            patch("ops.maintenance_engine.INTRADAY_DIR", Path(tempfile.mkdtemp())),
-            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", Path(tempfile.mkdtemp())),
+            patch("ops.maintenance_engine.INTRADAY_DIR", new_dir()),
+            patch("ops.maintenance_engine.FUNDAMENTALS_DIR", new_dir()),
         ):
             result = eng.dry_run()
 
@@ -707,12 +713,12 @@ class TestDryRun:
     @staticmethod
     def _make_tmpdir_with_file_(filename: str, age_days: int):
         import os
-        tmpdir = tempfile.mkdtemp()
-        p = Path(tmpdir) / filename
+        tmpdir = new_dir()
+        p = tmpdir / filename
         p.write_text("dummy")
         mtime = time.time() - (age_days * 86400)
         os.utime(str(p), (mtime, mtime))
-        return Path(tmpdir), p
+        return tmpdir, p
 
 
 # ── enforce_ghostfolio_disabled ────────────────────────────────────────────────
