@@ -1,4 +1,4 @@
-"""A restart: open subscriptions/listen streams are ended before uvicorn waits for open requests, and a client that left before its body was read is answered quietly."""
+"""A restart: open subscriptions/listen streams and live log views are ended before uvicorn waits for open requests, and a client that left before its body was read is answered quietly."""
 import asyncio
 import http.client
 import json
@@ -14,6 +14,7 @@ from starlette.routing import Route
 
 import main
 import mcp_server
+from api import routes
 from mcp_server import limits, transport
 
 from .helpers import MCP_KEY, RPC_HEADERS
@@ -29,13 +30,18 @@ def _wait_for(condition, seconds=10):
     assert condition()
 
 
+async def _live_log(request):
+    return await routes.logs_stream()
+
+
 @pytest.fixture
 def web_server(monkeypatch):
     """main.WebServer on a loopback port with the real /mcp endpoint, without the dashboard's own lifespan (scheduler, Yahoo)."""
     monkeypatch.setattr(main.market_pulse_write, "_shutting_down", threading.Event())
+    monkeypatch.setattr(routes, "_log_streams_ending", threading.Event())
     sock = socket.socket()
     sock.bind((_HOST, 0))
-    app = Starlette(routes=[Route("/mcp", mcp_server.endpoint)], lifespan=lambda app: mcp_server.run([_HOST]))
+    app = Starlette(routes=[Route("/mcp", mcp_server.endpoint), Route("/api/logs/stream", _live_log)], lifespan=lambda app: mcp_server.run([_HOST]))
     server = main.WebServer(uvicorn.Config(app, fd=sock.fileno(), timeout_graceful_shutdown=8, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -80,6 +86,26 @@ class TestListenStreams:
 
     def test_ending_the_streams_without_any_open_is_harmless(self):
         mcp_server.end_listen_streams()
+
+
+class TestLiveLogView:
+    def test_shutdown_ends_an_open_view_and_does_not_wait_for_the_timeout(self, web_server, monkeypatch, tmp_path):
+        log_file = tmp_path / "app.log"
+        log_file.write_text("before\n")
+        monkeypatch.setattr(routes, "_active_log_path", lambda: log_file)
+        server, thread, port = web_server
+        connection = http.client.HTTPConnection(_HOST, port, timeout=15)
+        try:
+            connection.request("GET", "/api/logs/stream")
+            response = connection.getresponse()
+            assert response.status == 200 and response.readline() == b": keep-alive\n"
+            started = time.monotonic()
+            server.should_exit = True
+            response.read()
+            thread.join(10)
+            assert not thread.is_alive() and time.monotonic() - started < 5
+        finally:
+            connection.close()
 
 
 class TestClientLeftBeforeItsRequestWasRead:
