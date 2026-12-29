@@ -10,7 +10,7 @@ from constants import IMPLIED_MOVE_REASONS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DI
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
-from db.helpers import get_earnings_moves, get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
+from db.helpers import get_earnings_moves, get_ml_inference_tickers, get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
@@ -155,6 +155,16 @@ def _risk_parts(row: dict, followed: bool, missing: list) -> tuple:
     else:
         sentiment = dated_part(parse_utc_epoch(scored_at), rounded_fields({"score": row["sentiment_score"]}, _PLACES), stale_after=stale_after)
     return tail_risk, sentiment
+
+
+def _unscored_by_design(ticker: str) -> Optional[str]:
+    """Why Daily ML Inference leaves this ticker out, or None when it should have scored it."""
+    if short_history_tickers([ticker], ML_MIN_BARS):
+        return "this ticker has fewer stored bars"
+    scope = get_ml_inference_tickers()
+    if scope and ticker not in scope:
+        return "it scores only the universe, the Portfolio and the Watchlist, and this ticker is in none of them"
+    return None
 
 
 def _oldest(*epochs) -> Optional[float]:
@@ -387,11 +397,13 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
             line = f"No Quant Scan row: technicals and ML values are null; the Quant Scan scores a ticker only with {QUANT_SCAN_MIN_BARS} daily bars, so a recent listing has none"
             missing.append(ExpectedGap(line + "; this ticker has fewer stored bars") if short_history_tickers([ticker]) else line)
         else:
-            ml_gap = ExpectedGap if short_history_tickers([ticker], ML_MIN_BARS) else str
+            ml_gaps = []
             if row["ml_confidence_score"] is None and not freshness.pending("ml_confidence"):
-                missing.append(ml_gap(_MISSING_ML_CONFIDENCE + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
+                ml_gaps.append(_MISSING_ML_CONFIDENCE)
             if (row["price_q10"] is None or row["price_q90"] is None) and not freshness.pending("ml_price_band"):
-                missing.append(ml_gap(_MISSING_ML_BAND + ("; this ticker has fewer stored bars" if ml_gap is ExpectedGap else "")))
+                ml_gaps.append(_MISSING_ML_BAND)
+            reason = _unscored_by_design(ticker) if ml_gaps else None
+            missing.extend(ExpectedGap(f"{line}; {reason}") if reason else line for line in ml_gaps)
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")
     if covered:

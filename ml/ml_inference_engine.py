@@ -7,6 +7,7 @@ import pandas as pd
 
 from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_FEATURES, ML_LABEL, ML_MIN_BARS
 from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml_fresh_since
+from helpers.price_history_helpers import short_history_tickers
 from ml.model_compatibility_engine import load_sklearn_artifact
 from db.database import get_connection, log_notification
 from ml.ml_features import (
@@ -215,6 +216,8 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             """, [(score, ticker) for score, _scored_at, ticker, _date in update_payloads])
             conn.commit()
             logger.info('✅ Executed ML predictions for %s assets.', len(update_payloads))
+        elif all(short_history_tickers([ticker], ML_MIN_BARS) for ticker in sorted(target_set)):
+            logger.info("ML inference scored none of the %s requested tickers: each has fewer than %s daily bars.", len(target_set), ML_MIN_BARS)
         else:
             msg = (
                 f"ML inference scored none of the {len(target_set)} requested tickers: none has a "
