@@ -123,7 +123,7 @@ class TestGetHoldings:
         assert "units" not in data
 
     def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
-        def change(ticker, price, sessions, previous_close=None):
+        def change(ticker, price, sessions, previous_close=None, fund=False):
             assert sessions == 5
             return (12.3456789, False) if ticker == "ZZMCPA" else (-3.21, True) if ticker == "ZZMCPU" else None
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
@@ -140,7 +140,7 @@ class TestGetHoldings:
     def test_week_change_is_given_the_quotes_previous_close(self, mcp_client, holdings_book):
         seen = {}
 
-        def change(ticker, price, sessions, previous_close=None):
+        def change(ticker, price, sessions, previous_close=None, fund=False):
             seen[ticker] = (price, previous_close)
             return None
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):

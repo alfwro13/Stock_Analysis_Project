@@ -237,6 +237,26 @@ def test_ignored_ticker_excluded_from_period_anchor_fetch(client, monkeypatch):
 
 
 @pytest.mark.pages
+@pytest.mark.parametrize("page", ["/portfolio", "/watchlist"])
+def test_period_anchors_are_given_the_quotes_the_page_shows(client, monkeypatch, page):
+    """A fund's 5D anchor depends on which session its shown price belongs to."""
+    aid = create_account("Integ AnchorQuotes", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZQUOTE", company_name="Quote Co",
+                     currency="GBP", quantity=1, unit_price=100, exchange_rate=1.0)
+    _seed_stock_signal("ZZQUOTE", 100.0, "GBP")
+    _seed_market_pulse("ZZQUOTE", 120.0)
+
+    captured = {}
+    def _fake_anchor_closes(tickers, **kwargs):
+        captured.update(kwargs)
+        return {}
+    monkeypatch.setattr("helpers.price_history_helpers.get_period_anchor_closes", _fake_anchor_closes)
+
+    assert client.get(page).status_code == 200
+    assert captured["quotes"]["ZZQUOTE"]["price"] == 120.0
+
+
+@pytest.mark.pages
 def test_change_period_missing_history_renders_na(client, monkeypatch):
     aid = create_account("Integ ChangeNA", "GBP")
     add_transaction(aid, "Buy", "2026-01-05", ticker="ZZCHGNA", company_name="Change NA",
