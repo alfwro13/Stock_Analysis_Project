@@ -142,7 +142,7 @@ A score of 0.90 means the day was more unusual than 90% of the days it is compar
 
 **Filled bars:** Isolation Forest Anomaly Detection trains on the bars before a ticker's first open fill (a daily bar the Data Source Collector filled from Finviz (US) or LSE Data (UK) because Yahoo had none), so a filled bar never enters training.
 
-**Stale-model cleanup:** `train_all` deletes the saved model (and its `.sklearn-version` and `.trained-at.json` sidecars) for any ticker outside the training list, and `train_all`/`train_one` delete it for a ticker that cannot be trained (missing Parquet, missing columns, too few clean rows, every day looking the same to the model). This stops an outdated artifact from being rejected on every scoring pass after a scikit-learn upgrade. An empty ticker list prunes nothing.
+**Stale-model cleanup:** `train_all` deletes the saved model and its `.sklearn-version` sidecar for any ticker outside the training list, and `train_all`/`train_one` delete it for a ticker that cannot be trained (missing Parquet, missing columns, too few clean rows, every day looking the same to the model). This stops an outdated artifact from being rejected on every scoring pass after a scikit-learn upgrade. The `.trained-at.json` sidecar stays with only `stored_through`, so a later training of the ticker still replaces the value written during market hours on the day its model was deleted; a sidecar without that mark is deleted. An empty ticker list prunes nothing.
 
 ```
 For each ticker:

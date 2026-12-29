@@ -1,6 +1,7 @@
 """
 AnomalyEngine: training, the stored percentile of closed days, the live percentile of today's running bar and graceful fallbacks.
 """
+import json
 from unittest.mock import patch
 
 import numpy as np
@@ -153,13 +154,22 @@ class TestTrainAll:
         assert (tmp_path / "AAPL.joblib").exists()
         assert not (tmp_path / "MISSING.joblib").exists()
 
-    def test_removes_model_and_sidecar_for_out_of_scope_ticker(self, tmp_path, parquet_dir):
+    def test_removes_the_model_of_an_out_of_scope_ticker_and_keeps_only_its_mark(self, tmp_path, parquet_dir):
         engine = _engine(tmp_path)
         _make_ohlcv_dated().to_parquet(parquet_dir / "AAPL.parquet")
         engine.train_one("OLD", _make_ohlcv_dated())
         assert (tmp_path / "OLD.joblib.sklearn-version").exists()
         engine.train_all(["AAPL"], parquet_dir)
         assert (tmp_path / "AAPL.joblib").exists()
+        assert [path.name for path in tmp_path.glob("OLD.joblib*")] == ["OLD.joblib.trained-at.json"]
+        assert json.loads((tmp_path / "OLD.joblib.trained-at.json").read_text()) == {"stored_through": _dates(_make_ohlcv_dated())[-2]}
+        assert read_trained_at(tmp_path / "OLD.joblib") is None
+
+    def test_discarding_a_model_without_a_mark_leaves_no_sidecar(self, tmp_path):
+        engine = _engine(tmp_path)
+        engine.train_one("OLD", _make_ohlcv_dated())
+        (tmp_path / "OLD.joblib.trained-at.json").write_text(json.dumps({"trained_at": "2026-01-05T00:00:00+00:00"}))
+        engine._discard_model("OLD")
         assert not list(tmp_path.glob("OLD.joblib*"))
 
     def test_removes_stale_model_when_ticker_no_longer_trainable(self, tmp_path, parquet_dir):
@@ -257,6 +267,24 @@ class TestBackfill:
         engine.backfill_all([self.TICKER])
 
         assert _scores(self.TICKER)[dates[-1]] == pytest.approx(_expected_percentiles(engine, self.TICKER)[dates[-1]])
+
+    def test_the_intraday_value_of_the_day_a_model_was_discarded_is_replaced_after_a_later_training(self, tmp_path):
+        history = _make_ohlcv_dated()
+        dates = _dates(history)
+        engine = _engine(tmp_path)
+        _seed_rows(self.TICKER, dates)
+        _night(engine, self.TICKER, history.iloc[:-3])
+        closed = dates[109:-3]
+        for day in closed:
+            _set_score(self.TICKER, day, _SENTINEL)
+        _set_score(self.TICKER, dates[-3], _INTRADAY)
+        engine._discard_model(self.TICKER)
+
+        _night(engine, self.TICKER, history)
+
+        stored, expected = _scores(self.TICKER), _expected_percentiles(engine, self.TICKER)
+        assert [stored[d] for d in closed] == [_SENTINEL] * len(closed)
+        assert [stored[d] for d in dates[-3:]] == [pytest.approx(expected[d]) for d in dates[-3:]]
 
     def test_a_null_in_the_middle_is_filled_and_nothing_else_moves(self, tmp_path):
         engine, history = self._first_night(tmp_path)

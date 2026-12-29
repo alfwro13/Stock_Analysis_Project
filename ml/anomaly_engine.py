@@ -120,9 +120,14 @@ class AnomalyEngine:
 
     @staticmethod
     def _discard_model_file(path: Path) -> None:
+        """Keeps the mark: a value written during market hours after it is replaced only if a later training of the ticker still knows it."""
+        stored_through = _read_sidecar(path).get("stored_through")
         path.unlink(missing_ok=True)
         path.with_name(f"{path.name}.sklearn-version").unlink(missing_ok=True)
-        _trained_at_path(path).unlink(missing_ok=True)
+        if stored_through:
+            _trained_at_path(path).write_text(json.dumps({"stored_through": stored_through}))
+        else:
+            _trained_at_path(path).unlink(missing_ok=True)
 
     def train_all(self, tickers: list[str], parquet_dir: Path) -> None:
         """Train one IsolationForest per ticker and persist to disk."""
