@@ -204,7 +204,7 @@ For each portfolio ticker (if anomaly_enabled and a volume projection exists):
         → Fire a standalone ⚠️ ANOMALY ALERT (subject to the dedup gate)
 ```
 
-**Deduplication:** Anomaly alerts pass through `_evaluate_alert_gate("Anomaly", ...)`, which uses the same cooldown/fingerprint/hysteresis logic as Crash and Moonshot alerts. The `alert_state` table stores the dedup state for the `"Anomaly"` engine key.
+**Deduplication:** Every scored ticker with at least 100 past days goes through `_evaluate_anomaly_gate()`, also below `MIN_PERCENTILE`, because a fall of the score is what re-arms a fired alert (see "Alert Deduplication Settings" in section 9). The `alert_state` table stores the state under the `"Anomaly"` engine key.
 
 **Quote-settlement gating:** before deriving `current_price`/`session_open` for a ticker, `_run()` resolves that ticker's own exchange (`time_engine.ticker_exchange(ticker, currency)`) and skips the ticker entirely for this cycle — no `upsert_live_price`, no Crash/Moonshot/Anomaly/HoldingLimit evaluation — unless `markets.market_session_helpers.is_quote_settled(exchange, include_premarket=(exchange == "NYSE"))` is true. The scan's single global START_TIME/END_TIME window is not enough on its own: a held LSE ticker scanned within Yahoo's ~15-minute post-open feed lag (`quote_delay_minutes` in `exchange_hours.json`) could feed a stale/delayed 5-minute bar into the Isolation Forest feature vector (and into Crash/Moonshot's `intraday_drop_pct`/`price_spike_pct`) as if it were live, producing a false anomaly/crash/moonshot alert that self-corrects a few 5-minute cycles later once Yahoo's feed catches up — the same race `accounts.accounts_engine.tickers_needing_refresh()` and `intraday_bottom_engine.run_scan()` guard against. The target-only-ticker loop (Position Targets on a ticker not actually held) has the identical gate. NYSE-only portfolios are unaffected, since NYSE's `quote_delay_minutes` is 0 and `is_quote_settled("NYSE")` is equivalent to `is_exchange_open("NYSE")`.
 
@@ -247,9 +247,9 @@ Configured under `NOTIFICATIONS.ANOMALY_ALERTS` in `config.json`:
 | `ENABLED` | `true` | Master switch for anomaly scoring and alerts |
 | `TIME` | `23:50` | Start time of the training job (local time, Mon–Fri) |
 | `MIN_PERCENTILE` | `0.98` | An alert needs an Anomaly Score at or above this (0.5 up to, not including, 1) and at least 100 past days |
-| `COOLDOWN_MINUTES` | `120` | Minimum time between repeat alerts for the same ticker |
-| `RETRIGGER_PERCENT` | `2.0` | Price must worsen by this % after cooldown for re-alert |
-| `REARM_PERCENT` | `3.0` | Price must recover by this % before the alert can re-arm |
+| `COOLDOWN_MINUTES` | `120` | Minimum time between two alerts of the same ticker |
+
+A ticker alerts once per unusual spell (`IntradayOrchestrator._evaluate_anomaly_gate()`); a crash alert that carries the Anomaly Score sentence counts as that alert. It can alert again only after its Anomaly Score has fallen 0.03 (`ANOMALY_ALERT_REARM_GAP`) below `MIN_PERCENTILE`, 0.95 by default, reached the alert level again, and the cooldown has passed. Every scan checks this, also while the score is below the alert level. The price plays no part: a further fall of a share that is still at the alert level sends nothing.
 
 ---
 

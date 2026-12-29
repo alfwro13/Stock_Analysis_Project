@@ -624,9 +624,7 @@ DEFAULT_CONFIG = {
             "ENABLED": True,
             "TIME": "23:50",
             "MIN_PERCENTILE": 0.98,
-            "COOLDOWN_MINUTES": 120,
-            "RETRIGGER_PERCENT": 2.0,
-            "REARM_PERCENT": 3.0
+            "COOLDOWN_MINUTES": 120
         },
         "RSS_FEED": {
             "ENABLED": True
@@ -1050,7 +1048,8 @@ def _drop_retired_settings(config: dict) -> None:
     notifications = config.get("NOTIFICATIONS")
     anomaly = notifications.get("ANOMALY_ALERTS") if isinstance(notifications, dict) else None
     if isinstance(anomaly, dict):
-        anomaly.pop("THRESHOLD", None)
+        for key in ("THRESHOLD", "RETRIGGER_PERCENT", "REARM_PERCENT"):
+            anomaly.pop(key, None)
 
     def retired(key):
         return isinstance(key, str) and key in _RETIRED_COLUMN_KEYS

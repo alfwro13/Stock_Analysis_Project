@@ -18,7 +18,7 @@ from markets import markets_engine
 from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, ml_fresh_since, save_intraday_volume_coverage
-from constants import ANOMALY_ALERT_MIN_PAST_DAYS, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
+from constants import ANOMALY_ALERT_MIN_PAST_DAYS, ANOMALY_ALERT_REARM_GAP, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
 from alerts.crash_engine import CRASH_TRIGGER_KINDS, CrashEngine
@@ -50,7 +50,7 @@ def trigger_kinds_fingerprint(kinds: Iterable[str]) -> str:
 
 
 def anomaly_reason(anomaly: dict) -> str:
-    """One sentence for an AnomalyEngine.score_live() answer. Its first six words are fixed: they are the alert's fingerprint."""
+    """One sentence for an AnomalyEngine.score_live() answer."""
     percentile, days = anomaly['percentile'], anomaly['days']
     share = f"all of its {days}" if percentile == 1 else f"{whole_percent(percentile)}% of its {days}"
     return (
@@ -373,6 +373,38 @@ class IntradayOrchestrator:
             logger.error("Trap Monitor re-arm failed for %s: %s", ticker, e)
             return False
 
+    def _evaluate_anomaly_gate(self, ticker: str, percentile: float, alert_level: float, conn: sqlite3.Connection) -> bool:
+        """Returns True (suppress) or False (fire). Called on every scored scan, also below the alert level: that fall is what re-arms a fired alert, while the price says nothing about how unusual the day is. A re-armed alert still waits for the cooldown."""
+        if percentile >= alert_level:
+            return not self._anomaly_alert_is_due(ticker, conn)
+        try:
+            conn.execute(
+                "UPDATE alert_state SET armed = CASE WHEN ? <= ? THEN 1 ELSE armed END, state_date = ? WHERE engine = 'Anomaly' AND ticker = ?",
+                (percentile, round(alert_level - ANOMALY_ALERT_REARM_GAP, 6), datetime.now(timezone.utc).strftime("%Y-%m-%d"), ticker),
+            )
+            conn.commit()
+        except Exception as e:
+            logger.error("Anomaly alert re-arm failed for %s: %s", ticker, e)
+        return True
+
+    def _anomaly_alert_is_due(self, ticker: str, conn: sqlite3.Connection) -> bool:
+        try:
+            cursor = conn.cursor()
+            row = cursor.execute(
+                "SELECT armed, last_fired_utc FROM alert_state WHERE engine = 'Anomaly' AND ticker = ?", (ticker,)
+            ).fetchone()
+            if row is None:
+                return True
+            last_fired = time_engine.parse_stored_utc(row["last_fired_utc"])
+            cooldown = timedelta(minutes=self._dedup_settings("Anomaly")["cooldown_minutes"])
+            if row["armed"] and (last_fired is None or datetime.now(timezone.utc) - last_fired >= cooldown):
+                return True
+            self._touch_alert_state_date("Anomaly", ticker, datetime.now(timezone.utc).strftime("%Y-%m-%d"), cursor)
+            conn.commit()
+        except Exception as e:
+            logger.error("Anomaly alert gate evaluation failed for %s: %s", ticker, e)
+        return False
+
     def _evaluate_daily_alert_gate(
         self, engine: str, key: str, conn: sqlite3.Connection, max_per_day: int = 1
     ) -> bool:
@@ -644,6 +676,8 @@ class IntradayOrchestrator:
             notify(_ALERT_SOURCES[engine], engine, feed_builder(ticker, formatted_price, alert), nextcloud_text=msg, conn=conn)
             fingerprint = self._trigger_kinds_to_record(engine, ticker, alert['kinds'], conn) if 'kinds' in alert else None
             self.record_alert_fired(engine, ticker, alert['price'], alert['reason'], conn, fingerprint=fingerprint)
+            if 'anomaly_reason' in alert:
+                self.record_alert_fired("Anomaly", ticker, alert['price'], alert['anomaly_reason'], conn)
             time.sleep(_DISPATCH_SLEEP_SECONDS)
 
     @staticmethod
@@ -934,7 +968,7 @@ class IntradayOrchestrator:
         moonshot_enabled = self.config.get("SCHEDULING", {}).get("MOONSHOT_ALERTS", {}).get("ENABLED", False)
         anomaly_cfg = self.config.get("NOTIFICATIONS", {}).get("ANOMALY_ALERTS", {})
         anomaly_enabled = anomaly_cfg.get("ENABLED", False)
-        anomaly_min_percentile = float(anomaly_cfg.get("MIN_PERCENTILE", 0.98))
+        anomaly_min_percentile = round(float(anomaly_cfg.get("MIN_PERCENTILE", 0.98)), 6)
         risk_orch_alerts_enabled = self.config.get("NOTIFICATIONS", {}).get("RISK_ORCHESTRATOR_ALERTS", {}).get("ENABLED", False)
         volume_coverage = self._volume_coverage(tickers, metadata) if (crash_enabled or moonshot_enabled or anomaly_enabled) else {}
 
@@ -1071,12 +1105,13 @@ class IntradayOrchestrator:
                             except Exception as db_err:
                                 logger.warning("anomaly_score DB write failed for %s: %s", ticker, db_err)
 
-                            if anomaly['percentile'] >= anomaly_min_percentile and anomaly['days'] >= ANOMALY_ALERT_MIN_PAST_DAYS:
+                            if anomaly['days'] >= ANOMALY_ALERT_MIN_PAST_DAYS:
                                 reason = anomaly_reason(anomaly)
                                 crash_alert = next((alert for t, alert, *_ in crash_alerts_to_send if t == ticker), None)
-                                if crash_alert is not None:
+                                if crash_alert is not None and anomaly['percentile'] >= anomaly_min_percentile:
                                     crash_alert['reason'] += f"\n🤖 *Anomaly Score:* {reason}"
-                                elif not self._evaluate_alert_gate("Anomaly", ticker, current_price, reason, conn):
+                                    crash_alert['anomaly_reason'] = reason
+                                elif not self._evaluate_anomaly_gate(ticker, anomaly['percentile'], anomaly_min_percentile, conn):
                                     anomaly_alerts_to_send.append(
                                         (ticker, {'price': current_price, 'reason': reason}, currency, asset_meta)
                                     )

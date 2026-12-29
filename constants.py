@@ -69,6 +69,7 @@ PRICE_HMM_N_ITER            = 100   # EM iterations for GaussianHMM.fit()
 
 # ── Anomaly percentile and VIX percentile ────────────────────────────────────
 ANOMALY_MIN_PAST_DAYS = 60            # earlier days a day needs before its Anomaly Score (a percentile) is stored
+ANOMALY_ALERT_REARM_GAP = 0.03        # an Anomaly alert re-arms once its percentile is this far below the alert level
 ANOMALY_ALERT_MIN_PAST_DAYS = 100     # earlier days an Anomaly alert needs: with fewer, the top 2% is one or two days
 VIX_YEAR_SESSIONS = 252               # sessions in the past-year VIX percentile, and the fewest any VIX percentile rests on
 VIX_ELEVATED_PERCENTILE = 0.80
