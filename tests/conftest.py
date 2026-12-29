@@ -257,6 +257,13 @@ def _wait_for_sentiment_refresh_worker():
 
 
 @pytest.fixture
+def every_day_is_a_session(monkeypatch):
+    """For tests whose invented bars fall on weekends or holidays, which the history writer drops."""
+    import numpy as np
+    monkeypatch.setattr("time_engine.closed_days", lambda exchange, days: np.zeros(len(days), dtype=bool))
+
+
+@pytest.fixture
 def offline_yahoo():
     """Yahoo answers every request with nothing, as when it is unreachable; for a test that reaches Yahoo through code it does not mock. A test's own patch of a Yahoo method layers over this one."""
     from data_sources.yahoo_engine import YahooEngine

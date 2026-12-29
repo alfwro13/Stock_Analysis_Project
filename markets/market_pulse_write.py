@@ -10,6 +10,7 @@ import pandas as pd
 
 from notifications import notification_engine
 from config import HISTORICAL_DIR, load_config
+from daily_history_writer import drop_closed_day_bars
 from constants import (
     DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS,
     DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS,
@@ -463,7 +464,8 @@ def _frames_for_ticker(ticker: str, daily_dfs: dict, live_dfs: dict, index_ticke
             if not fb.empty:
                 t_daily = fb
 
-    return t_daily, t_live
+    # The bar of a public holiday would become the previous close of the next session's quote.
+    return drop_closed_day_bars(ticker, t_daily), t_live
 
 
 def _seed_unfetched_ticker(cursor: Any, ticker: str, index_tickers: dict) -> None:

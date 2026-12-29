@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Optional
 
 import exchange_calendars as xcals
+import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -417,6 +418,15 @@ def exchange_sessions(exchange: str, start, end) -> list:
     if first > last:
         return []
     return [d.date() for d in calendar.sessions_in_range(first, last)]
+
+
+def closed_days(exchange: str, days: pd.DatetimeIndex) -> np.ndarray:
+    """True for each of *days* on which *exchange* held no session; a day outside the calendar's range, or of an exchange without one, is not known to be closed and stays False."""
+    calendar = _get_exchange_calendar(exchange)
+    if calendar is None:
+        return np.zeros(len(days), dtype=bool)
+    known = (days >= calendar.first_session) & (days <= calendar.last_session)
+    return np.asarray(known & ~days.isin(calendar.sessions))
 
 
 def exchange_closures(exchange: str, start, end) -> Optional[list[tuple]]:

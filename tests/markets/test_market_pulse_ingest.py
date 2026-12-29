@@ -19,7 +19,7 @@ from data_sources import provenance as _provenance
 from db import data_source_stores as _stores
 from data_sources.types import Dataset, Fetched
 
-pytestmark = pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance", "alert_state", "bond_yields")
+pytestmark = [pytest.mark.restore_tables("market_pulse_sparkline", "market_pulse_cache", "data_provenance", "alert_state", "bond_yields"), pytest.mark.usefixtures("every_day_is_a_session")]
 
 
 MUTUAL_FUND = "0P00018XAR.L"

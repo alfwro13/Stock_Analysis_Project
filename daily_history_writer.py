@@ -15,7 +15,7 @@ from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs, repaired_dates
-from utils import contained_ticker_path, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
+from utils import contained_ticker_path, is_currency_code, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 import time_engine
 
@@ -51,6 +51,13 @@ _history_write_lock = threading.Lock()
 def history_exchange(ticker: str) -> str:
     """Registry exchange first (^FTSE is LSE, not NYSE), then the ticker suffix; never HOME_EXCHANGE, which would judge AAPL's bar against the operator's home session."""
     return resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True)
+
+
+def exchange_is_known(ticker: str) -> bool:
+    """False for a currency, future, rate, coin or unknown suffix, which history_exchange() answers with New York although its sessions say nothing about the ticker's bars."""
+    if has_reported_session(ticker) or ("-" in ticker and is_currency_code(ticker.rpartition("-")[2])):
+        return False
+    return "." not in ticker or ticker in cached_registry_exchange_map() or time_engine.ticker_exchange_or_none(ticker) is not None
 
 
 def _learn_reported_session(ticker: str) -> None:
@@ -125,9 +132,22 @@ def _without_bars(df: pd.DataFrame, keep: np.ndarray) -> pd.DataFrame:
         # A dividend booked on a dropped day moves to the next bar, or pending_dividend_adjustment() would apply it a second time.
         for i in np.flatnonzero(~keep[:-1]):
             paid = df[DAILY_DIVIDEND_COLUMN].iloc[i]
-            if paid > 0:
-                kept.loc[df.index[i + 1], DAILY_DIVIDEND_COLUMN] = paid
+            later = np.flatnonzero(keep[i + 1:])
+            if paid > 0 and len(later):
+                kept.loc[df.index[i + 1 + later[0]], DAILY_DIVIDEND_COLUMN] = paid
     return kept
+
+
+def drop_closed_day_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo can send thin off-exchange prints as the daily bar of a day the exchange was shut. Only a ticker whose exchange is certain is judged: currencies, futures, rates and unknown suffixes would otherwise be read as New York listings."""
+    # A baseline file is named after no ticker (FTSE_BASELINE), so its name cannot tell its exchange.
+    if df.empty or ticker.endswith("_BASELINE") or not exchange_is_known(ticker):
+        return df
+    index = pd.DatetimeIndex(df.index)
+    closed = time_engine.closed_days(history_exchange(ticker), index.tz_localize(None).normalize())
+    if not closed.any():
+        return df
+    return _without_bars(df, ~closed)
 
 
 def drop_unusable_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
@@ -222,7 +242,11 @@ def trim_listing_break(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def clean_bars(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
-    return trim_listing_break(ticker, drop_off_scale_bars(ticker, fix_unit_flips(ticker, df)))
+    sessions = drop_closed_day_bars(ticker, df)
+    if len(sessions) < len(df):
+        dropped = df.index.difference(sessions.index)
+        logger.info("Dropped %s daily bar(s) for %s on days without a session: %s.", len(dropped), ticker, ", ".join(str(d.date()) for d in dropped[-5:]))
+    return trim_listing_break(ticker, drop_off_scale_bars(ticker, fix_unit_flips(ticker, sessions)))
 
 
 def prepare_daily_history(ticker: str, df: pd.DataFrame, df_live: Optional[pd.DataFrame], *, drop_missing_volume: bool = False) -> pd.DataFrame:
@@ -533,7 +557,7 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
     except (OSError, ValueError):
         stored = None
     if stored is not None and "Close" in stored.columns:
-        stored = stored[~unusable_price_rows(ticker, stored)]
+        stored = drop_closed_day_bars(ticker, stored[~unusable_price_rows(ticker, stored)])
     cut = stored_cut(ticker)
     if cut is not None:
         if stored is not None:

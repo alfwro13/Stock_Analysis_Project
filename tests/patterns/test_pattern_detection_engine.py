@@ -278,6 +278,7 @@ class TestStaleRowCleanup:
             self._cleanup(ticker)
 
 
+@pytest.mark.usefixtures("every_day_is_a_session")
 class TestLoadHistory:
     """_load_history() goes through data_engine.load_or_fetch_daily_history, so a fetched ticker
     gets the same cleaning and atomic write as every other daily-history writer."""

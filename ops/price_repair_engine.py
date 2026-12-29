@@ -205,8 +205,8 @@ def _delete_quant_rows(ticker, condition="1 = 1", params=()):
 
 
 def clean_stored_bar_artifacts(directory):
-    """Cleanup run once per migration marker by db.schema.migrate_db: applies the writer's bar cleaning (unit flips, off-scale bars, listing breaks, dead quotes) to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when the start of its history was trimmed, else those of the dropped days). A history that is still a dead quote loses its rows after its first dead bar; SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
-    from daily_history_writer import clean_bars
+    """Cleanup run once per migration marker by db.schema.migrate_db: applies the writer's bar cleaning (days without a session, unit flips, off-scale bars, listing breaks, dead quotes) to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when the start of its history was trimmed, else those of the dropped days). A history that is still a dead quote loses its rows after its first dead bar; SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
+    from daily_history_writer import clean_bars, drop_closed_day_bars
     from ml.ml_backfill_engine import rebuild_quant_history, spy_benchmark_frame
 
     directory = Path(directory)
@@ -227,6 +227,9 @@ def clean_stored_bar_artifacts(directory):
             continue
         try:
             fixed = clean_bars(ticker, df)
+            # A file holding nothing but closed days keeps its bars: an empty history file has no last bar to read.
+            if fixed.empty:
+                continue
             dead_from = dead_quote_start(fixed)
             if dead_from is not None:
                 _delete_quant_rows(ticker, "date > ?", (fixed.index[dead_from].strftime("%Y-%m-%d"),))
@@ -239,7 +242,8 @@ def clean_stored_bar_artifacts(directory):
             finally:
                 if conn:
                     conn.close()
-            if has_rows and fixed.index[0] > df.index[0]:
+            # A first bar on a closed day is not a trimmed start: the rows older than the file cannot be rebuilt.
+            if has_rows and fixed.index[0] > drop_closed_day_bars(ticker, df).index[0]:
                 _delete_quant_rows(ticker)
             elif has_rows:
                 for day in df.index.difference(fixed.index).strftime("%Y-%m-%d"):

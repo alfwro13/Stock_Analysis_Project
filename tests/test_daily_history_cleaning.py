@@ -204,6 +204,63 @@ class TestDropOffScaleBars:
             assert 603.22 not in writer.prepare_daily_history("IQEX.L", self._with_spike([517.0]), None)["Close"].tolist()
 
 
+def _dated(ticker_closes, **columns):
+    index = pd.DatetimeIndex(list(ticker_closes))
+    df = _bars(list(ticker_closes.values()), volume=100.0)
+    df.index = index
+    for name, values in columns.items():
+        df[name] = values
+    return df
+
+
+class TestDropClosedDayBars:
+    """Yahoo sent thin prints with volume as London bars of 28 December 2026, when the exchange was shut."""
+
+    CHRISTMAS = {"2026-12-23": 100.0, "2026-12-24": 101.0, "2026-12-28": 90.0, "2026-12-29": 102.0}
+
+    def test_a_bar_of_a_london_holiday_goes_and_new_yorks_same_day_stays(self):
+        df = _dated(self.CHRISTMAS)
+        assert [str(d.date()) for d in writer.drop_closed_day_bars("SWDA.L", df).index] == ["2026-12-23", "2026-12-24", "2026-12-29"]
+        assert writer.drop_closed_day_bars("AAPL", df) is df
+
+    def test_a_three_letter_ticker_is_a_new_york_listing(self):
+        df = _dated({"2026-07-02": 10.0, "2026-07-03": 11.0, "2026-07-06": 12.0})
+        assert len(writer.drop_closed_day_bars("IVA", df)) == 2
+
+    @pytest.mark.parametrize("ticker", ["GBPUSD=X", "CL=F", "^UNLISTED", "BTC-USD", "ABC.ZZ"])
+    def test_a_ticker_without_a_known_exchange_calendar_is_left_alone(self, ticker):
+        df = _dated({**self.CHRISTMAS, "2027-01-02": 103.0})
+        assert writer.drop_closed_day_bars(ticker, df) is df
+
+    def test_a_market_baseline_file_is_not_read_as_a_new_york_listing(self):
+        df = _dated({"2026-07-02": 10.0, "2026-07-03": 11.0, "2026-07-06": 12.0})
+        assert writer.drop_closed_day_bars("FTSE_BASELINE", df) is df
+
+    def test_bars_outside_the_calendars_range_are_kept(self):
+        df = _dated({"1987-10-19": 100.0, "1987-10-20": 90.0, "2026-12-28": 91.0, "2099-01-05": 92.0})
+        assert [d.year for d in writer.drop_closed_day_bars("SWDA.L", df).index] == [1987, 1987, 2099]
+
+    def test_a_dividend_moves_past_every_dropped_day_without_adding_a_row(self):
+        df = _dated({"2026-12-24": 101.0, "2026-12-25": 90.0, "2026-12-28": 90.0, "2026-12-29": 102.0}, Dividends=[0.0, 1.5, 0.0, 0.0])
+        kept = writer.drop_closed_day_bars("SWDA.L", df)
+        assert kept["Dividends"].tolist() == [0.0, 1.5]
+
+    def test_a_dividend_on_a_closed_newest_day_adds_no_row(self):
+        df = _dated({"2026-12-24": 101.0, "2026-12-28": 90.0}, Dividends=[0.0, 1.5])
+        assert len(writer.drop_closed_day_bars("SWDA.L", df)) == 1
+
+    def test_the_writer_path_drops_it(self):
+        with patch("daily_history_writer._learn_reported_session"), patch("daily_history_writer.time_engine.is_market_open", return_value=False):
+            prepared = writer.prepare_daily_history("SWDA.L", _dated(self.CHRISTMAS), None)
+        assert pd.Timestamp("2026-12-28") not in prepared.index and len(prepared) == 3
+
+    def test_a_stored_bar_is_not_merged_back_by_a_one_bar_answer(self, tmp_path):
+        path = tmp_path / "SWDA.L.parquet"
+        _dated({k: v for k, v in self.CHRISTMAS.items() if k != "2026-12-29"}).to_parquet(path)
+        written = writer.write_daily_history(_dated({"2026-12-29": 102.0}), path)
+        assert [str(d.date()) for d in written.index] == ["2026-12-23", "2026-12-24", "2026-12-29"]
+
+
 def test_a_dividend_booked_on_a_dropped_day_moves_to_the_next_bar():
     df = _bars([500.0, 502.0, 670.0, 503.0], volume=[10.0, 10.0, 0.0, 10.0])
     df["Dividends"] = [0.0, 0.0, 4.5, 0.0]
@@ -418,6 +475,7 @@ class TestPersistedCut:
         assert "shrank" not in caplog.text
 
 
+@pytest.mark.usefixtures("every_day_is_a_session")
 class TestShrinkWarning:
     def _stored(self, tmp_path, n=40):
         path = tmp_path / "SHRK.parquet"
@@ -483,6 +541,7 @@ def _long_series(n=320, base=2300.0):
     return list(base * np.exp(np.cumsum(rng.normal(0, 0.004, n))))
 
 
+@pytest.mark.usefixtures("every_day_is_a_session")
 class TestStoredBarCleanup:
     def _folder(self, tmp_path):
         spy = _bars([500.0 + i / 4 for i in range(320)], volume=1_000_000.0)
@@ -614,6 +673,7 @@ class TestStoredBarCleanup:
 
 
 class TestMigrationRunsOnce:
+    @pytest.mark.usefixtures("every_day_is_a_session")
     def test_migrate_db_cleans_stored_bars_once(self, tmp_path):
         conn = get_connection()
         try:
@@ -674,6 +734,41 @@ class TestMigrationRunsOnce:
                     assert len(pd.read_parquet(tmp_path / "LCJP.L.parquet")) == expected
         finally:
             conn.close()
+
+    def test_migrate_db_drops_closed_day_bars_once(self, tmp_path):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = 'stored_bar_closed_days'")
+            conn.commit()
+            _seed_quant_row("SWDA.L", "2026-12-28")
+            _seed_quant_row("SWDA.L", "2026-12-24")
+            frame = _dated(TestDropClosedDayBars.CHRISTMAS)
+            with patch("db.schema.HISTORICAL_DIR", tmp_path):
+                for expected in (3, 4):
+                    frame.to_parquet(tmp_path / "SWDA.L.parquet")
+                    db_schema.migrate_db(conn, conn.cursor())
+                    assert len(pd.read_parquet(tmp_path / "SWDA.L.parquet")) == expected
+            days = {row[0] for row in conn.execute("SELECT date FROM quant_signals WHERE ticker = 'SWDA.L'")}
+            assert days == {"2026-12-24"}
+        finally:
+            conn.close()
+
+    def test_a_closed_first_bar_keeps_the_rows_older_than_the_file_and_a_closed_only_file_stays(self, tmp_path):
+        _seed_quant_row("SWDA.L", "2024-01-02")
+        _seed_quant_row("SWDA.L", "2026-12-28")
+        _seed_quant_row("ABF.L", "2026-12-28")
+        _dated({"2026-12-28": 90.0, "2026-12-29": 102.0}).to_parquet(tmp_path / "SWDA.L.parquet")
+        _dated({"2026-12-28": 90.0}).to_parquet(tmp_path / "ABF.L.parquet")
+
+        assert clean_stored_bar_artifacts(tmp_path) == 1
+
+        assert len(pd.read_parquet(tmp_path / "ABF.L.parquet")) == 1
+        conn = get_connection()
+        try:
+            days = {row[0] for row in conn.execute("SELECT date FROM quant_signals WHERE ticker = 'SWDA.L'")}
+        finally:
+            conn.close()
+        assert days == {"2024-01-02"}
 
     def test_a_failing_cleanup_leaves_no_marker_so_the_next_start_retries(self, tmp_path):
         conn = get_connection()
@@ -823,6 +918,7 @@ def _with_negative(closes, *positions):
     return df
 
 
+@pytest.mark.usefixtures("every_day_is_a_session")
 class TestUnusableBars:
     CLOSES = [100.0 + i for i in range(12)]
 
@@ -930,3 +1026,16 @@ class TestUnusableBars:
         with patch.object(price_repair_engine, "_saved_repairs", return_value=saved):
             out = writer.prepare_daily_history(ticker, df, None if live is None else df.iloc[-1:], drop_missing_volume=True)
         assert out.empty
+
+
+def test_the_bar_of_a_public_holiday_never_becomes_the_previous_close():
+    """London was shut on Monday 28 December 2026, yet Yahoo sent a bar for it."""
+    from markets import market_pulse_write
+
+    days = pd.DatetimeIndex(["2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29"])
+    daily = pd.DataFrame({"Close": [100.0, 101.0, 90.0, 102.0], "Volume": [5.0, 5.0, 1.0, 5.0]}, index=days)
+    bars, _ = market_pulse_write._frames_for_ticker("ZZHOL.L", {"ZZHOL.L": daily}, {}, {})
+    assert list(bars["Close"]) == [100.0, 101.0, 102.0]
+    with patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=daily):
+        fallback, _ = market_pulse_write._frames_for_ticker("ZZHOL.L", {}, {}, {})
+    assert list(fallback["Close"]) == [100.0, 101.0, 102.0]
