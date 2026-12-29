@@ -7,6 +7,7 @@ import json
 import time
 import signal
 import subprocess
+import threading
 import joblib
 import pandas as pd
 import logging
@@ -1026,6 +1027,14 @@ def logs_tail(lines: int = Query(default=500, ge=1, le=5000), full: bool = Query
         return JSONResponse(status_code=500, content={"status": "error", "message": "An internal error occurred. Check server logs for details."})
 
 
+_log_streams_ending = threading.Event()
+
+
+def end_log_streams() -> None:
+    """Ends the open live log views, which the web server would otherwise wait for; one opened after this ends at once."""
+    _log_streams_ending.set()
+
+
 @api_router.get("/logs/stream")
 async def logs_stream():
     p = await asyncio.to_thread(_active_log_path)
@@ -1039,7 +1048,7 @@ async def logs_stream():
         try:
             with open(p, "r", encoding="utf-8", errors="replace") as f:
                 f.seek(0, 2)
-                while True:
+                while not _log_streams_ending.is_set():
                     chunk = await asyncio.to_thread(f.read, 65536)
                     if chunk:
                         for line in chunk.splitlines():

@@ -36,7 +36,7 @@ from scheduling.scheduler_engine import start_scheduler, shutdown_scheduler, rel
 from log_config import configure_console_logging, configure_file_logging, uvicorn_log_config
 from utils import _request_counts, _request_stages, harden_runtime_permissions
 
-from api.routes import api_router
+from api.routes import api_router, end_log_streams
 from pages.page_routes import page_router
 from data_engine import run_yfinance_smoke_test
 import mcp_server
@@ -475,11 +475,12 @@ def systemd_listen_fd() -> int | None:
 
 
 class WebServer(uvicorn.Server):
-    """uvicorn waits for open requests before it runs the lifespan shutdown, so the long-lived MCP streams and Stock Detail live views, and a slow Market Pulse fetch, are ended here, ahead of that wait."""
+    """uvicorn waits for open requests before it runs the lifespan shutdown, so the long-lived MCP streams, Stock Detail live views and live log views, and a slow Market Pulse fetch, are ended here, ahead of that wait."""
 
     async def shutdown(self, sockets=None) -> None:
         mcp_server.end_listen_streams()
         STREAM.end_views()
+        end_log_streams()
         market_pulse_write.end_fetches()
         await super().shutdown(sockets)
 
