@@ -10,7 +10,7 @@ from db import data_source_stores as stores
 from db import data_sources as store
 from db.database import get_connection
 
-pytestmark = [pytest.mark.restore_tables("insider_transactions", "fundamentals_snapshots", "data_source_call_log", "data_source_call_stats"),
+pytestmark = [pytest.mark.restore_tables("insider_transactions", "stock_signals", "fundamentals_snapshots", "data_source_call_log", "data_source_call_stats"),
               pytest.mark.usefixtures("offline_yahoo")]
 
 US, UK = "AAPL", "BP.L"
@@ -178,6 +178,17 @@ class TestStoredTrades:
         stores.save_insider_trades(UK, "yahoo", stamp(), insider.yahoo_rows(frame("Bought at price 6.50 per share.")))
         source, trades = insider.stored_trades(UK, TODAY)
         assert source == "yahoo" and trades[0]["txn_type"] == "Buy"
+
+    def test_a_companys_own_purchases_are_left_out(self):
+        conn = get_connection()
+        try:
+            conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name) VALUES (?, 'BP PLC $0.25')", (UK,))
+            conn.commit()
+        finally:
+            conn.close()
+        both = pd.concat([frame("Bought at price 6.50 per share.", Insider="BP Plc"), frame("Bought at price 6.50 per share.")])
+        stores.save_insider_trades(UK, "yahoo", stamp(), insider.yahoo_rows(both))
+        assert [t["insider"] for t in insider.stored_trades(UK, TODAY)[1]] == ["Jane Doe"]
 
     def test_nothing_stored(self):
         with finviz_on():

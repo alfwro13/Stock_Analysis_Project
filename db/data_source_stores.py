@@ -242,6 +242,29 @@ def insider_trades(ticker: str, source: str, since_date: str) -> list[dict]:
             conn.close()
 
 
+def late_insider_trades(ticker: str, source: str, since_date: str, oldest_date: str, first_page_only: bool) -> list[dict]:
+    """Trades dated from oldest_date to before since_date that the source first listed on or after since_date, oldest first. Left out: the source's first answer for the ticker (its whole history is new then; with first_page_only the first quote page, since market-wide lists may have stored rows before it), and a trade of the same date, type and share count stored earlier from another source or under another spelling of the name."""
+    baseline = (
+        "SELECT MIN(fetched_at) FROM fundamentals_snapshots WHERE ticker = t.ticker AND source = t.source" if first_page_only
+        else "SELECT MIN(first_seen_at) FROM insider_transactions WHERE ticker = t.ticker AND source = t.source"
+    )
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT trade_date, insider, txn_type, shares, relationship, price, value, filing_url FROM insider_transactions t "
+            f"WHERE ticker = ? AND source = ? AND trade_date >= ? AND trade_date < ? AND first_seen_at >= ? AND first_seen_at > ({baseline}) "
+            "AND NOT EXISTS (SELECT 1 FROM insider_transactions e WHERE e.ticker = t.ticker AND e.trade_date = t.trade_date "
+            "AND e.txn_type = t.txn_type AND e.shares = t.shares AND e.first_seen_at < t.first_seen_at) "
+            "ORDER BY trade_date, insider",
+            (ticker, source, oldest_date, since_date, since_date),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
 def save_analyst_actions(ticker: str, source: str, seen_at: str, rows: list[tuple]) -> int:
     """One source's analyst actions for one ticker fetched outside a quote page (rows in _ANALYST_SQL's column order without ticker, source and first_seen_at); returns how many are new."""
     conn = None

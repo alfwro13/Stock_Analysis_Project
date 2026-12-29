@@ -379,7 +379,7 @@
                             <input type="number" id="INSIDER_MIN_VALUE" class="form-control" value="{{ config.NOTIFICATIONS.INSIDER_TRADING.MIN_VALUE }}" step="10000">
                         </div>
                         <div class="form-group flex-1">
-                            <label>Days Lookback Filter</label>
+                            <label><abbr title="Alerts on buys made in this many days. A buy the data source listed late also alerts if it first arrived in this many days and was made at most 30 days ago.">Days Lookback Filter</abbr></label>
                             <input type="number" id="INSIDER_DAYS_BACK" class="form-control" value="{{ config.NOTIFICATIONS.INSIDER_TRADING.DAYS_BACK }}" min="1" max="30">
                         </div>
                     </div>

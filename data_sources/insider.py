@@ -1,18 +1,21 @@
 """Insider trades for the Insider Trading Alerts: a US ticker's stored finviz trades while its quote page is current, otherwise Yahoo's, which are stored in insider_transactions beside them."""
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import pandas as pd
 
+from constants import INSIDER_LATE_TRADE_MAX_DAYS
 from data_sources import finviz, router
 from data_sources.registry import INSIDER_ORDER, market_of
 from data_sources.types import Dataset
 from db import data_source_stores as stores
 from db import data_sources as store
+from db.helpers import get_company_names
 
 YAHOO = "yahoo"
 BUY = "Buy"
+_LEGAL_FORMS = frozenset({"plc", "inc", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "lp", "sa", "nv", "ag", "se", "spa", "asa", "ab"})
 SALE = "Sale"
 _YAHOO_BUY = re.compile(r"Buy|Bought|Purchase|Acquisition|P -|P-", re.IGNORECASE)
 _YAHOO_PRICE = re.compile(r"at price ([\d,]+(?:\.\d+)?) per share", re.IGNORECASE)
@@ -71,19 +74,40 @@ def yahoo_rows(frame: Optional[pd.DataFrame]) -> list[tuple]:
     return rows
 
 
+def _words(name: str) -> str:
+    return " ".join(re.findall(r"\w+", name.casefold().replace(".", "")))
+
+
+def _is_company(insider: str, company: str) -> bool:
+    """A founder can carry the company's name ("Ralph Lauren" at "Ralph Lauren Corp"), so a name that only starts the company's needs a legal form of its own."""
+    return bool(company) and (insider == company or (company.startswith(insider + " ") and not _LEGAL_FORMS.isdisjoint(insider.split())))
+
+
+def _without_buybacks(ticker: str, trades: list[dict]) -> list[dict]:
+    """Yahoo lists a company's purchases of its own shares among its insiders' trades, with the company as the insider. The stored company name may go on with the share class ("SSE PLC ORD 50P")."""
+    company = _words(get_company_names([ticker]).get(ticker, "")) if trades else ""
+    return [t for t in trades if not _is_company(_words(t["insider"]), company)]
+
+
+def _alertable(ticker: str, source: str, since_date: str) -> list[dict]:
+    oldest = (datetime.now(timezone.utc) - timedelta(days=INSIDER_LATE_TRADE_MAX_DAYS)).date().isoformat()
+    late = stores.late_insider_trades(ticker, source, since_date, oldest, first_page_only=source == finviz.SOURCE)
+    return _without_buybacks(ticker, late + stores.insider_trades(ticker, source, since_date))
+
+
 def recent_trades(ticker: str, since_date: str) -> Optional[tuple[str, list[dict]]]:
-    """(source, its trades on or after since_date) from the first source in INSIDER_ORDER with current data; None when Yahoo answered nothing (failed or no trades)."""
+    """(source, its trades on or after since_date, plus those up to INSIDER_LATE_TRADE_MAX_DAYS old that it first listed since then) from the first source in INSIDER_ORDER with current data; None when Yahoo answered nothing (failed or no trades)."""
     now = datetime.now(timezone.utc)
     for source in INSIDER_ORDER[market_of(ticker)]:
         if source == finviz.SOURCE:
             if finviz.stored_page_current(ticker):
-                return source, stores.insider_trades(ticker, source, since_date)
+                return source, _alertable(ticker, source, since_date)
         elif source == YAHOO:
             fetched = router.get(Dataset.INSIDER_TX, ticker, purpose="store")
             if fetched is None:
                 return None
             stores.save_insider_trades(ticker, YAHOO, store.utc_stamp(now), yahoo_rows(fetched.value))
-            return YAHOO, stores.insider_trades(ticker, YAHOO, since_date)
+            return YAHOO, _alertable(ticker, YAHOO, since_date)
     return None
 
 
@@ -91,7 +115,7 @@ def stored_trades(ticker: str, since_date: str) -> tuple[Optional[str], list[dic
     """(source, its stored trades on or after since_date, newest first) without ever fetching: the source recent_trades() would read, else the trades finviz's market-wide lists stored; (None, []) when nothing is stored."""
     current = [s for s in INSIDER_ORDER[market_of(ticker)] if s != finviz.SOURCE or finviz.stored_page_current(ticker)]
     for source in dict.fromkeys((*current, finviz.SOURCE)):
-        trades = stores.insider_trades(ticker, source, since_date)
+        trades = _without_buybacks(ticker, stores.insider_trades(ticker, source, since_date))
         if trades or (source == finviz.SOURCE and source in current):
             return (source if trades else None), trades[::-1]
     return None, []
