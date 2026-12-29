@@ -311,7 +311,7 @@ def _number_change(entry: dict, column: str) -> dict:
 
 def _regime(window: _Window, missing: list) -> dict:
     sources = {
-        "volatility": ("market_regimes", "Market Volatility"), "hmm": ("price_hmm_states", "Market Regime (HMM)"),
+        "us_volatility": ("us_market_volatility", "US Market Volatility"), "uk_volatility": ("uk_market_volatility", "UK Market Volatility"), "hmm": ("price_hmm_states", "Market Regime (HMM)"),
         "vix": ("vix_percentiles", "VIX Percentile"), "fear_greed": ("fear_greed_history", "Fear & Greed"),
     }
     entries = {}
@@ -321,7 +321,7 @@ def _regime(window: _Window, missing: list) -> dict:
             entries[key] = None
             continue
         entries[key] = _history_notes(name, series, window, "series", missing).get("")
-    volatility, hmm, vix, fear_greed = (entries[k] for k in sources)
+    us_volatility, uk_volatility, hmm, vix, fear_greed = (entries[k] for k in sources)
     fear = None
     if fear_greed:
         fear = _number_change(fear_greed, "value") | {"from_label": bucket_fear_greed(fear_greed["first"]["value"]), "to_label": bucket_fear_greed(fear_greed["last"]["value"])}
@@ -330,7 +330,9 @@ def _regime(window: _Window, missing: list) -> dict:
         vix = change | {"from": rounded(change["from"], PRICE_PLACES), "to": rounded(change["to"], PRICE_PLACES), "from_percentile": rounded(vix["first"]["percentile"], PROBABILITY_PLACES), "to_percentile": rounded(vix["last"]["percentile"], PROBABILITY_PLACES)}
     payload = {
         "market_regime": hmm and _label_change(hmm, "label"),
-        "market_volatility": volatility and {"us": _label_change(volatility, "us_regime_label"), "uk": _label_change(volatility, "uk_regime_label")},
+        "market_volatility": (us_volatility or uk_volatility) and {
+            "us": us_volatility and _label_change(us_volatility, "us_regime_label"), "uk": uk_volatility and _label_change(uk_volatility, "uk_regime_label"),
+        },
         "vix": vix,
         "fear_greed": fear,
     }

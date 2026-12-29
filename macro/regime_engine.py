@@ -254,7 +254,9 @@ def calculate_market_regime() -> Optional[dict]:
         ftse_var_ewma = (ftse_log_returns ** 2).ewm(alpha=(1 - LAMBDA), adjust=False).mean()
         ftse_vol_ewma = np.sqrt(ftse_var_ewma) * np.sqrt(252) * 100.0
 
-        latest_date = spy_data.index[-1].strftime('%Y-%m-%d')
+        # A holiday in one country leaves the two markets on different last days, and each reading belongs to its own.
+        us_date = spy_data.index[-1].strftime('%Y-%m-%d')
+        uk_date = ftse_data.index[-1].strftime('%Y-%m-%d')
         latest_vix = float(vix_data['Close'].iloc[-1])
         latest_spy_vol = float(spy_vol_ewma.iloc[-1])
         latest_ftse_vol = float(ftse_vol_ewma.iloc[-1])
@@ -280,30 +282,25 @@ def calculate_market_regime() -> Optional[dict]:
             cursor = conn.cursor()
             cursor.execute('''
                 INSERT INTO market_regimes
-                (date, vix_close, spy_volatility, us_turbulence, us_regime_label,
-                 ftse_volatility, uk_turbulence, uk_regime_label)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (date, vix_close, spy_volatility, us_turbulence, us_regime_label)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(date) DO UPDATE SET
                     vix_close = excluded.vix_close,
                     spy_volatility = excluded.spy_volatility,
                     us_turbulence = excluded.us_turbulence,
-                    us_regime_label = excluded.us_regime_label,
+                    us_regime_label = excluded.us_regime_label
+            ''', (us_date, round(latest_vix, 2), round(latest_spy_vol, 2), round(us_turbulence, 2), us_regime_label))
+            cursor.execute('''
+                INSERT INTO market_regimes (date, ftse_volatility, uk_turbulence, uk_regime_label)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(date) DO UPDATE SET
                     ftse_volatility = excluded.ftse_volatility,
                     uk_turbulence = excluded.uk_turbulence,
                     uk_regime_label = excluded.uk_regime_label
-            ''', (
-                latest_date,
-                round(latest_vix, 2),
-                round(latest_spy_vol, 2),
-                round(us_turbulence, 2),
-                us_regime_label,
-                round(latest_ftse_vol, 2),
-                round(uk_turbulence, 2),
-                uk_regime_label
-            ))
+            ''', (uk_date, round(latest_ftse_vol, 2), round(uk_turbulence, 2), uk_regime_label))
             conn.commit()
-            logger.info("Regimes recorded | Date: %s | US: %s (%.2f) | UK: %s (%.2f)",
-                        latest_date, us_regime_label, us_turbulence, uk_regime_label, uk_turbulence)
+            logger.info("Regimes recorded | US %s: %s (%.2f) | UK %s: %s (%.2f)",
+                        us_date, us_regime_label, us_turbulence, uk_date, uk_regime_label, uk_turbulence)
         except Exception as e:
             if conn:
                 conn.rollback()
@@ -463,14 +460,14 @@ def current_hmm_regime() -> Dict[str, Any]:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT date, price_hmm_state, price_hmm_label, price_hmm_prob, "
-            "us_regime_label, uk_regime_label "
+            "SELECT date, price_hmm_state, price_hmm_label, price_hmm_prob "
             "FROM market_regimes WHERE price_hmm_state IS NOT NULL ORDER BY date DESC LIMIT 1"
         )
         row = cursor.fetchone()
         if not row:
             return {"current": None, "last_change": None}
 
+        volatility = latest_volatility_levels()
         current = {
             "state": row["price_hmm_state"],
             "label": row["price_hmm_label"],
@@ -478,9 +475,9 @@ def current_hmm_regime() -> Dict[str, Any]:
             "as_of": row["date"],
             # us/uk_regime_label are the Market Volatility levels, Normal/Raised/Extreme
             # labels (calculate_market_regime()) — a different taxonomy than the HMM's
-            # Bull/Chop/High Volatility above, though both live on this same row/date.
-            "us_regime_label": row["us_regime_label"],
-            "uk_regime_label": row["uk_regime_label"],
+            # Bull/Chop/High Volatility above, and each is of its own market's last day.
+            "us_regime_label": volatility["us"] and volatility["us"]["label"],
+            "uk_regime_label": volatility["uk"] and volatility["uk"]["label"],
         }
 
         cursor.execute(

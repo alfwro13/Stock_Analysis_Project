@@ -554,6 +554,15 @@ class TestRegime:
         assert "market_stress" not in regime
         assert regime["fear_greed"]["change"] == -40.0 and (regime["fear_greed"]["from_label"], regime["fear_greed"]["to_label"]) == ("Greed", "Extreme Fear")
 
+    def test_a_holiday_in_one_market_is_no_change_of_its_level(self, mcp_client, book):
+        sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Normal', 'Raised')", (day(8),))
+        sql("INSERT INTO market_regimes (date, us_regime_label, uk_regime_label) VALUES (?, 'Normal', 'Raised')", (day(1),))
+        sql("INSERT INTO market_regimes (date, us_regime_label) VALUES (?, 'Extreme')", (day(0),))
+        assert part(mcp_client, "regime")["market_volatility"] == {
+            "us": {"from": "Normal", "to": "Extreme", "changed": True, "from_date": day(8), "to_date": day(0)},
+            "uk": {"from": "Raised", "to": "Raised", "changed": False, "from_date": day(8), "to_date": day(1)},
+        }
+
     def test_a_series_with_one_point_is_null_and_named(self, mcp_client, book):
         sql("INSERT INTO price_hmm_states (date, state, label, probability) VALUES (?, 1, 'Chop', 0.7)", (day(0),))
         answer = changes(mcp_client)
