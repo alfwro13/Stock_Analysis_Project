@@ -43,8 +43,15 @@ from db import database as _db
 
 TEST_TICKER = "_DEDUP_TEST"   # unlikely to collide with real data
 
-TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-YESTERDAY = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+TODAY = YESTERDAY = None
+
+
+@pytest.fixture(autouse=True)
+def _dates(monkeypatch):
+    now = datetime.now(timezone.utc)
+    monkeypatch.setitem(globals(), "TODAY", now.strftime("%Y-%m-%d"))
+    monkeypatch.setitem(globals(), "YESTERDAY", (now - timedelta(days=1)).strftime("%Y-%m-%d"))
+
 
 TEST_CONFIG = {
     "NOTIFICATIONS": {
@@ -564,7 +571,8 @@ class TestEvaluateDailyAlertGateAIContagion:
         assert orch._evaluate_daily_alert_gate("AIContagion", "SECTOR", db_conn, max_per_day=1) is False
 
 
-def _seed_holding_limit_state(key, limit, last_price, state_date=TODAY):
+def _seed_holding_limit_state(key, limit, last_price, state_date=None):
+    state_date = state_date or TODAY
     _seed_alert_state(
         "HoldingLimit", key, holding_limit_fingerprint(limit), last_price,
         state_date + " 10:00:00", 0, state_date,

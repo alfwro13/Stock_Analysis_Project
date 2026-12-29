@@ -1,9 +1,7 @@
-import tempfile
 from datetime import date, datetime
 import numpy as np
 import pandas as pd
 import pytest
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import config
@@ -29,6 +27,14 @@ from db import data_source_stores
 from tests.data_sources.test_lsedata import KEY, LIMITS, FakeVendor, http_error
 
 pytestmark = [pytest.mark.regime, pytest.mark.restore_tables("macro_indicators", "macro_publication_dates", "macro_regimes", "market_regimes", "price_hmm_states", "market_stress_states", "system_notifications", "data_migrations", "bond_yields", "data_provenance", "data_source_call_stats", "data_source_call_log", "data_source_state", "alert_state")]
+
+
+new_dir = None
+
+
+@pytest.fixture(autouse=True)
+def _new_dirs(tmp_path_factory, monkeypatch):
+    monkeypatch.setitem(globals(), "new_dir", lambda: tmp_path_factory.mktemp("dir"))
 
 
 def _make_spy_vix_ftse(spy_daily_std, ftse_daily_std=None, n=252):
@@ -68,7 +74,7 @@ def _run_macro(curr_tnx, past_tnx):
 
     with (
         patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=mock_dfs),
-        patch("macro.regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
+        patch("macro.regime_engine.HISTORICAL_DIR", new=new_dir()),
         _ft_gilt(None),
     ):
         calculate_systemic_macro_threat()
@@ -276,7 +282,7 @@ class TestMacroThreatFailedFetches:
         dfs = {"^TYX": flat, "^TNX": tnx_df, "DX-Y.NYB": flat, "GBPUSD=X": flat}
         for ticker in empty:
             dfs[ticker] = self._EMPTY
-        history_dir = Path(tempfile.mkdtemp())
+        history_dir = new_dir()
         if boe_file is not None:
             boe_file.to_parquet(history_dir / "UK_GILT_BASELINE.parquet")
         conn = database.get_connection()
@@ -319,7 +325,7 @@ class TestMacroThreatFailedFetches:
         dfs = {"^TYX": flat, "^TNX": padded, "DX-Y.NYB": flat, "GBPUSD=X": flat}
         with (
             patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs),
-            patch("macro.regime_engine.HISTORICAL_DIR", new=Path(tempfile.mkdtemp())),
+            patch("macro.regime_engine.HISTORICAL_DIR", new=new_dir()),
             _ft_gilt(None),
         ):
             calculate_systemic_macro_threat()
@@ -733,7 +739,7 @@ class TestRunPriceRegimeHmm:
 
     def test_failed_fetch_returns_empty_dict(self):
         with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={}), \
-             patch("macro.regime_engine._HMM_CACHE_PATH", new=Path(tempfile.mkdtemp()) / "spy_hmm.parquet"):
+             patch("macro.regime_engine._HMM_CACHE_PATH", new=new_dir() / "spy_hmm.parquet"):
             result = run_price_regime_hmm()
         assert result == {}
 
@@ -743,13 +749,13 @@ class TestRunPriceRegimeHmm:
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH",
-                   new=Path(tempfile.mkdtemp()) / "spy_hmm.parquet"):
+                   new=new_dir() / "spy_hmm.parquet"):
             result = run_price_regime_hmm()
         assert result == {}
 
     def test_success_returns_expected_keys(self):
         spy_df = _make_spy_df(n=300)
-        tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
+        tmp = new_dir() / "spy_hmm.parquet"
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
@@ -758,7 +764,7 @@ class TestRunPriceRegimeHmm:
 
     def test_state_is_valid(self):
         spy_df = _make_spy_df(n=300)
-        tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
+        tmp = new_dir() / "spy_hmm.parquet"
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
@@ -768,7 +774,7 @@ class TestRunPriceRegimeHmm:
 
     def test_probability_in_unit_interval(self):
         spy_df = _make_spy_df(n=300)
-        tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
+        tmp = new_dir() / "spy_hmm.parquet"
         with patch("macro.regime_engine.yahoo_engine.get_price_history",
                    return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
@@ -777,7 +783,7 @@ class TestRunPriceRegimeHmm:
 
     def test_writes_to_price_hmm_states_table(self):
         spy_df = _make_spy_df(n=300)
-        tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
+        tmp = new_dir() / "spy_hmm.parquet"
         conn = database.get_connection()
         try:
             conn.execute("DELETE FROM price_hmm_states")
@@ -817,7 +823,7 @@ class TestRegimeLabelMigrations:
 class TestHmmMeanReturnStored:
     def test_today_row_and_state_history_store_the_fitted_mean_return(self):
         spy_df = _make_spy_df(n=300)
-        tmp = Path(tempfile.mkdtemp()) / "spy_hmm.parquet"
+        tmp = new_dir() / "spy_hmm.parquet"
         with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()

@@ -40,9 +40,11 @@ unit-tests send_text_message's own real implementation against a mocked `request
 overrides this fixture with a no-op in that module.
 """
 
+import atexit
 import collections
 import contextlib
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -77,9 +79,10 @@ sys.path.insert(0, str(PROJECT_ROOT))
 #    `get_connection()` reads at call time.  Setting it here (before TestClient
 #    triggers the lifespan) is sufficient because `get_connection` resolves
 #    `database.DB_PATH` dynamically on every call.
-_tmpdb = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-TEST_DB_PATH = Path(_tmpdb.name)
-_tmpdb.close()
+_test_db_dir = Path(tempfile.mkdtemp(prefix="stock-tests-"))
+# atexit runs last-registered first, so data_sources.gate's flush, registered once a test starts its writer, runs before this.
+atexit.register(shutil.rmtree, _test_db_dir, ignore_errors=True)
+TEST_DB_PATH = _test_db_dir / "test.db"
 
 from db import database as _db_module        # noqa: E402
 _db_module.DB_PATH = TEST_DB_PATH    # redirect before init_db()
