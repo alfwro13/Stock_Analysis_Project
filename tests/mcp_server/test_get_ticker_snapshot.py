@@ -814,6 +814,16 @@ class TestMissingMl:
         assert data["incomplete"] is True
         assert data["data"]["ml"]["confidence"] == 72.5
 
+    @pytest.mark.parametrize("scope, by_design", [(["ZZOTHER"], True), (["ZZOTHER", HELD], False), ([], False)], ids=["outside", "inside", "no universe"])
+    def test_ml_gaps_are_expected_only_for_a_ticker_daily_ml_inference_does_not_score(self, mcp_client, book, monkeypatch, scope, by_design):
+        monkeypatch.setattr(get_ticker_snapshot, "get_ml_inference_tickers", lambda: scope)
+        _update_quant(HELD, "ml_confidence_score = NULL, price_q10 = NULL, price_q90 = NULL")
+        data = _snapshot(mcp_client)
+        lines = data["expected"] if by_design else data["missing"]
+        assert [line.startswith(text) for line, text in zip(lines, (get_ticker_snapshot._MISSING_ML_CONFIDENCE, get_ticker_snapshot._MISSING_ML_BAND), strict=True)] == [True, True]
+        assert all(line.endswith("this ticker is in none of them") for line in lines) is by_design
+        assert data["incomplete"] is not by_design
+
     def test_a_score_older_than_the_freshness_window_counts_as_null(self, mcp_client, book):
         _update_quant(HELD, "ml_scored_at = datetime('now', '-60 days')")
         data = _snapshot(mcp_client)

@@ -265,6 +265,22 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
         assert notify.call_args.args[0] == "Error"
         assert "scored none of the 2 requested tickers" in notify.call_args.args[1]
 
+    @pytest.mark.parametrize("short, notified", [({"MLU30", "MLU31"}, False), ({"MLU30"}, True)], ids=["all short", "one with enough bars"])
+    def test_scoring_none_is_no_error_when_every_ticker_has_too_few_bars(self, short, notified):
+        seed = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe
+        seed(30)
+        seed(2, _session_date(10), first=30)
+        from ml.ml_inference_engine import update_daily_ml_predictions
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.load_feature_stats", return_value=None), \
+             patch("ml.ml_inference_engine.short_history_tickers", side_effect=lambda tickers, min_bars: short & set(tickers)), \
+             patch("ml.ml_inference_engine.log_notification") as notify, \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=_fake_model()):
+            mock_path.exists.return_value = True
+            unscored = update_daily_ml_predictions(["MLU30", "MLU31"])
+        assert unscored == ["MLU30", "MLU31"]
+        assert notify.called is notified
+
     def test_returns_none_when_inference_does_not_run(self):
         from ml.ml_inference_engine import update_daily_ml_predictions
         assert update_daily_ml_predictions([]) is None
