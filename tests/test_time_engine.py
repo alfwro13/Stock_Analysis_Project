@@ -997,3 +997,19 @@ class TestCalendarRange:
     def test_last_session_open_can_be_asked_for_an_earlier_moment(self):
         assert last_session_open_utc("NYSE", datetime(2026, 12, 23, 9, 30, tzinfo=timezone.utc)) == datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc)
         assert last_session_open_utc("NYSE", datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)) == datetime(2026, 12, 23, 14, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("day,sessions,expected", [
+    ("2026-12-29", 1, "2026-12-24"),  # 25 and 28 December 2026: London was shut
+    ("2026-12-29", 5, "2026-12-18"),
+    ("2026-12-27", 1, "2026-12-24"),
+])
+def test_session_before_counts_sessions_not_days(day, sessions, expected):
+    from datetime import date
+    assert time_engine.session_before("LSE", date.fromisoformat(day), sessions) == date.fromisoformat(expected)
+
+
+def test_session_before_counts_weekdays_past_the_end_of_the_calendar():
+    from datetime import date
+    with patch("time_engine._calendar_covering", return_value=None):
+        assert time_engine.session_before("SSE", date(2027, 1, 12), 5) == date(2027, 1, 5)

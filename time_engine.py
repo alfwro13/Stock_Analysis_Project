@@ -467,6 +467,14 @@ def trading_days_since(after_date, through_date, exchanges: Optional[tuple[str, 
     return count
 
 
+def session_before(exchange: str, day, sessions: int):
+    """The date *sessions* sessions of *exchange* before *day*, which need not be a session itself; Mon–Fri past the end of the exchange's calendar, as exchange_had_session()."""
+    while sessions:
+        day -= timedelta(days=1)
+        sessions -= exchange_had_session(exchange, day)
+    return day
+
+
 def session_close_utc(exchange: str, session_date) -> datetime:
     """Tz-aware UTC close of *exchange*'s session on *session_date*, honouring early closes; static hours when the calendar has no such session."""
     override = _session_window_override(exchange, session_date)

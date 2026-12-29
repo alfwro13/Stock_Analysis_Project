@@ -44,12 +44,20 @@ def test_calendar_offset_plain_month_back():
     assert _calendar_offset(date(2024, 7, 6), 12) == date(2023, 7, 6)
 
 
-def test_5d_anchor_is_five_trading_sessions_back_not_calendar():
+@pytest.fixture
+def saturday_after_the_bars(monkeypatch):
+    """The clock on 6 July 2024, the day after the last bar of _fake_ohlcv(..., "2024-07-05")."""
+    monkeypatch.setattr("helpers.price_history_helpers.exchange_local_date", lambda exchange: date(2024, 7, 6))
+    monkeypatch.setattr("helpers.price_history_helpers.is_trading_session", lambda exchange: False)
+
+
+def test_5d_anchor_is_five_trading_sessions_back_not_calendar(saturday_after_the_bars):
     df = _fake_ohlcv("2024-05-01", "2024-07-05")
     today = date(2024, 7, 6)
     with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=df):
         anchors = _anchor_closes_for_ticker("TEST", today)
-    assert anchors["5d"] == pytest.approx(df["Close"].iloc[-6])
+    # The invented bar of 4 July, a New York holiday, is no session, so 27 June is five sessions before 5 July.
+    assert anchors["5d"] == df["Close"][pd.Timestamp("2024-06-27")]
 
 
 def test_ytd_anchor_snaps_to_last_close_before_weekend_boundary():
@@ -124,7 +132,7 @@ _BATCH_TICKERS = ["AAA", "BBB", "CCC.L", "DDD.L"]
 
 @pytest.fixture
 def batch_session(anchor_files, monkeypatch):
-    """Bars for two NYSE and two LSE tickers ending before `today`, with a pinned session clock; returns (frames, settled-close mock, trading-days mock)."""
+    """Bars for two NYSE and two LSE tickers ending before `today`, with a pinned session clock; returns (frames, settled-close mock, session-count mock)."""
     from helpers import price_history_helpers as phh
 
     def arrange(last_bar, now, open_exchanges):
@@ -143,9 +151,9 @@ def batch_session(anchor_files, monkeypatch):
         monkeypatch.setattr(phh, "is_trading_session", lambda exchange: exchange in open_exchanges)
         settled = MagicMock(return_value=datetime(2024, 1, 1, tzinfo=timezone.utc))
         monkeypatch.setattr(time_engine, "last_settled_session_close_utc", settled)
-        since = MagicMock(wraps=phh.trading_days_since)
-        monkeypatch.setattr(phh, "trading_days_since", since)
-        return frames, settled, since
+        counted = MagicMock(wraps=phh.session_before)
+        monkeypatch.setattr(phh, "session_before", counted)
+        return frames, settled, counted
 
     return arrange
 
@@ -177,17 +185,17 @@ def test_batch_anchors_equal_per_ticker_calls(batch_session, last_bar, now, open
 
 
 def test_batch_asks_the_calendar_once_per_exchange_and_again_in_the_next_batch(batch_session):
-    _, settled, since = batch_session("2024-06-12", datetime(2024, 6, 13, 15, tzinfo=timezone.utc), {"NYSE", "LSE"})
+    _, settled, counted = batch_session("2024-06-12", datetime(2024, 6, 13, 15, tzinfo=timezone.utc), {"NYSE", "LSE"})
     _fresh_batch(_BATCH_TICKERS)
-    asked = [(date(2024, 6, 6), date(2024, 6, 13), (exchange,)) for exchange in ("NYSE", "LSE")]
-    assert [c.args for c in since.call_args_list] == asked
+    asked = [(exchange, date(2024, 6, day), 5) for exchange in ("NYSE", "LSE") for day in (12, 13)]
+    assert [c.args for c in counted.call_args_list] == asked
     assert [c.args for c in settled.call_args_list] == [("NYSE",), ("LSE",)]
     get_period_anchor_closes(_BATCH_TICKERS, cache_only=True)
-    assert [c.args for c in since.call_args_list] == asked * 2
+    assert [c.args for c in counted.call_args_list] == asked + [question for question in asked if question[1] == date(2024, 6, 13)]  # the settled anchor is cached
     assert [c.args for c in settled.call_args_list] == [("NYSE",), ("LSE",)] * 2
 
 
-def test_excluded_ticker_with_a_stale_file_queues_no_refresh(anchor_files, monkeypatch):
+def test_excluded_ticker_with_a_stale_file_queues_no_refresh(saturday_after_the_bars, anchor_files, monkeypatch):
     import os
 
     import data_engine
@@ -253,7 +261,7 @@ def test_cache_only_anchor_miss_checks_staleness_once_and_does_not_reload_throug
     assert settled.call_count == 1
 
 
-def test_cache_only_anchor_miss_still_queues_a_refresh_for_a_stale_file(anchor_files):
+def test_cache_only_anchor_miss_still_queues_a_refresh_for_a_stale_file(saturday_after_the_bars, anchor_files):
     import os
     import time
 
@@ -291,7 +299,7 @@ def test_anchor_cache_counts_hits_and_misses_for_the_request(anchor_files):
     assert counts == {"anchor_miss": 1, "anchor_hit": 2}
 
 
-def test_anchor_cache_invalidates_on_replace_edit_delete_and_recreate(anchor_files):
+def test_anchor_cache_invalidates_on_replace_edit_delete_and_recreate(saturday_after_the_bars, anchor_files):
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
     path = anchor_files / "TEST.parquet"
     df.to_parquet(path)
@@ -370,7 +378,7 @@ def test_anchor_revision_rejects_unsafe_and_symlink_escape(anchor_files):
     stat.assert_not_called()
 
 
-def test_anchor_cache_does_not_publish_during_source_change(anchor_files):
+def test_anchor_cache_does_not_publish_during_source_change(saturday_after_the_bars, anchor_files):
     from helpers import price_history_helpers
 
     df = _fake_ohlcv("2022-06-01", "2024-07-05")
@@ -387,7 +395,7 @@ def test_anchor_cache_does_not_publish_during_source_change(anchor_files):
     assert _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)["5d"] == initial["5d"] * 2
 
 
-def test_anchor_cache_changes_with_cache_root(anchor_files, monkeypatch):
+def test_anchor_cache_changes_with_cache_root(saturday_after_the_bars, anchor_files, monkeypatch):
     import daily_history_writer
     import data_engine
 
@@ -627,9 +635,26 @@ class TestLiveSessionWeekChange:
     def test_none_when_the_history_is_shorter_than_the_window(self):
         assert self._change(self._frame(periods=4), 165.0) is None
 
-    def test_none_when_a_session_is_missing_from_the_history(self):
+    def test_a_missing_bar_inside_the_window_does_not_move_its_start(self):
         frame = self._frame().drop(pd.Timestamp("2026-11-18"))
-        assert self._change(frame, 165.0) is None
+        assert self._change(frame, 165.0) == (10.0, True)
+        assert self._change(frame, 190.0) == (round((190.0 - 140.0) / 140.0 * 100, 6), False)
+
+    def test_none_when_the_close_the_window_starts_from_is_missing(self):
+        assert self._change(self._frame().drop(pd.Timestamp("2026-11-16")), 165.0) is None
+        assert self._change(self._frame().drop(pd.Timestamp("2026-11-13")), 190.0, in_session=False) is None
+
+    def test_none_when_the_price_is_on_a_stored_bar_whose_window_start_is_missing(self):
+        """A later rule would otherwise answer with a window of another length."""
+        flat = self._frame().drop(pd.Timestamp("2026-11-13"))
+        flat.loc[pd.Timestamp("2026-11-19"), "Close"] = 190.0
+        assert self._fund_change(flat, 190.0, previous_close=190.0) is None
+        lagging = self._frame().drop(pd.Timestamp("2026-11-12"))
+        lagging.loc[pd.Timestamp("2026-11-18"), "Close"] = 180.0
+        assert self._change(lagging, 180.0, in_session=False) is None
+
+    def test_none_when_the_history_is_more_than_a_session_behind_todays_price(self):
+        assert self._change(self._frame().drop(pd.Timestamp("2026-11-20")), 165.0) is None
 
     def test_todays_stored_bar_away_from_the_price_measures_the_live_move_from_the_close_five_sessions_before_today(self):
         frame = self._frame(end="2026-11-23")
@@ -637,8 +662,8 @@ class TestLiveSessionWeekChange:
         assert self._change(frame, 168.0) == (20.0, True)
         assert self._change(frame, 168.0, in_session=False, after_close=True) == (20.0, True)
 
-    def test_none_when_todays_stored_bar_is_away_from_the_price_and_a_session_is_missing_before_it(self):
-        frame = self._frame(end="2026-11-23").drop(pd.Timestamp("2026-11-18"))
+    def test_none_when_todays_stored_bar_is_away_from_the_price_and_the_starting_close_is_missing(self):
+        frame = self._frame(end="2026-11-23").drop(pd.Timestamp("2026-11-16"))
         assert self._change(frame, 168.0) is None
 
     def test_none_for_a_ticker_with_a_yahoo_reported_session(self):
@@ -680,6 +705,12 @@ class TestLiveSessionWeekChange:
     def test_none_when_the_previous_close_is_not_the_last_stored_close(self):
         assert self._fund_change(self._frame(), 195.0, previous_close=185.0) is None
 
+    def test_a_quote_ahead_of_a_history_with_a_missing_bar_still_starts_at_the_right_session(self):
+        frame = self._frame().drop(pd.Timestamp("2026-11-18"))
+        assert self._fund_change(frame, 195.0, previous_close=190.0) == (30.0, True)
+        assert self._fund_change(frame, 192.0, previous_close=180.0) == (round((192.0 - 140.0) / 140.0 * 100, 6), True)
+        assert self._fund_change(self._frame().drop(pd.Timestamp("2026-11-16")), 195.0, previous_close=190.0) is None
+
     def test_none_without_a_previous_close(self):
         assert self._fund_change(self._frame(), 195.0, previous_close=None) is None
 
@@ -716,6 +747,68 @@ class TestLiveSessionWeekChange:
                     assert _anchor_closes_for_ticker("AAA", today)["5d"] == expected
                     if expected == 150.0:
                         assert _anchor_closes_for_ticker("AAA", today, cache_only=True)["5d"] == 150.0
+
+
+    def test_portfolio_five_day_anchor_does_not_move_when_the_newest_bar_is_missing(self, anchor_files):
+        frame = self._frame().drop(pd.Timestamp("2026-11-20"))
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
+            for clock, expected in (({}, 150.0), ({"in_session": False}, 140.0)):
+                with ExitStack() as stack:
+                    for ctx in self._clock(**clock):
+                        stack.enter_context(ctx)
+                    assert _anchor_closes_for_ticker("AAA", self.SESSION_DAY)["5d"] == expected
+
+    def test_a_fund_keeps_the_settled_anchor_while_its_history_is_behind(self, anchor_files):
+        from helpers import price_history_helpers as phh
+
+        frame = self._frame().drop(pd.Timestamp("2026-11-20"))
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), ExitStack() as stack:
+            for ctx in self._clock(in_session=False):
+                stack.enter_context(ctx)
+            assert _anchor_closes_for_ticker("AAA", self.SESSION_DAY, batch=phh._BatchCalendar(frozenset({"AAA"})))["5d"] == 130.0
+
+    def test_portfolio_five_day_anchor_is_empty_when_its_own_close_is_missing(self, anchor_files):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame().drop(pd.Timestamp("2026-11-16"))), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            assert _anchor_closes_for_ticker("AAA", self.SESSION_DAY)["5d"] is None
+
+
+class TestWindowsAcrossAMissingBar:
+    """Yahoo left 18 December 2026 out of many London histories; Christmas Day and 28 December had no session."""
+
+    CLOSES = {
+        "2026-12-14": 195.0, "2026-12-15": 190.0, "2026-12-16": 192.0, "2026-12-17": 200.0,
+        "2026-12-21": 206.0, "2026-12-22": 203.0, "2026-12-23": 207.0, "2026-12-24": 210.0,
+    }
+
+    def _settled(self, closes, ticker="ZZWEEK.L", sessions=5):
+        closes = dict(sorted(closes.items()))
+        frame = pd.DataFrame({"Close": list(closes.values())}, index=pd.DatetimeIndex(list(closes)))
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame):
+            return last_session_change(ticker, list(closes.values())[-1], sessions=sessions)
+
+    def test_the_week_starts_five_sessions_back_not_five_bars_back(self):
+        assert self._settled(self.CLOSES)[1] == pytest.approx(5.0)
+
+    def test_the_week_has_no_value_when_it_would_start_on_the_missing_day(self):
+        assert self._settled({**self.CLOSES, "2026-12-29": 294.0}) is None
+
+    def test_a_bar_on_a_day_without_a_session_does_not_shorten_the_week(self):
+        assert self._settled({**self.CLOSES, "2026-12-18": 288.0, "2026-12-28": 300.0, "2026-12-29": 294.0})[0] == pytest.approx(6.0)
+
+    def test_two_bars_without_a_session_do_not_hide_the_previous_close(self):
+        assert self._settled({"2026-12-24": 210.0, "2026-12-25": 1.0, "2026-12-28": 1.0, "2026-12-29": 212.0}, sessions=1)[0] == pytest.approx(2.0)
+
+    def test_the_day_change_has_no_value_across_a_missing_session(self):
+        until_21 = {day: close for day, close in self.CLOSES.items() if day <= "2026-12-21"}
+        assert self._settled(until_21, sessions=1) is None
+        assert self._settled(self.CLOSES, sessions=1)[0] == pytest.approx(3.0)
+
+    @pytest.mark.parametrize("ticker", ["GBPUSD=X", "BTC-USD", "ZZWEEK.NZ"])
+    def test_a_ticker_without_a_known_exchange_counts_its_own_bars(self, ticker):
+        closes = {"2026-12-23": 1.0, "2026-12-24": 1.1, "2026-12-25": 1.2, "2026-12-28": 1.3, "2026-12-29": 1.4, "2026-12-30": 1.5}
+        assert self._settled(closes, ticker=ticker)[0] == pytest.approx(0.5)
 
 
 # ── pending_dividend_adjustment / dividend_adjusted ──────────────────────────

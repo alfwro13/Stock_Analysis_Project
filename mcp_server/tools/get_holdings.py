@@ -129,7 +129,7 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) 
         week[ticker] = None if change is None else (round(change[0], 4), change[1])
     no_week = sorted(ticker for ticker, change in week.items() if change is None)
     if no_week:
-        missing.append(f"{len(no_week)} ticker(s) have no week_change_pct because the stored daily history does not end at market_price and no move from today's session could be measured from it (history missing a session, or shorter than {MCP_WEEK_CHANGE_SESSIONS + 1} sessions): " + ", ".join(no_week))
+        missing.append(f"{len(no_week)} ticker(s) have no week_change_pct because the stored daily history lacks the close {MCP_WEEK_CHANGE_SESSIONS} sessions back, or holds no close that matches market_price or its previous close: " + ", ".join(no_week))
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))

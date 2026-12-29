@@ -10,10 +10,11 @@ from typing import Dict, Optional, Tuple
 import pandas as pd
 
 from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS, QUANT_SCAN_MIN_BARS
-from daily_history_writer import history_exchange
+from daily_history_writer import exchange_is_known, history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
+from db.helpers import get_mutual_fund_tickers
 from markets.market_session_helpers import reported_session
-from time_engine import exchange_had_session, exchange_local_date, is_trading_session, session_close_utc, trading_days_since
+from time_engine import exchange_had_session, exchange_local_date, is_trading_session, session_before, session_close_utc, trading_days_since
 from utils import count_request_event, epoch_to_iso_date, is_synthetic_ticker, load_fundamentals_dump
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,8 @@ def _today_session_priced(exchange: str, today: date) -> bool:
 class _BatchCalendar:
     """Exchange-calendar answers shared by the tickers of one batch: they are the same for every ticker of an exchange and cost far more than the lookup they serve. Never kept beyond the batch, since they change with the clock."""
 
-    def __init__(self):
+    def __init__(self, funds: frozenset = frozenset()):
+        self.funds = funds
         self.settled_closes: dict = {}
         self._answers: dict = {}
 
@@ -73,18 +75,46 @@ class _BatchCalendar:
     def sessions_since(self, day: date, exchange: str) -> int:
         return self._answer(("since", exchange, day), lambda: trading_days_since(day, self.today(exchange), (exchange,)))
 
+    def session_before(self, day: date, sessions: int, exchange: str) -> date:
+        return self._answer(("before", exchange, day, sessions), lambda: session_before(exchange, day, sessions))
 
-def _live_session_anchor(ticker: str, tail: Optional[pd.Series], sessions: int, batch: Optional[_BatchCalendar] = None) -> Optional[float]:
-    """Close `sessions` sessions before today's session, for a price from today's session (open, or closed but not yet stored) when the stored bars (`tail`, ending before today's date) cover every session since that close; None otherwise, so a stale or gappy history never yields a move over another window."""
-    if tail is None or len(tail) < sessions or is_synthetic_ticker(ticker) or reported_session(ticker) is not None:
-        return None
-    batch = batch or _BatchCalendar()
+    def price_session(self, exchange: str) -> date:
+        """The session a current price is from: today's once it has opened, else the latest one before today."""
+        today = self.today(exchange)
+        return today if self.today_priced(exchange) else self.session_before(today, 1, exchange)
+
+
+def _bars_to_load(sessions: int) -> int:
+    """Bars that reach back `sessions` sessions even when the file holds bars of days without a session."""
+    return 2 * sessions + 5
+
+
+def _close_sessions_before(ticker: str, close: pd.Series, day: date, sessions: int, batch: Optional[_BatchCalendar] = None) -> Optional[float]:
+    """The stored close dated exactly `sessions` sessions before `day` (0 = `day` itself), so a missing or extra bar never stretches a window; None when that close is not stored. A ticker without a known exchange calendar has its bars counted."""
+    if not exchange_is_known(ticker):
+        bars = close[close.index.date <= day] if sessions == 0 else close[close.index.date < day]
+        back = max(sessions, 1)
+        return float(bars.iloc[-back]) if len(bars) >= back else None
+    wanted = day if sessions == 0 else (batch or _BatchCalendar()).session_before(day, sessions, history_exchange(ticker))
+    found = close[close.index.date == wanted]
+    return float(found.iloc[-1]) if len(found) else None
+
+
+def _price_is_todays(ticker: str, close: Optional[pd.Series], batch: _BatchCalendar) -> bool:
+    """True when a current price belongs to today's session (open, or closed but not yet stored) and the stored bars end at the session before it; a history further behind cannot tell which session the price is from."""
+    if close is None or close.empty or is_synthetic_ticker(ticker) or reported_session(ticker) is not None:
+        return False
     exchange = history_exchange(ticker)
-    if tail.index[-1].date() >= batch.today(exchange) or not batch.today_priced(exchange):
+    last = close.index[-1].date()
+    return last < batch.today(exchange) and batch.today_priced(exchange) and batch.sessions_since(last, exchange) == 1
+
+
+def _live_session_anchor(ticker: str, close: Optional[pd.Series], sessions: int, batch: Optional[_BatchCalendar] = None) -> Optional[float]:
+    """Close `sessions` sessions before today's session, for a price from today's session; None when the price is not today's or that close is not stored."""
+    batch = batch or _BatchCalendar()
+    if not _price_is_todays(ticker, close, batch):
         return None
-    if batch.sessions_since(tail.index[-sessions].date(), exchange) != sessions:
-        return None
-    return float(tail.iloc[-sessions])
+    return _close_sessions_before(ticker, close, batch.today(history_exchange(ticker)), sessions, batch)
 
 
 def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False, batch: Optional[_BatchCalendar] = None) -> Dict[str, Optional[float]]:
@@ -109,9 +139,9 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
         return anchors
 
     close = df["Close"]
-    tail = normalized_close(close, MCP_WEEK_CHANGE_SESSIONS)
-    if len(close) >= 6:
-        anchors["5d"] = float(close.iloc[-6])
+    tail = normalized_close(close, _bars_to_load(MCP_WEEK_CHANGE_SESSIONS))
+    if tail is not None:
+        anchors["5d"] = _close_sessions_before(ticker, tail, tail.index[-1].date(), MCP_WEEK_CHANGE_SESSIONS, batch)
 
     dates = close.index.date
     for key, cutoff in _anchor_cutoffs(today).items():
@@ -129,17 +159,20 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
 
 
 def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series], batch: _BatchCalendar) -> Dict[str, Optional[float]]:
-    """From today's open until its bar is stored, the 5-session anchor is the close 5 bars back (the 6th bar back would make the live price a 6-session move); applied after the cache so an open or close never needs a cache refill."""
-    live = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS, batch)
-    if live is not None:
-        anchors["5d"] = live
+    """The 5-session anchor for the current price: the close 5 sessions before the session the price is from, or none when that close is not stored; the settled anchor would stretch the window whenever the history ends before that session. Applied after the cache so an open or close never needs a cache refill. A fund's price can lag its history or run ahead of it, so it keeps the settled anchor unless the history ends one session before today's."""
+    if tail is None or is_synthetic_ticker(ticker) or not exchange_is_known(ticker):
+        return anchors
+    if ticker not in batch.funds:
+        anchors["5d"] = _close_sessions_before(ticker, tail, batch.price_session(history_exchange(ticker)), MCP_WEEK_CHANGE_SESSIONS, batch)
+    elif _price_is_todays(ticker, tail, batch):
+        anchors["5d"] = _live_session_anchor(ticker, tail, MCP_WEEK_CHANGE_SESSIONS, batch)
     return anchors
 
 
 def get_period_anchor_closes(tickers: list, *, cache_only: bool = False) -> Dict[str, Dict[str, Optional[float]]]:
     """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time."""
     today = datetime.now(timezone.utc).date()
-    batch = _BatchCalendar()
+    batch = _BatchCalendar(frozenset(get_mutual_fund_tickers(tickers)))
     result: Dict[str, Dict[str, Optional[float]]] = {}
     for ticker in tickers:
         try:
@@ -211,47 +244,52 @@ def previous_settled_close(ticker: str, live_date: date) -> Optional[float]:
     return float(earlier.iloc[-1])
 
 
-def _settled_change(close: Optional[pd.Series], price: float, sessions: int) -> Optional[Tuple[float, float]]:
-    if close is None or len(close) < sessions + 1 or not math.isclose(float(close.iloc[-1]), price, rel_tol=1e-4):
+def _ends_at(close: Optional[pd.Series], price: float) -> bool:
+    return close is not None and not close.empty and math.isclose(float(close.iloc[-1]), price, rel_tol=1e-4)
+
+
+def _settled_change(ticker: str, close: Optional[pd.Series], price: float, sessions: int) -> Optional[Tuple[float, float]]:
+    if not _ends_at(close, price):
         return None
-    previous = float(close.iloc[-sessions - 1])
-    if previous <= 0:
+    previous = _close_sessions_before(ticker, close, close.index[-1].date(), sessions)
+    if previous is None or previous <= 0:
         return None
     change = float(close.iloc[-1]) - previous
     return round(change, 6), round(change / previous * 100, 6)
 
 
 def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optional[Tuple[float, float]]:
-    """(change per share, change %) between the last stored daily close and the one `sessions` bars earlier, only when the last stored close is `price`; None otherwise, so a price from another source never gets a change measured against a different bar."""
-    return _settled_change(load_daily_close(ticker, read_only=True, tail=sessions + 1), price, sessions)
+    """(change per share, change %) between the last stored daily close and the one `sessions` sessions earlier, only when the last stored close is `price`; None otherwise, so a price from another source never gets a change measured against a different bar."""
+    return _settled_change(ticker, load_daily_close(ticker, read_only=True, tail=_bars_to_load(sessions)), price, sessions)
 
 
 def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS, previous_close: Optional[float] = None) -> Optional[Tuple[float, bool]]:
-    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached), else the move from the close `sessions` sessions before the quote's session when `previous_close` (the quote's own previous close) is the last stored close (is_live True: a fund NAV reaches the Market Pulse one session before its bar is stored), else the move from the close `sessions` sessions before the last stored bar when `previous_close` is the close before it (is_live True: a nightly write can store a provisional bar for the quote's own session that differs from its official close); None otherwise."""
-    close = load_daily_close(ticker, read_only=True, tail=sessions + 1 + LAGGING_PRICE_MAX_BARS)
-    settled = _settled_change(None if close is None else close.tail(sessions + 1), price, sessions)
+    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached), else the move from the close `sessions` sessions before the quote's session when `previous_close` (the quote's own previous close) is the last stored close (is_live True: a fund NAV reaches the Market Pulse one session before its bar is stored), else the move from the close `sessions` sessions before the last stored bar when `previous_close` is the close before it (is_live True: a nightly write can store a provisional bar for the quote's own session that differs from its official close); None otherwise, and whenever the close dated exactly `sessions` sessions back is not stored."""
+    close = load_daily_close(ticker, read_only=True, tail=_bars_to_load(sessions) + LAGGING_PRICE_MAX_BARS)
+    settled = _settled_change(ticker, close, price, sessions)
     if settled is not None:
         return settled[1], False
-    anchor = _live_session_anchor(ticker, None if close is None else close.tail(sessions), sessions)
+    anchor = _live_session_anchor(ticker, close, sessions)
     if anchor is not None and anchor > 0:
         return round(pct_from_anchor(price, anchor), 6), True
+    # A price found on a stored bar whose window start is missing has no value: a later rule would measure another window.
+    if _ends_at(close, price):
+        return None
     for lag in range(1, LAGGING_PRICE_MAX_BARS + 1):
-        if close is None or len(close) <= lag:
-            break
-        lagged = _settled_change(close.iloc[:-lag], price, sessions)
-        if lagged is not None:
-            return lagged[1], False
-    if close is not None and len(close) > sessions and close.index[-1].date() == exchange_local_date(history_exchange(ticker)):
-        anchor = _live_session_anchor(ticker, close.iloc[:-1].tail(sessions), sessions)
+        if close is not None and _ends_at(close.iloc[:-lag], price):
+            lagged = _settled_change(ticker, close.iloc[:-lag], price, sessions)
+            return None if lagged is None else (lagged[1], False)
+    if close is not None and len(close) > 1 and close.index[-1].date() == exchange_local_date(history_exchange(ticker)):
+        anchor = _live_session_anchor(ticker, close.iloc[:-1], sessions)
         if anchor is not None and anchor > 0:
             return round(pct_from_anchor(price, anchor), 6), True
-    if previous_close is not None and close is not None and len(close) >= sessions and math.isclose(float(close.iloc[-1]), previous_close, rel_tol=1e-4):
-        anchor = float(close.iloc[-sessions])
-        if anchor > 0:
+    if previous_close is not None and close is not None and math.isclose(float(close.iloc[-1]), previous_close, rel_tol=1e-4):
+        anchor = _close_sessions_before(ticker, close, close.index[-1].date(), sessions - 1)
+        if anchor is not None and anchor > 0:
             return round(pct_from_anchor(price, anchor), 6), True
-    if previous_close is not None and close is not None and len(close) > sessions and math.isclose(float(close.iloc[-2]), previous_close, rel_tol=1e-4):
-        anchor = float(close.iloc[-sessions - 1])
-        if anchor > 0:
+    if previous_close is not None and close is not None and len(close) > 1 and math.isclose(float(close.iloc[-2]), previous_close, rel_tol=1e-4):
+        anchor = _close_sessions_before(ticker, close, close.index[-1].date(), sessions)
+        if anchor is not None and anchor > 0:
             return round(pct_from_anchor(price, anchor), 6), True
     return None
 
