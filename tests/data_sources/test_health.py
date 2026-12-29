@@ -76,6 +76,23 @@ class TestReport:
         health.report("finviz", health.COOLDOWN, "paused")
         assert notes == []
 
+    def test_the_first_read_does_not_hold_the_lock_and_is_repeated_after_a_failure(self, notes, monkeypatch):
+        store.latch_health_alert("data_source_health", "finviz", "cooldown", "2026-12-10 05:00:00")
+        read = store.health_alerts
+        locked = []
+
+        def failing(source):
+            locked.append(health._lock.locked())
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(store, "health_alerts", failing)
+        health.recovered("finviz")
+        assert (locked, notes, alert_rows()) == ([False], [], ["finviz:cooldown"])
+        monkeypatch.setattr(store, "health_alerts", read)
+        health.recovered("finviz")
+        assert [level for _, level, _ in notes] == ["Info"]
+        assert alert_rows() == []
+
     def test_a_different_kind_or_source_fires_separately(self, notes):
         health.report("finviz", health.COOLDOWN, "a")
         health.report("finviz", health.LAYOUT, "b")

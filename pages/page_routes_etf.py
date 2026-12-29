@@ -3,7 +3,6 @@ import logging
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from starlette.concurrency import run_in_threadpool
 
 from config import load_config
 from visuals.etf import (
@@ -50,7 +49,7 @@ def etf_predictor_index_page(request: Request):
 
 
 @page_router_etf.get("/etf-predictor/{config_id}", response_class=HTMLResponse)
-async def etf_predictor_detail_page(request: Request, config_id: int):
+def etf_predictor_detail_page(request: Request, config_id: int):
     from db.database import get_etf_predictor_config
     from ml.etf_predictor_engine import (
         detect_etf_info, run_prediction, fetch_shared_prediction_data,
@@ -64,19 +63,19 @@ async def etf_predictor_detail_page(request: Request, config_id: int):
     etf_info = detect_etf_info(cfg["etf_ticker"])
     constituent_tickers = [h["ticker"] for h in cfg["constituents"]]
 
-    # Fetched once here (off the event loop) and reused by run_prediction/correlation/overlay
+    # Fetched once here and reused by run_prediction/correlation/overlay
     # below instead of each independently re-fetching the same tickers.
     try:
-        daily_df, intraday_data = await run_in_threadpool(fetch_shared_prediction_data, cfg)
+        daily_df, intraday_data = fetch_shared_prediction_data(cfg)
     except Exception as exc:
         logger.warning("etf_predictor_detail shared fetch failed: %s", exc)
         daily_df, intraday_data = None, None
 
     try:
-        prediction = await run_in_threadpool(run_prediction, config_id, daily_df, intraday_data)
+        prediction = run_prediction(config_id, daily_df, intraday_data)
     except Exception as exc:
         logger.error("etf_predictor_detail run_prediction failed: %s", exc)
-        prediction = {"status": "error", "error": str(exc), "predicted_price": None}
+        prediction = {"status": "error", "error": "The prediction could not be calculated. Please try again later.", "predicted_price": None}
 
     correlation_chart_html = error_html
     prediction_chart_html = error_html
@@ -84,7 +83,7 @@ async def etf_predictor_detail_page(request: Request, config_id: int):
     overlay_chart_html = error_html
 
     try:
-        corr_data = await run_in_threadpool(get_etf_correlation_data, cfg, 60, daily_df)
+        corr_data = get_etf_correlation_data(cfg, 60, daily_df)
         if not corr_data["normalized_df"].empty:
             correlation_chart_html = create_etf_correlation_chart(
                 cfg["etf_ticker"],
@@ -96,7 +95,7 @@ async def etf_predictor_detail_page(request: Request, config_id: int):
         logger.warning("etf_predictor_detail corr chart failed: %s", exc)
 
     try:
-        etf_hist = await run_in_threadpool(get_etf_recent_closes, cfg["etf_ticker"], daily_df)
+        etf_hist = get_etf_recent_closes(cfg["etf_ticker"], daily_df)
         prediction_chart_html = create_etf_prediction_chart(
             cfg["etf_ticker"], etf_info["currency"], etf_hist, prediction
         )
@@ -108,8 +107,8 @@ async def etf_predictor_detail_page(request: Request, config_id: int):
         logger.warning("etf_predictor_detail pred charts failed: %s", exc)
 
     try:
-        overlay_data = await run_in_threadpool(
-            get_etf_intraday_overlay_data, cfg, prediction, intraday_data, daily_df
+        overlay_data = get_etf_intraday_overlay_data(
+            cfg, prediction, intraday_data, daily_df
         )
         overlay_chart_html = create_etf_overlay_chart(
             cfg["etf_ticker"],
