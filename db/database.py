@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from config import DB_PATH
 from db.connection import (  # noqa: F401
     DatabaseInUse, DatabaseSwapInProgress, _RetryingConnection, _claim_connection_slot, _release_connection_slot,
-    database_swap_gate, defer_write, is_lock_error, replaying_deferred_write, write_or_defer,
+    can_replay_write, database_swap_gate, defer_write, is_lock_error, open_with_retry, replaying_deferred_write, write_or_defer,
 )
 
 logger = logging.getLogger(__name__)
@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 def get_connection() -> sqlite3.Connection:
     """sqlite3.Row enables column-name access (row['ticker'])."""
+    return open_with_retry(_open_connection)
+
+
+def _open_connection() -> sqlite3.Connection:
     # timeout=20.0 gracefully handles background thread write collisions; _RetryingConnection
     # adds a few extra jittered retries on top for the rarer case where even that 20s is exceeded.
     _claim_connection_slot()
@@ -24,11 +28,15 @@ def get_connection() -> sqlite3.Connection:
         raise
     conn._slot = weakref.finalize(conn, _release_connection_slot)
     conn._slot.atexit = False
-    # Each cursor is closed at once: a row-returning PRAGMA left unfinished blocks this connection's commit.
-    conn.execute('PRAGMA journal_mode=WAL;').close()   # concurrent reads + writes
-    conn.execute('PRAGMA synchronous=NORMAL;').close()  # significant write-perf gain in WAL mode
-    conn.execute('PRAGMA temp_store=MEMORY;').close()   # keeps temp tables in RAM; avoids disk I/O under heavy scans
-    conn.execute('PRAGMA mmap_size=134217728;').close() # 128 MB memory-map; cuts read latency for warm pages
+    try:
+        # Each cursor is closed at once: a row-returning PRAGMA left unfinished blocks this connection's commit.
+        conn.execute('PRAGMA journal_mode=WAL;').close()   # concurrent reads + writes
+        conn.execute('PRAGMA synchronous=NORMAL;').close()  # significant write-perf gain in WAL mode
+        conn.execute('PRAGMA temp_store=MEMORY;').close()   # keeps temp tables in RAM; avoids disk I/O under heavy scans
+        conn.execute('PRAGMA mmap_size=134217728;').close() # 128 MB memory-map; cuts read latency for warm pages
+    except BaseException:
+        conn.close()
+        raise
     conn.row_factory = sqlite3.Row
     return conn
 

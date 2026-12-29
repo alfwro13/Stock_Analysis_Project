@@ -782,7 +782,7 @@ class TestLogRowNotFinished:
         def locked(*args, **kwargs):
             raise sqlite3.OperationalError("database is locked")
 
-        monkeypatch.setattr("db.connection.defer_write", lambda description, write: queued.append(write))
+        monkeypatch.setattr("db.connection.defer_write", lambda description, write, reason: queued.append(write))
         monkeypatch.setattr(mcp_write_log, "finish", locked)
         made = change(mcp_client, "add")
         monkeypatch.setattr(mcp_write_log, "finish", real)

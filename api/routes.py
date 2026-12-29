@@ -807,10 +807,10 @@ async def intraday_monitor_add(req: DipRadarAddRequest):
     _exch = time_engine.ticker_exchange(ticker, _currency)
     if days == 1:
         _reset_str = time_engine.fmt_reset_time(_exch)
-        log_notification("DipRadar", f"🎯 Dip Radar enabled for {ticker} — scanning every 2 min until {_reset_str}. You will be notified if a bottoming zone is detected.")
+        await asyncio.to_thread(log_notification, "DipRadar", f"🎯 Dip Radar enabled for {ticker} — scanning every 2 min until {_reset_str}. You will be notified if a bottoming zone is detected.")
     else:
         expire_display = (today + timedelta(days=days - 1)).strftime("%b %d")
-        log_notification("DipRadar", f"🎯 Dip Radar enabled for {ticker} — scanning every 2 min during market hours for {days} days (until {expire_display}).")
+        await asyncio.to_thread(log_notification, "DipRadar", f"🎯 Dip Radar enabled for {ticker} — scanning every 2 min during market hours for {days} days (until {expire_display}).")
     return JSONResponse(content={"status": "ok", "ticker": ticker, "expire_date": expire_date})
 
 

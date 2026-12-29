@@ -1,5 +1,6 @@
 """ProviderGate: pacing without a lock held while sleeping, breaker, persisted cooldown, bounded stats queue and call log."""
 import queue
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -333,6 +334,40 @@ class TestStatsAndLog:
         ProviderGate("t_job", cooldown_seconds=1).record_call("ipv4", "ok")
         assert gate_module.flush()
         assert _rows("SELECT job_id FROM data_source_call_log WHERE source = 't_job'")[0]["job_id"] == "running_job"
+
+    @pytest.mark.parametrize("commit_failed,stored", [(False, 1), (True, 0)])
+    def test_a_record_hit_by_a_disk_error_is_stored_once_unless_its_commit_failed(self, monkeypatch, commit_failed, stored):
+        real, calls = gate_module.store.record_call, []
+
+        def flaky(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                error = sqlite3.OperationalError("disk I/O error")
+                error.commit_outcome_unknown = commit_failed
+                raise error
+            return real(*args)
+
+        monkeypatch.setattr(gate_module.store, "record_call", flaky)
+        monkeypatch.setattr(gate_module, "STORE_RETRY_SECS", 0)
+        ProviderGate("t_io", cooldown_seconds=1).record_call("ipv4", "ok")
+        assert gate_module.flush()
+        assert len(_rows("SELECT * FROM data_source_call_log WHERE source = 't_io'")) == stored
+        assert len(calls) == 1 + stored
+
+    @pytest.mark.parametrize("message", ["disk I/O error", "database is locked"])
+    def test_a_record_is_not_repeated_when_get_connection_has_retried_already(self, monkeypatch, message):
+        calls = []
+
+        def failing(*args):
+            calls.append(args)
+            error = sqlite3.OperationalError(message)
+            error.opening_was_retried = "disk" in message
+            raise error
+
+        monkeypatch.setattr(gate_module.store, "record_call", failing)
+        ProviderGate("t_io2", cooldown_seconds=1).record_call("ipv4", "ok")
+        assert gate_module.flush()
+        assert len(calls) == 1
 
     def test_full_queue_drops_the_record_without_blocking(self, monkeypatch):
         monkeypatch.setattr(gate_module, "_queue", queue.Queue(maxsize=1))
