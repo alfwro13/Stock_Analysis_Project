@@ -71,7 +71,7 @@ def portfolio_page(request: Request, background_tasks: BackgroundTasks, account_
         price_map = current_price_map(list(set(portfolio_tickers)))
 
     with measure_request_stage("history_anchors"):
-        anchor_closes = get_period_anchor_closes(list(set(portfolio_tickers)), cache_only=True)
+        anchor_closes = get_period_anchor_closes(list(set(portfolio_tickers)), cache_only=True, quotes=live_pulse)
 
     change_period = request.cookies.get("portfolio_change_period", "1d")
     if change_period not in CHANGE_PERIODS:
@@ -208,14 +208,13 @@ def watchlist_page(request: Request, embed: bool = False, embed_token: str = "")
     with measure_request_stage("sql"):
         db_rows, global_updated = fetch_watchlist_signal_rows(BENCHMARK_SYMBOL, watchlist_tickers)
 
+    cached_pulse = get_all_cached_pulse()
     with measure_request_stage("history_anchors"):
-        anchor_closes = get_period_anchor_closes(watchlist_tickers, cache_only=True)
+        anchor_closes = get_period_anchor_closes(watchlist_tickers, cache_only=True, quotes=cached_pulse)
 
     change_period = request.cookies.get("watchlist_change_period", "1d")
     if change_period not in CHANGE_PERIODS:
         change_period = "1d"
-
-    cached_pulse = get_all_cached_pulse()
 
     config_data = load_config()
     column_prefs = table_columns_helpers.resolve_column_prefs(config_data, "watchlist")

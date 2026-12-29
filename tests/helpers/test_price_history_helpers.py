@@ -758,6 +758,44 @@ class TestLiveSessionWeekChange:
                         stack.enter_context(ctx)
                     assert _anchor_closes_for_ticker("AAA", self.SESSION_DAY)["5d"] == expected
 
+    @pytest.mark.parametrize("quote,expected", [
+        ({"price": 190.0, "change_pts": 10.0}, 140.0),
+        ({"price": 180.0, "change_pts": 10.0}, 130.0),
+        ({"price": 195.0, "change_pts": 5.0}, 150.0),
+        ({"price": 170.5, "change_pts": 33.0}, None),
+        ({"price": None, "change_pts": None}, 140.0),
+    ], ids=["price on the newest bar", "price one bar behind", "price one session ahead", "price of no known session", "no price"])
+    def test_the_five_day_anchor_of_a_fund_follows_the_session_its_price_is_from(self, anchor_files, quote, expected):
+        from helpers import price_history_helpers as phh
+
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), \
+             patch("helpers.price_history_helpers.get_mutual_fund_tickers", return_value={"AAA"}), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            assert phh.get_period_anchor_closes(["AAA"], quotes={"AAA": quote})["AAA"]["5d"] == expected
+
+    @pytest.mark.parametrize("price,previous_close,expected", [
+        (180.0, 190.0, (180.0, 150.0, True)),
+        (190.0, 190.0, (190.0, 150.0, True)),
+        (180.0, 170.0, (180.0, 130.0, False)),
+        (190.0, 180.0, (190.0, 140.0, False)),
+        (180.0, 175.0, (180.0, 130.0, False)),
+        (180.0, None, (180.0, 130.0, False)),
+    ], ids=["new price equal to an older close", "new price equal to the last close", "one bar behind", "on the last bar", "previous close stored nowhere", "no previous close"])
+    def test_a_repeated_fund_price_belongs_to_the_session_after_its_previous_close(self, price, previous_close, expected):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            end, anchor, is_live = expected
+            assert session_window_change_pct("AAA", price, previous_close=previous_close, fund=True) == (round((end - anchor) / anchor * 100, 6), is_live)
+
+    def test_a_fund_price_one_bar_behind_is_not_taken_for_todays(self):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=self._frame()), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            assert session_window_change_pct("AAA", 180.0, fund=True) == (round((180.0 - 130.0) / 130.0 * 100, 6), False)
+            assert session_window_change_pct("AAA", 180.0) == (20.0, True)
+
     def test_a_fund_keeps_the_settled_anchor_while_its_history_is_behind(self, anchor_files):
         from helpers import price_history_helpers as phh
 
