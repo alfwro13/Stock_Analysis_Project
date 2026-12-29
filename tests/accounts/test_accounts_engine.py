@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from accounts import accounts_engine
+from accounts import accounts_engine, portfolio_metrics_engine
 from db.database import (
     get_connection,
     create_account,
@@ -2891,3 +2891,17 @@ def test_current_price_map_takes_the_profile_currency_when_the_signal_has_none()
         conn.close()
 
     assert accounts_engine.current_price_map(["NCLIVE.L"])["NCLIVE.L"][1] == "GBp"
+
+
+def test_a_quote_of_unknown_currency_is_valued_at_cost_never_in_the_ledger_currency():
+    _seed_stock_signal("NCUNKNOWN.L", 637.0, None)
+    aid = create_account("UnknownQuoteCurrency", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="NCUNKNOWN.L", currency="GBP", quantity=10, unit_price=6.0, exchange_rate=1.0)
+
+    [row] = accounts_engine.holdings_with_market_value(aid)
+    assert row["priced_at_cost"] is True and row["market_value"] == 60.0
+    assert accounts_engine.market_values_for_xray(aid)[0]["market_value"] == 60.0
+    assert accounts_engine.account_summary(aid)["equity_value"] == 60.0
+    assert portfolio_metrics_engine.portfolio_gain_fx_decomposition([aid]) == (0.0, 0.0)
+    held = next(h for h in portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"] if h["ticker"] == "NCUNKNOWN.L")
+    assert held["market_price_currency"] is None and held["market_price_in_base_currency"] is None

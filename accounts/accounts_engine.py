@@ -434,7 +434,7 @@ def holdings_with_market_value(account_id: int, inputs: Optional[AccountInputs] 
     for ticker, h in holdings.items():
         total_investment = h["accounts"][0]["total_investment"]
         priced = prices.get(ticker)
-        rate = get_rate_to_base(priced[1] or h["currency"], cache_only=cached_rates) if priced and priced[0] else None
+        rate = get_rate_to_base(priced[1], cache_only=cached_rates) if priced and priced[0] else None
         has_price = rate is not None
         if has_price:
             price, currency = priced
@@ -470,7 +470,7 @@ def market_values_for_xray(account_id: Optional[int] = None) -> list:
     for ticker, h in holdings.items():
         total_investment = sum(a["total_investment"] for a in h["accounts"])
         priced = prices.get(ticker)
-        rate = get_rate_to_base(priced[1] or h["currency"]) if priced and priced[0] else None
+        rate = get_rate_to_base(priced[1]) if priced and priced[0] else None
         has_price = rate is not None
         if has_price:
             price, currency = priced
@@ -1010,7 +1010,6 @@ def _bucket_equity_by_currency(open_holdings: dict, price_lookup) -> tuple:
             total += holding["total_investment"]
             continue
         price, currency, fx_rate = priced
-        currency = currency or holding["currency"]
         native = holding["shares"] * price
         base = native * fx_rate
         total += base
@@ -1037,7 +1036,6 @@ def _equity_value_with_breakdown(open_holdings: dict, prices: Optional[dict] = N
         if not priced or not priced[0]:
             return None
         price, currency = priced
-        currency = currency or holding["currency"]
         rate = get_rate_to_base(currency)
         return None if rate is None else (price, currency, rate)
 

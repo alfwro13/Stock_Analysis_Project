@@ -118,7 +118,13 @@ def _holding_targets(asset, ticker, account_id, all_holding_limits):
             next(iter(highs)) if len(highs) == 1 else None)
 
 
-def _value_position(row_dict, asset, account_id, current_price, position_sizing_context, totals):
+def _rate_to_base(currency, fx_rates):
+    with measure_request_stage("fx_rate"):
+        rate = fx_rates.get(currency)
+        return get_rate_to_base(currency, cache_only=True) if rate is None else rate
+
+
+def _value_position(row_dict, asset, account_id, current_price, exchange_rate, totals):
     shares = 0
     buy_price_base = 0
     if account_id == "all":
@@ -132,10 +138,6 @@ def _value_position(row_dict, asset, account_id, current_price, position_sizing_
                 break
 
     cost_in_base = shares * buy_price_base
-    with measure_request_stage("fx_rate"):
-        exchange_rate = position_sizing_context["fx_rates"].get(row_dict['currency'])
-        if exchange_rate is None:
-            exchange_rate = get_rate_to_base(row_dict['currency'], cache_only=True)
     row_dict["live_shares"] = shares
     row_dict["live_cost_base"] = cost_in_base
     totals["cost"] += cost_in_base
@@ -156,7 +158,7 @@ def _value_position(row_dict, asset, account_id, current_price, position_sizing_
 
 def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live_pulse, anchor_closes,
                             change_period, position_sizing_context, all_holding_limits, sizing_account):
-    totals = {"value": 0.0, "cost": 0.0, "missing_fx": False}
+    totals = {"value": 0.0, "cost": 0.0, "missing_fx": False, "unknown_currency": []}
     optional_columns = table_columns_helpers.columns_for_page("portfolio")
     asset_by_ticker = {}
     for data in portfolio_json.values():
@@ -174,9 +176,13 @@ def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live
 
         apply_change_period(row_dict, live_pulse.get(ticker), anchor_closes.get(ticker, {}), change_period)
 
+        currency = row_dict['currency'] = (priced[1] if priced else None) or row_dict['currency']
+        exchange_rate = _rate_to_base(currency, position_sizing_context["fx_rates"])
         if asset and current_price:
-            _value_position(row_dict, asset, account_id, current_price, position_sizing_context, totals)
-        sizing_account.add_to_row(row_dict, current_price, position_sizing_context["fx_rates"].get(row_dict['currency']))
+            _value_position(row_dict, asset, account_id, current_price, exchange_rate, totals)
+            if not currency and row_dict["live_shares"]:
+                totals["unknown_currency"].append(ticker)
+        sizing_account.add_to_row(row_dict, current_price, exchange_rate)
 
         row_dict['quality_grade'] = compute_quality_grade(row_dict)
         row_dict['low_target'], row_dict['high_target'] = _holding_targets(asset, ticker, account_id, all_holding_limits)
@@ -186,8 +192,9 @@ def finalize_portfolio_rows(rows, *, portfolio_json, account_id, price_map, live
 
 def format_portfolio_summary(totals):
     if totals["missing_fx"]:
+        unknown = sorted(totals.get("unknown_currency", ()))
         return {
-            "value": "Unavailable — missing FX",
+            "value": f"Unavailable — currency of {', '.join(unknown)} is not known" if unknown else "Unavailable — missing FX",
             "cost": f"{totals['cost']:,.2f} {BASE_CURRENCY}",
             "pnl": "Unavailable",
             "pnl_pct": "—",

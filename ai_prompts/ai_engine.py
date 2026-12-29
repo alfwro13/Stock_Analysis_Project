@@ -618,7 +618,7 @@ class AIPromptEngine:
         if portfolio_data and portfolio_data.get('global_shares', 0) > 0 and base_to_native is None:
             portfolio_str = (
                 f"User currently holds {portfolio_data.get('global_shares', 0)} shares. Cost basis and P&L in "
-                f"{stock_currency} are unavailable because no exchange rate to the base currency is available right now.\n"
+                f"{stock_currency or 'its own currency'} are unavailable because no exchange rate to the base currency is available right now.\n"
             )
         elif portfolio_data and portfolio_data.get('global_shares', 0) > 0:
             global_shares = portfolio_data.get('global_shares', 0)
