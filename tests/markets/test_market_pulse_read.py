@@ -1392,6 +1392,21 @@ class TestWatchlistOnlyQuotes:
         with _exchange_sessions(last_close_ago=3600):
             assert _mp.get_all_cached_pulse()[INDEX_TICKER]["is_stale"] is False
 
+    @pytest.mark.parametrize("ticker, open_exchanges, kept", [(WATCH_ONLY, (), True), (INDEX_TICKER, (), True), (WATCH_ONLY, ("NYSE",), False)],
+                             ids=["share", "registry tile", "session open"])
+    def test_a_holiday_scan_of_the_same_close_leaves_the_day_change_and_quote_time(self, ticker, open_exchanges, kept):
+        now = time.time()
+        _seed_pulse(ticker, price=193.94, change_pct=0.3, last_updated=now - 20 * 3600, quote_time=now - 21 * 3600)
+        _seed_stock_signal(ticker, 193.94, _gmt(now - 3600))
+        with _exchange_sessions(open_exchanges=open_exchanges, last_close_ago=22 * 3600):
+            row = _mp.get_all_cached_pulse()[ticker]
+            pulse = _mp.get_cached_pulse_from_db([ticker], refresh_rate=60)
+        _clear(ticker)
+        shown = next(r for r in pulse["assets"] + pulse["indexes"] if r["ticker"] == ticker)
+        assert row["price"] == 193.94 and row["used_fallback"] is not kept
+        assert (row["change_pct"], row["quote_time"]) == ((0.3, now - 21 * 3600) if kept else (None, None))
+        assert shown["change_pct"] == (0.3 if kept else None)
+
     def test_the_asset_rows_of_the_live_pulse_use_the_same_judgement(self):
         now = self._seed(cache_age=5 * 3600, nightly_age=1800)
         with _exchange_sessions(last_close_ago=3600):

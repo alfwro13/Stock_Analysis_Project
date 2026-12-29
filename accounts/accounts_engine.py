@@ -830,14 +830,17 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
         rows = cursor.fetchall()
         # The same fallback as the value backfill, so a pence quote is not valued in the currency the trade was entered in.
         quoted_in = native_currencies([r["ticker"] for r in rows if not r["currency"]])
+        exchange_map, session_memo = market_session_helpers.cached_registry_exchange_map(), {}
         for r in rows:
             live = live_prices.get(r["ticker"])
+            market_open, last_close = market_session_helpers.quote_session_floor(r["ticker"], r["currency"] or "", exchange_map, session_memo)
             price, used_fallback = resolve_live_price(
                 live[0] if live else None,
                 live[1] if live else None,
                 r["current_price"],
                 r["last_updated"],
                 _STOCK_SIGNALS_OVERRIDE_MIN_GAP_SECONDS,
+                shut_since_epoch=None if market_open else last_close,
             )
             if used_fallback:
                 quote_epoch = parse_utc_epoch(r["last_updated"]) or None

@@ -772,6 +772,16 @@ def test_resolve_live_price_floor_keeps_the_live_price_when_the_fallback_is_not_
     assert db_helpers.resolve_live_price(186.99, live_epoch, 193.94, stamp, live_floor_epoch=floor) == (186.99, False)
 
 
+@pytest.mark.parametrize("live, scanned, taken_after_close, shut, kept", [
+    (100.0, 100.004, 60, True, True), (100.0, 100.5, 60, True, False), (100.0, 100.0, -60, True, False), (100.0, 100.0, 60, False, False),
+], ids=["same close", "other price", "taken before the close", "session open"])
+def test_resolve_live_price_after_a_holiday_scan_keeps_the_live_row_of_the_same_close(live, scanned, taken_after_close, shut, kept):
+    close = 1_800_000_000.0
+    result = db_helpers.resolve_live_price(
+        live, close + taken_after_close, scanned, _utc_stamp(close + 24 * 3600), shut_since_epoch=close if shut else None)
+    assert result == ((live, False) if kept else (scanned, True))
+
+
 # ── intraday_volume_coverage ──────────────────────────────────────────────────
 
 @pytest.mark.db
