@@ -1,5 +1,5 @@
 """
-tests/db/test_db_lock_handling.py — "database is locked" handling in db/connection.py.
+tests/db/test_db_lock_handling.py — "database is locked" and "disk I/O error" handling in db/connection.py.
 
 Covers the open-write registry that names the holder of the write lock in the log, the
 deferred-write queue that retries a write which lost the lock, and the writers that use it
@@ -244,7 +244,7 @@ class TestDeferredWriteQueue:
 
     def test_a_write_is_not_retried_before_it_is_due(self, deferred_queue):
         calls = []
-        _conn.defer_write("later", lambda: calls.append(1))
+        _conn.defer_write("later", lambda: calls.append(1), "database is locked")
         wait = _conn._run_due_deferred()
         assert calls == []
         assert 0 < wait <= _conn.DB_DEFERRED_WRITE_RETRY_SECONDS[0]
@@ -253,7 +253,7 @@ class TestDeferredWriteQueue:
         monkeypatch.setattr(_conn, "DB_DEFERRED_WRITE_QUEUE_MAX", 2)
         with caplog.at_level(logging.ERROR, logger="db.connection"):
             for index in range(3):
-                _conn.defer_write(f"write {index}", lambda: None)
+                _conn.defer_write(f"write {index}", lambda: None, "database is locked")
         assert [item["description"] for item in deferred_queue] == ["write 0", "write 1"]
         assert any("queue is full" in r.getMessage() and "write 2" in r.getMessage() for r in caplog.records)
 
@@ -712,3 +712,154 @@ class TestSwapGate:
                 raise KeyError("boom")
         assert not _conn._swap_gate_closed
         _db.get_connection().close()
+
+
+def _io_error():
+    return sqlite3.OperationalError("disk I/O error")
+
+
+@pytest.mark.db
+class TestDiskIoErrors:
+    @pytest.fixture(autouse=True)
+    def _no_wait(self, monkeypatch):
+        self.waits = []
+        monkeypatch.setattr(_conn.time, "sleep", self.waits.append)
+
+    def _fail_statements(self, monkeypatch, times, statement="PRAGMA journal_mode", error=_io_error):
+        """The first `times` statements starting with `statement` raise `error()` inside sqlite3."""
+        real = _conn._retry_on_locked
+        failed = []
+
+        def flaky(call, *args, **kwargs):
+            def attempt(*a, **k):
+                if a and a[0].startswith(statement) and len(failed) < times:
+                    failed.append(a[0])
+                    raise error()
+                return call(*a, **k)
+            return real(attempt, *args, **kwargs)
+
+        monkeypatch.setattr(_conn, "_retry_on_locked", flaky)
+        return failed
+
+    def test_opening_is_repeated_with_a_new_connection(self, file_db, monkeypatch, caplog):
+        self._fail_statements(monkeypatch, times=2)
+        slots = _conn._live_connections
+        with caplog.at_level(logging.WARNING, logger="db.connection"):
+            conn = _db.get_connection()
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
+            assert _conn._live_connections == slots + 1
+        finally:
+            conn.close()
+        assert _conn._live_connections == slots
+        assert self.waits == [0.5, 1.0]
+        messages = [r.getMessage() for r in caplog.records if "disk I/O error" in r.getMessage()]
+        assert len(messages) == 2 and all("test_db_lock_handling.py:" in m for m in messages)
+
+    def test_opening_gives_up_after_the_last_wait_and_frees_every_slot(self, file_db, monkeypatch):
+        failed = self._fail_statements(monkeypatch, times=99)
+        slots = _conn._live_connections
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error") as raised:
+            _db.get_connection()
+        assert raised.value.opening_was_retried
+        assert len(failed) == 4 and self.waits == [0.5, 1.0, 2.0]
+        assert _conn._live_connections == slots
+
+    def test_another_error_while_opening_is_not_repeated(self, file_db, monkeypatch):
+        failed = self._fail_statements(monkeypatch, times=99, error=lambda: sqlite3.OperationalError("unable to open database file"))
+        slots = _conn._live_connections
+        with pytest.raises(sqlite3.OperationalError, match="unable to open"):
+            _db.get_connection()
+        assert len(failed) == 1 and self.waits == []
+        assert _conn._live_connections == slots
+
+    def test_a_failing_statement_is_logged_with_its_extended_code_and_not_repeated(self, file_db, monkeypatch, caplog):
+        def with_code():
+            error = _io_error()
+            error.sqlite_errorname = "SQLITE_IOERR_SHMMAP"
+            return error
+
+        failed = self._fail_statements(monkeypatch, times=99, statement="INSERT", error=with_code)
+        conn = _db.get_connection()
+        try:
+            with caplog.at_level(logging.WARNING, logger="db.connection"), pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+                conn.execute("INSERT INTO t VALUES (1)")
+        finally:
+            conn.close()
+        assert len(failed) == 1
+        assert any("SQLITE_IOERR_SHMMAP" in r.getMessage() for r in caplog.records)
+
+    def test_a_write_that_failed_before_its_commit_is_queued_and_stored_once(self, file_db, deferred_queue, monkeypatch, caplog):
+        self._fail_statements(monkeypatch, times=1, statement="INSERT")
+
+        def write():
+            conn = _db.get_connection()
+            try:
+                conn.execute("INSERT INTO t VALUES (7)")
+                conn.commit()
+            finally:
+                conn.close()
+
+        with caplog.at_level(logging.WARNING, logger="db.connection"):
+            assert _conn.write_or_defer("probe", write) is False
+        assert any("Write deferred after 'disk I/O error': probe" in r.getMessage() for r in caplog.records)
+        assert _conn._run_due_deferred(now=_FOREVER) is None
+        conn = _db.get_connection()
+        try:
+            assert [row["a"] for row in conn.execute("SELECT a FROM t").fetchall()] == [7]
+        finally:
+            conn.close()
+
+    def test_a_write_whose_commit_failed_is_never_replayed(self, file_db, deferred_queue):
+        class CommitFails(sqlite3.Connection):
+            def commit(self):
+                super().commit()
+                raise _io_error()
+
+        # CommitFails sits after _RetryingConnection in the MRO, so commit()'s super().commit() reaches it: the row is stored and the error still arrives.
+        class Failing(_conn._RetryingConnection, CommitFails):
+            pass
+
+        def write():
+            conn = sqlite3.connect(file_db, factory=Failing)
+            try:
+                conn.execute("INSERT INTO t VALUES (8)")
+                conn.commit()
+            finally:
+                conn.close()
+
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            _conn.write_or_defer("probe", write)
+        assert deferred_queue == []
+
+    def test_a_queued_write_whose_commit_fails_is_not_run_again_and_says_it_may_be_stored(self, deferred_queue, caplog):
+        calls = []
+
+        def write():
+            calls.append(1)
+            error = _io_error()
+            error.commit_outcome_unknown = True
+            raise error
+
+        _conn.defer_write("probe", write, "disk I/O error")
+        with caplog.at_level(logging.ERROR, logger="db.connection"):
+            assert _conn._run_due_deferred(now=_FOREVER) is None
+        assert calls == [1]
+        assert any("may be stored" in r.getMessage() for r in caplog.records)
+
+    def test_a_queued_write_waits_again_after_a_disk_error(self, deferred_queue):
+        def write():
+            raise _io_error()
+
+        _conn.defer_write("probe", write, "disk I/O error")
+        assert _conn._run_due_deferred(now=_FOREVER) is not None
+        assert len(deferred_queue) == 1
+
+    def test_notify_with_a_caller_connection_queues_the_row(self, deferred_queue, monkeypatch):
+        class Failing:
+            def execute(self, *args):
+                raise _io_error()
+
+        monkeypatch.setattr(notification_engine, "effective_routing", lambda source, config: {"log_file": False, "in_app": True, "nextcloud_talk": False})
+        notification_engine._route("scheduler_status", "Error", "disk error row", None, "error", Failing(), {})
+        assert len(deferred_queue) == 1

@@ -781,7 +781,7 @@ class TestPersistResultDeferral:
         import sqlite3
 
         eng = _make_engine()
-        eng._get_connection = MagicMock(side_effect=sqlite3.OperationalError("disk I/O error"))
+        eng._get_connection = MagicMock(side_effect=sqlite3.OperationalError("no such table: intraday_monitor_results"))
         with patch("db.connection.defer_write") as defer, caplog.at_level("ERROR"):
             eng._persist_result(_result())
         assert not defer.called and "failed to persist result" in caplog.text

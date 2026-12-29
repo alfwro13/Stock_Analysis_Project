@@ -2,6 +2,7 @@ import atexit
 import logging
 import math
 import queue
+import sqlite3
 import threading
 import time
 from contextlib import contextmanager
@@ -10,6 +11,7 @@ from typing import Optional
 
 from data_sources import health
 from db import data_sources as store
+from db.connection import can_replay_write, is_io_error
 from time_engine import parse_stored_utc
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,7 @@ CALL_LOG_RETENTION_DAYS = 8
 PRUNE_INTERVAL_SECS = 3600.0
 SUCCESS_PERSIST_INTERVAL_SECS = 300.0
 STORED_COOLDOWN_REREAD_SECS = 30.0
+STORE_RETRY_SECS = 1.0
 
 _queue: "queue.Queue" = queue.Queue(maxsize=QUEUE_MAX)
 _writer_started = False
@@ -82,6 +85,17 @@ def _ensure_writer() -> None:
     atexit.register(flush)
 
 
+def _store(write, *args):
+    """One more try, with a new connection, after a disk I/O error in a statement. An opening or a lock has had its retries in get_connection(), and repeating those would outlast flush()."""
+    try:
+        return write(*args)
+    except sqlite3.OperationalError as e:
+        if not (is_io_error(e) and can_replay_write(e)) or getattr(e, "opening_was_retried", False):
+            raise
+    time.sleep(STORE_RETRY_SECS)
+    return write(*args)
+
+
 def _writer() -> None:
     while True:
         try:
@@ -91,14 +105,14 @@ def _writer() -> None:
         try:
             kind, args = item[0], item[1:]
             if kind == "call":
-                before, after = store.record_call(*args)
+                before, after = _store(store.record_call, *args)
                 _, source, _, status, _, _, dataset, _, _, problem, format_changed = args
                 health.call_stored(source, status, dataset, before, after, problem, format_changed)
                 _maybe_prune_call_log()
             elif kind == "refusal":
-                store.record_refusal(*args)
+                _store(store.record_refusal, *args)
             elif kind == "success":
-                store.record_success(*args)
+                _store(store.record_success, *args)
         except Exception as e:
             logger.warning("Data source writer error: %s", e)
         finally:

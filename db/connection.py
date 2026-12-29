@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 _LOCK_RETRY_ATTEMPTS = 3
 _LOCK_RETRY_BASE_DELAY = 0.5
+_OPEN_RETRY_DELAYS = (0.5, 1.0, 2.0)
 
 _open_writes: dict = {}
 _open_writes_lock = threading.Lock()
@@ -81,6 +82,15 @@ def is_lock_error(error: BaseException) -> bool:
     return isinstance(error, sqlite3.OperationalError) and "database is locked" in str(error)
 
 
+def is_io_error(error: BaseException) -> bool:
+    return isinstance(error, sqlite3.OperationalError) and "disk I/O error" in str(error)
+
+
+def can_replay_write(error: BaseException) -> bool:
+    """True when a failed self-contained write certainly stored nothing, so running it again cannot store it twice. A disk I/O error from the commit itself leaves that unknown."""
+    return is_lock_error(error) or (is_io_error(error) and not getattr(error, "commit_outcome_unknown", False))
+
+
 _CONNECTION_MODULES = ("db.connection", "db.database")
 
 
@@ -119,6 +129,8 @@ def _retry_on_locked(call, *args, **kwargs):
         try:
             return call(*args, **kwargs)
         except sqlite3.OperationalError as e:
+            if is_io_error(e):
+                logger.warning("SQLite disk I/O error (%s) in %s for %s", getattr(e, "sqlite_errorname", "no extended code"), call.__name__, _caller())
             if not is_lock_error(e):
                 raise
             final = attempt == _LOCK_RETRY_ATTEMPTS
@@ -130,6 +142,22 @@ def _retry_on_locked(call, *args, **kwargs):
             if final:
                 raise
             time.sleep(_LOCK_RETRY_BASE_DELAY * (2 ** attempt) + random.uniform(0, 0.2))
+
+
+def open_with_retry(open_connection: Callable[[], sqlite3.Connection]) -> sqlite3.Connection:
+    """Opens a connection, trying again with a new one after a disk I/O error, which can be a short-lived state of the shared WAL files. Only the opening is repeated, because nothing has been read or written by then."""
+    for delay in _OPEN_RETRY_DELAYS:
+        try:
+            return open_connection()
+        except sqlite3.OperationalError as e:
+            if not is_io_error(e):
+                raise
+        time.sleep(delay)
+    try:
+        return open_connection()
+    except sqlite3.OperationalError as e:
+        e.opening_was_retried = True
+        raise
 
 
 class _RetryingCursor(sqlite3.Cursor):
@@ -158,7 +186,11 @@ class _RetryingConnection(sqlite3.Connection):
         return self.cursor().executemany(sql, seq_of_parameters)
 
     def commit(self):
-        result = _retry_on_locked(super().commit)
+        try:
+            result = _retry_on_locked(super().commit)
+        except sqlite3.OperationalError as e:
+            e.commit_outcome_unknown = is_io_error(e)
+            raise
         self._release_write()
         return result
 
@@ -224,18 +256,18 @@ def replaying_deferred_write() -> bool:
 
 
 def write_or_defer(description: str, write: Callable[[], None]) -> bool:
-    """Runs a self-contained write (it opens and closes its own connection); a lock error that survives get_connection()'s retries queues the write for a later retry instead of losing it. Other errors propagate. Returns True when written now."""
+    """Runs a self-contained write (it opens and closes its own connection); a lock or disk I/O error that survives get_connection()'s retries queues the write for a later retry instead of losing it. Other errors propagate, and so does a disk I/O error from the commit, after which the write may be stored. Returns True when written now."""
     try:
         write()
         return True
     except sqlite3.OperationalError as e:
-        if not is_lock_error(e):
+        if not can_replay_write(e):
             raise
-        defer_write(description, write)
+        defer_write(description, write, str(e))
         return False
 
 
-def defer_write(description: str, write: Callable[[], None]) -> None:
+def defer_write(description: str, write: Callable[[], None], reason: str) -> None:
     now = time.monotonic()
     with _deferred_lock:
         full = len(_deferred) >= DB_DEFERRED_WRITE_QUEUE_MAX
@@ -247,7 +279,7 @@ def defer_write(description: str, write: Callable[[], None]) -> None:
     if full:
         logger.error("Deferred-write queue is full; dropped: %s", description)
         return
-    logger.warning("Write deferred after 'database is locked': %s (retry in %ds)", description, DB_DEFERRED_WRITE_RETRY_SECONDS[0])
+    logger.warning("Write deferred after '%s': %s (retry in %ds)", reason, description, DB_DEFERRED_WRITE_RETRY_SECONDS[0])
     _start_deferred_worker()
 
 
@@ -264,14 +296,15 @@ def _run_due_deferred(now: Optional[float] = None) -> Optional[float]:
             item["write"]()
         except Exception as e:
             item["retries"] += 1
-            if is_lock_error(e) and item["retries"] < len(DB_DEFERRED_WRITE_RETRY_SECONDS):
+            if can_replay_write(e) and item["retries"] < len(DB_DEFERRED_WRITE_RETRY_SECONDS):
                 delay = DB_DEFERRED_WRITE_RETRY_SECONDS[item["retries"]]
                 item["due"] = time.monotonic() + delay
                 with _deferred_lock:
                     _deferred.append(item)
                 logger.warning("Deferred write still blocked: %s (retry %d, next in %ds)", item["description"], item["retries"], delay)
             else:
-                logger.error("Deferred write abandoned after %d failed retries: %s: %s", item["retries"], item["description"], e)
+                outcome = " (its commit failed, so it may be stored)" if getattr(e, "commit_outcome_unknown", False) else ""
+                logger.error("Deferred write abandoned after %d failed retries: %s: %s%s", item["retries"], item["description"], e, outcome)
         else:
             logger.warning(
                 "Deferred write completed on retry %d, %.0fs after it was queued: %s",
