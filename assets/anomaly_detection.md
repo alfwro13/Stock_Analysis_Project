@@ -133,7 +133,7 @@ Each model is saved as a dict via `ml.model_compatibility_engine.dump_sklearn_ar
 
 A score of 0.90 means the day was more unusual than 90% of the days it is compared with. It is not a probability, and unusual does not mean bad: a day can be unusual because the price rose.
 
-**Why a percentile:** the forest's own scale differs from ticker to ticker, while a percentile means the same for all of them. Each day is compared only with days before it, so a later day never changes a stored score. The minimum numbers of days are this app's own choices.
+**Why a percentile:** the forest's own scale differs from ticker to ticker, while a percentile means the same for all of them. Each day is ranked only against days before it. The score of a closed day is stored once and not ranked again, unless its price history is corrected (section 7). The minimum numbers of days are this app's own choices.
 
 ---
 

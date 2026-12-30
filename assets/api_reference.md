@@ -4378,7 +4378,7 @@ Drift classes:
 
 The defaults are `tools.monte_carlo_engine.ASSET_CLASS_DRIFTS_PCT`. The bond and cash defaults are rounded from published assumptions for a sterling investor, whatever `BASE_CURRENCY` is; `DRIFT_SOURCES` holds the source and data date of each, which the page shows below its input. That source is J.P. Morgan's [Long-Term Capital Market Assumptions](https://am.jpmorgan.com/us/en/asset-management/adv/insights/portfolio-insights/ltcma/), 2027 edition, sterling table: UK gilts 5.1% and UK cash 2.9% a year, compound. The two equity defaults are this app's own choice, below the same table's figures when those are put on the same basis (before the drag from volatility).
 
-Daily returns are drawn from a normal distribution: over 10 to 30 years fat tails average out and hardly change the percentiles.
+Each holding's yearly log return is drawn from a normal distribution: over 10 to 30 years fat tails average out and hardly change the percentiles.
 
 The model resets the mix to the starting weights every year and adds 12 x `monthly_contribution` at the end of each year, not raised with inflation. Withdrawals, tax and fees are not modelled.
 
