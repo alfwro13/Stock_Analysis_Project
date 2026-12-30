@@ -70,6 +70,7 @@ system_router = APIRouter()
 
 class PulseRequest(BaseModel):
     tickers: Optional[List[str]] = []
+    period_anchors: bool = False
 
 class TickerRegistryBody(BaseModel):
     ticker: Optional[str] = None
@@ -838,6 +839,12 @@ def api_market_pulse(request: PulseRequest, background_tasks: BackgroundTasks):
     pulse_data = get_cached_pulse_from_db(request.tickers, refresh_rate)
     all_items = pulse_data['indexes'] + pulse_data['assets']
     needs_fetch = [item['ticker'] for item in all_items if item.pop('needs_refresh', False)]
+    if request.period_anchors:
+        from helpers.price_history_helpers import get_period_anchor_closes
+        current = {item['ticker']: item for item in pulse_data['assets'] if not item['is_stale']}
+        anchors = get_period_anchor_closes(list(current), cache_only=True, queue_refresh=False, quotes=current)
+        for ticker, item in current.items():
+            item['period_anchors'] = anchors[ticker]
     if request.tickers:
         STREAM.touch()
     if needs_fetch:

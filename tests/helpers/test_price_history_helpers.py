@@ -210,6 +210,19 @@ def test_excluded_ticker_with_a_stale_file_queues_no_refresh(saturday_after_the_
     queued.assert_not_called()
 
 
+@pytest.mark.parametrize("queue_refresh,queued_calls", [(True, 1), (False, 0)])
+def test_a_polling_caller_queues_no_refresh_of_a_stale_file(anchor_files, queue_refresh, queued_calls):
+    import os
+
+    path = anchor_files / "TEST.parquet"
+    _fake_ohlcv("2022-06-01", "2024-07-05").to_parquet(path)
+    os.utime(path, (0, 0))
+    with patch("helpers.cache_refresh_helpers.request_cache_refresh") as queued:
+        anchors = get_period_anchor_closes(["TEST"], cache_only=True, queue_refresh=queue_refresh)
+    assert anchors["TEST"]["1m"] is not None
+    assert queued.call_count == queued_calls
+
+
 def test_pct_from_anchor_ratio_and_none_passthrough():
     assert pct_from_anchor(110.0, 100.0) == pytest.approx(10.0)
     assert pct_from_anchor(90.0, 100.0) == pytest.approx(-10.0)
@@ -281,6 +294,14 @@ def test_anchor_miss_takes_the_last_close_on_or_before_each_calendar_cutoff(anch
     anchors = _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)
     expected = float(df.loc[df.index.date <= date(2024, 6, 6), "Close"].iloc[-1])
     assert anchors["1m"] == expected
+
+
+def test_a_bar_without_a_close_never_becomes_an_anchor(anchor_files):
+    df = _fake_ohlcv("2022-06-01", "2024-07-05")
+    df.loc["2024-06-06", "Close"] = np.nan
+    df.to_parquet(anchor_files / "TEST.parquet")
+    anchors = _anchor_closes_for_ticker("TEST", date(2024, 7, 6), cache_only=True)
+    assert anchors["1m"] == df.loc["2024-06-05", "Close"]
 
 
 def test_anchor_cache_counts_hits_and_misses_for_the_request(anchor_files):
