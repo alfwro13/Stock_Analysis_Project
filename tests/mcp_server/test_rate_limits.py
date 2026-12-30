@@ -1,6 +1,9 @@
 """/mcp throttles: per-key calls/minute and concurrency, per-address failed-credential lockout kept apart from the dashboard login."""
+import asyncio
+import json
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -10,10 +13,10 @@ from starlette.testclient import TestClient
 from db import mcp_keys as db_mcp_keys
 from constants import (
     MCP_AUTH_FAILURE_WINDOW_SECONDS, MCP_AUTH_FAILURES_MAX, MCP_AUTH_LOCKOUT_SECONDS, MCP_RATE_CALLS_PER_MINUTE,
-    MCP_RATE_CONCURRENT_CALLS, MCP_REFUSAL_LOG_SECONDS,
+    MCP_RATE_CONCURRENT_CALLS, MCP_RATE_WAITING_CALLS, MCP_REFUSAL_LOG_SECONDS,
 )
 from db.database import get_connection
-from mcp_server import keys, limits
+from mcp_server import keys, limits, transport
 
 from .helpers import MCP_KEY, RPC_HEADERS, call, rpc
 
@@ -81,51 +84,114 @@ def second_key():
 class TestCallRate:
     def test_the_call_after_the_limit_is_refused_until_the_oldest_ages_out(self, clock):
         for _ in range(MCP_RATE_CALLS_PER_MINUTE):
-            assert limits.acquire(1) == 0
-            limits.release(1)
-            clock.advance(0.5)
-        assert limits.acquire(1) > 0
+            assert limits.admit(1) == 0
+            limits.leave(1, ran=True)
+            clock.advance(0.25)
+        assert limits.admit(1) > 0
         clock.advance(30)
-        assert limits.acquire(1) == 0
+        assert limits.admit(1) == 0
 
     def test_retry_after_is_the_time_until_the_oldest_call_leaves_the_window(self, clock):
         for _ in range(MCP_RATE_CALLS_PER_MINUTE):
-            assert limits.acquire(1) == 0
-            limits.release(1)
+            assert limits.admit(1) == 0
+            limits.leave(1, ran=True)
         clock.advance(20)
-        assert limits.acquire(1) == 40
+        assert limits.admit(1) == 40
         clock.advance(40)
-        assert limits.acquire(1) == 0
+        assert limits.admit(1) == 0
 
     def test_a_refused_call_is_not_counted(self, clock):
         for _ in range(MCP_RATE_CALLS_PER_MINUTE):
-            limits.acquire(1)
-            limits.release(1)
+            limits.admit(1)
+            limits.leave(1, ran=True)
         for _ in range(10):
-            assert limits.acquire(1) > 0
+            assert limits.admit(1) > 0
         clock.advance(60)
-        assert limits.acquire(1) == 0
+        assert limits.admit(1) == 0
 
     def test_keys_are_counted_separately(self, clock):
         for _ in range(MCP_RATE_CALLS_PER_MINUTE):
-            limits.acquire(1)
-            limits.release(1)
-        assert limits.acquire(1) > 0
-        assert limits.acquire(2) == 0
+            limits.admit(1)
+            limits.leave(1, ran=True)
+        assert limits.admit(1) > 0
+        assert limits.admit(2) == 0
 
 
 class TestConcurrency:
-    def test_calls_in_flight_over_the_limit_wait_one_second(self):
-        for _ in range(MCP_RATE_CONCURRENT_CALLS):
-            assert limits.acquire(1) == 0
-        assert limits.acquire(1) == 1
-        assert limits.acquire(2) == 0
-        limits.release(1)
-        assert limits.acquire(1) == 0
+    def test_calls_over_those_running_and_waiting_are_refused_for_a_second(self):
+        for _ in range(MCP_RATE_CONCURRENT_CALLS + MCP_RATE_WAITING_CALLS):
+            assert limits.admit(1) == 0
+        assert limits.admit(1) == 1
+        assert limits.admit(2) == 0
+        limits.leave(1, ran=True)
+        assert limits.admit(1) == 0
 
-    def test_release_without_a_slot_is_harmless(self):
+    def test_release_and_leave_without_a_call_are_harmless(self):
         limits.release(99)
-        assert limits.acquire(99) == 0
+        limits.leave(99, ran=False)
+        assert limits.admit(99) == 0 and limits.take_turn(99)
+
+    def test_a_call_that_never_ran_does_not_count_toward_the_minute(self, monkeypatch):
+        monkeypatch.setattr(limits, "MCP_RATE_CALLS_PER_MINUTE", 1)
+        assert limits.admit(1) == 0
+        limits.leave(1, ran=False)
+        assert limits.admit(1) == 0
+        limits.leave(1, ran=True)
+        assert limits.admit(1) > 0
+
+
+def _never():
+    return False
+
+
+class TestWaitTurn:
+    @pytest.fixture(autouse=True)
+    def one_slot(self, monkeypatch):
+        monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 1)
+        monkeypatch.setattr(limits, "MCP_RATE_WAIT_POLL_SECONDS", 0.001)
+        assert limits.take_turn(1)
+
+    def test_calls_run_in_arrival_order_and_a_new_one_does_not_pass_them(self):
+        async def scenario():
+            order = []
+
+            async def waiter(name):
+                assert await limits.wait_turn(1, time.monotonic() + 5, _never)
+                order.append(name)
+                limits.release(1)
+
+            tasks = []
+            for name in "abc":
+                tasks.append(asyncio.create_task(waiter(name)))
+                await asyncio.sleep(0)
+            limits.release(1)
+            assert not limits.take_turn(1)
+            await asyncio.gather(*tasks)
+            return order
+
+        assert asyncio.run(scenario()) == ["a", "b", "c"]
+        assert not limits._active and not limits._queues
+
+    def test_it_gives_up_at_the_deadline_and_when_abandoned(self):
+        assert asyncio.run(limits.wait_turn(1, time.monotonic() + 0.01, _never)) is False
+        assert asyncio.run(limits.wait_turn(1, time.monotonic() + 60, lambda: True)) is False
+        assert limits._active == {1: 1} and not limits._queues
+
+    def test_a_cancelled_wait_leaves_the_queue_so_the_next_call_runs(self):
+        async def scenario():
+            first = asyncio.create_task(limits.wait_turn(1, time.monotonic() + 5, _never))
+            await asyncio.sleep(0)
+            second = asyncio.create_task(limits.wait_turn(1, time.monotonic() + 5, _never))
+            await asyncio.sleep(0)
+            first.cancel()
+            limits.release(1)
+            return await second
+
+        assert asyncio.run(scenario()) is True
+        assert limits._active == {1: 1} and not limits._queues
+
+    def test_another_connection_does_not_wait(self):
+        assert limits.take_turn(2)
 
 
 class TestFailureLockout:
@@ -190,36 +256,71 @@ class TestHttpCallRate:
         clock.advance(61)
         assert rpc(mcp_client, "tools/list").status_code == 200
 
-    def test_calls_in_flight_over_the_limit_are_refused_while_the_event_loop_keeps_answering(self, own_client, monkeypatch):
-        monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 2)
-        gate, entered = threading.Event(), threading.Semaphore(0)
+    @pytest.fixture
+    def stalled_call(self, own_client, monkeypatch):
+        """One get_accounts call holding the only slot until `gate` is set."""
+        monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 1)
+        gate, entered = threading.Event(), threading.Event()
 
         def stalled(*args, **kwargs):
-            entered.release()
+            entered.set()
             assert gate.wait(10)
             return [], 0.0
 
-        with patch("mcp_server.tools.get_accounts.list_scope_accounts_with_values", side_effect=stalled):
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                parked = [pool.submit(call, own_client, "get_accounts") for _ in range(2)]
-                try:
-                    assert entered.acquire(timeout=10) and entered.acquire(timeout=10)
-                    refused = pool.submit(rpc, own_client, "tools/list").result(timeout=3)
-                    assert refused.status_code == 429 and refused.headers["Retry-After"] == "1"
-                    assert pool.submit(own_client.get, "/static/css/styles.css").result(timeout=3).status_code == 200
-                    assert not any(f.done() for f in parked)
-                finally:
-                    gate.set()
-                assert [f.result(timeout=20).status_code for f in parked] == [200, 200]
-        assert not limits._active
-        assert rpc(own_client, "tools/list").status_code == 200
+        with patch("mcp_server.tools.get_accounts.list_scope_accounts_with_values", side_effect=stalled), ThreadPoolExecutor(max_workers=6) as pool:
+            parked = pool.submit(call, own_client, "get_accounts")
+            try:
+                assert entered.wait(10)
+                yield pool, gate, parked
+            finally:
+                gate.set()
 
-    def test_a_burst_of_parallel_calls_is_answered_and_leaks_no_slot(self, mcp_client):
+    def test_a_call_over_the_limit_waits_and_is_answered_while_the_event_loop_keeps_answering(self, own_client, stalled_call):
+        pool, gate, parked = stalled_call
+        waiting = [pool.submit(rpc, own_client, "tools/list") for _ in range(3)]
+        assert pool.submit(own_client.get, "/static/css/styles.css").result(timeout=3).status_code == 200
+        assert not parked.done() and not any(f.done() for f in waiting)
+        gate.set()
+        assert [f.result(timeout=20).status_code for f in (parked, *waiting)] == [200] * 4
+        assert not limits._active and not limits._admitted and not limits._queues
+        assert audit_statuses() == [200] * 4
+
+    def test_a_tool_call_that_waited_too_long_is_told_so_in_a_tool_result(self, own_client, stalled_call, monkeypatch):
+        monkeypatch.setattr(transport, "MCP_RATE_WAIT_SECONDS", 0.2)
+        pool, gate, parked = stalled_call
+        with patch("mcp_server.transport.problems.capture") as captured:
+            refused = pool.submit(call, own_client, "get_accounts").result(timeout=5)
+            other = pool.submit(rpc, own_client, "tools/list").result(timeout=5)
+        captured.assert_not_called()
+        assert refused.status_code == 200
+        assert refused.json() == {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": transport.BUSY}], "isError": True}}
+        assert other.status_code == 429 and other.headers["Retry-After"] == "1"
+        assert audit_statuses() == [429]
+        assert len(limits._calls[next(iter(limits._calls))]) == 1
+        gate.set()
+        assert parked.result(timeout=20).status_code == 200
+
+    def test_a_listen_stream_does_not_wait_for_a_slot(self, own_client, stalled_call):
+        pool, _, _ = stalled_call
+        refused = pool.submit(rpc, own_client, "subscriptions/listen").result(timeout=3)
+        assert refused.status_code == 429 and refused.headers["Retry-After"] == "1"
+
+    @pytest.mark.parametrize("request_id", [None, float("nan"), "\ud800", {"a": 1}], ids=["none", "nan", "surrogate", "object"])
+    def test_a_busy_tool_call_with_an_id_that_cannot_be_echoed_is_429(self, request_id):
+        body = json.dumps({"jsonrpc": "2.0", "id": request_id, "method": "tools/call"}).encode()
+        assert transport._busy_response(body, "tools/call", None).status_code == 429
+
+    def test_a_call_that_finds_the_queue_full_is_429(self, own_client, stalled_call, monkeypatch):
+        monkeypatch.setattr(limits, "MCP_RATE_WAITING_CALLS", 0)
+        pool, _, _ = stalled_call
+        refused = pool.submit(call, own_client, "get_accounts").result(timeout=3)
+        assert refused.status_code == 429 and refused.headers["Retry-After"] == "1"
+
+    def test_a_burst_of_parallel_calls_is_all_answered_and_leaks_no_slot(self, mcp_client):
         with ThreadPoolExecutor(max_workers=20) as pool:
             statuses = [f.result(timeout=30).status_code for f in [pool.submit(rpc, mcp_client, "tools/list") for _ in range(20)]]
-        assert set(statuses) <= {200, 429} and 200 in statuses
-        assert not limits._active
-        assert rpc(mcp_client, "tools/list").status_code in {200, 429}
+        assert statuses == [200] * 20
+        assert not limits._active and not limits._admitted and not limits._queues
 
     def test_a_refused_body_and_a_failing_tool_give_their_slot_back(self, mcp_client, monkeypatch):
         monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 1)
@@ -227,7 +328,7 @@ class TestHttpCallRate:
         assert too_large.status_code == 413
         with patch("mcp_server.tools.get_accounts.portfolio_metrics_engine.other_accounts_list", side_effect=RuntimeError("boom")):
             assert call(mcp_client, "get_accounts").json()["result"]["isError"] is True
-        assert not limits._active
+        assert not limits._active and not limits._admitted
         assert rpc(mcp_client, "tools/list").status_code == 200
 
 

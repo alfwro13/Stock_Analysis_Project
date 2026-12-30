@@ -1,13 +1,14 @@
+import asyncio
 import math
 import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Dict, Hashable, Optional, Tuple
+from typing import Callable, Dict, Hashable, Optional, Tuple
 
 from constants import (
     MCP_AUTH_FAILURE_WINDOW_SECONDS, MCP_AUTH_FAILURES_MAX, MCP_AUTH_LOCKOUT_SECONDS, MCP_RATE_CALLS_PER_MINUTE,
-    MCP_RATE_CONCURRENT_CALLS, MCP_REFUSAL_LOG_SECONDS, MCP_THROTTLE_MAX_ENTRIES,
+    MCP_RATE_CONCURRENT_CALLS, MCP_RATE_WAIT_POLL_SECONDS, MCP_RATE_WAITING_CALLS, MCP_REFUSAL_LOG_SECONDS, MCP_THROTTLE_MAX_ENTRIES,
 )
 
 _MINUTE = 60
@@ -15,6 +16,8 @@ _SWEEP_SECONDS = 30
 _lock = threading.Lock()
 _calls: Dict[Optional[Hashable], deque] = {}
 _active: Dict[Optional[Hashable], int] = {}
+_admitted: Dict[Optional[Hashable], int] = {}
+_queues: Dict[Optional[Hashable], deque] = {}
 _failures: Dict[str, deque] = {}
 _locked_until: Dict[str, float] = {}
 _refusal_logged: Dict[tuple, float] = {}
@@ -42,7 +45,7 @@ def _sweep_locked(now: float) -> None:
         del _locked_until[address]
     for address in [a for a, times in _failures.items() if not times or now - times[-1] > MCP_AUTH_FAILURE_WINDOW_SECONDS]:
         del _failures[address]
-    for key in [k for k, times in _calls.items() if not _active.get(k) and (not times or now - times[-1] >= _MINUTE)]:
+    for key in [k for k, times in _calls.items() if not _admitted.get(k) and (not times or now - times[-1] >= _MINUTE)]:
         del _calls[key]
     for scope in [s for s, logged in _refusal_logged.items() if now - logged >= MCP_REFUSAL_LOG_SECONDS]:
         del _refusal_logged[scope]
@@ -81,8 +84,15 @@ def record_failure(address: str) -> bool:
         return True
 
 
-def acquire(key_id: Optional[Hashable]) -> int:
-    """0 when the call may run (a slot is taken until release()), else the seconds to wait."""
+def _lower(counts: Dict[Optional[Hashable], int], key_id: Optional[Hashable]) -> None:
+    if counts.get(key_id, 0) > 1:
+        counts[key_id] -= 1
+    else:
+        counts.pop(key_id, None)
+
+
+def admit(key_id: Optional[Hashable]) -> int:
+    """0 when the call may come in, to run or to wait for its turn (counted until leave()), else the seconds to wait before trying again."""
     with _lock:
         now = _now()
         _sweep_locked(now)
@@ -94,19 +104,56 @@ def acquire(key_id: Optional[Hashable]) -> int:
             times.popleft()
         if len(times) >= MCP_RATE_CALLS_PER_MINUTE:
             return max(1, math.ceil(_MINUTE - (now - times[0])))
-        if _active.get(key_id, 0) >= MCP_RATE_CONCURRENT_CALLS:
+        if _admitted.get(key_id, 0) >= MCP_RATE_CONCURRENT_CALLS + MCP_RATE_WAITING_CALLS:
             return 1
         times.append(now)
-        _active[key_id] = _active.get(key_id, 0) + 1
+        _admitted[key_id] = _admitted.get(key_id, 0) + 1
         return 0
+
+
+def leave(key_id: Optional[Hashable], *, ran: bool) -> None:
+    """Ends an admitted call; one that never ran does not count toward the calls a minute."""
+    with _lock:
+        _lower(_admitted, key_id)
+        if not ran and _calls.get(key_id):
+            _calls[key_id].pop()
+
+
+def take_turn(key_id: Optional[Hashable], ticket: Optional[object] = None) -> bool:
+    """True when the call may run now (its slot is taken until release()); a call never passes one that waits already."""
+    with _lock:
+        queue = _queues.get(key_id)
+        if _active.get(key_id, 0) >= MCP_RATE_CONCURRENT_CALLS or (queue and queue[0] is not ticket):
+            return False
+        _active[key_id] = _active.get(key_id, 0) + 1
+        return True
+
+
+async def wait_turn(key_id: Optional[Hashable], deadline: float, abandoned: Callable[[], bool]) -> bool:
+    """Waits in arrival order for a slot until `deadline` (time.monotonic()) or until abandoned() is true. Nothing is awaited after the slot is taken, so a cancelled wait never holds one."""
+    ticket = object()
+    with _lock:
+        _queues.setdefault(key_id, deque()).append(ticket)
+    try:
+        while not abandoned():
+            if take_turn(key_id, ticket):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(MCP_RATE_WAIT_POLL_SECONDS)
+        return False
+    finally:
+        with _lock:
+            queue = _queues.get(key_id)
+            if queue and ticket in queue:
+                queue.remove(ticket)
+            if not queue:
+                _queues.pop(key_id, None)
 
 
 def release(key_id: Optional[Hashable]) -> None:
     with _lock:
-        if _active.get(key_id, 0) > 1:
-            _active[key_id] -= 1
-        else:
-            _active.pop(key_id, None)
+        _lower(_active, key_id)
 
 
 def first_refusal(scope: tuple) -> bool:
@@ -147,6 +194,6 @@ def reset() -> None:
     global _last_sweep, _public_peer
     with _lock:
         _public_peer = None
-        for state in (_calls, _active, _failures, _locked_until, _refusal_logged, _notified_until):
+        for state in (_calls, _active, _admitted, _queues, _failures, _locked_until, _refusal_logged, _notified_until):
             state.clear()
         _last_sweep = 0.0
