@@ -15,7 +15,7 @@ from data_sources import bar_fills, recent_bars
 from db import schema as db_schema
 from db.database import get_connection
 from ops import price_repair_engine
-from ops.price_repair_engine import PriceRepairError, clean_stored_bar_artifacts
+from ops.price_repair_engine import PriceRepairError, clean_stored_bar_artifacts, delete_misdated_quant_rows
 
 pytestmark = pytest.mark.restore_tables("quant_signals", "data_migrations", "daily_history_cuts")
 
@@ -1039,3 +1039,93 @@ def test_the_bar_of_a_public_holiday_never_becomes_the_previous_close():
     with patch("markets.market_pulse_write.yahoo_engine.get_single_ticker_history", return_value=daily):
         fallback, _ = market_pulse_write._frames_for_ticker("ZZHOL.L", {}, {}, {})
     assert list(fallback["Close"]) == [100.0, 101.0, 102.0]
+
+
+@pytest.mark.restore_tables("score_history", "predicted_movers_history")
+class TestDeleteMisdatedQuantRows:
+    """28 Dec 2026 is a London bank holiday on which New York trades; 27 Dec 2026 is a Sunday."""
+
+    @staticmethod
+    def _insert(table, *rows):
+        conn = get_connection()
+        try:
+            for row in rows:
+                conn.execute(f"INSERT OR REPLACE INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _rows(sql, *params):
+        conn = get_connection()
+        try:
+            return [tuple(row) for row in conn.execute(sql, params)]
+        finally:
+            conn.close()
+
+    def _days(self, ticker, table="quant_signals"):
+        return [day for (day,) in self._rows(f"SELECT date FROM {table} WHERE ticker = ? ORDER BY date", ticker)]
+
+    def test_only_priced_rows_of_a_day_the_tickers_own_exchange_was_shut_go(self, tmp_path):
+        for ticker in ("ZZSHUT.L", "ZZSHUT", "ZZUSD=X"):
+            self._insert("quant_signals", *({"ticker": ticker, "date": day, "close_price": 5.0} for day in ("2026-12-24", "2026-12-27", "2026-12-28")))
+        self._insert("quant_signals", {"ticker": "ZZSHUT.L", "date": "2026-12-26", "sentiment_score": 0.4})
+
+        delete_misdated_quant_rows(tmp_path)
+
+        assert self._days("ZZSHUT.L") == ["2026-12-24", "2026-12-26"]
+        assert self._days("ZZSHUT") == ["2026-12-24", "2026-12-28"]
+        assert self._days("ZZUSD=X") == ["2026-12-24", "2026-12-27", "2026-12-28"]
+
+    def test_scores_of_shut_days_go_and_their_price_range_outcomes_are_opened_again(self, tmp_path):
+        self._insert("score_history", *({"ticker": "ZZSHUT.L", "date": day, "score": 60, "signal": "BUY", "close_price": 5.0} for day in ("2026-12-24", "2026-12-28")))
+        outcome = {"ticker": "ZZSHUT.L", "predicted_ts": "x", "price_q10": 1.0, "price_q90": 9.0, "actual_price": 5.0, "within_band_correct": 1}
+        self._insert("predicted_movers_history",
+                     {**outcome, "predicted_date": "2026-12-10", "target_date": "2026-12-24", "actual_date": "2026-12-24"},
+                     {**outcome, "predicted_date": "2026-12-11", "target_date": "2026-12-25", "actual_date": "2026-12-28"})
+
+        delete_misdated_quant_rows(tmp_path)
+
+        assert self._days("ZZSHUT.L", "score_history") == ["2026-12-24"]
+        found = self._rows("SELECT actual_date, actual_price, within_band_correct FROM predicted_movers_history WHERE ticker = 'ZZSHUT.L' ORDER BY predicted_date")
+        assert found == [("2026-12-24", 5.0, 1), (None, None, None)]
+
+    def test_a_row_holding_the_next_sessions_volume_goes_and_one_with_its_own_stays(self, tmp_path):
+        index = pd.DatetimeIndex(["2025-10-08", "2025-10-09", "2025-10-10", "2025-10-13"])
+        pd.DataFrame({"Volume": [100.0, 200.0, 300.0, 300.0]}, index=index).to_parquet(tmp_path / "SVT.L.parquet")
+        volumes = {"2025-10-08": 200, "2025-10-09": 200, "2025-10-10": 300, "2025-10-12": 300, "2025-10-13": 999}
+        self._insert("quant_signals", *({"ticker": "SVT.L", "date": day, "close_price": 5.0, "volume": volume} for day, volume in volumes.items()))
+
+        delete_misdated_quant_rows(tmp_path)
+
+        assert self._days("SVT.L") == ["2025-10-09", "2025-10-10", "2025-10-13"]
+
+    def _clear_early_rows(self):
+        conn = get_connection()
+        try:
+            conn.executemany("DELETE FROM quant_signals WHERE ticker = ?", [("SVT.L",), ("UU.L",)])
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_an_unreadable_history_holds_back_only_its_own_rows_and_is_reported(self, tmp_path):
+        self._clear_early_rows()
+        self._insert("quant_signals", {"ticker": "UU.L", "date": "2025-10-09", "close_price": 5.0, "volume": 7}, {"ticker": "ZZOTHER.L", "date": "2026-12-28", "close_price": 5.0})
+        with pytest.raises(PriceRepairError, match="UU.L"):
+            delete_misdated_quant_rows(tmp_path)
+        assert self._days("UU.L") == ["2025-10-09"]
+        assert self._days("ZZOTHER.L") == []
+
+    def test_migrate_db_runs_it_once(self, tmp_path):
+        self._clear_early_rows()
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM data_migrations WHERE name = 'quant_signals_misdated_rows'")
+            conn.commit()
+            with patch("db.schema.HISTORICAL_DIR", tmp_path):
+                for expected in ([], ["2026-12-28"]):
+                    self._insert("quant_signals", {"ticker": "ZZONCE.L", "date": "2026-12-28", "close_price": 5.0})
+                    db_schema.migrate_db(conn, conn.cursor())
+                    assert self._days("ZZONCE.L") == expected
+        finally:
+            conn.close()

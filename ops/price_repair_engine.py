@@ -18,6 +18,7 @@ from db.database import get_connection
 from quant.indicators import dead_quote_start
 from quant.quant_signals import QuantEngine
 from reports.reports_engine import mark_quant_signals_written
+from time_engine import closed_days
 from utils import normalize_ticker, safe_ticker_filename, write_parquet_atomic
 from data_sources import bar_fills
 from data_sources.yahoo_engine import yahoo_engine
@@ -26,6 +27,9 @@ from data_sources.yahoo_engine import yahoo_engine
 logger = logging.getLogger(__name__)
 
 BAR_FIELDS = DAILY_BAR_COLUMNS
+# The only London tickers with quant_signals rows stored one day early, and the days between which those rows lie.
+EARLY_ROWS_TICKERS = ("AAF.L", "AUTO.L", "EDV.L", "FRES.L", "RMV.L", "SVT.L", "UU.L")
+EARLY_ROWS_SPAN = ("2025-05-26", "2025-10-19")
 REPAIRS_PATH = DATA_DIR / "price_repairs.json"
 _repair_lock = threading.Lock()
 
@@ -207,6 +211,7 @@ def _delete_quant_rows(ticker, condition="1 = 1", params=()):
 def clean_stored_bar_artifacts(directory):
     """Cleanup run once per migration marker by db.schema.migrate_db: applies the writer's bar cleaning (days without a session, unit flips, off-scale bars, listing breaks, dead quotes) to the stored daily bars, then rebuilds the quant_signals rows of each changed ticker that has any (all deleted first when the start of its history was trimmed, else those of the dropped days). A history that is still a dead quote loses its rows after its first dead bar; SPY comes from the same folder so it never reaches Yahoo. Returns the number of files rewritten."""
     from daily_history_writer import clean_bars, drop_closed_day_bars
+    from ml.anomaly_engine import forget_newest_days
     from ml.ml_backfill_engine import rebuild_quant_history, spy_benchmark_frame
 
     directory = Path(directory)
@@ -235,6 +240,7 @@ def clean_stored_bar_artifacts(directory):
                 _delete_quant_rows(ticker, "date > ?", (fixed.index[dead_from].strftime("%Y-%m-%d"),))
             if fixed is df:
                 continue
+            forget_newest_days(ticker)
             conn = None
             try:
                 conn = get_connection()
@@ -265,6 +271,63 @@ def clean_stored_bar_artifacts(directory):
     if failed:
         raise PriceRepairError(f"{len(failed)} stored history file(s) could not be cleaned: {', '.join(failed[:10])}")
     return rewritten
+
+
+def _closed_day_rows(conn, table, day_column="date", price_column="close_price"):
+    """(ticker, day) of the priced rows of `table` whose `day_column` is a day the ticker's exchange held no session; a ticker whose exchange is not certain is left out."""
+    from daily_history_writer import exchange_is_known, history_exchange
+
+    tickers = [row[0] for row in conn.execute(f"SELECT DISTINCT ticker FROM {table}")]
+    exchanges = {ticker: history_exchange(ticker) for ticker in tickers if exchange_is_known(ticker)}
+    days = pd.DatetimeIndex([row[0] for row in conn.execute(f"SELECT DISTINCT {day_column} FROM {table} WHERE {day_column} IS NOT NULL")])
+    shut = {exchange: set(days[closed_days(exchange, days)].strftime("%Y-%m-%d")) for exchange in set(exchanges.values())}
+    wanted = sorted(set().union(*shut.values()))
+    rows = conn.execute(f"SELECT ticker, {day_column} FROM {table} WHERE {price_column} IS NOT NULL AND {day_column} IN (SELECT value FROM json_each(?))", (json.dumps(wanted),))
+    return [(ticker, day) for ticker, day in rows if ticker in exchanges and day in shut[exchanges[ticker]]]
+
+
+def _next_session_rows(conn, ticker, directory):
+    """Days of `ticker` within EARLY_ROWS_SPAN whose stored volume is that of the next session and not their own."""
+    rows = conn.execute("SELECT date, volume FROM quant_signals WHERE ticker = ? AND date BETWEEN ? AND ? AND volume > 0", (ticker, *EARLY_ROWS_SPAN)).fetchall()
+    if not rows:
+        return []
+    volume = pd.read_parquet(Path(directory) / f"{ticker}.parquet", columns=["Volume"])["Volume"]
+    volume.index = volume.index.strftime("%Y-%m-%d")
+    days = []
+    for day, stored in rows:
+        later = volume[volume.index > day]
+        if len(later) and stored == later.iloc[0] and stored != volume.get(day):
+            days.append(day)
+    return days
+
+
+def delete_misdated_quant_rows(directory):
+    """Cleanup run once by db.schema.migrate_db: deletes the priced quant_signals and score_history rows of days the ticker's exchange was shut (a weekend row without a price holds sentiment and stays) and the quant_signals rows of EARLY_ROWS_TICKERS that hold the next session's bar, and opens again the price range outcomes measured on a shut day. Returns the number of quant_signals rows deleted. Raises PriceRepairError after that work when a history of EARLY_ROWS_TICKERS cannot be read, so the caller runs it again."""
+    conn = None
+    unread = []
+    try:
+        conn = get_connection()
+        early = []
+        for ticker in EARLY_ROWS_TICKERS:
+            try:
+                early += [(ticker, day) for day in _next_session_rows(conn, ticker, directory)]
+            except (OSError, ValueError) as e:
+                logger.warning("The rows of %s stored one day early cannot be told, its history cannot be read: %s", ticker, e)
+                unread.append(ticker)
+        closed = _closed_day_rows(conn, "quant_signals")
+        scores = _closed_day_rows(conn, "score_history")
+        deleted = conn.executemany("DELETE FROM quant_signals WHERE ticker = ? AND date = ? AND close_price IS NOT NULL", sorted({*early, *closed})).rowcount
+        conn.executemany("DELETE FROM score_history WHERE ticker = ? AND date = ?", scores)
+        conn.executemany(
+            "UPDATE predicted_movers_history SET actual_price = NULL, actual_date = NULL, direction_correct = NULL, within_band_correct = NULL WHERE ticker = ? AND actual_date = ?",
+            sorted(set(_closed_day_rows(conn, "predicted_movers_history", "actual_date", "actual_price"))))
+        conn.commit()
+        if unread:
+            raise PriceRepairError(f"The history of {', '.join(unread)} cannot be read, so their rows stored one day early are left in place")
+        return max(deleted, 0)
+    finally:
+        if conn:
+            conn.close()
 
 
 def remove_daily_bar(ticker, bar_date, fingerprint):

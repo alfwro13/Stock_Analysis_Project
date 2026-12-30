@@ -29,6 +29,7 @@ _RSI_WINDOW = 14
 _SMA_WINDOW = 50
 _VOL_WINDOW = 20
 _TRADING_DAYS = 252
+_NEWEST_DAYS_KEPT = 5
 
 _FEATURE_COLS = ['volume_ratio', 'rsi_14', 'daily_return_pct', 'sma50_dist_pct', 'hist_vol_20']
 _REQUIRED_PAYLOAD_KEYS = {'model', 'days', 'normality', 'trained_at'}
@@ -51,9 +52,20 @@ def read_trained_at(model_path: Path) -> str | None:
     return _read_sidecar(model_path).get("trained_at")
 
 
-def _write_sidecar(model_path: Path, trained_at: str, stored_through: str) -> None:
-    """`stored_through` is the last day whose closing percentile is in the database."""
-    _trained_at_path(model_path).write_text(json.dumps({"trained_at": trained_at, "stored_through": stored_through}))
+def _write_sidecar(model_path: Path, trained_at: str, stored_through: str, newest_days: dict | None = None) -> None:
+    """`stored_through` is the last day whose closing percentile was given to the database, `newest_days` the percentiles fill_newest_days() can still store without the model."""
+    sidecar = {"trained_at": trained_at, "stored_through": stored_through}
+    if newest_days:
+        sidecar["newest_days"] = newest_days
+    _trained_at_path(model_path).write_text(json.dumps(sidecar))
+
+
+def forget_newest_days(ticker: str) -> None:
+    """For a ticker whose bars were corrected: its kept percentiles rank the bars as they were, so the next training stores them again."""
+    model_path = _ticker_file(ANOMALY_MODELS_DIR, ticker, ".joblib")
+    sidecar = _read_sidecar(model_path) if model_path is not None else {}
+    if sidecar.pop("newest_days", None):
+        _trained_at_path(model_path).write_text(json.dumps(sidecar))
 
 
 def _ticker_file(directory: Path, ticker: str, suffix: str) -> Path | None:
@@ -90,7 +102,8 @@ class AnomalyEngine:
     train_all() runs nightly and fits one forest per ticker on the stored daily history (up to about
     two years). The model file keeps the forest's normality value of every training day, so a day is
     expressed as its percentile: the share of earlier days that were less unusual.
-    backfill_all() stores the percentile of closed days once; score_live() ranks today's running bar.
+    backfill_all() stores the percentile of closed days once; fill_newest_days() does so for the newest
+    days after a Quant Scan has created their rows; score_live() ranks today's running bar.
     """
 
     def __init__(self) -> None:
@@ -214,7 +227,7 @@ class AnomalyEngine:
                     written += self._backfill_ticker(ticker, conn, model_path)
                     conn.commit()
                     payload = self._load_model(ticker, model_path)
-                    _write_sidecar(model_path, payload['trained_at'], payload['days'][-1])
+                    _write_sidecar(model_path, payload['trained_at'], payload['days'][-1], dict(self._percentiles(payload)[-_NEWEST_DAYS_KEPT:]))
                 except Exception:
                     conn.rollback()
                     logger.error("Backfill failed for %s", ticker, exc_info=True)
@@ -223,15 +236,35 @@ class AnomalyEngine:
         finally:
             conn.close()
 
+    def fill_newest_days(self, tickers: list[str]) -> None:
+        """Store the closing percentiles of the last training in rows a Quant Scan has created since; reads the sidecars, never a model."""
+        rows = []
+        for ticker in tickers:
+            model_path = _ticker_file(self.models_dir, ticker, ".joblib")
+            if model_path is not None:
+                rows += [(percentile, ticker, day) for day, percentile in _read_sidecar(model_path).get("newest_days", {}).items()]
+        if not rows:
+            return
+        conn = None
+        try:
+            conn = get_connection()
+            written = conn.executemany("UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ? AND anomaly_score IS NULL", rows).rowcount
+            conn.commit()
+        finally:
+            if conn:
+                conn.close()
+        logger.info("Anomaly scores of the newest days: %d filled after the Quant Scan.", written)
+
+    @staticmethod
+    def _percentiles(payload: dict) -> list[tuple[str, float]]:
+        ranked = zip(payload['days'], expanding_percentiles(-payload['normality'], ANOMALY_MIN_PAST_DAYS))
+        return [(day, float(percentile)) for day, percentile in ranked if percentile is not None]
+
     def _backfill_ticker(self, ticker: str, conn, model_path: Path) -> int:
         payload = self._load_model(ticker, model_path)
         days = payload['days']
         stored_through = _read_sidecar(model_path).get('stored_through') or days[-2]
-        rows = [
-            (percentile, ticker, day, day, stored_through)
-            for day, percentile in zip(days, expanding_percentiles(-payload['normality'], ANOMALY_MIN_PAST_DAYS))
-            if percentile is not None
-        ]
+        rows = [(percentile, ticker, day, day, stored_through) for day, percentile in self._percentiles(payload)]
         # A stored value of a closed day stays: ranking it again on each night's new forest would rewrite the past.
         return conn.executemany(
             "UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ? AND (anomaly_score IS NULL OR ? > ?)",

@@ -156,6 +156,7 @@ For each ticker:
   6. Save {model, days, normality, trained_at} → data/anomaly_models/{ticker}.joblib
   7. Save the installed scikit-learn version → data/anomaly_models/{ticker}.joblib.sklearn-version
   8. Save {trained_at, stored_through} as JSON → data/anomaly_models/{ticker}.joblib.trained-at.json
+     (storing closed days, section 7, adds newest_days)
 ```
 
 **Minimum data requirement:** more than 60 clean rows (`ANOMALY_MIN_PAST_DAYS`). The SMA50 needs 49 earlier bars, so a ticker needs at least 110 daily bars. An Anomaly alert needs a model with at least 100 training days (`ANOMALY_ALERT_MIN_PAST_DAYS`): with fewer, the top 2% is one or two days.
@@ -181,10 +182,13 @@ For each ticker with a trained model:
   1. Rank every training day against the days before it
   2. UPDATE quant_signals SET anomaly_score = ? WHERE ticker = ? AND date = ?
      AND (anomaly_score IS NULL OR the day is later than stored_through)
-  3. Commit after each ticker, then set stored_through to the newest training day
+  3. Commit after each ticker, then set stored_through to the newest training day and newest_days
+     to the percentiles of the newest 5 training days ({day: percentile})
 ```
 
-A stored value of a closed day stays: ranking it again on each night's new forest would rewrite the past. The sidecar's `stored_through` marks the last day whose closing value is stored, so the run fills empty days and replaces the value written during market hours for the days after that mark. The mark moves only after the values are committed, so an interrupted run is made good by the next one. When the stored history is rebuilt from corrected bars (`ml.ml_backfill_engine.rebuild_quant_history()`), the scores from the corrected date on are cleared, and the next nightly run ranks those days again.
+A stored value of a closed day stays: ranking it again on each night's new forest would rewrite the past. The sidecar's `stored_through` marks the last day whose closing value is stored, so the run fills empty days and replaces the value written during market hours for the days after that mark. The mark moves only after the values are committed, so an interrupted run is made good by the next one. When the stored history is rebuilt from corrected bars (`ml.ml_backfill_engine.rebuild_quant_history()`), the scores from the corrected date on are cleared and the ticker's `newest_days` is removed (`forget_newest_days()`), because it ranks the bars as they were; the next nightly run ranks those days again.
+
+**Rows created after the training:** the nightly training runs before the Quant Scan creates the day's rows. After every completed Quant Scan, `quant.quant_engine.run_daily_quant_scan()` calls `AnomalyEngine.fill_newest_days(tickers)`, which stores the `newest_days` percentiles in those rows. It reads only the `.trained-at.json` sidecars, never a model, and fills only empty scores.
 
 ---
 
@@ -334,7 +338,7 @@ data/anomaly_models/
   ...
 ```
 
-Each `.joblib` contains `{'model': IsolationForest, 'days': list, 'normality': array, 'trained_at': str}`. `{ticker}.joblib.trained-at.json` holds `trained_at` and `stored_through` as plain JSON; `GET /api/system/metrics` reads it through `ml.anomaly_engine.read_trained_at()` to count stale models (older than 7 days) without unpickling any model. A model with no readable sidecar, such as one trained before the sidecar existed, counts as stale until the next training run.
+Each `.joblib` contains `{'model': IsolationForest, 'days': list, 'normality': array, 'trained_at': str}`. `{ticker}.joblib.trained-at.json` holds `trained_at`, `stored_through` and `newest_days` (section 7) as plain JSON; `GET /api/system/metrics` reads it through `ml.anomaly_engine.read_trained_at()` to count stale models (older than 7 days) without unpickling any model. A model with no readable sidecar, such as one trained before the sidecar existed, counts as stale until the next training run.
 
 **Alert state (shared with Crash and Moonshot):**
 

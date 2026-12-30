@@ -11,6 +11,7 @@ from data_engine import DataEngine, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from db.database import get_connection, log_notification, stamp_scores_from_history
 from db.helpers import get_universe_tickers
+from ml.anomaly_engine import forget_newest_days
 from scheduling.scheduler_manifest import job_label
 
 logger = logging.getLogger(__name__)
@@ -159,6 +160,7 @@ def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.Dat
 
 
 def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df: Optional[pd.DataFrame] = None) -> int:
+    forget_newest_days(ticker)
     records = [r for r in quant_history_records(ticker, df, download_spy_benchmark() if spy_df is None else spy_df) if r[1] >= from_date]
     if not records:
         return 0

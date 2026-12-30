@@ -10,7 +10,7 @@ import pytest
 
 from db import database as db
 from db import connection as _conn
-from ml.anomaly_engine import AnomalyEngine, build_features, read_trained_at
+from ml.anomaly_engine import AnomalyEngine, build_features, forget_newest_days, read_trained_at
 from ml.model_compatibility_engine import dump_sklearn_artifact
 
 pytestmark = pytest.mark.restore_tables("quant_signals")
@@ -255,6 +255,36 @@ class TestBackfill:
         stored, expected = _scores(self.TICKER), _expected_percentiles(engine, self.TICKER)
         assert [stored[d] for d in dates[-2:]] == [pytest.approx(expected[d]) for d in dates[-2:]]
 
+    def test_a_row_created_after_the_training_gets_its_closing_score_from_the_next_quant_scan(self, tmp_path):
+        history = _make_ohlcv_dated()
+        dates = _dates(history)
+        engine = _engine(tmp_path)
+        _seed_rows(self.TICKER, dates[:-1])
+        _night(engine, self.TICKER, history)
+        _set_score(self.TICKER, dates[-2], _SENTINEL)
+        _seed_rows(self.TICKER, dates[-1:])
+
+        fresh = _engine(tmp_path)
+        with patch.object(fresh, "_load_model", side_effect=AssertionError("no model may be loaded")):
+            fresh.fill_newest_days([self.TICKER, "BF_NOMODEL", "../x"])
+
+        stored = _scores(self.TICKER)
+        assert stored[dates[-1]] == pytest.approx(_expected_percentiles(engine, self.TICKER)[dates[-1]])
+        assert stored[dates[-2]] == _SENTINEL
+
+    def test_a_corrected_history_waits_for_the_next_training(self, tmp_path):
+        engine, history = self._first_night(tmp_path)
+        _night(engine, self.TICKER, history)
+        newest = _dates(history)[-1]
+        _set_score(self.TICKER, newest, None)
+        with patch("ml.anomaly_engine.ANOMALY_MODELS_DIR", tmp_path):
+            forget_newest_days(self.TICKER)
+        engine.fill_newest_days([self.TICKER])
+        assert _scores(self.TICKER)[newest] is None
+
+        engine.backfill_all([self.TICKER])
+        assert _scores(self.TICKER)[newest] is not None
+
     def test_a_failed_backfill_does_not_move_the_mark(self, tmp_path):
         engine, history = self._first_night(tmp_path)
         dates = _dates(history)
@@ -312,7 +342,9 @@ class TestBackfill:
         for day in dates[252:]:
             _set_score(ticker, day, _SENTINEL)
 
-        rebuild_quant_history(ticker, history, dates[300], spy_df=spy)
+        with patch("ml.anomaly_engine.ANOMALY_MODELS_DIR", tmp_path):
+            rebuild_quant_history(ticker, history, dates[300], spy_df=spy)
+        assert "newest_days" not in json.loads((tmp_path / f"{ticker}.joblib.trained-at.json").read_text())
         cleared = _scores(ticker)
         assert {cleared[d] for d in dates[300:]} == {None}
         assert {cleared[d] for d in dates[252:300]} == {_SENTINEL}

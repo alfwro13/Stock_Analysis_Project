@@ -4432,6 +4432,19 @@ def migrate_db(conn, cursor) -> None:
         logger.error("[MIGRATION ERROR] Failed to drop bars of days without a session from stored daily-history bars: %s", e)
 
     try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'quant_signals_misdated_rows'")
+        if cursor.fetchone() is None:
+            conn.commit()
+            from ops.price_repair_engine import delete_misdated_quant_rows
+            deleted = delete_misdated_quant_rows(HISTORICAL_DIR)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('quant_signals_misdated_rows')")
+            conn.commit()
+            if deleted:
+                logger.info("[MIGRATION] Deleted %d quant_signals row(s) dated on a day without a session or holding the next session's bar.", deleted)
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to delete the misdated quant_signals rows: %s", e)
+
+    try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'position_targets_follow_positions'")
         if cursor.fetchone() is None:
             conn.commit()

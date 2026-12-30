@@ -90,6 +90,20 @@ class TestScanResult:
             assert run_daily_quant_scan(["AAPL"], scan_type="result_failed_test") is False
 
 
+class TestAnomalyFill:
+
+    @pytest.mark.parametrize("failure", [None, RuntimeError("locked")])
+    def test_a_completed_scan_fills_the_anomaly_scores_and_survives_its_failure(self, failure):
+        from quant.quant_engine import run_daily_quant_scan
+        scan_type = f"anomaly_fill_{failure is None}"
+        with patch("quant.quant_engine.load_or_fetch_daily_history", return_value=_fake_ohlcv()), \
+             patch("quant.quant_engine.time"), \
+             patch("ml.anomaly_engine.AnomalyEngine.fill_newest_days", side_effect=failure) as fill:
+            assert run_daily_quant_scan(["AAPL"], scan_type=scan_type) is True
+        fill.assert_called_once_with(["AAPL"])
+        assert _get_state(scan_type)["status"] == "COMPLETED"
+
+
 class TestCompletedScanBypass:
 
     def test_completed_scan_is_skipped(self):
