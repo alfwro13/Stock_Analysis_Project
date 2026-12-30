@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import re
 from datetime import date as _Date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -315,6 +316,7 @@ def resolve_live_price(
     fallback_last_updated_utc: Optional[str],
     max_gap_seconds: int = LIVE_PRICE_OVERRIDE_MAX_GAP_SECONDS,
     live_floor_epoch: Optional[float] = None,
+    shut_since_epoch: Optional[float] = None,
 ) -> "tuple[Optional[float], bool]":
     """Picks between a live-cache price (e.g. `market_pulse_cache`) and a slower-cadence fallback
     (e.g. `stock_signals.current_price`), trusting the live price only while it isn't stuck more
@@ -336,7 +338,9 @@ def resolve_live_price(
     `live_floor_epoch` (a display caller's per-ticker quote_session_floor() close) also drops a live price taken
     before it once the fallback was written after it: a quote from before its session's close, with a
     post-close price available, is not the session's final price, however small the gap between the two.
-    The floor carries no close grace, so even the intraday scan's last pre-close quote yields to the nightly close."""
+    The floor carries no close grace, so even the intraday scan's last pre-close quote yields to the nightly close.
+    `shut_since_epoch` (the ticker's last close, given only while its market is shut) keeps a live price taken since that
+    close whatever the gap, when both prices agree: a scan on a holiday stamps the same close again, which has no day change."""
     if fallback_price is None:
         return live_price, False
     if live_price is None or not live_last_updated_epoch:
@@ -345,6 +349,8 @@ def resolve_live_price(
     if live_floor_epoch is not None and live_last_updated_epoch < live_floor_epoch < fallback_epoch:
         return fallback_price, True
     if fallback_epoch - live_last_updated_epoch <= max_gap_seconds:
+        return live_price, False
+    if shut_since_epoch is not None and live_last_updated_epoch >= shut_since_epoch and math.isclose(live_price, fallback_price, rel_tol=1e-4):
         return live_price, False
     return fallback_price, True
 

@@ -119,6 +119,11 @@ class QuoteSessionJudge:
         market_open, floor = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
         return market_open, None if ticker in self._unjudged else floor
 
+    def shut_since(self, ticker: str, currency: Optional[str]) -> Optional[float]:
+        """resolve_live_price()'s shut_since_epoch: the last close, registry tiles and funds included, or None during a session."""
+        market_open, close = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
+        return None if market_open else close
+
 
 def tickers_needing_refresh(tickers: List[str], max_age_seconds: int = 300) -> List[str]:
     """Which of the given tickers have a missing or stale market_pulse_cache row. Shared by
@@ -274,6 +279,7 @@ def get_all_cached_pulse(now: Optional[float] = None) -> Dict[str, Dict[str, Any
         market_open, floor = judge.session(row['ticker'], row['currency'])
         price, used_fallback = resolve_live_price(
             row['price'], row['last_updated'], row['fallback_price'], row['fallback_last_updated'], live_floor_epoch=floor,
+            shut_since_epoch=judge.shut_since(row['ticker'], row['currency']),
         )
         price_as_of = (parse_utc_epoch(row['fallback_last_updated']) or None) if used_fallback else row['last_updated']
         source, source_label = (None, None) if used_fallback else sources.get(row['ticker'], (None, None))
@@ -426,6 +432,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
             fallback = fallback_price_map.get(t)
             price, used_fallback = resolve_live_price(
                 row['price'], row['last_updated'], fallback[0] if fallback else None, fallback[1] if fallback else None, live_floor_epoch=floor,
+                shut_since_epoch=judge.shut_since(t, equity_currency_map.get(t)),
             )
             price_epoch = (parse_utc_epoch(fallback[1]) or 0) if used_fallback else row['last_updated']
             is_stale: bool = not is_price_fresh(price_epoch, price, refresh_rate, market_open, floor)

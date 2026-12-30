@@ -1,3 +1,5 @@
+import time
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pandas as pd
@@ -1696,6 +1698,25 @@ def test_current_price_map_keeps_cache_price_when_signals_only_marginally_newer(
 
     prices = accounts_engine.current_price_map(["ZZRACE"])
     assert prices["ZZRACE"] == (150.0, "GBP")
+
+
+@pytest.mark.db
+def test_a_holiday_scan_of_the_same_close_keeps_the_time_the_quote_was_made(monkeypatch):
+    now = time.time()
+    _seed_stock_signal("ZZHOLIDAY", 100.0, "USD", datetime.fromtimestamp(now - 3600, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, last_updated, regular_quote_time) VALUES ('ZZHOLIDAY', 'Z', 100.0, ?, ?)",
+            (now - 20 * 3600, now - 21 * 3600))
+        conn.commit()
+        for market_open, quote_time in ((False, now - 21 * 3600), (True, pytest.approx(now - 3600, abs=2))):
+            monkeypatch.setattr(accounts_engine.market_session_helpers, "quote_session_floor", lambda *a, **k: (market_open, now - 22 * 3600))
+            assert accounts_engine.quote_times(["ZZHOLIDAY"]) == {"ZZHOLIDAY": quote_time}
+    finally:
+        conn.execute("DELETE FROM market_pulse_cache WHERE ticker = 'ZZHOLIDAY'")
+        conn.commit()
+        conn.close()
 
 
 @pytest.mark.db
