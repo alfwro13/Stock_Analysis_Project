@@ -3,7 +3,7 @@ import logging
 import math
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, List, NamedTuple, Optional
 
 import pandas as pd
@@ -12,6 +12,7 @@ from notifications import notification_engine
 from config import HISTORICAL_DIR, load_config
 from daily_history_writer import drop_closed_day_bars
 from constants import (
+    GILT_ARCHIVE_SOURCE, GILT_EXCHANGE, GILT_TICKER,
     DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS,
     DATA_SOURCE_QUOTE_OPEN_GRACE_SECONDS,
     LIVE_STREAM_AUCTION_SECONDS,
@@ -43,8 +44,10 @@ from time_engine import (
     last_settled_session_close_utc,
     reported_bar_still_forming,
     reported_window_open,
+    session_close_utc,
     session_window_utc,
     ticker_exchange_from_suffix,
+    utc_to_exchange_local,
 )
 from utils import is_daily_bar_still_forming
 from data_sources import futures, lsedata, lsedata_stream, provenance, router, yields
@@ -539,30 +542,29 @@ def _write_sparkline(cursor: Any, ticker: str, t_live: pd.DataFrame) -> None:
         logger.error("[MARKET PULSE] Failed to write sparkline for %s: %s", ticker, e)
 
 
-def _live_gilt_quote(parquet_path: Any) -> tuple[Optional[float], Optional[float], bool, str]:
-    """(yield, change in points or None, from_feed, source for data_provenance); from_feed is True only for a fresh FT reading, never a fallback, which has no change. LSE Data's stored close comes before the Bank of England's, whose series is on another basis (3-10 bp below the FT's)."""
-    quote = GiltDataService().fetch_live_ft_quote()
-    if quote is not None:
-        return quote[0], quote[1], True, provenance.YAHOO
-    stored = yields.latest(yields.UK10Y)
-    if stored is not None:
-        logger.info("Live FT scrape returned None. Falling back to the LSE Data close: %s", stored.value)
-        return stored.value, None, False, stored.source
-    if parquet_path.exists():
+def _gilt_fallback(parquet_path: Any) -> Optional[Fetched]:
+    """The newest stored close of a finished session, as_of its London close: LSE Data's before the Bank of England's, whose series is on another basis (3-10 bp below the FT's). A row of a session still running would date the tile in the future and stop the FT from being asked again."""
+    closes, source = yields.recent_closes(yields.UK10Y), yields.SOURCE
+    if closes.empty:
+        if not parquet_path.exists():
+            return None
         try:
-            df_gilt_hist = pd.read_parquet(parquet_path)
-            if not df_gilt_hist.empty:
-                fallback_yield = float(df_gilt_hist['Close'].iloc[-1])
-                logger.info("Live FT scrape returned None. Falling back to Parquet value: %s", fallback_yield)
-                return fallback_yield, None, False, provenance.YAHOO
+            closes, source = pd.read_parquet(parquet_path)["Close"].dropna(), GILT_ARCHIVE_SOURCE
         except Exception as ex:
             logger.error("Failed to read Parquet fallback for market pulse: %s", ex)
-    return None, None, False, provenance.YAHOO
+            return None
+    now = time.time()
+    while not closes.empty:
+        as_of = session_close_utc(GILT_EXCHANGE, closes.index[-1].date()).timestamp()
+        if as_of <= now:
+            return Fetched(value=float(closes.iloc[-1]), source=source, fetched_at=now, as_of=as_of)
+        closes = closes.iloc[:-1]
+    return None
 
 
 def _append_gilt_sparkline(cursor: Any, price: float, now: float) -> None:
     # FT offers one snapshot per fetch and no intraday series, so today's line is built from our own readings.
-    ticker = "UK10YG"
+    ticker = GILT_TICKER
     day_start = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     cursor.execute(
         "SELECT ts, price FROM market_pulse_sparkline WHERE ticker = ? AND ts >= ? ORDER BY ts",
@@ -576,31 +578,45 @@ def _append_gilt_sparkline(cursor: Any, price: float, now: float) -> None:
     )
 
 
+def _gilt_day(epoch: float) -> date:
+    return utc_to_exchange_local(datetime.fromtimestamp(epoch, timezone.utc), GILT_EXCHANGE).date()
+
+
+def _gilt_session_of_reading(epoch: float) -> date:
+    """The last session opened when the reading was taken: one from before the open belongs to the day before."""
+    return _gilt_day(last_session_open_utc(GILT_EXCHANGE, datetime.fromtimestamp(epoch, timezone.utc)).timestamp())
+
+
+def _store_gilt(cursor: Any, name: str, reading: Fetched, change_pts: Optional[float]) -> None:
+    previous = None if change_pts is None else reading.value - change_pts
+    cursor.execute('''
+        INSERT OR REPLACE INTO market_pulse_cache
+        (ticker, name, price, change_pts, change_pct, is_positive, last_updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (GILT_TICKER, name, reading.value, change_pts, change_pts / previous * 100.0 if previous else None,
+          None if change_pts is None else int(change_pts >= 0), reading.as_of))
+    provenance.record(cursor.connection, Dataset.QUOTE_SNAPSHOT, GILT_TICKER, {"price": reading})
+
+
 def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> None:
+    """Without an FT reading the stored one stays with its own time; a stored daily close replaces it only once that close is from a later session, and has no change or direction."""
     try:
-        parquet_path = HISTORICAL_DIR / "UK_GILT_BASELINE.parquet"
-        live_gilt_yield, gilt_change_pts, from_feed, source = _live_gilt_quote(parquet_path)
-
-        if live_gilt_yield is not None:
-            gilt_prev_close = None if gilt_change_pts is None else live_gilt_yield - gilt_change_pts
-            gilt_change_pct = gilt_change_pts / gilt_prev_close * 100.0 if gilt_prev_close else None
-
-            cursor.execute('''
-                INSERT OR REPLACE INTO market_pulse_cache
-                (ticker, name, price, change_pts, change_pct, is_positive, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', ("UK10YG", index_tickers.get("UK10YG", "UK 10Y Gilt"), live_gilt_yield, gilt_change_pts,
-                  gilt_change_pct, int(gilt_change_pts is None or gilt_change_pts >= 0), current_time))
-            _record_quote_source(cursor.connection, "UK10YG", source, live_gilt_yield, ("price",), current_time)
-            if from_feed:
-                _append_gilt_sparkline(cursor, live_gilt_yield, current_time)
-        else:
-            cursor.execute("SELECT price FROM market_pulse_cache WHERE ticker = 'UK10YG'")
-            existing_gilt = cursor.fetchone()
-            if existing_gilt is not None and existing_gilt['price']:
-                cursor.execute("UPDATE market_pulse_cache SET last_updated = ? WHERE ticker = 'UK10YG'", (current_time,))
-            else:
-                cursor.execute("UPDATE market_pulse_cache SET last_updated = 0 WHERE ticker = 'UK10YG'")
+        name = index_tickers.get(GILT_TICKER, "UK 10Y Gilt")
+        quote = GiltDataService().fetch_live_ft_quote()
+        if quote is not None:
+            _store_gilt(cursor, name, Fetched(value=quote[0], source=provenance.YAHOO, fetched_at=current_time, as_of=current_time), quote[1])
+            _append_gilt_sparkline(cursor, quote[0], current_time)
+            return
+        # An honest old time makes every page poll ask again
+        _hold_back([GILT_TICKER])
+        row = cursor.execute("SELECT price, last_updated FROM market_pulse_cache WHERE ticker = ?", (GILT_TICKER,)).fetchone()
+        priced = row is not None and bool(row["price"])
+        fallback = _gilt_fallback(HISTORICAL_DIR / "UK_GILT_BASELINE.parquet")
+        if fallback is not None and (not priced or _gilt_session_of_reading(row["last_updated"]) < _gilt_day(fallback.as_of)):
+            logger.info("No FT gilt yield; showing the %s close of %s.", fallback.source, _gilt_day(fallback.as_of))
+            _store_gilt(cursor, name, fallback, None)
+        elif not priced:
+            cursor.execute("UPDATE market_pulse_cache SET last_updated = 0 WHERE ticker = ?", (GILT_TICKER,))
     except Exception as ex:
         logger.error("[MARKET PULSE BACKGROUND] FT Gilt pipeline execution failed: %s", ex)
 
@@ -754,8 +770,8 @@ def _hold_back(tickers: List[str]) -> None:
 
 def _fetch_batch(tickers_to_fetch: List[str]) -> None:
     conn = None
-    handle_gilt = "UK10YG" in tickers_to_fetch
-    tickers_to_fetch = _skip_recent_failures([t for t in tickers_to_fetch if t != "UK10YG"])
+    handle_gilt = bool(_skip_recent_failures([t for t in tickers_to_fetch if t == GILT_TICKER]))
+    tickers_to_fetch = _skip_recent_failures([t for t in tickers_to_fetch if t != GILT_TICKER])
     with_bars: set = set()
     answered: set = set()
     try:

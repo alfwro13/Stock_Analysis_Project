@@ -150,6 +150,7 @@ PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS = 1800  # a price, FX or snapshot change,
 CSV_IMPORT_MAX_BYTES        = 2 * 1024 * 1024  # transactions CSV upload
 CSV_IMPORT_MAX_ROWS         = 5000             # data rows in one transactions CSV
 CSV_IMPORT_MAX_TICKERS      = 200              # unique tickers in one CSV: each unknown one costs up to 2 live Yahoo lookups
+MARKET_PULSE_MAX_TICKERS    = 2_000            # `tickers` of POST /api/market-pulse: every Portfolio or Watchlist ticker of one page
 PRICE_CSV_MAX_CHARS         = 500_000          # price-history CSV body
 PRICE_CSV_MAX_ROWS          = 10_000
 ACCOUNT_NAME_MAX_CHARS      = 100              # AccountBody.name
@@ -454,7 +455,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.338" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.339" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -512,3 +513,7 @@ INTRADAY_VOLUME_MIN_SHARE = 0.05  # below this share of the day's volume the pro
 INTRADAY_VOLUME_COVERAGE_SESSIONS = 20  # completed sessions compared to learn each ticker's 5m-bars-to-daily-bar volume ratio
 INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS = 10  # fewer matched sessions leave the ratio NULL and the volume verdict unset
 INTRADAY_VOLUME_COVERAGE_MAX_CV = 0.4  # per-session ratio spread above this leaves the ratio NULL: the ticker's 5m bars do not track its daily volume
+
+GILT_TICKER = "UK10YG"
+GILT_EXCHANGE = "LSE"            # its sessions date the UK 10-year gilt yield
+GILT_ARCHIVE_SOURCE = "boe"      # data_sources.providers id of the Bank of England series in UK_GILT_BASELINE.parquet

@@ -93,3 +93,32 @@ def test_a_quote_without_anchors_keeps_those_of_the_row():
     shown = _refresh("5d", is_stale=True)
     assert shown["change"] == "+21.00%"
     assert shown["dataset"]["close5d"] == "100"
+
+
+_TILE_SCRIPT = r"""
+const fs = require('node:fs');
+const vm = require('node:vm');
+const [utils, macroCards, markets] = process.argv.slice(1);
+const container = {innerHTML: '', querySelector: () => null};
+const context = {
+    window: {addEventListener() {}, innerWidth: 1600, matchMedia: () => ({matches: false})}, console, setInterval() {}, clearInterval() {},
+    document: {getElementById: () => container, addEventListener() {}, querySelectorAll: () => [], querySelector: () => container, cookie: ''},
+};
+vm.createContext(context);
+[utils, macroCards, markets].forEach(file => vm.runInContext(fs.readFileSync(file, 'utf8'), context));
+const quote = {ticker: 'YLD', name: 'Yield', display_name: 'Yield', price: 4.4, currency: 'GBP', asset_type: 'Rate', invert_color: true, sparkline: [[1, 4.3], [2, 4.4]], is_stale: false, market_state: 'open', stale_data: false};
+const tile = extra => context.marketsTileHTML({...quote, ...extra});
+process.stdout.write(JSON.stringify({unknown: tile({change_pct: null, is_positive: null}), up: tile({change_pct: 1, is_positive: true})}));
+"""
+
+
+def test_a_tile_without_a_known_change_shows_neither_a_colour_nor_a_zero():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for the tile check")
+    files = [str(_JS / name) for name in ("utils.js", "macro_cards.js", "markets.js")]
+    result = subprocess.run([node, "-e", _TILE_SCRIPT, *files], text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    tiles = json.loads(result.stdout)
+    assert "Change n/a" in tiles["unknown"] and "0.00%" not in tiles["unknown"] and "positive" not in tiles["unknown"] and "negative" not in tiles["unknown"]
+    assert "+1.00%" in tiles["up"] and "macro-card negative" in tiles["up"] and "macro-sparkline positive" in tiles["up"]

@@ -430,7 +430,7 @@ class TestGetMarketRegime:
             conn.commit()
             conn.close()
         assert not any("UK10YG" in line for line in body["missing"])
-        assert any("UK10YG" in line and "without a quote time" in line for line in body["expected"])
+        assert any("UK10YG" in line and "no quote time" in line for line in body["expected"])
 
     @pytest.mark.parametrize("state,session", [("PRE", "pre"), ("POST", "post"), ("POSTPOST", "post")])
     def test_an_index_in_extended_hours_without_an_extended_price_is_expected(self, mcp_client, state, session):

@@ -142,7 +142,7 @@ def _pulse_part(missing, epochs):
         if row["quote_time"] is not None:
             tile_epochs.append(row["quote_time"])
         elif ticker in NON_YAHOO_REGISTRY_TICKERS and not row["used_fallback"]:
-            missing.append(ExpectedGap(f"Market Pulse {ticker}: FT gives this yield without a quote time, so as_of is null"))
+            missing.append(ExpectedGap(f"Market Pulse {ticker}: this yield has no quote time, so as_of is null"))
         else:
             missing.append(f"Market Pulse {ticker}: quote time is not known")
         tile = {

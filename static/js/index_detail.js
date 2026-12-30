@@ -20,7 +20,7 @@
             const priceEl = document.getElementById('pulse-price');
             const changeEl = document.getElementById('pulse-change');
             const changePtsEl = document.getElementById('pulse-change-pts');
-            const trendClass = item.is_stale ? 'stale-text' : (item.is_positive ? 'trend-up' : 'trend-down');
+            const trendClass = item.is_stale ? 'stale-text' : item.is_positive === null ? '' : (item.is_positive ? 'trend-up' : 'trend-down');
 
             if (priceEl) {
                 priceEl.innerText = Number(item.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -28,12 +28,12 @@
             }
             if (changeEl) {
                 const sign = item.is_positive ? '+' : '';
-                changeEl.innerText = `${sign}${Number(item.change_pct).toFixed(2)}%`;
+                changeEl.innerText = item.change_pct === null ? 'N/A' : `${sign}${Number(item.change_pct).toFixed(2)}%`;
                 changeEl.className = trendClass;
             }
             if (changePtsEl) {
                 const sign = item.change_pts >= 0 ? '+' : '';
-                changePtsEl.innerText = `${sign}${Number(item.change_pts).toFixed(2)}`;
+                changePtsEl.innerText = item.change_pts === null ? 'N/A' : `${sign}${Number(item.change_pts).toFixed(2)}`;
                 changePtsEl.className = trendClass;
             }
         } catch (e) { }

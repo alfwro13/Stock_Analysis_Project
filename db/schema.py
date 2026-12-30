@@ -2366,6 +2366,14 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS account_history_state (
+                account_id       INTEGER PRIMARY KEY,
+                rebuild_due      INTEGER NOT NULL DEFAULT 0,
+                tickers_at_cost  TEXT
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS account_performance_cache (
                 account_id      INTEGER PRIMARY KEY,
                 total_value     REAL,

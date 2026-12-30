@@ -1712,13 +1712,69 @@ class TestGiltPulse:
         assert row["change_pts"] is None
         assert row["change_pct"] is None
 
-    def test_failed_scrape_without_baseline_refreshes_timestamp_of_priced_row(self, tmp_path):
+    @pytest.fixture(autouse=True)
+    def _no_retry_pause(self):
+        _mw._failed_at.pop("UK10YG", None)
+        yield
+        _mw._failed_at.pop("UK10YG", None)
+
+    def test_failed_scrape_without_baseline_leaves_the_priced_row_as_it_is(self, tmp_path):
         _seed_cache("UK10YG", 4.2, 123.0)
         self._run(tmp_path, None)
 
         row = _read_cache("UK10YG")
-        assert row["price"] == pytest.approx(4.2)
-        assert row["last_updated"] > 123.0
+        assert (row["price"], row["last_updated"]) == (pytest.approx(4.2), 123.0)
+
+    @staticmethod
+    def _at(*parts):
+        return datetime(*parts, tzinfo=timezone.utc).timestamp()
+
+    @pytest.mark.parametrize("read_at, price", [
+        ((2026, 10, 2, 9, 0), 4.2),    # the same session's close is not a later one
+        ((2026, 10, 1, 9, 0), 4.40),
+        ((2026, 10, 2, 2, 0), 4.40),   # before the open, so still the session before
+    ])
+    def test_a_stored_close_replaces_an_ft_reading_only_from_a_later_session(self, tmp_path, read_at, price):
+        self._write_baseline(tmp_path, [4.30, 4.40])  # 1 and 2 Oct 2026
+        _seed_cache("UK10YG", 4.2, self._at(*read_at))
+        self._run(tmp_path, None)
+
+        row = _read_cache("UK10YG")
+        assert row["price"] == pytest.approx(price)
+        assert row["last_updated"] == (self._at(*read_at) if price == 4.2 else self._at(2026, 10, 2, 15, 30))
+
+    def test_a_close_of_a_session_still_running_is_left_out(self, tmp_path):
+        tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+        pd.DataFrame({"Close": [4.30, 4.40]}, index=pd.DatetimeIndex(["2026-10-02", tomorrow])).to_parquet(tmp_path / "UK_GILT_BASELINE.parquet")
+        _mw._failed_at.pop("UK10YG", None)
+        self._run(tmp_path, None)
+
+        row = _read_cache("UK10YG")
+        assert (row["price"], row["last_updated"]) == (pytest.approx(4.30), self._at(2026, 10, 2, 15, 30))
+
+    def test_a_fallback_has_no_direction_and_names_the_bank_of_england(self, tmp_path):
+        self._write_baseline(tmp_path, [4.30, 4.40])
+        self._run(tmp_path, None)
+
+        assert _read_cache("UK10YG")["is_positive"] is None and self._price_source() == "boe"
+        cached = _mp.get_all_cached_pulse()["UK10YG"]
+        assert cached["is_positive"] is None and cached["is_stale"] is True and cached["quote_source_label"] == "Bank of England"
+
+    def test_after_a_failure_the_ft_is_not_asked_again_at_once(self, tmp_path):
+        with patch("markets.market_pulse_write.HISTORICAL_DIR", tmp_path), patch("markets.market_pulse_write.GiltDataService") as svc:
+            svc.return_value.fetch_live_ft_quote.return_value = None
+            _mw.fetch_and_save_pulse(["UK10YG"])
+            _mw.fetch_and_save_pulse(["UK10YG"])
+            assert svc.return_value.fetch_live_ft_quote.call_count == 1
+            _mw.fetch_and_save_pulse(["UK10YG"], wait_seconds=1)
+            assert svc.return_value.fetch_live_ft_quote.call_count == 2
+
+    @pytest.mark.parametrize("read_at, stale", [((2026, 10, 2, 11, 0), False), ((2026, 10, 1, 15, 0), True)])
+    def test_on_a_weekend_only_a_reading_from_the_last_session_is_current(self, monkeypatch, read_at, stale):
+        _seed_cache("UK10YG", 4.2, self._at(*read_at))
+        monkeypatch.setattr(_mp, "last_session_open_utc", lambda exchange: datetime(2026, 10, 2, 7, 0, tzinfo=timezone.utc))
+        monkeypatch.setattr(_mp, "quote_session_floor", lambda *args: (False, self._at(2026, 10, 2, 15, 30)))
+        assert _mp.get_all_cached_pulse()["UK10YG"]["is_stale"] is stale
 
     def test_failed_scrape_without_baseline_marks_unpriced_row_stale(self, tmp_path):
         _seed_cache("UK10YG", 0.0, 123.0)
@@ -1787,7 +1843,7 @@ class TestGiltPulse:
         assert self._price_source() == "lsedata"
         assert [p["price"] for p in _read_sparkline("UK10YG")] == [pytest.approx(4.35)]
 
-    def test_without_an_lsedata_close_the_baseline_is_used_and_an_lsedata_source_is_gone(self, tmp_path):
+    def test_without_an_lsedata_close_the_baseline_is_used_and_the_lsedata_source_is_replaced(self, tmp_path):
         conn = _conn()
         _provenance.record(conn, Dataset.QUOTE_SNAPSHOT, "UK10YG", {"price": Fetched(value=4.2, source="lsedata", fetched_at=1.0)})
         conn.commit()
@@ -1797,11 +1853,12 @@ class TestGiltPulse:
         self._run(tmp_path, None)
 
         assert _read_cache("UK10YG")["price"] == pytest.approx(4.40)
-        assert self._price_source() is None
+        assert self._price_source() == "boe"
 
     def test_a_later_ft_success_clears_the_lsedata_source(self, tmp_path, lsedata_close):
         self._run(tmp_path, None)
         assert self._price_source() == "lsedata"
+        _mw._failed_at.pop("UK10YG")
         self._run(tmp_path, 4.50, change_pts=0.10)
 
         assert _read_cache("UK10YG")["price"] == pytest.approx(4.50)

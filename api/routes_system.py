@@ -34,7 +34,7 @@ from constants import (
     ACCOUNT_SCOPE_MAX_CHARS, CPU_RESERVED_CORES_MAX,
     DATA_SOURCE_CHECK_FILTER_MAX_CHARS, DEPENDENCY_INSTALL_RESUME_RETRIES, DEPENDENCY_INSTALL_TIMEOUT_SECONDS, GFETCHER_MAX_DELAY_SECONDS, GFETCHER_MAX_PER_TICKER,
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS,
-    LIVE_PRICE_STREAM_MODES, POSITION_SIZING_GROUP_MAX_CHARS, POSITION_SIZING_INDEX_FUNDS_MAX, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC, TIMELINE_OVERRIDES_MAX_CHARS,
+    LIVE_PRICE_STREAM_MODES, MARKET_PULSE_MAX_TICKERS, POSITION_SIZING_GROUP_MAX_CHARS, POSITION_SIZING_INDEX_FUNDS_MAX, RESTART_WAIT_MAX_SEC, RESTART_WAIT_POLL_SEC, TICKER_SEARCH_MAX_CHARS, TIMELINE_OVERRIDES_MAX_CHARS,
 )
 from db.database import get_connection, get_nextcloud_talk_today, get_ticker_registry, get_ticker_registry_row, upsert_ticker_registry_row, soft_delete_ticker_registry_row
 from accounts.ghostfolio_sync import purge_ghostfolio_files
@@ -69,7 +69,7 @@ system_router = APIRouter()
 # --- SHARED PYDANTIC SCHEMAS (also used by other sub-routers / main api/routes.py) ---
 
 class PulseRequest(BaseModel):
-    tickers: Optional[List[str]] = []
+    tickers: Optional[List[Annotated[str, Field(max_length=TICKER_SEARCH_MAX_CHARS)]]] = Field(default=[], max_length=MARKET_PULSE_MAX_TICKERS)
     period_anchors: bool = False
 
 class TickerRegistryBody(BaseModel):

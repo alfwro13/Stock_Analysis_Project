@@ -3,7 +3,7 @@ import logging
 from typing import List, Dict, Any, Optional
 
 from config import load_config
-from constants import QUOTE_CLOSE_GRACE_SECONDS
+from constants import GILT_EXCHANGE, GILT_TICKER, QUOTE_CLOSE_GRACE_SECONDS
 from data_sources.types import Dataset
 from db.database import get_connection, get_ticker_registry
 from db.helpers import get_latest_sentiment_scores, get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price
@@ -17,7 +17,7 @@ from markets.market_session_helpers import (
     reset_registry_exchange_cache,
 )
 from utils import normalize_ticker, ignored_tickers_set
-from time_engine import is_trading_session
+from time_engine import is_trading_session, last_session_open_utc
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ def is_price_fresh(last_updated: float, price: float, refresh_rate: int, market_
 
 def _quote_sources() -> Dict[str, tuple]:
     """{ticker: (source id, badge text or None)} of cached prices that do not come from Yahoo."""
-    from data_sources import lsedata, lsedata_stream, provenance, registry  # registry imports daily_history_writer, which imports the market session helpers
+    from data_sources import lsedata, lsedata_stream, provenance, providers, registry  # registry imports daily_history_writer, which imports the market session helpers
 
     try:
         recorded = provenance.lookup_all(Dataset.QUOTE_SNAPSHOT, "price")
@@ -102,7 +102,9 @@ def _quote_sources() -> Dict[str, tuple]:
         # The label marks a stand-in for a quote Yahoo did not give; a streamed price is the newest there is.
         if source == lsedata.SOURCE and lsedata_stream.route_for(ticker) is not None:
             return None
-        return registry.ADAPTERS[source].label if source in registry.ADAPTERS else source
+        if source in registry.ADAPTERS:
+            return registry.ADAPTERS[source].label
+        return providers.PROVIDERS[source].label if source in providers.PROVIDERS else source
 
     return {t: (source, label(t, source)) for t, source in recorded.items()}
 
@@ -117,6 +119,9 @@ class QuoteSessionJudge:
 
     def session(self, ticker: str, currency: Optional[str]) -> tuple:
         market_open, floor = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
+        if ticker == GILT_TICKER:
+            # No feed keeps it current: a reading from before the last session is old, whether the market is open or not
+            return market_open, last_session_open_utc(GILT_EXCHANGE).timestamp()
         return market_open, None if ticker in self._unjudged else floor
 
     def shut_since(self, ticker: str, currency: Optional[str]) -> Optional[float]:
@@ -289,7 +294,7 @@ def get_all_cached_pulse(now: Optional[float] = None) -> Dict[str, Dict[str, Any
             "price": price,
             "change_pts": None if used_fallback else row['change_pts'],
             "change_pct": None if used_fallback else row['change_pct'],
-            "is_positive": bool(row['is_positive']),
+            "is_positive": None if row['is_positive'] is None else bool(row['is_positive']),
             "is_stale": not is_price_fresh(price_as_of or 0, price, refresh_rate, market_open, floor, now=now),
             "price_as_of": price_as_of,
             "quote_time": None if used_fallback else row['regular_quote_time'],
@@ -442,7 +447,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
                 "price": price,
                 "change_pts": None if used_fallback else row['change_pts'],
                 "change_pct": None if used_fallback else row['change_pct'],
-                "is_positive": bool(row['is_positive']),
+                "is_positive": None if row['is_positive'] is None else bool(row['is_positive']),
                 "is_stale": is_stale,
                 "needs_refresh": needs_refresh,
                 "sentiment_score": sentiment_scores.get(t, None),
