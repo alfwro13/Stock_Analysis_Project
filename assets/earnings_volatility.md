@@ -47,6 +47,8 @@ The engine checks each tracked asset's `next_earnings_date` in `stock_signals` (
 
 **Sessions** (`move_sessions`): 1 when the report time of the upcoming report and of every past one is known and every past report day has its own stored bar, so each move covers only the session that reacted. Otherwise 2 for all of them: the close before the report date to the close after it.
 
+**Why no verdict on whether options are cheap:** at most 4 past reports are far too few to show a wrong price, so the two figures stand side by side as context. The formula in step 2 is that of F. Black and M. Scholes (1973), Journal of Political Economy 81(3), [doi:10.1086/260062](https://doi.org/10.1086/260062). C. Gao, Y. Xing and X. Zhang (2018), Journal of Financial and Quantitative Analysis 53(6), [doi:10.1017/S0022109018000285](https://doi.org/10.1017/S0022109018000285), report that straddles gained on average before earnings; that is an average over many companies and says nothing about one ticker.
+
 **A missing Implied Move has a reason** (`implied_move_reason`, worded by `constants.IMPLIED_MOVE_REASONS`), shown as a tooltip on the dash:
 
 | Key | Meaning |

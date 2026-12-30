@@ -60,6 +60,10 @@ input turns Yellow and Red at these values:
 | Risk-Weighted Correlation | 0.40 | 0.625 |
 | Max drawdown | 8% | 15% |
 
+**Where the limits come from.** They are this app's own choices, not a published standard. They were
+checked with a test over 25 years of prices, so that Red stays rare in ordinary years and common in a crisis
+such as 2008.
+
 **VaR.** `1.6449 × recent daily volatility` of today's mix. Recent volatility is an exponentially
 weighted average of squared daily returns (each older day counts 0.97 of the next), seeded with the
 first 120 of the last 370 returns (`risk.current_risk.ewma_volatility()`). The measure follows the
@@ -70,7 +74,9 @@ get.
 **Risk-Weighted Correlation.** Portfolio variance divided by the square of the weighted sum of the
 standalone volatilities, all from overlapping 5-day returns (up to 504 of them; at least 250 shared).
 1 means everything moves as one; near 0 means the holdings are well spread. 5-day returns are used
-because exchanges that close hours apart make same-day returns look less related than they are.
+because exchanges that close hours apart, and shares that react late, make same-day returns look less
+related than they are. The measure is 1 / (diversification ratio)²; sources for it and for the VaR are in
+`assets/portfolio_xray.md`, section 4.
 
 **Days without a return.** A day a holding's exchange was shut, inside its own history, counts as a
 zero return (up to 5 in a row): its next return holds the whole move. A day whose return cannot be converted,

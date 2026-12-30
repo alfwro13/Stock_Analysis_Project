@@ -3904,6 +3904,8 @@ Simulates portfolio impact during historical market crashes. Each holding falls 
 * A holding with no measured beta takes its sectors' own fall, or the market's where there is no sector figure.
 * A UK Treasury Bill has beta 0 and no drop.
 
+**Why this way:** beta already contains how strongly a sector reacts, so multiplying by a sector factor too would count sector risk twice. The formula and its limits are this app's own; in tests on US shares in the crashes of 2008, 2020 and 2022 the limits made the estimate more accurate.
+
 ### `GET /stress-test`
 
 HTML page. Renders the stress-test scenario selector, account scope picker, and results panel (populated by JS on demand).
@@ -4374,7 +4376,9 @@ Drift classes:
 - **UK Equity** (default 6.5%): pence- or pound-quoted shares (`GBP`, `GBp`, `GBX`), by the currency the ticker is quoted in (`accounts.accounts_engine.native_currencies()`), not the one a trade was entered in. Funds are never classed as UK Equity, because their trading currency does not say where they invest.
 - **Global Equity ETF** (default 7.0%): other equities, and any holding whose contents are unknown (every built-in ETF or mutual fund), which is marked `class_recognised: false`.
 
-The defaults are `tools.monte_carlo_engine.ASSET_CLASS_DRIFTS_PCT`. The bond and cash defaults are rounded from published assumptions for a sterling investor, whatever `BASE_CURRENCY` is; `DRIFT_SOURCES` holds the source and data date of each, which the page shows below its input.
+The defaults are `tools.monte_carlo_engine.ASSET_CLASS_DRIFTS_PCT`. The bond and cash defaults are rounded from published assumptions for a sterling investor, whatever `BASE_CURRENCY` is; `DRIFT_SOURCES` holds the source and data date of each, which the page shows below its input. That source is J.P. Morgan's [Long-Term Capital Market Assumptions](https://am.jpmorgan.com/us/en/asset-management/adv/insights/portfolio-insights/ltcma/), 2027 edition, sterling table: UK gilts 5.1% and UK cash 2.9% a year, compound. The two equity defaults are this app's own choice, below the same table's figures when those are put on the same basis (before the drag from volatility).
+
+Daily returns are drawn from a normal distribution: over 10 to 30 years fat tails average out and hardly change the percentiles.
 
 The model resets the mix to the starting weights every year and adds 12 x `monthly_contribution` at the end of each year, not raised with inflation. Withdrawals, tax and fees are not modelled.
 
@@ -6296,6 +6300,8 @@ has no holdings or Ghostfolio is configured but unreachable.
 ### `GET /api/position-sizing`
 
 Risk-Based Position Sizing of one ticker in one account: how much more of it fits the limits in `POSITION_SIZING`, worked out from that account's live value including cash. Read-only; it calls `risk.position_sizing.size_ticker_in_account()`. Rate limit 60/minute.
+
+**Why three limits:** sizing by risk alone gives a very calm share a huge position, because its stop is close, so a cap per purchase and a cap per holding stand beside it. All defaults are this app's own choices, not a published standard. A low risk per position (0.2%) is the default because at 1% the cap per purchase would decide almost every size.
 
 **Query params:** `ticker` (required); `account` (optional, `"acct:{id}"`, at most 64 characters; empty means the Default Account, or the only Trading account when none is chosen, else `"all"`, which gives no size); `risk_pct` (optional, above 0 and at most 100) and `stop_multiple` (optional, above 0 and at most 20), which replace the saved Risk per Position and Stop Multiple for this answer only. An invalid ticker or a value outside these limits is a `422`.
 
