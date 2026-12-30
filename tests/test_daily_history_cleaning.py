@@ -1041,7 +1041,7 @@ def test_the_bar_of_a_public_holiday_never_becomes_the_previous_close():
     assert list(fallback["Close"]) == [100.0, 101.0, 102.0]
 
 
-@pytest.mark.restore_tables("score_history", "predicted_movers_history")
+@pytest.mark.restore_tables("quant_signals", "score_history", "predicted_movers_history", "data_migrations")
 class TestDeleteMisdatedQuantRows:
     """28 Dec 2026 is a London bank holiday on which New York trades; 27 Dec 2026 is a Sunday."""
 
@@ -1100,16 +1100,7 @@ class TestDeleteMisdatedQuantRows:
 
         assert self._days("SVT.L") == ["2025-10-09", "2025-10-10", "2025-10-13"]
 
-    def _clear_early_rows(self):
-        conn = get_connection()
-        try:
-            conn.executemany("DELETE FROM quant_signals WHERE ticker = ?", [("SVT.L",), ("UU.L",)])
-            conn.commit()
-        finally:
-            conn.close()
-
     def test_an_unreadable_history_holds_back_only_its_own_rows_and_is_reported(self, tmp_path):
-        self._clear_early_rows()
         self._insert("quant_signals", {"ticker": "UU.L", "date": "2025-10-09", "close_price": 5.0, "volume": 7}, {"ticker": "ZZOTHER.L", "date": "2026-12-28", "close_price": 5.0})
         with pytest.raises(PriceRepairError, match="UU.L"):
             delete_misdated_quant_rows(tmp_path)
@@ -1117,7 +1108,6 @@ class TestDeleteMisdatedQuantRows:
         assert self._days("ZZOTHER.L") == []
 
     def test_migrate_db_runs_it_once(self, tmp_path):
-        self._clear_early_rows()
         conn = get_connection()
         try:
             conn.execute("DELETE FROM data_migrations WHERE name = 'quant_signals_misdated_rows'")

@@ -19,7 +19,7 @@ from quant.indicators import dead_quote_start
 from quant.quant_signals import QuantEngine
 from reports.reports_engine import mark_quant_signals_written
 from time_engine import closed_days
-from utils import normalize_ticker, safe_ticker_filename, write_parquet_atomic
+from utils import contained_ticker_path, normalize_ticker, safe_ticker_filename, write_parquet_atomic
 from data_sources import bar_fills
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -291,7 +291,7 @@ def _next_session_rows(conn, ticker, directory):
     rows = conn.execute("SELECT date, volume FROM quant_signals WHERE ticker = ? AND date BETWEEN ? AND ? AND volume > 0", (ticker, *EARLY_ROWS_SPAN)).fetchall()
     if not rows:
         return []
-    volume = pd.read_parquet(Path(directory) / f"{ticker}.parquet", columns=["Volume"])["Volume"]
+    volume = pd.read_parquet(contained_ticker_path(directory, ticker, ".parquet"), columns=["Volume"])["Volume"]
     volume.index = volume.index.strftime("%Y-%m-%d")
     days = []
     for day, stored in rows:
