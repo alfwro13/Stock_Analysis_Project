@@ -347,6 +347,7 @@ FINVIZ_INSIDER_FEED_TYPES = {                 # FINVIZ_INSIDER_FEED switch -> th
 }
 INSIDER_ACTIVITY_DEFAULT_DAYS = 7             # Insider Activity report: days of trades shown until the user picks another window
 INSIDER_ACTIVITY_MAX_DAYS = 365               # longest window the Insider Activity report accepts
+INSIDER_LATE_TRADE_MAX_DAYS = 30              # Insider Trading Alerts: oldest trade that may still alert when a source lists it after the DAYS_BACK window
 INSIDER_CLUSTER_MIN_INSIDERS = 2              # distinct insiders buying the same ticker within INSIDER_CLUSTER_DAYS that make a cluster buy
 INSIDER_CLUSTER_DAYS = 7                      # width in days of the window that counts a cluster buy
 INSIDER_BUYING_CARD_ROWS = 10                 # Markets page Insider Buying card: largest buys of the week listed

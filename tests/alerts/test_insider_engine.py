@@ -342,6 +342,79 @@ class TestManifest:
         assert set(entry["consumes"]) == {"data_source_stores", "portfolio", "watchlist_items", "yahoo_price_data"}
 
 
+class TestTradesListedLate:
+    """A buy that Yahoo first lists more than DAYS_BACK days after its date."""
+
+    def _seen_before(self, trade_day=60, insider="Someone Else", shares=9.0, source="yahoo", ticker="AAPL", seen_days_ago=10):
+        stores.save_insider_trades(ticker, source, store.utc_stamp(NOW - timedelta(days=seen_days_ago)),
+                                   [(_day(trade_day), insider, "Buy", shares, None, None, 1.0, None, None, None)])
+
+    def test_it_alerts_once_with_its_age_and_without_the_alignment_banner(self):
+        self._seen_before()
+        _seed_signal("AAPL", "Apple Inc.", 80, 100.0, 105.0)
+        text = _run(frame=_insider_df(days_ago=11))[2][0][2]
+        assert f"Date: {_day(11)} (11 days ago; the data source listed it late)" in text
+        assert "ALIGNMENT" not in text
+        assert _run(frame=_insider_df(days_ago=11))[2] == []
+
+    def test_a_trade_inside_the_window_carries_no_late_note(self):
+        self._seen_before()
+        assert "listed it late" not in _run(frame=_insider_df(days_ago=7))[2][0][2]
+
+    def test_a_trade_alerted_inside_the_window_stays_latched_once_it_is_late(self):
+        self._seen_before()
+        assert len(_run(frame=_insider_df(days_ago=7))[2]) == 1
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE alert_state SET state_date = ? WHERE engine = ?", (_day(1), ENGINE))
+            conn.commit()
+        finally:
+            conn.close()
+        assert _run(_cfg(days_back=6), frame=_insider_df(days_ago=7))[2] == []
+        assert [r["state_date"] for r in _ledger().values()] == [store.utc_stamp(datetime.now(timezone.utc))[:10]]
+
+    def test_the_first_answer_for_a_ticker_alerts_only_the_window(self):
+        frame = pd.concat([_insider_df(days_ago=11, insider="Old"), _insider_df(days_ago=2, insider="New")])
+        sent = _run(frame=frame)[2]
+        assert len(sent) == 1 and "New" in sent[0][2]
+
+    def test_a_trade_older_than_the_limit_never_alerts(self):
+        self._seen_before()
+        assert _run(frame=_insider_df(days_ago=31))[2] == []
+        assert len(_run(frame=_insider_df(days_ago=30))[2]) == 1
+
+    @pytest.mark.parametrize("source", ["yahoo", "finviz"])
+    def test_a_trade_known_earlier_under_another_name_or_source_never_alerts(self, source):
+        self._seen_before()
+        self._seen_before(trade_day=11, insider="DOE JANE", shares=500.0, source=source)
+        assert _run(frame=_insider_df(days_ago=11))[2] == []
+
+    @pytest.mark.parametrize("first_page_days_ago, alerts", [(10, 1), (0, 0)], ids=["page known", "first page"])
+    def test_finviz_trades_count_as_late_only_after_the_first_quote_page(self, first_page_days_ago, alerts):
+        self._seen_before(source="finviz")
+        fetched = store.utc_stamp(NOW - timedelta(days=first_page_days_ago))
+        conn = get_connection()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
+                "VALUES ('AAPL', 'finviz', ?, '{}', 'h', ?, ?)", (_day(first_page_days_ago), fetched, store.utc_stamp(NOW)))
+            conn.commit()
+        finally:
+            conn.close()
+        stores.save_insider_trades("AAPL", "finviz", store.utc_stamp(NOW), [(_day(11), "Late Person", "Buy", 700.0, "CFO", 100.0, 70_000.0, None, None, None)])
+        assert len(_run(finviz_enabled=True)[2]) == alerts
+
+
+@pytest.mark.parametrize("company, insider, alerts", [
+    ("SSE PLC ORD 50P", "SSE Plc", 0), ("LONDON STOCK EXCHANGE GROUP PLC", "London Stock Exchange Group plc", 0),
+    ("RIO TINTO PLC ORD 10P", "Schroders Plc", 1), ("SSE PLC ORD 50P", "Jane Doe", 1),
+    ("BP PLC $0.25", "BP p.l.c.", 0), ("ROYAL BANK OF CANADA", "Royal Bank of Canada", 0), ("Ralph Lauren Corp", "Ralph Lauren", 1), (None, "SSE Plc", 1),
+])
+def test_a_companys_purchase_of_its_own_shares_is_no_insider_buy(company, insider, alerts):
+    _seed_signal("ZZBUY.L", company, 30, None, None)
+    assert len(_run(tickers=("ZZBUY.L",), frame=_insider_df(insider=insider))[2]) == alerts
+
+
 def test_a_london_alert_shows_the_trade_in_dollars_and_the_quote_in_pounds():
     trade = {"trade_date": "2026-12-01", "insider": "Jane Doe", "relationship": "CEO", "shares": 1000.0, "price": 1.35, "value": 1350.0}
     text = insider_engine._message("ZZ.L", trade, {"composite_score": 30.0, "atr_stop_loss": 100.0, "current_price": 108.0, "currency": "GBp"})

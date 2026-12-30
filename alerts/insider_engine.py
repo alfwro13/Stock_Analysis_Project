@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from config import load_config
 from data_sources.insider import BUY, recent_trades
@@ -21,7 +21,7 @@ def trade_key(ticker: str, trade: dict) -> str:
     return f"{ticker}:{trade['trade_date']}:{insider}:{trade['shares']:.0f}"
 
 
-def _message(ticker: str, trade: dict, signal: dict) -> str:
+def _message(ticker: str, trade: dict, signal: dict, days_late: int = 0) -> str:
     score = signal.get("composite_score")
     atr_stop = signal.get("atr_stop_loss")
     curr_price = signal.get("current_price")
@@ -30,7 +30,8 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
     is_buying_dip = curr_price is not None and atr_stop is not None and (atr_stop < curr_price <= atr_stop * 1.15)
 
     alignment_banner = ""
-    if is_bullish_trend or is_buying_dip:
+    # Today's price says nothing about why an insider bought weeks ago.
+    if not days_late and (is_bullish_trend or is_buying_dip):
         alignment_banner = "\n\n🔥 **QUANTAMENTAL ALIGNMENT TRIGGERED** 🔥"
         if is_bullish_trend:
             alignment_banner += f"\n✅ **System Score:** {score}/100 (Strong Bullish Trend)"
@@ -41,6 +42,7 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
     dollar = "US$" if currency and currency != "USD" else "$"
     price_line = f"\nPrice: {dollar}{trade['price']:,.2f}" if trade.get("price") is not None else ""
     filing_line = f"\nFiling: {trade['filing_url']}" if trade.get("filing_url") else ""
+    late_note = f" ({days_late} days ago; the data source listed it late)" if days_late else ""
     return (
         f"🚨 **INSIDER BUYING DETECTED** 🚨\n"
         f"Stock: {signal.get('company_name') or ticker} ({ticker})\n"
@@ -48,14 +50,14 @@ def _message(ticker: str, trade: dict, signal: dict) -> str:
         f"Action: Bought {trade['shares']:,.0f} shares\n"
         f"Value: {dollar}{trade['value']:,.2f}"
         f"{price_line}\n"
-        f"Date: {trade['trade_date']}"
+        f"Date: {trade['trade_date']}{late_note}"
         f"{filing_line}"
         f"{alignment_banner}"
     )
 
 
 def _alert_ticker(ticker: str, since_date: str, min_value: float, signal: dict) -> int:
-    """Rule 19 presence ledger: one alert_state row per alerted trade, refreshed on every run while the trade is inside DAYS_BACK so the 7-day prune removes it only after it has left the window."""
+    """Rule 19 presence ledger: one alert_state row per alerted trade, refreshed on every run while recent_trades() returns the trade so the 7-day prune removes it only after it has left the window. A trade older than the window was listed late by its source."""
     found = recent_trades(ticker, since_date)
     if found is None:
         held = [k for k in ledger.open_keys(ENGINE) if k.startswith(ticker + ":")]
@@ -69,12 +71,14 @@ def _alert_ticker(ticker: str, since_date: str, min_value: float, signal: dict) 
         return 0
     alerted = ledger.open_keys(ENGINE)
     opened, kept = [], []
+    run_at = store.utc_stamp(datetime.now(timezone.utc))
     for trade in buys:
         key = trade_key(ticker, trade)
         if key in alerted:
             kept.append(key)
             continue
-        notify("insider_alert", "Insider", _message(ticker, trade, signal))
+        days_late = (date.fromisoformat(run_at[:10]) - date.fromisoformat(trade["trade_date"])).days if trade["trade_date"] < since_date else 0
+        notify("insider_alert", "Insider", _message(ticker, trade, signal, days_late))
         opened.append(key)
         alerted.add(key)
     now = store.utc_stamp(datetime.now(timezone.utc))
