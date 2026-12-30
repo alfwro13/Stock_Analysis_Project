@@ -129,6 +129,16 @@ def _tickers_without_signals(cursor, ticker_list: List[str]) -> List[str]:
     return [t for t in ticker_list if cursor.execute(query, (t, since)).fetchone() is None]
 
 
+def _fill_anomaly_scores(tickers: List[str]) -> None:
+    """The nightly anomaly training runs before the scan creates the day's rows, so their score is stored here."""
+    from ml.anomaly_engine import AnomalyEngine
+
+    try:
+        AnomalyEngine().fill_newest_days(tickers)
+    except Exception as e:
+        logger.error("Anomaly scores of the newest days could not be filled: %s", e)
+
+
 # GUI name: "Daily Quant Screener (Portfolio & Watchlist)". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
 def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_only: bool = False) -> bool:
@@ -229,6 +239,7 @@ def run_daily_quant_scan(ticker_list: List[str], scan_type: str = 'daily', read_
 
         cursor.execute("UPDATE quant_scan_states SET status = 'COMPLETED' WHERE scan_date = ? AND scan_type = ?", (today_str, scan_type))
         conn.commit()
+        _fill_anomaly_scores(ticker_list)
 
         logger.info("Quant scan '%s' for %s successfully finished executing.", scan_type, today_str)
         log_notification("Success", f"{scan_name} completed successfully. All {total_tickers} tracked assets processed.")
