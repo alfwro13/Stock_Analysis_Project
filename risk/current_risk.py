@@ -66,7 +66,7 @@ def fill_closed_days(returns: pd.DataFrame, limit: int, native: Optional[Dict[st
     return returns.mask(closed, 0.0)
 
 
-def _shared_window(returns: pd.DataFrame, needed: int, window: int) -> Tuple[pd.DataFrame, List[str]]:
+def shared_window(returns: pd.DataFrame, needed: int, window: int) -> Tuple[pd.DataFrame, List[str]]:
     """(rows every kept ticker has, tickers left out for having fewer than `needed` returns in the last `window` days or none lately)."""
     recent = returns.tail(window)
     kept = [t for t in recent.columns if recent[t].notna().sum() >= needed and recent[t].tail(MAX_DAYS_BEHIND).notna().any()]
@@ -78,8 +78,8 @@ class RiskInputs:
     """One scope's returns, cut once to the days all measurable tickers share, so every weighting asked of it is compared on the same days."""
 
     def __init__(self, returns: pd.DataFrame, fund_sectors: Dict[str, List[Dict]], sector_vols: Dict[str, float]):
-        self.daily, self.short_history = _shared_window(returns, EWMA_SEED_DAYS, EWMA_LOOKBACK)
-        multi_day_rows, self.no_correlation = _shared_window(
+        self.daily, self.short_history = shared_window(returns, EWMA_SEED_DAYS, EWMA_LOOKBACK)
+        multi_day_rows, self.no_correlation = shared_window(
             returns, MIN_MULTI_DAY_RETURNS + MULTI_DAY_WINDOW - 1, MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW - 1
         )
         self.multi_day = multi_day_returns(multi_day_rows)
@@ -90,12 +90,12 @@ class RiskInputs:
 
     def volatility(self, weights: Dict[str, float]) -> Optional[float]:
         """Recent daily volatility of the risky holdings at `weights` (fractions of the whole; a Treasury Bill's share carries no risk)."""
-        w = _measured_weights(weights, self.daily.columns)
+        w = measured_weights(weights, self.daily.columns)
         return ewma_volatility(self.daily[w.index].to_numpy() @ w.to_numpy()) if w is not None else None
 
     def weighted_correlation(self, weights: Dict[str, float]) -> Optional[float]:
         """Portfolio variance over the squared weighted sum of standalone volatilities: 1 = everything moves as one, near 0 = well spread. A fund's standalone volatility is that of the shares inside it, or one broad tracker would read as no diversification at all."""
-        w = _measured_weights(weights, self.multi_day.columns)
+        w = measured_weights(weights, self.multi_day.columns)
         if w is None or len(self.multi_day) < MIN_MULTI_DAY_RETURNS:
             return None
         undiversified = float((w * self.standalone[w.index]).sum())
@@ -119,7 +119,7 @@ class RiskInputs:
         return warnings
 
 
-def _measured_weights(weights: Dict[str, float], measured) -> Optional[pd.Series]:
+def measured_weights(weights: Dict[str, float], measured) -> Optional[pd.Series]:
     """The weights of the measured tickers scaled up to the whole weight given, None when they cover too little of it."""
     whole = sum(weights.values())
     w = pd.Series({t: v for t, v in weights.items() if v > 0 and t in measured}, dtype=float)

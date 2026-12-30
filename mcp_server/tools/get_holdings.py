@@ -11,6 +11,7 @@ from helpers.portfolio_service import persisted_fx_reads
 from universe.reverse_dcf_engine import get_reverse_dcf_values
 from utils import is_synthetic_ticker, normalize_ticker
 
+from .. import freshness
 from ..envelope import COMPOSITE_SCORE_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, REVERSE_DCF_COLUMNS_UNITS, SCORE_PLACES, envelope, iso_utc, rounded, split_units, without_nulls
 from ..prices import judging_time, refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
 from ..scope import ACCOUNT_ALL, AccountArg, ghostfolio_scope_ids, resolve_scope, valid_ticker
@@ -135,6 +136,7 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) 
     if scope == ACCOUNT_ALL and ghostfolio_scope_ids():
         missing.append("Ghostfolio accounts are not covered by get_holdings; get_xray includes them")
     reverse_dcf = get_reverse_dcf_values(sorted({r["ticker"] for r in rows}))
+    missing += freshness.missed_lines({"reverse_dcf": [(reverse_dcf.get(r["ticker"]) or {}).get("implied_fcf_cagr") for r in rows]})
     stale = stale_holding_tickers(rows, judged_at)
     held_tickers = sorted({r["ticker"] for r in rows})
     return envelope(

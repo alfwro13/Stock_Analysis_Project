@@ -129,7 +129,7 @@ server = _Server(
         "session.markets: trading_day = a session today; last_session = latest closed one; next_session = next after today. "
         "Judge data age by freshness.status, never age_seconds; a dated part has one only if it differs. market_closed means a market is shut today (weekend, holiday): "
         "data from its last session is current, nightly figures change after its next one; only status behind (stale true) is a problem. A feature in pending_features is "
-        "new or was reset and has no data until the named job runs: say it is coming, not broken. "
+        "new or was reset and has no data until the named job runs: give its reason, not a fault. "
         "A null value means unavailable, never zero. missing lists gaps that may be faults (incomplete is true exactly when it is non-empty). An expected entry explains a null that is correct by design (a recent listing, a "
         "ticker outside a feature's scope, data a later scheduled run brings): mention it when it matters, never as a fault. "
         "The operator's investment policy comes from get_investment_policy (same text as resource policy://investment-policy): "

@@ -22,7 +22,7 @@ from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_c
 from helpers.portfolio_service import risk_currency
 from helpers.short_rate_helpers import short_rates_on
 from risk.current_risk import (
-    MIN_MULTI_DAY_RETURNS, MULTI_DAY_LOOKBACK, MULTI_DAY_WINDOW, Z_95, RiskInputs, fill_closed_days, load_sector_volatilities,
+    MIN_MULTI_DAY_RETURNS, MULTI_DAY_LOOKBACK, MULTI_DAY_WINDOW, Z_95, RiskInputs, fill_closed_days, load_sector_volatilities, measured_weights, shared_window,
     multi_day_beta, multi_day_returns, refresh_sector_volatilities,
 )
 from utils import cached_fundamentals_extra, ignored_tickers_set, is_excluded_from_yahoo_fetch, normalize_currency_bucket, sanitize_floats
@@ -844,8 +844,31 @@ def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame, min_shar
     return pd.DataFrame(np.clip(rho, -1.0, 1.0), index=left.columns, columns=right.columns)
 
 
+# Daily returns a blended portfolio series should have above the minimum, so that a gap in a candidate's own history does not end the measurement
+BLEND_SPARE_DAYS = 20
+
+
+def _blended_holdings(in_base: Dict[str, Optional[pd.Series]], native: Dict[str, pd.Series], weights: Dict[str, float]) -> List[str]:
+    """The holdings whose blended return covers enough shared days to measure against, decided on the held series alone so every caller gets the same set: those with a short history are left out, then the one that costs the most shared days, until the rest is long enough. Empty when they are too little of the portfolio."""
+    held = pd.DataFrame({t: series for t, series in in_base.items() if series is not None and weights.get(t, 0) > 0}).sort_index()
+    held = fill_closed_days(held, MAX_CARRIED_CLOSE_DAYS, native)
+    minimum, window = MIN_MULTI_DAY_RETURNS + MULTI_DAY_WINDOW - 1, MULTI_DAY_LOOKBACK + MULTI_DAY_WINDOW - 1
+    for needed in (minimum + BLEND_SPARE_DAYS, minimum):
+        kept = list(held.columns)
+        while measured_weights(weights, kept) is not None:
+            shared, short = shared_window(held[kept], needed, window)
+            if short:
+                kept = [t for t in kept if t not in short]
+            elif len(shared) >= needed:
+                return kept
+            else:
+                recent = held[kept].tail(window)
+                kept.remove(max(kept, key=lambda t: (len(recent.drop(columns=t).dropna()), -weights[t])))
+    return []
+
+
 def _base_returns_with_portfolio(native: Dict[str, pd.Series], holdings: List[Dict], calendar: Optional[pd.Index] = None) -> pd.DataFrame:
-    """The native return series in the base currency, closed days filled (over `calendar` too when given), plus the holdings' weighted return as _PORTFOLIO_COLUMN when any of them is priced."""
+    """The native return series in the base currency, closed days filled (over `calendar` too when given), plus the weighted return of _blended_holdings() as _PORTFOLIO_COLUMN when enough of the portfolio can be measured."""
     converter = base_currency_converter(list(native))
     in_base = {t: converter.returns(t, series) for t, series in native.items()}
     daily = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
@@ -854,15 +877,25 @@ def _base_returns_with_portfolio(native: Dict[str, pd.Series], holdings: List[Di
     if calendar is not None:
         daily = daily.reindex(daily.index.union(calendar))
     daily = fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS, native)
-    weights, _ = _blend_weights(holdings, daily.columns)
+    weights, _ = _blend_weights(holdings, _blended_holdings(in_base, native, risky_weights(holdings)))
     if not weights.empty:
         # Blended after the fill, so a day on which only some exchanges traded keeps the moves of the others.
         daily[_PORTFOLIO_COLUMN] = daily[weights.index].mul(weights).sum(axis=1, skipna=False)
     return daily
 
 
+def holdings_outside_portfolio_returns(scope: str) -> Dict[str, float]:
+    """{holding: weight} of the priced-risk holdings that the scope's portfolio return series leaves out (history too short, none stored, or no exchange rate). Raises XRayScopeUnavailable like resolve_scope_holdings()."""
+    holdings, _ = resolve_scope_holdings(scope)
+    risky = {t: w for t, w in risky_weights(holdings).items() if w > 0}
+    native = _cached_returns(list(risky)) if risky else {}
+    converter = base_currency_converter(list(native))
+    blended = _blended_holdings({t: converter.returns(t, series) for t, series in native.items()}, native, risky)
+    return {t: w for t, w in risky.items() if t not in blended}
+
+
 def scope_multi_day_returns(scope: str, calendar: pd.Index) -> Optional[pd.Series]:
-    """The scope's weighted MULTI_DAY_WINDOW-day returns in the base currency, on the trading days of `calendar`; None when no holding has stored returns. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
+    """The scope's weighted MULTI_DAY_WINDOW-day returns in the base currency, on the trading days of `calendar`; None when too little of the portfolio has enough stored returns. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
     holdings, _ = resolve_scope_holdings(scope)
     held = list(risky_weights(holdings))
     daily = _base_returns_with_portfolio(_cached_returns(held), holdings, calendar) if held else pd.DataFrame()

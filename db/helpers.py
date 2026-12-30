@@ -1357,7 +1357,7 @@ def get_unresolved_predicted_movers(cutoff: str) -> list:
     try:
         conn = get_connection()
         rows = conn.execute(
-            """SELECT id, ticker, price_q10, price_q90, target_date
+            """SELECT id, ticker, predicted_date, close_price, price_q10, price_q90, target_date
                FROM predicted_movers_history
                WHERE actual_price IS NULL AND target_date <= ?
                ORDER BY target_date""",

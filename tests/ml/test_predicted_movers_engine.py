@@ -380,7 +380,45 @@ class TestSplitMarkSurvivesABackfillRow:
         assert any("could not read the split marks" in r.getMessage() for r in caplog.records)
 
 
+def _history(monkeypatch, by_ticker):
+    """{ticker: {date: close}} as the stored daily closes; a ticker without an entry has no file."""
+    series = {t: pd.Series(closes, dtype=float).rename(index=pd.Timestamp) for t, closes in by_ticker.items()}
+    monkeypatch.setattr("ml.predicted_movers_engine.load_daily_close", lambda ticker, read_only: series.get(ticker))
+
+
 class TestBackfillActualOutcomes:
+    @pytest.fixture(autouse=True)
+    def _unsplit_history(self, monkeypatch):
+        _history(monkeypatch, {f"PM_BF{i}": {"2024-03-01": 100.0} for i in range(1, 6)})
+
+    @pytest.mark.parametrize("name, logged, later, expected, inside", [
+        ("8:1 split", {"2024-03-01": 12.5, "2024-03-15": 13.75}, 13.75, 110.0, 1),
+        ("2:1 split and a fall", {"2024-03-01": 50.0, "2024-03-15": 40.0}, 40.0, 80.0, 0),
+        ("pounds to pence", {"2024-03-01": 10000.0, "2024-03-15": 10800.0}, 10800.0, 108.0, 1),
+        ("a dividend is no scale change", {"2024-03-01": 97.0, "2024-03-15": 108.0}, 109.0, 109.0, 1),
+    ])
+    def test_the_outcome_is_measured_on_the_scale_the_range_was_logged_on(self, monkeypatch, name, logged, later, expected, inside):
+        row_id = _seed_predicted_movers_row("PM_BF9", "2024-03-01", 100.0, 105.0, 115.0, "2024-03-15")
+        _seed_quant_signal("PM_BF9", "2024-03-15", later, None, None)
+        _history(monkeypatch, {"PM_BF9": logged})
+        assert backfill_actual_outcomes() == 1, name
+        row = self._row(row_id)
+        assert row["actual_price"] == pytest.approx(expected) and row["within_band_correct"] == inside, name
+        assert (row["close_price"], row["price_q10"], row["price_q90"]) == (100.0, 105.0, 115.0)
+
+    @pytest.mark.parametrize("closes", [None, {"2024-03-15": 13.75}, {"2024-03-01": 12.5}])
+    def test_a_change_that_cannot_be_measured_stays_pending(self, monkeypatch, closes):
+        row_id = _seed_predicted_movers_row("PM_BF9", "2024-03-01", 100.0, 105.0, 115.0, "2024-03-15")
+        _seed_quant_signal("PM_BF9", "2024-03-15", 13.75, None, None)
+        _history(monkeypatch, {"PM_BF9": closes} if closes else {})
+        assert backfill_actual_outcomes() == 0 and self._row(row_id)["actual_price"] is None
+
+    def test_a_ticker_that_looks_like_an_unadjusted_reverse_split_stays_pending(self, monkeypatch):
+        row_id = _seed_predicted_movers_row("PM_BF1", "2024-03-01", 100.0, 105.0, 115.0, "2024-03-15")
+        _seed_quant_signal("PM_BF1", "2024-03-15", 1000.0, None, None)
+        monkeypatch.setattr("ml.predicted_movers_engine.get_split_suspect_tickers", lambda tickers: {"PM_BF1"})
+        assert backfill_actual_outcomes() == 0 and self._row(row_id)["actual_price"] is None
+
     def test_returns_zero_when_no_pending_rows(self):
         with patch("db.helpers.get_unresolved_predicted_movers", return_value=[]):
             assert backfill_actual_outcomes() == 0
@@ -620,3 +658,29 @@ class TestGetPortfolioWatchlistTickers:
              patch("db.helpers.load_config", return_value=config):
             tickers = db_helpers.get_portfolio_watchlist_tickers()
         assert tickers == [T_B]
+
+
+def test_the_migration_corrects_only_outcomes_compared_across_a_split(tmp_path, monkeypatch, empty_history):
+    from db import schema as db_schema
+    monkeypatch.setattr(db_schema, "HISTORICAL_DIR", tmp_path)
+    days = pd.DatetimeIndex(["2024-03-01", "2024-03-15"])
+    pd.DataFrame({"Close": [12.5, 13.75]}, index=days).to_parquet(tmp_path / "PM_MS1.parquet")
+    pd.DataFrame({"Close": [100.0, 60.0]}, index=days).to_parquet(tmp_path / "PM_MS3.parquet")
+    actuals = {"PM_MS1": 13.75, "PM_MS3": 60.0, "PM_MS4": 13.75}
+    ids = {t: _seed_predicted_movers_row(t, "2024-03-01", 100.0, 105.0, 115.0, "2024-03-15", actual_price=a) for t, a in actuals.items()}
+    before_split = _seed_predicted_movers_row("PM_MS1", "2024-02-29", 100.0, 105.0, 115.0, "2024-03-15", actual_price=110.0)
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE predicted_movers_history SET actual_date = '2024-03-15', within_band_correct = 0")
+        conn.execute("UPDATE predicted_movers_history SET predicted_date = '2024-03-01', ticker = 'PM_MS2' WHERE id = ?", (before_split,))
+        pd.DataFrame({"Close": [12.5, 13.75]}, index=days).to_parquet(tmp_path / "PM_MS2.parquet")
+        (tmp_path / "PM_MS3.parquet").write_bytes(b"not parquet")
+        assert db_schema._rescale_range_outcomes(conn.cursor()) == (1, False)
+        pd.DataFrame({"Close": [100.0, 60.0]}, index=days).to_parquet(tmp_path / "PM_MS3.parquet")
+        rows = {r["id"]: r for r in conn.execute("SELECT * FROM predicted_movers_history")}
+        assert db_schema._rescale_range_outcomes(conn.cursor()) == (0, True)
+        conn.rollback()
+    finally:
+        conn.close()
+    assert rows[ids["PM_MS1"]]["actual_price"] == pytest.approx(110.0) and rows[ids["PM_MS1"]]["within_band_correct"] == 1
+    assert (rows[ids["PM_MS3"]]["actual_price"], rows[ids["PM_MS4"]]["actual_price"], rows[before_split]["actual_price"]) == (60.0, 13.75, 110.0)

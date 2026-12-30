@@ -56,6 +56,7 @@ def universe(monkeypatch):
         seed.update_signal(ticker, market_cap=5e9)
     monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: 1.0)
     monkeypatch.setattr("mcp_server.tools.find_candidates.load_candidate_returns", lambda: SimpleNamespace(through=pd.Timestamp(seed.today())))
+    monkeypatch.setattr("mcp_server.tools.find_candidates.holdings_outside_portfolio_returns", lambda scope: {})
     monkeypatch.setattr("mcp_server.tools.find_candidates.measure_candidates", _stored(dict(_CORRELATIONS)))
     account, book_id = seed.seed_books()
     try:
@@ -319,6 +320,16 @@ def test_without_stored_returns_a_watched_ticker_is_measured_and_new_ones_are_re
     assert any("No stored candidate returns" in line for line in result["missing"]) and result["incomplete"] is True
 
 
+def test_holdings_left_out_of_the_portfolio_series_are_named_with_their_weight(mcp_client, engine, monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.find_candidates.holdings_outside_portfolio_returns", lambda scope: {"ZZNEW": 0.08, "ZZGONE": 0.02})
+    monkeypatch.setattr("mcp_server.tools.find_candidates.short_history_tickers", lambda tickers, min_bars: {"ZZNEW"})
+    result = tool_data(call(mcp_client, "find_candidates", {"goal": "diversify"}))
+    recent, = [line for line in result["expected"] if "leaves out" in line]
+    assert "ZZNEW (8.0% of the portfolio)" in recent and "ZZGONE" not in recent and "can look like good diversification" in recent
+    fault, = [line for line in result["missing"] if "leaves out" in line]
+    assert "ZZGONE (2.0% of the portfolio)" in fault and result["incomplete"] is True
+
+
 def test_a_portfolio_too_young_to_measure_against_is_reported_missing(mcp_client, engine, monkeypatch):
     monkeypatch.setattr("mcp_server.tools.find_candidates.measure_candidates", _stored({t: _NO_CORRELATION for t in _CORRELATIONS}))
     result = tool_data(call(mcp_client, "find_candidates", {"goal": "diversify"}))
@@ -543,3 +554,9 @@ def test_no_floor_counts_without_a_floor_and_a_row_carries_its_market_cap(mcp_cl
     assert not {"excluded_by_min_price_usd", "excluded_by_min_price_gbp", "excluded_by_min_price_eur", "excluded_by_min_market_cap_m", "market_cap_not_checked", "excluded_by_missing_value"} & data.keys()
     rows = {row["ticker"]: row for row in data["rows"]}
     assert rows[seed.NEW_LOW]["market_cap_m"] == 1234.6 and "market_cap_m" not in rows[seed.NEW_ETF]
+
+
+def test_a_feature_without_data_after_a_missed_first_run_is_named(mcp_client, engine, monkeypatch):
+    monkeypatch.setattr("mcp_server.freshness.missed_lines", lambda values: [f"no data: {sorted(values)}"])
+    lines = [line for line in tool_data(call(mcp_client, "find_candidates", {"goal": "add_to_watchlist"}))["missing"] if line.startswith("no data: ")]
+    assert len(lines) == 1 and "reverse_dcf" in lines[0]

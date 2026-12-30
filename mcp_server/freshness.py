@@ -46,19 +46,43 @@ def _iso(epoch: Optional[float]) -> Optional[str]:
     return None if epoch is None else iso_utc(epoch)
 
 
+def _starting_job(job_id: str) -> str:
+    """The job whose trigger starts job_id: its parent for a chained job, else itself."""
+    from config import load_config
+    from scheduling.scheduler_manifest import chained_parent
+
+    return chained_parent(job_id, load_config()) or job_id
+
+
+def _unfilled_since(key: str) -> Optional[float]:
+    """When the feature went live, while its job has not succeeded since; else None."""
+    from scheduling.scheduler_engine import last_success_finished_at
+
+    since = _epoch(data_migration_applied_at(FEATURES[key]["since"]))
+    if since is None:
+        return None
+    succeeded = _epoch(last_success_finished_at(FEATURES[key]["job"]))
+    return None if succeeded is not None and succeeded >= since else since
+
+
 def pending(key: str) -> Optional[dict]:
-    """{feature, reason, next_update} while the feature's job has not succeeded since it went live; None once it has (empty data is then a real gap) or when no live-since time is stored."""
-    from scheduling.scheduler_engine import last_success_finished_at, next_run_epoch
+    """{feature, reason, next_update} while the feature's job has not succeeded since it went live; None once it has or a run that should have brought it was missed (empty data is then a real gap), or when no live-since time is stored. A job that is not scheduled is named as the reason."""
+    from scheduling.scheduler_engine import next_run_epoch, scheduler
     from scheduling.scheduler_manifest import job_label
 
     feature = FEATURES[key]
-    since = _epoch(data_migration_applied_at(feature["since"]))
-    if since is None:
+    if _unfilled_since(key) is None:
         return None
-    succeeded = _epoch(last_success_finished_at(feature["job"]))
-    if succeeded is not None and succeeded >= since:
+    starter = _starting_job(feature["job"])
+    if scheduler.running and scheduler.get_job(starter) is None:
+        return {
+            "feature": feature["label"],
+            "reason": f"{feature['label']} has no data and none will come: the {job_label(starter)} job that brings it is not scheduled (check that it is switched on in Settings).",
+            "next_update": None,
+        }
+    if first_run_missed(key):
         return None
-    next_update = _iso(next_run_epoch(feature["job"]))
+    next_update = _iso(next_run_epoch(starter))
     when = f" at {next_update}" if next_update else ""
     return {
         "feature": feature["label"],
@@ -70,7 +94,18 @@ def pending(key: str) -> Optional[dict]:
 def first_run_missed(key: str) -> bool:
     """For a pending feature: True when a run of its job was due since it went live and has not succeeded."""
     feature = FEATURES[key]
-    return bool(schedule_behind(feature["job"], _epoch(data_migration_applied_at(feature["since"])), lookback_days=DUE_RUN_LOOKBACK_DAYS))
+    return bool(schedule_behind(feature["job"], _epoch(data_migration_applied_at(feature["since"])), lookback_days=DUE_RUN_LOOKBACK_DAYS, started_by=_starting_job(feature["job"])))
+
+
+def missed_lines(shown: dict) -> list[str]:
+    """The `missing` line of each feature whose every shown value is null because it never got its first data although a run of its job was due. shown: FEATURES key to the answer's values of it."""
+    from scheduling.scheduler_manifest import job_label
+
+    return [
+        f"{FEATURES[key]['label']} has no data: no {job_label(FEATURES[key]['job'])} run has succeeded since it went live, although one was due"
+        for key, values in shown.items()
+        if values and all(value is None for value in values) and _unfilled_since(key) is not None and pending(key) is None
+    ]
 
 
 def _last_session_on_or_before(day: date) -> date:
@@ -114,16 +149,18 @@ def added_after_last_run(since: Optional[str], job_id: str) -> bool:
     return bool(since and last and since > last)
 
 
-def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, opened_on: Optional[str] = None, lookback_days: int = 8) -> Optional[bool]:
+def schedule_behind(job_id: str, as_of: Optional[float], *, date_only: bool = False, opened_on: Optional[str] = None, lookback_days: int = 8, started_by: Optional[str] = None) -> Optional[bool]:
     """Whether data stamped as_of misses a run the job's own trigger made due (its FREQUENCY, window and timezone); None when the job is not scheduled or nothing was due in lookback_days. While the job runs (unless that run probably hangs), or within the grace after its due time, the due run before that one counts.
     date_only: as_of is a data date (00:00 UTC), so it is behind only when older than the last LSE/NYSE session on or before the due run's local date.
-    opened_on: with date_only, the exchange whose sessions date the data; the run could only bring the last session open by then."""
+    opened_on: with date_only, the exchange whose sessions date the data; the run could only bring the last session open by then.
+    started_by: for a chained job, the job whose trigger starts it; a run of either is one in progress."""
     from scheduling.scheduler_engine import is_job_running, last_due_run_epoch, running_job_overdue
-    due = last_due_run_epoch(job_id, lookback_days=lookback_days)
+    trigger_job = started_by or job_id
+    due = last_due_run_epoch(trigger_job, lookback_days=lookback_days)
     if due is None:
         return None
-    if time.time() - due < SCHEDULE_GRACE_SECONDS or (is_job_running(job_id) and not running_job_overdue(job_id, time.time())):
-        due = last_due_run_epoch(job_id, now=datetime.fromtimestamp(due - 1, timezone.utc), lookback_days=lookback_days)
+    if time.time() - due < SCHEDULE_GRACE_SECONDS or any(is_job_running(job) and not running_job_overdue(job, time.time()) for job in {trigger_job, job_id}):
+        due = last_due_run_epoch(trigger_job, now=datetime.fromtimestamp(due - 1, timezone.utc), lookback_days=lookback_days)
         if due is None:
             return False
     if as_of is None:

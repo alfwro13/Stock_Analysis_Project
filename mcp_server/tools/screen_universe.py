@@ -8,6 +8,7 @@ from db.helpers import get_latest_quant_date, get_split_suspect_tickers
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows, tie_break
+from .. import freshness
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, DEBT_TO_EQUITY_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, LIST_SCOPE_UNITS, MARKET_CAP_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, OMITTED_UNITS, PEG_UNITS, POLICY_FLOOR_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units, without_null_keys
 from ..server import READ_ONLY, server
 
@@ -166,5 +167,6 @@ def screen_universe(
         for row in paged["rows"]
     ]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]
+    missing += freshness.missed_lines({"reverse_dcf": [row.get("implied_fcf_cagr") for row in paged["rows"]], "ml_confidence": [row["ml_confidence_score"] for row in paged["rows"]]})
     data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**paged, "excluded_by_freetrade_switch": excluded, "excluded_by_missing_value": unjudged, **floor_counts}, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
     return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))

@@ -101,7 +101,7 @@ first be tested against "no change" and the exchange's usual return (section 6).
 | `price_q10` / `price_q50` / `price_q90` | The range and the median, copied at logging time |
 | `hist_vol_20` | 20-day volatility at logging time |
 | `target_date` | 10 trading days after `predicted_date` |
-| `actual_price` / `actual_date` | First `quant_signals` close on or after `target_date`, once resolved |
+| `actual_price` / `actual_date` | First `quant_signals` close on or after `target_date`, once resolved, on the price scale of `close_price` |
 | `scope` | `portfolio` or `watchlist` |
 | `within_band_correct` | `NULL` until resolved; `1`/`0`: did the price finish inside `[price_q10, price_q90]`? |
 | `direction_correct` | Unused |
@@ -114,6 +114,13 @@ run on the same day changes nothing.
 
 **Resolving** (`backfill_actual_outcomes()`): every run scans the whole unresolved set
 (`actual_price IS NULL AND target_date <= today`), so a missed run strands nothing.
+
+**Price scale.** A split or a quote unit change moves a ticker's stored daily closes to another scale.
+When the stored close of `predicted_date` is 1.08 times (`RANGE_SCALE_CHANGE_RATIO`) or more above or
+below `close_price`, `actual_price` is `close_price` times the move of the stored closes from
+`predicted_date` to `actual_date` (`helpers.price_history_helpers.outcome_on_logged_scale()`). A row stays
+pending while its ticker looks like an unadjusted reverse split, or when the stored closes needed for this
+are missing.
 
 **Summary** (`get_accuracy_summary(scope)`):
 

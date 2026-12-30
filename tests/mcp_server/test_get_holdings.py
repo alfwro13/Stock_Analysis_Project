@@ -610,3 +610,9 @@ class TestHoldingsRebuildAfterRefresh:
         assert rows[(holdings_book["first"], "ZZMCPB")]["market_price"] == 50.0
         assert data["stale"] is True and data["freshness"]["status"] == "behind"
         assert "ZZMCPB" in data["freshness"]["reason"]
+
+
+def test_a_feature_without_data_after_a_missed_first_run_is_named(mcp_client, holdings_book, monkeypatch):
+    monkeypatch.setattr("mcp_server.freshness.missed_lines", lambda values: [f"no data: {sorted(values)}"])
+    lines = [line for line in tool_data(call(mcp_client, "get_holdings", {}))["missing"] if line.startswith("no data: ")]
+    assert len(lines) == 1 and "reverse_dcf" in lines[0]

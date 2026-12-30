@@ -415,3 +415,12 @@ def test_ties_go_to_quality_grade_then_market_cap_then_ticker_and_never_to_ml_co
             (ml, seed.stamp(), ticker, seed.today()),
         )
     assert _tickers(mcp_client) == expected
+
+
+def test_a_feature_without_data_after_a_missed_first_run_is_named(mcp_client, monkeypatch):
+    from mcp_server import freshness
+    shown = {}
+    monkeypatch.setattr(freshness, "missed_lines", lambda values: shown.update(values) or ["Reverse DCF has no data"])
+    data = tool_data(call(mcp_client, "screen_universe", {}))
+    assert data["missing"][-1] == "Reverse DCF has no data" and data["incomplete"]
+    assert len(shown["reverse_dcf"]) == len(shown["ml_confidence"]) == len(data["data"]["rows"]) > 0
