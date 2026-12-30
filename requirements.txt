@@ -3,7 +3,7 @@ pytest>=9.2.0
 packaging>=26.4
 fastapi==0.169.0
 starlette>=1.11.2
-python-dotenv>=1.2.4
+python-dotenv>=1.2.5
 slowapi>=0.1.10
 starlette-csrf>=3.0.0
 python-multipart
