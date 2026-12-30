@@ -400,15 +400,16 @@ _GRADE_INPUTS = {"A": (0.2, 40, 18), "B": (0.12, 80, 30), "C": (0.05, 40, 18)}
 
 
 @pytest.mark.parametrize("values, expected", [
-    ({seed.HELD: (None, "A"), seed.NEW_BUYABLE: (60, "B"), seed.NEW_ODD: (60, "A"), seed.WATCHED: (90, "C")},
-     [seed.WATCHED, seed.NEW_ODD, seed.NEW_BUYABLE, seed.HELD]),
-    ({seed.HELD: (60, "B"), seed.NEW_BUYABLE: (60, "A"), seed.NEW_ODD: (60, "A"), seed.WATCHED: (60, "C")},
+    ({seed.HELD: (90, "B", 9e9), seed.NEW_BUYABLE: (10, "A", 1e9), seed.NEW_ODD: (None, "A", 1e9), seed.WATCHED: (95, "C", 9e9)},
      [seed.NEW_BUYABLE, seed.NEW_ODD, seed.HELD, seed.WATCHED]),
+    ({seed.HELD: (90, "A", None), seed.NEW_BUYABLE: (95, "A", 1e9), seed.NEW_ODD: (10, "A", 5e9), seed.WATCHED: (20, "A", 9e9)},
+     [seed.WATCHED, seed.NEW_ODD, seed.NEW_BUYABLE, seed.HELD]),
 ])
-def test_ties_go_to_ml_confidence_then_quality_grade_then_ticker(mcp_client, values, expected):
-    for ticker, (ml, grade) in values.items():
+def test_ties_go_to_quality_grade_then_market_cap_then_ticker_and_never_to_ml_confidence(mcp_client, monkeypatch, values, expected):
+    monkeypatch.setattr("mcp_server.discovery.get_rate_to_base", lambda currency, **kwargs: 1.0)
+    for ticker, (ml, grade, cap) in values.items():
         roe, debt, pe = _GRADE_INPUTS[grade]
-        seed.update_signal(ticker, composite_score=50, roe=roe, debt_to_equity=debt, trailing_pe=pe, peter_lynch_peg=None)
+        seed.update_signal(ticker, composite_score=50, roe=roe, debt_to_equity=debt, trailing_pe=pe, peter_lynch_peg=None, market_cap=cap)
         seed.execute(
             "UPDATE quant_signals SET ml_confidence_score = ?, ml_scored_at = ? WHERE ticker = ? AND date = ?",
             (ml, seed.stamp(), ticker, seed.today()),

@@ -7,7 +7,7 @@ from constants import MCP_DISCOVERY_DEFAULT_ROWS
 from db.helpers import get_latest_quant_date, get_split_suspect_tickers
 from reports.reports_engine import get_screener_rows
 
-from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows
+from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows, tie_break
 from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, DEBT_TO_EQUITY_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, LIST_SCOPE_UNITS, MARKET_CAP_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, OMITTED_UNITS, PEG_UNITS, POLICY_FLOOR_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, VOLUME_SURGE_UNITS, date_epoch, dated_part, envelope, split_units, without_null_keys
 from ..server import READ_ONLY, server
 
@@ -27,7 +27,7 @@ _UNITS = {
     "scope": LIST_SCOPE_UNITS,
     "limit": "rows to return, 1 to 25 (default 10; larger is refused); total_matches counts all matches, truncated says more matched",
     "rows": OMITTED_UNITS,
-    "sort_by": "ordering field, best first: highest, except trailing_pe, earnings_days, implied_fcf_cagr and expectation_gap, lowest first (low implied growth or gap = the price asks for modest growth); rows without it come last; ties go to the higher ML confidence, then the better quality grade",
+    "sort_by": "ordering field, best first: highest, except trailing_pe, earnings_days, implied_fcf_cagr and expectation_gap, lowest first (low implied growth or gap = the price asks for modest growth); rows without it come last; ties go to the better quality grade, then the larger market cap",
     "min_price_usd, min_price_gbp, min_price_eur, min_market_cap_m": POLICY_FLOOR_UNITS,
     "market_cap_m": MARKET_CAP_UNITS,
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
@@ -95,17 +95,13 @@ def _matches(row: dict, *, sector, exchange, asset_type, min_composite_score, mi
     return None if missing else True
 
 
-def _sort_key(sort_by: str):
+def _sort_key(sort_by: str, market_cap_m):
     ascending = sort_by in _ASCENDING_SORTS
     def key(row: dict):
         value = row.get(sort_by)
         if sort_by == "trailing_pe" and value is not None and value <= 0:
             value = None
-        ml = row.get("ml_confidence_score")
-        return (
-            value is None, (value if ascending else -value) if value is not None else 0,
-            ml is None, -(ml or 0), -GRADE_RANK.get(row.get("quality_grade"), -1), row["ticker"],
-        )
+        return value is None, (value if ascending else -value) if value is not None else 0, *tie_break(row, market_cap_m)
     return key
 
 
@@ -162,7 +158,7 @@ def screen_universe(
     unjudged = sum(verdict is None and row.get("quote_type") == "EQUITY" for row, verdict in verdicts)
     market_cap_m = market_cap_reader()
     matched, floor_counts = policy_floors(matched, market_cap_m, {"USD": min_price_usd, "GBP": min_price_gbp, "EUR": min_price_eur}, min_market_cap_m)
-    matched.sort(key=_sort_key(sort_by))
+    matched.sort(key=_sort_key(sort_by, market_cap_m))
     paged = page(matched, limit)
     split_suspects = get_split_suspect_tickers(row["ticker"] for row in paged["rows"])
     paged["rows"] = [

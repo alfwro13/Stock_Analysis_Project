@@ -340,7 +340,7 @@ def test_no_silence_limit_never_kills_a_quiet_child(fast_poll):
         proc._supervise(JOB, "Test", {}, silence_limit=None)
 
 
-def test_only_the_universe_and_collector_children_have_a_silence_limit():
+def test_only_the_model_and_tail_risk_children_have_no_silence_limit():
     limits = {name: spec[2] for name, spec in proc.CHILD_JOBS.items()}
     assert limits == {
         "global_model_training": None,
@@ -348,6 +348,7 @@ def test_only_the_universe_and_collector_children_have_a_silence_limit():
         "tail_risk_scan": None,
         UNIVERSE_JOB: proc.CHILD_JOB_SILENCE_KILL_SECONDS,
         "data_source_collector": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
+        "candidate_returns": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
     }
 
 

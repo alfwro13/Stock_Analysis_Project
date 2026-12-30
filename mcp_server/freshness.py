@@ -20,6 +20,7 @@ FEATURES = {
     "base_currency_risk": {"label": "Risk figures in the base currency", "since": LIVE_SINCE_PREFIX + "base_currency_risk", "job": "xray_risk_cache_job"},
     "heat_index_method": {"label": "Heat Index by recent volatility", "since": LIVE_SINCE_PREFIX + "heat_index_method", "job": "risk_orchestrator_job"},
     "seasonal_windows": {"label": "Seasonal Windows", "since": LIVE_SINCE_PREFIX + "seasonal_windows", "job": "seasonality_job"},
+    "candidate_returns": {"label": "Candidate Returns", "since": LIVE_SINCE_PREFIX + "candidate_returns", "job": "candidate_returns_job"},
     "vix_percentile": {"label": "VIX Percentile", "since": LIVE_SINCE_PREFIX + "vix_percentile", "job": "quant_analysis_job"},
 }
 

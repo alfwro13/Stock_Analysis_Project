@@ -844,6 +844,31 @@ def overlap_correlation_matrix(left: pd.DataFrame, right: pd.DataFrame, min_shar
     return pd.DataFrame(np.clip(rho, -1.0, 1.0), index=left.columns, columns=right.columns)
 
 
+def _base_returns_with_portfolio(native: Dict[str, pd.Series], holdings: List[Dict], calendar: Optional[pd.Index] = None) -> pd.DataFrame:
+    """The native return series in the base currency, closed days filled (over `calendar` too when given), plus the holdings' weighted return as _PORTFOLIO_COLUMN when any of them is priced."""
+    converter = base_currency_converter(list(native))
+    in_base = {t: converter.returns(t, series) for t, series in native.items()}
+    daily = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
+    if daily.empty:
+        return daily
+    if calendar is not None:
+        daily = daily.reindex(daily.index.union(calendar))
+    daily = fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS, native)
+    weights, _ = _blend_weights(holdings, daily.columns)
+    if not weights.empty:
+        # Blended after the fill, so a day on which only some exchanges traded keeps the moves of the others.
+        daily[_PORTFOLIO_COLUMN] = daily[weights.index].mul(weights).sum(axis=1, skipna=False)
+    return daily
+
+
+def scope_multi_day_returns(scope: str, calendar: pd.Index) -> Optional[pd.Series]:
+    """The scope's weighted MULTI_DAY_WINDOW-day returns in the base currency, on the trading days of `calendar`; None when no holding has stored returns. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
+    holdings, _ = resolve_scope_holdings(scope)
+    held = list(risky_weights(holdings))
+    daily = _base_returns_with_portfolio(_cached_returns(held), holdings, calendar) if held else pd.DataFrame()
+    return multi_day_returns(daily[[_PORTFOLIO_COLUMN]])[_PORTFOLIO_COLUMN] if _PORTFOLIO_COLUMN in daily.columns else None
+
+
 def candidate_correlations(scope: str, candidates: List[str]) -> Dict[str, Dict]:
     """Per candidate, from overlapping MULTI_DAY_WINDOW-day returns in the base currency: its correlation with the scope's weighted portfolio and with its most correlated holding, and `risk_vs_portfolio`, its sensitivity to the portfolio (under 1, a small purchase paid with new money lowers the portfolio's volatility). None (never 0.0) under MIN_MULTI_DAY_RETURNS shared returns, with no history or with no exchange rate. Reads stored price files only, never fetches. Raises XRayScopeUnavailable like resolve_scope_holdings()."""
     holdings, _ = resolve_scope_holdings(scope)
@@ -851,16 +876,7 @@ def candidate_correlations(scope: str, candidates: List[str]) -> Dict[str, Dict]
     held_native = _cached_returns(list(risky_weights(holdings)))
     returns = fetch_close_returns_from_parquet(candidates, read_only=True, tail=daily_needed + 1)
     present = [t for t in candidates if t in returns.columns]
-    converter = base_currency_converter([*held_native, *present])
-    native = {**held_native, **{t: returns[t].dropna() for t in present}}
-    in_base = {t: converter.returns(t, series) for t, series in native.items()}
-    daily = pd.DataFrame({t: series for t, series in in_base.items() if series is not None}).sort_index()
-    if not daily.empty:
-        daily = fill_closed_days(daily, MAX_CARRIED_CLOSE_DAYS, native)
-        weights, _ = _blend_weights(holdings, daily.columns)
-        if not weights.empty:
-            # Blended after the fill, so a day on which only some exchanges traded keeps the moves of the others.
-            daily[_PORTFOLIO_COLUMN] = daily[weights.index].mul(weights).sum(axis=1, skipna=False)
+    daily = _base_returns_with_portfolio({**held_native, **{t: returns[t].dropna() for t in present}}, holdings)
     multi_day = multi_day_returns(daily) if not daily.empty else daily
     left = multi_day[[t for t in present if t in multi_day.columns]]
     right = multi_day[[t for t in multi_day.columns if t == _PORTFOLIO_COLUMN or t in held_native]]
