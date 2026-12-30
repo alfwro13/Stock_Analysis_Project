@@ -26,16 +26,19 @@ _redirects: dict = {}
 _notices = ThreadPoolExecutor(max_workers=1, thread_name_prefix="data-source-notice")
 
 
-def _open_episodes() -> set:
-    """Read once per process under _lock; a child process opens and closes episodes too, so report() and recovered(stored=True) rely on the stored rows."""
+def _load_open_episodes() -> None:
+    """Read once per process, and never under _lock: while the database is locked, every other provider call would wait for this read. A child process opens and closes episodes too, so report() and recovered(stored=True) rely on the stored rows."""
     global _open
-    if _open is None:
-        try:
-            _open = set(store.health_alerts(NOTIFICATION_SOURCE))
-        except Exception as e:
-            logger.warning("Could not read open Data Source Health warnings: %s", e)
-            return set()
-    return _open
+    if _open is not None:
+        return
+    try:
+        stored = set(store.health_alerts(NOTIFICATION_SOURCE))
+    except Exception as e:
+        logger.warning("Could not read open Data Source Health warnings: %s", e)
+        return
+    with _lock:
+        if _open is None:
+            _open = stored
 
 
 def _deliver(message_type: str, text: str, job_id: Optional[str]) -> None:
@@ -62,8 +65,10 @@ def _send(message_type: str, text: str) -> None:
 
 def report(source: str, kind: str, text: str) -> None:
     """Warns once per problem episode; the episode stays open until the source's next success (never closed by a day rollover)."""
+    _load_open_episodes()
     with _lock:
-        _open_episodes().add((source, kind))
+        if _open is not None:
+            _open.add((source, kind))
     now = datetime.now(timezone.utc)
     try:
         if not store.latch_health_alert(NOTIFICATION_SOURCE, source, kind, store.utc_stamp(now)):
@@ -81,8 +86,9 @@ def _label(source: str) -> str:
 
 def recovered(source: str, kinds: Iterable[str] = SUCCESS_CLEARS, *, stored: bool = False, notice: bool = True, subject: Optional[str] = None) -> None:
     """Closes the source's open episodes of these kinds and says once that it answers again; called on every successful call, so it returns at once when this process knows of none. `stored` looks in the table as well, for an episode another process opened."""
+    _load_open_episodes()
     with _lock:
-        episodes = _open_episodes()
+        episodes = _open if _open is not None else set()
         closing = list(kinds) if stored else [kind for kind in kinds if (source, kind) in episodes]
         if not closing:
             return

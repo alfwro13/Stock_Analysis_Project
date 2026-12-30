@@ -15,7 +15,6 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from starlette.concurrency import run_in_threadpool
 
 from config import DEFAULT_CONFIG, load_config
 from helpers.cpu_helpers import host_cores
@@ -789,11 +788,11 @@ def stress_test_page(request: Request):
 
 
 @page_router.get("/ai-contagion", response_class=HTMLResponse)
-async def ai_contagion_page(request: Request):
+def ai_contagion_page(request: Request):
     from alerts.ai_contagion_engine import get_ai_contagion_data
     error_html = "<p class='error-text'>Data unavailable — please try again later.</p>"
     try:
-        data = await run_in_threadpool(get_ai_contagion_data, 30)
+        data = get_ai_contagion_data(30)
         daily_dfs = data["daily_dfs"]
         intraday_dfs = data["intraday_dfs"]
 

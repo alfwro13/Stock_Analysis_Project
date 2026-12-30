@@ -126,26 +126,26 @@ class TickerNoteRequest(BaseModel):
 
 
 @api_router.post("/watchlist/add", dependencies=[Depends(refuse_writes_during_restore)])
-async def api_watchlist_add(req: TickerRequest, background_tasks: BackgroundTasks):
+def api_watchlist_add(req: TickerRequest, background_tasks: BackgroundTasks):
     ticker = normalize_ticker(req.ticker)
     if not is_valid_ticker(ticker):
         return JSONResponse(status_code=422, content={"status": "error", "message": INVALID_TICKER_MESSAGE})
     wl = get_watchlist_account()
     if wl is None:
         return JSONResponse(status_code=500, content={"status": "error", "message": "Watchlist account not found."})
-    item_id = await asyncio.to_thread(add_watchlist_ticker, wl["id"], ticker)
+    item_id = add_watchlist_ticker(wl["id"], ticker)
     if item_id is not None:
-        await asyncio.to_thread(queue_ticker_data, ticker, background_tasks.add_task)
+        queue_ticker_data(ticker, background_tasks.add_task)
         return JSONResponse(content={"status": "success"})
     return JSONResponse(status_code=500, content={"status": "error", "message": "Failed to add to watchlist."})
 
 @api_router.post("/watchlist/remove")
-async def api_watchlist_remove(req: TickerRequest):
+def api_watchlist_remove(req: TickerRequest):
     ticker = normalize_ticker(req.ticker)
     wl = get_watchlist_account()
     if wl is None:
         return JSONResponse(status_code=500, content={"status": "error", "message": "Watchlist account not found."})
-    removed = await asyncio.to_thread(remove_watchlist_ticker, wl["id"], ticker)
+    removed = remove_watchlist_ticker(wl["id"], ticker)
     if removed:
         return JSONResponse(content={"status": "success"})
     return JSONResponse(status_code=500, content={"status": "error", "message": "Failed to remove from watchlist."})

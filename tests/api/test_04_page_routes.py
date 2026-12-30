@@ -3484,6 +3484,53 @@ def test_blocked_request_does_not_stall_unrelated_request(
 
 
 @pytest.mark.parametrize(
+    "method,path,patch_target,stub_result",
+    [
+        ("post", "/api/watchlist/add", "api.routes.get_watchlist_account", None),
+        ("post", "/api/watchlist/remove", "api.routes.get_watchlist_account", None),
+        ("post", "/api/test-earnings-alert", "scheduling.scheduler_engine.record_job_run", None),
+        ("get", "/etf-predictor/1", "db.database.get_etf_predictor_config", None),
+        ("get", "/ai-contagion", "pages.page_routes.get_unread_count", 0),
+    ],
+)
+def test_route_database_work_runs_off_the_event_loop(client, step_up_headers, method, path, patch_target, stub_result):
+    import asyncio
+
+    on_loop = []
+
+    def probe(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return stub_result
+
+    with patch(patch_target, side_effect=probe), \
+         patch("api.routes_system.run_earnings_alert", return_value=(True, "sent")), \
+         patch("alerts.ai_contagion_engine.get_ai_contagion_data", side_effect=ValueError("no data")):
+        if method == "post":
+            client.post(path, json={"ticker": "TSTLOOP"}, headers=step_up_headers)
+        else:
+            client.get(path, follow_redirects=False)
+    assert on_loop == [False]
+
+
+def test_etf_predictor_page_never_shows_exception_text(client):
+    config = {"id": 1, "etf_ticker": "TSTETF.L", "constituents": [], "name": "Test"}
+    with patch("db.database.get_etf_predictor_config", return_value=config), \
+         patch("ml.etf_predictor_engine.fetch_shared_prediction_data", side_effect=RuntimeError("no data")), \
+         patch("ml.etf_predictor_engine.run_prediction", side_effect=RuntimeError("secret-path-text")), \
+         patch("ml.etf_predictor_engine.get_etf_correlation_data", side_effect=RuntimeError("no data")), \
+         patch("ml.etf_predictor_engine.get_etf_recent_closes", side_effect=RuntimeError("no data")), \
+         patch("ml.etf_predictor_engine.get_etf_intraday_overlay_data", side_effect=RuntimeError("no data")):
+        response = client.get("/etf-predictor/1")
+    assert response.status_code == 200
+    assert "The prediction could not be calculated" in response.text
+    assert "secret-path-text" not in response.text
+
+
+@pytest.mark.parametrize(
     "module_file",
     [
         "api/routes.py", "api/routes_accounts.py", "api/routes_analysis.py", "api/routes_auth.py",
