@@ -545,14 +545,14 @@ def test_portfolio_twr_fx_skips_zero_start_subperiod():
 
 @pytest.mark.db
 def test_portfolio_twr_ex_fx_matches_twr_fx_when_only_base_currency():
-    from db.database import upsert_value_snapshot, upsert_value_snapshot_currency
+    from db.database import upsert_value_snapshot, replace_value_snapshot_currencies
     aid = create_account("TwrExFxBaseOnlyAcc", "GBP")
     upsert_value_snapshot(aid, "2026-01-01", 100.0, 0.0, 100.0, 0.0)
     upsert_value_snapshot(aid, "2026-01-02", 110.0, 0.0, 110.0, 0.0)
     upsert_value_snapshot(aid, "2026-01-03", 121.0, 0.0, 121.0, 0.0)
-    upsert_value_snapshot_currency(aid, "2026-01-01", "GBP", 100.0, 100.0, 1.0)
-    upsert_value_snapshot_currency(aid, "2026-01-02", "GBP", 110.0, 110.0, 1.0)
-    upsert_value_snapshot_currency(aid, "2026-01-03", "GBP", 121.0, 121.0, 1.0)
+    replace_value_snapshot_currencies(aid, "2026-01-01", {"GBP": (100.0, 100.0, 1.0)})
+    replace_value_snapshot_currencies(aid, "2026-01-02", {"GBP": (110.0, 110.0, 1.0)})
+    replace_value_snapshot_currencies(aid, "2026-01-03", {"GBP": (121.0, 121.0, 1.0)})
 
     twr_fx = portfolio_metrics_engine.portfolio_twr_fx([aid])
     twr_ex_fx = portfolio_metrics_engine.portfolio_twr_ex_fx([aid])
@@ -561,15 +561,15 @@ def test_portfolio_twr_ex_fx_matches_twr_fx_when_only_base_currency():
 
 @pytest.mark.db
 def test_portfolio_twr_ex_fx_differs_when_fx_rate_moves():
-    from db.database import upsert_value_snapshot, upsert_value_snapshot_currency
+    from db.database import upsert_value_snapshot, replace_value_snapshot_currencies
     aid = create_account("TwrExFxMovesAcc", "GBP")
     # Native equity value constant at 100 units of foreign currency; base value swings purely
     # because fx_rate itself moves from 1.0 -> 2.0 -> the ex-fx series should stay flat (0%),
     # while the fx-actual series shows the full 100% swing baked in by the live rate.
     upsert_value_snapshot(aid, "2026-01-01", 100.0, 0.0, 100.0, 0.0)
     upsert_value_snapshot(aid, "2026-01-02", 200.0, 0.0, 200.0, 0.0)
-    upsert_value_snapshot_currency(aid, "2026-01-01", "USD", 100.0, 100.0, 1.0)
-    upsert_value_snapshot_currency(aid, "2026-01-02", "USD", 100.0, 200.0, 2.0)
+    replace_value_snapshot_currencies(aid, "2026-01-01", {"USD": (100.0, 100.0, 1.0)})
+    replace_value_snapshot_currencies(aid, "2026-01-02", {"USD": (100.0, 200.0, 2.0)})
 
     twr_fx = portfolio_metrics_engine.portfolio_twr_fx([aid])
     twr_ex_fx = portfolio_metrics_engine.portfolio_twr_ex_fx([aid])
@@ -612,12 +612,12 @@ def test_portfolio_totals_twr_fields_map_to_correct_fx_leg(monkeypatch):
     'twr_fx_pct' the FX-actual one — these were previously swapped in the same way as the gain
     fields, only detectable by asserting portfolio_totals()'s output against the two underlying
     functions directly rather than trusting the dict-literal assignment order."""
-    from db.database import upsert_value_snapshot, upsert_value_snapshot_currency
+    from db.database import upsert_value_snapshot, replace_value_snapshot_currencies
     aid = create_account("PortTotalsTwrMapAcc", "GBP")
     upsert_value_snapshot(aid, "2026-01-01", 100.0, 0.0, 100.0, 0.0)
     upsert_value_snapshot(aid, "2026-01-02", 200.0, 0.0, 200.0, 0.0)
-    upsert_value_snapshot_currency(aid, "2026-01-01", "USD", 100.0, 100.0, 1.0)
-    upsert_value_snapshot_currency(aid, "2026-01-02", "USD", 100.0, 200.0, 2.0)
+    replace_value_snapshot_currencies(aid, "2026-01-01", {"USD": (100.0, 100.0, 1.0)})
+    replace_value_snapshot_currencies(aid, "2026-01-02", {"USD": (100.0, 200.0, 2.0)})
     monkeypatch.setattr(portfolio_metrics_engine, "_trading_accounts", lambda: [accounts_engine.get_account(aid)])
 
     totals = portfolio_metrics_engine.portfolio_totals()
@@ -633,13 +633,13 @@ def test_portfolio_twr_ex_fx_falls_back_to_actual_equity_when_currency_row_missi
     for a pre-existing account), the missing date must fall back to that date's actual equity_value
     rather than silently treating uncovered equity as 0 — the latter fabricates a near-total-loss
     sub-period that permanently collapses the whole chain-linked product to -100%."""
-    from db.database import upsert_value_snapshot, upsert_value_snapshot_currency
+    from db.database import upsert_value_snapshot, replace_value_snapshot_currencies
     aid = create_account("TwrExFxMissingCurrencyRowAcc", "GBP")
     upsert_value_snapshot(aid, "2026-01-01", 100.0, 0.0, 100.0, 0.0)
     upsert_value_snapshot(aid, "2026-01-02", 110.0, 0.0, 110.0, 0.0)  # no currency-breakdown row for this date
     upsert_value_snapshot(aid, "2026-01-03", 121.0, 0.0, 121.0, 0.0)
-    upsert_value_snapshot_currency(aid, "2026-01-01", "GBP", 100.0, 100.0, 1.0)
-    upsert_value_snapshot_currency(aid, "2026-01-03", "GBP", 121.0, 121.0, 1.0)
+    replace_value_snapshot_currencies(aid, "2026-01-01", {"GBP": (100.0, 100.0, 1.0)})
+    replace_value_snapshot_currencies(aid, "2026-01-03", {"GBP": (121.0, 121.0, 1.0)})
 
     twr_ex_fx = portfolio_metrics_engine.portfolio_twr_ex_fx([aid])
     assert twr_ex_fx is not None
@@ -1030,7 +1030,7 @@ def test_snapshot_writers_bump_only_the_snapshot_revision():
     try:
         for write in (
             lambda: account_store.upsert_value_snapshot(aid, "2026-01-05", 1.0, 1.0, 0.0, 0.0),
-            lambda: account_store.upsert_value_snapshot_currency(aid, "2026-01-05", "GBP", 1.0, 1.0, 1.0),
+            lambda: account_store.replace_value_snapshot_currencies(aid, "2026-01-05", {"GBP": (1.0, 1.0, 1.0)}),
         ):
             ledger_before, snapshot_before = account_store.ledger_revision(), account_store.snapshot_revision()
             write()

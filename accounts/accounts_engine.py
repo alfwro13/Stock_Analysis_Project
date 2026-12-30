@@ -20,9 +20,9 @@ from db.helpers import get_mutual_fund_tickers, get_profile_names, parse_utc_epo
 from db.account_store import (
     add_price_history, add_transaction, add_watchlist_item, delete_stale_holding_price_limits, delete_transaction, get_account, get_accounts,
     get_pending_topup, get_price_as_of, get_price_history, get_transaction, get_transactions,
-    get_value_history, get_watchlist_account, get_watchlist_items, register_ledger_listener, resolve_pending_topup, update_account,
+    get_value_history, get_value_history_currency, get_watchlist_account, get_watchlist_items, register_ledger_listener, resolve_pending_topup, update_account,
     update_transaction, upsert_performance_cache, upsert_value_snapshot,
-    upsert_value_snapshot_currency,
+    replace_value_snapshot_currencies,
 )
 from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
@@ -870,6 +870,15 @@ def native_currencies(tickers: list) -> dict:
     bought LSE ETF's ticker-lookup currency autofill had itself briefly returned 'GBP' from Yahoo
     (a known metadata quirk for freshly-queried instruments) before self-correcting days later.
     A ticker without a stock_signals currency gets its asset_profiles one; a ticker with neither is left out."""
+    try:
+        return _read_native_currencies(tickers)
+    except Exception as e:
+        logger.error("Failed to load native currencies: %s", e)
+        return {}
+
+
+def _read_native_currencies(tickers: list) -> dict:
+    """native_currencies() for a caller that must tell a failed read, which raises, from a currency that is not stored."""
     if not tickers:
         return {}
     conn = None
@@ -882,9 +891,6 @@ def native_currencies(tickers: list) -> dict:
             cursor.execute(f"SELECT ticker, currency FROM {table} WHERE ticker IN ({placeholders})", tickers)
             currencies.update({r["ticker"]: r["currency"] for r in cursor.fetchall() if r["currency"]})
         return currencies
-    except Exception as e:
-        logger.error("Failed to load native currencies: %s", e)
-        return {}
     finally:
         if conn:
             conn.close()
@@ -1325,11 +1331,27 @@ def filter_value_history_by_period(history: list, period: str) -> list:
 
 
 def _write_currency_breakdown(account_id: int, snapshot_date: str, breakdown: dict) -> None:
-    for currency, bucket in breakdown.items():
-        upsert_value_snapshot_currency(
-            account_id, snapshot_date, currency,
-            round(bucket["native"], 2), round(bucket["base"], 2), bucket["fx_rate"],
-        )
+    replace_value_snapshot_currencies(account_id, snapshot_date, {
+        currency: (round(bucket["native"], 2), round(bucket["base"], 2), bucket["fx_rate"])
+        for currency, bucket in breakdown.items()
+    })
+
+
+def _part_at_cost(row: dict, currency_rows: list) -> bool:
+    """A holding valued at cost is in a snapshot's equity but in none of its currency rows."""
+    priced = sum(c["equity_value_base"] for c in currency_rows if c["snapshot_date"] == row["snapshot_date"])
+    return abs(row["equity_value"] - priced) > 0.05
+
+
+def _rebuild_history_once_priced(account_id: int, snapshot_date: str) -> None:
+    """Rebuilds past values when the snapshot before `snapshot_date` counted a holding at cost and this one prices them all; left alone, the step from cost to price would read as one day's gain."""
+    rows = [row for row in get_value_history(account_id) if row["snapshot_date"] <= snapshot_date][-2:]
+    if len(rows) < 2 or rows[1]["snapshot_date"] != snapshot_date:
+        return
+    currency_rows = get_value_history_currency(account_id)
+    if _part_at_cost(rows[0], currency_rows) and not _part_at_cost(rows[1], currency_rows):
+        logger.info("Account %s: every holding has a price again, rebuilding its value history.", account_id)
+        backfill_value_history(account_id, before=snapshot_date)
 
 
 def snapshot_all_accounts(scheduled: bool = True) -> int:
@@ -1362,6 +1384,7 @@ def snapshot_all_accounts(scheduled: bool = True) -> int:
             contributions = net_contributions(aid)
             upsert_value_snapshot(aid, today, round(cash + equity, 2), round(cash, 2), round(equity, 2), contributions)
             _write_currency_breakdown(aid, today, breakdown)
+            _rebuild_history_once_priced(aid, today)
             written += 1
         except Exception as e:
             logger.warning("Account Value Snapshot failed for account %s (%s): %s", acc["name"], aid, e)
@@ -1395,14 +1418,19 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
         account_id, as_of_date=date_str, transactions=transactions, with_names=False
     )
     cash = 0.0 if acc["account_type"] == "Pension" else _cash_balance_as_of(acc, transactions, date_str)
-    ticker_currency = native_currencies(list(open_holdings.keys()))
+    try:
+        ticker_currency = _read_native_currencies(list(open_holdings.keys()))
+    except Exception as e:
+        logger.error("No value of account %s for %s: quote currencies could not be read: %s", account_id, date_str, e)
+        return None
 
     def _lookup(ticker, holding):
         pension_id = parse_pension_account_id(ticker)
         if pension_id is not None:
             series = scraped_price_series(pension_id)
             window = series.loc[:date_str] if not series.empty else series
-            return (float(window.iloc[-1]), holding["currency"], 1.0) if not window.empty else None
+            rate = None if window.empty else fx_rate_on_date(holding["currency"], date_str)
+            return None if rate is None else (float(window.iloc[-1]), holding["currency"], rate)
         if parse_tbill_buy_txn_id(ticker) is not None:
             bill = get_treasury_bill_by_ticker(ticker)
             if not bill:
@@ -1416,14 +1444,14 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
         if not parquet_path.exists():
             return None
         try:
-            series = pd.read_parquet(parquet_path)["Close"].sort_index()
+            series = pd.read_parquet(parquet_path)["Close"].dropna().sort_index()
         except Exception:
             return None
         window = series.loc[:date_str]
         if window.empty:
             return None
-        currency = ticker_currency.get(ticker) or holding["currency"]
-        rate = fx_rate_on_date(currency, date_str)
+        currency = ticker_currency.get(ticker)
+        rate = fx_rate_on_date(currency, date_str) if currency else None
         return None if rate is None else (float(window.iloc[-1]), currency, rate)
 
     equity, _breakdown = _bucket_equity_by_currency(open_holdings, _lookup)
@@ -1453,11 +1481,11 @@ def resnapshot_account(account_id: int) -> None:
     _write_currency_breakdown(account_id, today, breakdown)
 
 
-def backfill_value_history(account_id: int) -> int:
+def backfill_value_history(account_id: int, before: Optional[str] = None) -> int:
     """One-time historical snapshot fill from Parquet so the account-value chart has data
     immediately on account create/import, covering every day from the earliest transaction up to
-    yesterday (today is left to the nightly snapshot job). Returns rows written; 0 if there are no
-    transactions yet."""
+    yesterday (today is left to the nightly snapshot job), or up to the day before `before`, which keeps
+    that day's live-priced snapshot. Returns rows written; 0 if there are no transactions yet."""
     acc = get_account(account_id)
     if not acc:
         return 0
@@ -1469,7 +1497,8 @@ def backfill_value_history(account_id: int) -> int:
         return 0
 
     start_date = transactions[0]["txn_date"]
-    end_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    end_day = date.fromisoformat(before) if before else datetime.now(timezone.utc).date()
+    end_date = (end_day - timedelta(days=1)).isoformat()
     if start_date > end_date:
         return 0
 
@@ -1480,6 +1509,7 @@ def backfill_value_history(account_id: int) -> int:
 
     tickers = sorted({t["ticker"] for t in transactions if t["ticker"]})
     price_series: dict[str, pd.Series] = {}
+    scraped_tickers: set[str] = set()
     tbill_rows: dict[str, dict] = {}
     for ticker in tickers:
         pension_id = parse_pension_account_id(ticker)
@@ -1487,6 +1517,7 @@ def backfill_value_history(account_id: int) -> int:
             series = scraped_price_series(pension_id)
             if not series.empty:
                 price_series[ticker] = series
+                scraped_tickers.add(ticker)
             continue
         if parse_tbill_buy_txn_id(ticker) is not None:
             bill = get_treasury_bill_by_ticker(ticker)
@@ -1500,11 +1531,15 @@ def backfill_value_history(account_id: int) -> int:
         if not parquet_path.exists():
             continue
         try:
-            price_series[ticker] = pd.read_parquet(parquet_path)["Close"].sort_index()
+            price_series[ticker] = pd.read_parquet(parquet_path)["Close"].dropna().sort_index()
         except Exception as e:
             logger.warning("backfill_value_history: failed to read parquet for %s: %s", ticker, e)
 
-    ticker_currency = native_currencies(list(price_series.keys()))
+    try:
+        ticker_currency = _read_native_currencies(list(price_series.keys()))
+    except Exception as e:
+        logger.error("Value history of account %s left as it is: quote currencies could not be read: %s", account_id, e)
+        return 0
     written = 0
     for date_str in pd.date_range(start_date, end_date, freq="D").strftime("%Y-%m-%d"):
         open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(
@@ -1527,9 +1562,10 @@ def backfill_value_history(account_id: int) -> int:
             # fx_rate_on_date already halves GBp->GBP by 0.01 — applying price_in_pence here too
             # would divide by 100 twice (the bug behind a 100x equity undervaluation on backfilled rows).
             # Currency is the ticker's own native quote currency (stock_signals), not the ledger's
-            # holding["currency"] — see native_currencies() docstring for why the two can disagree.
-            currency = ticker_currency.get(ticker) or holding["currency"]
-            rate = fx_rate_on_date(currency, date_str)
+            # holding["currency"] — see native_currencies() docstring for why the two can disagree. A
+            # ticker without one is valued at cost, as today's value is; a scraped price has only the ledger's.
+            currency = holding["currency"] if ticker in scraped_tickers else ticker_currency.get(ticker)
+            rate = fx_rate_on_date(currency, date_str) if currency else None
             return None if rate is None else (price, currency, rate)
 
         equity, breakdown = _bucket_equity_by_currency(open_holdings, _lookup)
