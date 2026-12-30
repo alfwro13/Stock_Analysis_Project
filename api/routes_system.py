@@ -269,17 +269,6 @@ class PatternFamilyScheduleConfig(FiniteModel):
     ENGULFING_ENABLED: Optional[bool] = None
     PIN_BAR_ENABLED: Optional[bool] = None
 
-class StableShortlistScheduleConfig(FiniteModel):
-    ENABLED: Optional[bool] = None
-    DAYS: Optional[List[str]] = None
-    TIME: TimeOfDay = None
-    TOPK: Optional[int] = Field(default=None, ge=1, le=50)
-    N_DROP: Optional[int] = Field(default=None, ge=0, le=50)
-    HOLD_THRESH: Optional[int] = Field(default=None, ge=0, le=12)
-    SECTOR_CAP: Optional[int] = Field(default=None, ge=1, le=50)
-    MAX_SIGNAL_AGE_DAYS: Optional[int] = Field(default=None, ge=1, le=30)
-    MIN_QUANT_SCORE: Optional[int] = Field(default=None, ge=0, le=100)
-
 class PatternDetectionScheduleConfig(FiniteModel):
     ENABLED: Optional[bool] = None
     MONITOR_PORTFOLIO: Optional[bool] = None
@@ -417,7 +406,6 @@ class SchedulingConfig(FiniteModel):
     BUBBLE_RADAR: Optional[ScheduleItemConfig] = None
     PAIRS_SPREAD_MONITOR: Optional[ScheduleItemConfig] = None
     SECTOR_RELATIVE_MOMENTUM: Optional[ScheduleItemConfig] = None
-    STABLE_SHORTLIST: Optional[StableShortlistScheduleConfig] = None
     PATTERN_DETECTION: Optional[PatternDetectionScheduleConfig] = None
     FORENSIC_QUARTERLY_FETCH: Optional[ScheduleItemConfig] = None
     FORENSIC_SCORES: Optional[ScheduleItemConfig] = None

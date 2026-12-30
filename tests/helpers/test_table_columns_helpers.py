@@ -266,29 +266,6 @@ def test_sector_relative_momentum_cells_render_value_and_unavailable():
     assert unscored["sector_rel_rank_126"]["display"] == "N/A"
 
 
-# ── Stable Shortlist ─────────────────────────────────────────────────────────
-
-@pytest.mark.config
-def test_stable_shortlist_columns_on_both_pages():
-    by_key = {c["key"]: c for c in tch.OPTIONAL_COLUMNS}
-    assert by_key["quant_shortlist_member"]["pages"] == tch._BOTH
-    assert by_key["quant_shortlist_rank"]["pages"] == tch._BOTH
-    assert by_key["quant_shortlist_member"]["fmt"] == "bool01"
-    assert by_key["quant_shortlist_rank"]["fmt"] == "int"
-    assert not any(key.startswith("ml_shortlist") for key in by_key)
-
-
-@pytest.mark.config
-def test_stable_shortlist_cells_render_member_rank_and_unlisted():
-    member = {c["key"]: c for c in tch.build_optional_column_cells(
-        {"quant_shortlist_member": 0, "quant_shortlist_rank": 8}, "portfolio")}
-    assert member["quant_shortlist_member"]["display"] == "No"
-    assert member["quant_shortlist_rank"]["display"] == "8"
-    unlisted = {c["key"]: c for c in tch.build_optional_column_cells({}, "watchlist")}
-    assert unlisted["quant_shortlist_member"]["display"] == "N/A"
-    assert unlisted["quant_shortlist_rank"]["display"] == "N/A"
-
-
 # ── Views ────────────────────────────────────────────────────────────────────
 
 @pytest.mark.config

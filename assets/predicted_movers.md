@@ -3,8 +3,7 @@
 The 10-Day Price Range is where the price of a share should finish 10 trading days ahead in about 8 of
 10 cases. It runs from `price_q10` (Low) to `price_q90` (High), two XGBoost quantile regression
 predictions written nightly into `quant_signals`. A second, linked page, **10-Day Price Range
-Accuracy**, shows how often prices finished inside it. The range page also holds the **Quant Score
-Shortlist** tab (a weekly, slow-moving list, see `assets/stable_shortlist.md`).
+Accuracy**, shows how often prices finished inside it.
 
 The range shows **risk, not direction**:
 
@@ -14,11 +13,11 @@ The range shows **risk, not direction**:
 - The page is no ranking. Neither the middle nor the width of the range has shown any use as a
   forecast, and plain volatility says as much about the size of a move.
 
-Page routes: `GET /predicted-movers` (price ranges and shortlist tab), `GET /predicted-movers/accuracy`
+Page routes: `GET /predicted-movers` (price ranges), `GET /predicted-movers/accuracy`
 (linked from the range page; the range page is linked from the Reports hub, `/reports`)
 Engine: `ml/predicted_movers_engine.py` (ranges, logging, live accuracy), `ml/band_accuracy.py` (training test)
 Scheduler job: none of its own. It uses `ml_inference_job` and `ml_training_job`
-DB tables: `predicted_movers_history`, `price_band_accuracy`, `price_range_log` (`stable_shortlist_snapshots` / `stable_shortlist_members` for the shortlists)
+DB tables: `predicted_movers_history`, `price_band_accuracy`, `price_range_log`
 
 ---
 
@@ -26,8 +25,7 @@ DB tables: `predicted_movers_history`, `price_band_accuracy`, `price_range_log` 
 
 The range page is an **on-demand live SELECT** over `quant_signals.price_q10`/`price_q90`, written by
 `ml.ml_inference_engine.score_quantile_predictions()` (called from `run_ml_inference()` /
-`ml_inference_job`), so there is no scan to trigger. The only scheduled work tied to the page itself is
-the weekly Stable Shortlist job (`assets/stable_shortlist.md`).
+`ml_inference_job`), so there is no scan to trigger.
 
 The accuracy writes (logging today's range and resolving past ranges whose 10 trading days have
 passed) run inside `run_ml_inference()`, right after `score_quantile_predictions()`:

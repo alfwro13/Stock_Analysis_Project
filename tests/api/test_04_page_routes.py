@@ -187,7 +187,7 @@ def test_settings_inline_handlers_resolve_to_loaded_scripts(client):
     for card_id in ("diagnostics-panel", "backup-recovery-card", "core-system-card", "ghostfolio-integration-card",
                     "mcp-server-card", "investment-policy-card", "tools-card", "workflow-monitor-card",
                     "etf-predictors-section", "bubble-radar-settings-section", "pairs-spread-monitor-card",
-                    "sector-relative-momentum-card", "stable-shortlist-card", "pattern-detection-card",
+                    "sector-relative-momentum-card", "pattern-detection-card",
                     "forensic-screener-card"):
         assert f'id="{card_id}"' in resp.text
     scripts = re.findall(r'<script src="/static/js/([\w.]+\.js)', resp.text)
@@ -2621,25 +2621,14 @@ def test_sector_relative_momentum_page_loads(client):
 
 
 @pytest.mark.pages
-def test_price_range_page_has_the_ranges_and_the_quant_shortlist_tab(client):
-    """GET /predicted-movers must offer the price ranges plus the Quant Score Shortlist tab with a Portfolio/Watchlist split."""
+def test_price_range_page_has_the_ranges_and_no_shortlist(client):
+    """GET /predicted-movers must offer the price ranges with a Portfolio/Watchlist split, and no shortlist or ranking."""
     resp = client.get("/predicted-movers")
     assert resp.status_code == 200
-    for fragment in (b"Price Ranges", b"Quant Score Shortlist",
-                     b'id="pm-scope-portfolio"', b'id="pm-scope-watchlist"',
-                     b'id="sl-quant-scope-watchlist"', b'id="sl-quant-scope-portfolio"',
-                     b"/static/js/stable_shortlist.js"):
+    for fragment in (b'id="pm-table"', b'id="pm-scope-portfolio"', b'id="pm-scope-watchlist"'):
         assert fragment in resp.content, f"Missing {fragment!r}"
-    for gone in (b"ML Upside Shortlist", b'id="pm-scope-universe"', b'id="pm-scope-pw"', b'id="sl-ml-scope'):
+    for gone in (b"Shortlist", b'id="pm-scope-universe"', b'id="pm-scope-pw"'):
         assert gone not in resp.content, f"Unexpected {gone!r}"
-
-
-@pytest.mark.pages
-def test_settings_stable_shortlist_card_is_searchable_by_page_names(client):
-    """The Stable Shortlist settings card must carry the page and tab names as search keywords."""
-    resp = client.get("/settings")
-    assert resp.status_code == 200
-    assert b'id="stable-shortlist-card" data-search-keywords="10-day price range, quant score shortlist' in resp.content
 
 
 @pytest.mark.pages

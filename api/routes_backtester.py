@@ -3,7 +3,7 @@ from typing import List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path as PathParam, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from accounts.accounts_engine import list_scope_accounts_with_values
@@ -17,7 +17,6 @@ from backtesting.strategy_backtest_data import (
     MIN_TICKERS,
     history_status,
     list_backtest_candidates,
-    list_shortlist_baskets,
     request_history_preparation,
 )
 from backtesting.strategy_backtest_engine import CADENCES, MIN_TEST_SESSIONS
@@ -33,11 +32,8 @@ RUN_ID_PATTERN = r"^[0-9a-f]{12}$"
 
 
 class StrategyBacktestRunRequest(BaseModel):
-    basket_type: Literal["account", "shortlist"] = "account"
     account_id: str = "all"
     include_tickers: List[str] = Field(default_factory=list, max_length=MAX_TICKERS)
-    shortlist_signal: Optional[Literal["quant_score"]] = None
-    shortlist_scope: Optional[Literal["portfolio", "watchlist"]] = None
     currency: Optional[str] = Field(None, max_length=8)
     convert_currency: bool = False
     strategies: List[str] = Field(min_length=1, max_length=len(STRATEGIES))
@@ -54,12 +50,6 @@ class StrategyBacktestRunRequest(BaseModel):
     cash_reserve: float = Field(DEFAULTS["cash_reserve"], ge=0, lt=1)
     benchmark: str = Field("auto", max_length=20)
     history: Literal["standard", "extended"] = DEFAULTS["history"]
-
-    @model_validator(mode="after")
-    def _shortlist_needs_list(self):
-        if self.basket_type == "shortlist" and not (self.shortlist_signal and self.shortlist_scope):
-            raise ValueError("A Stable Shortlist basket needs shortlist_signal and shortlist_scope.")
-        return self
 
 
 class PrepareHistoryRequest(BaseModel):
@@ -104,16 +94,6 @@ async def api_backtester_candidates(request: Request, account_id: str = "all"):
     """Held tickers (pre-checked) and Watchlist tickers (opt-in) with quote currency and price-history coverage."""
     try:
         return JSONResponse(content=await run_in_threadpool(list_backtest_candidates, account_id))
-    except Exception as e:
-        return _error_500(e)
-
-
-@backtester_router.get("/strategy-backtester/shortlists")
-@limiter.limit("10/minute")
-async def api_backtester_shortlists(request: Request):
-    """Latest Stable Shortlist snapshot members that can be backtested as a basket."""
-    try:
-        return JSONResponse(content={"status": "success", "baskets": await run_in_threadpool(list_shortlist_baskets)})
     except Exception as e:
         return _error_500(e)
 

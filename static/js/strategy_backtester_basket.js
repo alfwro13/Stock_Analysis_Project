@@ -19,11 +19,11 @@ function sbHistoryLabel(history) {
     return label;
 }
 
-function sbCandidateRow(c, locked) {
+function sbCandidateRow(c) {
     var id = "sb-cand-" + escapeHtml(c.symbol);
     return '<div class="form-check po-candidate-row">'
         + '<input class="form-check-input" type="checkbox" value="' + escapeHtml(c.symbol) + '" id="' + id + '"'
-        + (c.held || locked ? " checked" : "") + (locked ? " disabled" : "") + ' data-held="' + c.held + '">'
+        + (c.held ? " checked" : "") + ' data-held="' + c.held + '">'
         + '<label class="form-check-label small po-candidate-label" for="' + id + '">'
         + '<span class="po-candidate-symbol">' + escapeHtml(c.symbol) + "</span>"
         + '<span class="po-candidate-name">' + (c.name && c.name !== c.symbol ? escapeHtml(c.name) : "") + "</span>"
@@ -37,8 +37,8 @@ function sbRenderAccountCandidates() {
     var held = inBucket.filter(function (c) { return c.held; });
     var watch = inBucket.filter(function (c) { return !c.held; });
     var html = "";
-    if (held.length) html += '<div class="po-candidates-group-label">Your Holdings (' + held.length + ")</div>" + held.map(function (c) { return sbCandidateRow(c, false); }).join("");
-    if (watch.length) html += '<div class="po-candidates-group-label">Watchlist — tick to include (' + watch.length + ")</div>" + watch.map(function (c) { return sbCandidateRow(c, false); }).join("");
+    if (held.length) html += '<div class="po-candidates-group-label">Your Holdings (' + held.length + ")</div>" + held.map(sbCandidateRow).join("");
+    if (watch.length) html += '<div class="po-candidates-group-label">Watchlist — tick to include (' + watch.length + ")</div>" + watch.map(sbCandidateRow).join("");
     sbEl("sb-candidates-list").innerHTML = html;
     var others = sbState.candidates.length - inBucket.length;
     sbEl("sb-candidates-count").textContent = held.length + " held, " + watch.length + " on your Watchlist"
@@ -46,31 +46,6 @@ function sbRenderAccountCandidates() {
         + (others ? ". " + others + " in other currencies are hidden." : ".")
         + " The figures on the right are days of price history (standard / extended).";
     sbApplyPrefillTickers();
-    sbRenderExplanations();
-}
-
-function sbSelectedShortlist() {
-    var value = sbEl("sb-shortlist-select").value;
-    return sbState.shortlists.find(function (b) { return b.signal_type + "|" + b.scope === value; });
-}
-
-function sbRenderShortlistCandidates() {
-    var basket = sbSelectedShortlist();
-    if (!basket) {
-        sbEl("sb-candidates-list").innerHTML = "";
-        sbEl("sb-candidates-count").textContent = "";
-        sbRenderExplanations();
-        return;
-    }
-    var currency = sbSelectedCurrency();
-    var members = basket.members.filter(function (m) { return sbConverting() || (m.currency || "Unknown") === currency; });
-    sbEl("sb-candidates-list").innerHTML = members.map(function (m) {
-        return sbCandidateRow({ symbol: m.symbol, name: m.name, held: true, history: null }, true);
-    }).join("");
-    sbEl("sb-candidates-count").textContent = sbConverting()
-        ? members.length + " members, all converted to " + sbReportingCurrency() + "."
-        : members.length + " of " + basket.members.length + " members are quoted in " + currency + ".";
-    sbEl("sb-shortlist-note").textContent = "Members of the snapshot taken " + basket.decision_ts + " UTC. The list is fixed at that moment, so this tests today's members over the past.";
     sbRenderExplanations();
 }
 
@@ -89,27 +64,11 @@ function sbRefreshCurrencyOptions(options) {
 }
 
 function sbRenderBasket() {
-    if (sbBasketType() === "account") {
-        sbRefreshCurrencyOptions(sbState.currencies.map(function (c) {
-            return { value: c.currency, label: (c.currency || "Unknown") + " — " + c.held + " held, " + c.watchlist + " watchlist" };
-        }));
-        sbRenderAccountCandidates();
-    } else {
-        var basket = sbSelectedShortlist();
-        var buckets = basket ? Object.keys(basket.by_currency) : [];
-        sbRefreshCurrencyOptions(buckets.map(function (b) { return { value: b, label: b + " — " + basket.by_currency[b].length + " members" }; }));
-        sbRenderShortlistCandidates();
-    }
-    sbSyncStrategyAvailability();
+    sbRefreshCurrencyOptions(sbState.currencies.map(function (c) {
+        return { value: c.currency, label: (c.currency || "Unknown") + " — " + c.held + " held, " + c.watchlist + " watchlist" };
+    }));
+    sbRenderAccountCandidates();
     sbRefreshHistoryStatus();
-}
-
-function sbSyncStrategyAvailability() {
-    var box = document.getElementById("sb-strat-current_weights");
-    if (!box) return;
-    var isShortlist = sbBasketType() === "shortlist";
-    box.disabled = isShortlist;
-    if (isShortlist) box.checked = false;
 }
 
 function sbLoadCandidates(accountId) {
@@ -129,18 +88,6 @@ function sbLoadCandidates(accountId) {
             sbEl("sb-candidates-list").innerHTML = '<p class="text-muted small mb-0">Could not load tickers.</p>';
             sbShowError(err.message);
         });
-}
-
-function sbLoadShortlists() {
-    sbFetchJson("/api/strategy-backtester/shortlists").then(function (data) {
-        sbState.shortlists = data.baskets || [];
-        sbEl("sb-shortlist-select").innerHTML = sbState.shortlists.length
-            ? sbState.shortlists.map(function (b) {
-                return '<option value="' + escapeHtml(b.signal_type + "|" + b.scope) + '">' + escapeHtml(b.label + " — " + b.scope) + "</option>";
-            }).join("")
-            : '<option value="">No shortlist has a snapshot yet</option>';
-        if (sbBasketType() === "shortlist") sbRenderBasket();
-    }).catch(function () {});
 }
 
 function sbSetActiveTile(btn, accountId) {

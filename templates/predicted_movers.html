@@ -8,7 +8,7 @@
     Where two machine learning models expect each price to finish 10 trading days ahead in about 8 of 10 cases. The range shows
     <strong>risk, not direction</strong>: the middle is not a forecast, and neither end is a stop or a target. The price can also
     leave the range on the way and come back. The <a href="/predicted-movers/accuracy">accuracy page</a> shows how often prices
-    finished inside. The Quant Score Shortlist tab holds a slow-moving weekly list.
+    finished inside.
 </p>
 
 <div class="mb-3">
@@ -16,63 +16,44 @@
     <a href="/predicted-movers/accuracy" class="btn btn-outline-secondary btn-sm">View Accuracy &#8594;</a>
 </div>
 
-<ul class="nav nav-tabs mb-3" id="pm-tabs" role="tablist">
-    <li class="nav-item" role="presentation">
-        <button class="nav-link active" id="pm-tab-ranges" data-bs-toggle="tab" data-bs-target="#pm-pane-ranges" type="button" role="tab" aria-controls="pm-pane-ranges" aria-selected="true">Price Ranges</button>
-    </li>
-    <li class="nav-item" role="presentation">
-        <button class="nav-link" id="pm-tab-quant" data-bs-toggle="tab" data-bs-target="#pm-pane-quant" type="button" role="tab" aria-controls="pm-pane-quant" aria-selected="false" data-sl-id="quant">Quant Score Shortlist</button>
-    </li>
-</ul>
+<div class="btn-group mb-3" role="group" aria-label="Scope">
+    <input type="radio" class="btn-check" name="pm-scope" id="pm-scope-portfolio" value="portfolio" checked>
+    <label class="btn btn-outline-primary btn-sm" for="pm-scope-portfolio">Portfolio</label>
+    <input type="radio" class="btn-check" name="pm-scope" id="pm-scope-watchlist" value="watchlist">
+    <label class="btn btn-outline-primary btn-sm" for="pm-scope-watchlist">Watchlist</label>
+</div>
 
-<div class="tab-content">
-    <div class="tab-pane fade show active" id="pm-pane-ranges" role="tabpanel" aria-labelledby="pm-tab-ranges">
-        <div class="btn-group mb-3" role="group" aria-label="Scope">
-            <input type="radio" class="btn-check" name="pm-scope" id="pm-scope-portfolio" value="portfolio" checked>
-            <label class="btn btn-outline-primary btn-sm" for="pm-scope-portfolio">Portfolio</label>
-            <input type="radio" class="btn-check" name="pm-scope" id="pm-scope-watchlist" value="watchlist">
-            <label class="btn btn-outline-primary btn-sm" for="pm-scope-watchlist">Watchlist</label>
-        </div>
-
-        <div class="sentiment-module module-cyan">
-            <div class="p-3 pb-0">
-                <h3 class="tm-ticker-heading">
-                    10-Day Price Range
-                    <span id="pm-count" class="tm-ticker-count"></span>
-                </h3>
-            </div>
-            <div class="overflow-auto p-3">
-                <table id="pm-table" class="tm-table w-100">
-                    <thead>
-                        <tr>
-                            <th class="tm-th-blue tm-th-left">Ticker</th>
-                            <th class="tm-th-muted tm-th-left">Company</th>
-                            <th class="tm-th-muted tm-th-right">Current Price</th>
-                            <th class="tm-th-muted tm-th-right"><abbr title="The closing price the range was calculated from.">Close Used</abbr></th>
-                            <th class="tm-th-amber tm-th-right"><abbr title="About 1 time in 10 the price should finish below it 10 trading days after the date shown.">Low (Q10)</abbr></th>
-                            <th class="tm-th-amber tm-th-right"><abbr title="About 1 time in 10 the price should finish above it 10 trading days after the date shown.">High (Q90)</abbr></th>
-                            <th class="tm-th-muted tm-th-right"><abbr title="How much the price moved from day to day over the last 20 trading days, scaled to a year.">20-Day Volatility</abbr></th>
-                            <th class="tm-th-dimmed tm-th-right">Date</th>
-                        </tr>
-                    </thead>
-                    <tbody id="pm-tbody">
-                        <tr>
-                            <td colspan="8" class="text-center p-4 text-muted">Loading…</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+<div class="sentiment-module module-cyan">
+    <div class="p-3 pb-0">
+        <h3 class="tm-ticker-heading">
+            10-Day Price Range
+            <span id="pm-count" class="tm-ticker-count"></span>
+        </h3>
     </div>
-
-    <div class="tab-pane fade" id="pm-pane-quant" role="tabpanel" aria-labelledby="pm-tab-quant">
-        {% set sl_id = 'quant' %}{% set sl_title = 'Quant Score Shortlist' %}
-        {% include "partials/_stable_shortlist_pane.html" %}
+    <div class="overflow-auto p-3">
+        <table id="pm-table" class="tm-table w-100">
+            <thead>
+                <tr>
+                    <th class="tm-th-blue tm-th-left">Ticker</th>
+                    <th class="tm-th-muted tm-th-left">Company</th>
+                    <th class="tm-th-muted tm-th-right">Current Price</th>
+                    <th class="tm-th-muted tm-th-right"><abbr title="The closing price the range was calculated from.">Close Used</abbr></th>
+                    <th class="tm-th-amber tm-th-right"><abbr title="About 1 time in 10 the price should finish below it 10 trading days after the date shown.">Low (Q10)</abbr></th>
+                    <th class="tm-th-amber tm-th-right"><abbr title="About 1 time in 10 the price should finish above it 10 trading days after the date shown.">High (Q90)</abbr></th>
+                    <th class="tm-th-muted tm-th-right"><abbr title="How much the price moved from day to day over the last 20 trading days, scaled to a year.">20-Day Volatility</abbr></th>
+                    <th class="tm-th-dimmed tm-th-right">Date</th>
+                </tr>
+            </thead>
+            <tbody id="pm-tbody">
+                <tr>
+                    <td colspan="8" class="text-center p-4 text-muted">Loading…</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/js/predicted_movers.js?v={{ css_version }}"></script>
-<script src="/static/js/stable_shortlist.js?v={{ css_version }}"></script>
 {% endblock %}

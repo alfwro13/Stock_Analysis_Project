@@ -25,7 +25,6 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **[Hierarchical Candlestick Recognition](assets/candlestick_pattern_engine.md)** and **[Pattern Detection](assets/pattern_detection.md)** — scored candlesticks plus a daily scan for swing patterns such as Head & Shoulders, flags, triangles and wedges.
 * **Entry & Exit Zone Analysis** — Volume Profile and Keltner Channel, with **Position Targets** for your own buy/sell alerts.
 * **[10-Day Price Range](assets/predicted_movers.md)** — where each price should finish 10 trading days ahead in about 8 of 10 cases (risk, not direction), with a record of how often it did.
-* **[Stable Shortlist](assets/stable_shortlist.md)** — a slow-moving weekly Quant Score list with a forward-only track record.
 * **[Score History & Forward Returns](assets/score_history.md)** — how past signals performed over 3, 6 and 12 months.
 * **[Earnings Volatility](assets/earnings_volatility.md)** and **Analyst ratings & estimates** — post-earnings drift, the move options price in beside past earnings moves, EPS estimates and price targets.
 

@@ -5885,11 +5885,11 @@ Recomputes aligned price history for both tickers from parquet on demand — not
 
 ## 27. 10-Day Price Range
 
-The 10-Day Price Range of each Portfolio and Watchlist ticker, a linked accuracy page, and the Quant Score Shortlist tab. Portfolio and Watchlist are separate lists: a ticker that is both held and watched belongs to Portfolio only. The range shows risk, not direction: its middle is not a forecast, and its ends are no stop, support or target. See `assets/predicted_movers.md` for the range and accuracy reference and `assets/stable_shortlist.md` for the shortlists.
+The 10-Day Price Range of each Portfolio and Watchlist ticker and a linked accuracy page. Portfolio and Watchlist are separate lists: a ticker that is both held and watched belongs to Portfolio only. The range shows risk, not direction: its middle is not a forecast, and its ends are no stop, support or target. See `assets/predicted_movers.md` for the range and accuracy reference.
 
 ### `GET /predicted-movers`
 
-HTML page with two tabs. **Price Ranges**: the Low (Q10), High (Q90) and 20-day volatility of the selected scope (Portfolio/Watchlist toggle), in alphabetical order, read live on every load. **Quant Score Shortlist**: the latest weekly Stable Shortlist snapshot with a Portfolio/Watchlist toggle, the changes at that snapshot, the other candidates and the forward-only track record.
+HTML page: the Low (Q10), High (Q90) and 20-day volatility of the selected scope (Portfolio/Watchlist toggle), in alphabetical order, read live on every load.
 
 ### `GET /predicted-movers/accuracy`
 
@@ -5946,36 +5946,6 @@ Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns
   ]
 }
 ```
-
-### `GET /api/predicted-movers/shortlist`
-
-Query param: `scope` (`portfolio` default, or `watchlist`; anything else returns 422). Returns the latest Quant Score Shortlist snapshot for that list, read from `stable_shortlist_snapshots` / `stable_shortlist_members`. Before the first snapshot, `snapshot` is `null` and the lists are empty.
-
-- `snapshot` — `id`, `cycle_key` (ISO week, e.g. `2026-W41`), `decision_ts` (UTC) and `decision_local`, `config` (the settings used), `signal_version`, `signal_as_of`, `candidate_count`, `member_count`.
-- `members` — selected rows ordered by `rank`: `ticker`, `company_name`, `sector`, `signal_date`, `signal_value` (composite score), `reference_close`, `rank`, `prev_rank`, `cycles_held`, `reason`/`reason_label`.
-- `changes` — rows that entered (`reason: entered`) or left (`reason: dropped_rank|dropped_ineligible|dropped_sector_cap`) at this snapshot.
-- `others` — every other tracked name with the reason it was not selected (`not_selected`, `blocked_sector_cap`, `ineligible` with `ineligible_reason`/`ineligible_label`).
-- `evaluation` — `snapshots` (per resolved snapshot: member and other counts, average 10-session returns, `excess_pct`) and `summary` (forward-only totals).
-- `schedule` — `enabled`, `days`, `time` of the weekly job.
-
-```json
-{
-  "status": "success", "signal_type": "quant_score", "scope": "portfolio", "label": "Quant Score Shortlist",
-  "snapshot": {"id": 7, "cycle_key": "2026-W41", "decision_ts": "2026-10-09 19:30:00", "decision_local": "2026-10-09 20:30 BST",
-               "config": {"TOPK": 10, "N_DROP": 2, "HOLD_THRESH": 2, "SECTOR_CAP": 2, "MAX_SIGNAL_AGE_DAYS": 4, "MIN_QUANT_SCORE": 50},
-               "signal_version": "composite_score as of <signal_as_of>", "signal_as_of": "2026-10-08",
-               "candidate_count": 18, "member_count": 9},
-  "members": [{"ticker": "AAPL", "company_name": "Apple Inc.", "sector": "Technology", "signal_value": 65, "reference_close": 227.5,
-               "rank": 1, "prev_rank": 2, "cycles_held": 3, "reason": "retained"}],
-  "changes": [], "others": [],
-  "evaluation": {"snapshots": [], "summary": {"snapshots_evaluated": 0, "snapshots_pending": 1}},
-  "schedule": {"enabled": true, "days": ["fri"], "time": "19:30"}
-}
-```
-
-### `POST /api/predicted-movers/shortlist/run`
-
-Triggers the Stable Shortlist job in the background: it resolves any finished outcomes, then takes this ISO week's snapshot for the Portfolio list and the Watchlist list. A list that already has a snapshot for the current week, has no tickers, or has no signal newer than the Signal Max Age is skipped and reported in the job's notification. Rate limit 4/minute. Returns `{"status": "success", "message": "Stable Shortlist run triggered."}` immediately.
 
 ---
 
@@ -6441,10 +6411,6 @@ Rate limit 10/minute. Same account-tile list and total as `GET /api/portfolio-op
 
 Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Optimizer's candidate list (held tickers with `current_weight`, then Watchlist-only tickers) plus, per candidate, `currency` (bucket: pence and pounds are `GBP`; `null` when unknown) and `history` (`standard` and `extended` coverage as `{start, end, sessions}`, `extended_usable`, and `state` of an extended download: `preparing` / `ready` / `failed` / null). `currencies` lists each bucket with its `held` and `watchlist` counts, most-held first. Reads caches only; never blocks on a download.
 
-### `GET /api/strategy-backtester/shortlists`
-
-Rate limit 10/minute. `baskets`: the latest snapshot of each Stable Shortlist that has one (`signal_type` `quant_score`, `scope` `portfolio` / `watchlist`, `label`, `snapshot_id`, `decision_ts`, `members` with `symbol`, `name`, `currency`, and `by_currency` mapping each currency bucket to its member tickers).
-
 ### `GET /api/strategy-backtester/history-status`
 
 Query param `tickers` (comma-separated, at most 40 are read). Rate limit 30/minute. `tickers`: `{standard, extended, extended_usable, state}` per ticker, cache-only.
@@ -6459,10 +6425,8 @@ Rate limit 10/minute. Validates and queues a run; the computation continues in t
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `basket_type` | `"account"` \| `"shortlist"` | `"account"` | Where the tickers come from |
-| `account_id` | string | `"all"` | Scope for held weights (account baskets) |
-| `include_tickers` | array of strings | `[]` | Checked candidates (account baskets); at most 40 |
-| `shortlist_signal`, `shortlist_scope` | `"quant_score"`, `"portfolio"` \| `"watchlist"` | null | Both required when `basket_type` is `shortlist`; the latest snapshot's members are used |
+| `account_id` | string | `"all"` | Scope for held weights |
+| `include_tickers` | array of strings | `[]` | Checked candidates; at most 40 |
 | `currency` | string | null | Currency bucket to keep when the tickers span several |
 | `convert_currency` | bool | false | Convert every ticker (and the benchmark) to `BASE_CURRENCY` with each day's FX close instead of requiring one currency; `currency` is ignored |
 | `strategies` | array of ids | required (1-7) | `buy_hold_ew`, `rebalanced_ew`, `current_weights`, `inverse_vol`, `tolerance_band`, `min_variance`, `max_sharpe` |
@@ -6478,7 +6442,7 @@ Rate limit 10/minute. Validates and queues a run; the computation continues in t
 | `benchmark` | string | `"auto"` | Symbol, `auto` (default by currency) or `none`; must be in the basket's currency unless `convert_currency` is true |
 | `history` | `"standard"` \| `"extended"` | `"standard"` | `extended` uses the prepared long history where it is current |
 
-Out-of-range values return 422. A request that fails the basket rules (fewer than 2 tickers, mixed or unknown currency, benchmark in another currency, no snapshot, every strategy skipped) returns `{"status": "error", "message": ...}` with HTTP 200 and creates no run. Success returns `{"status": "success", "run_id": "<12 hex chars>"}`.
+Out-of-range values return 422. A request that fails the basket rules (fewer than 2 tickers, mixed or unknown currency, benchmark in another currency, every strategy skipped) returns `{"status": "error", "message": ...}` with HTTP 200 and creates no run. Success returns `{"status": "success", "run_id": "<12 hex chars>"}`.
 
 ### `GET /api/strategy-backtester/runs`
 

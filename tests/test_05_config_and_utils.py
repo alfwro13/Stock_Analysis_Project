@@ -307,7 +307,7 @@ def test_load_config_keeps_the_saved_config_when_a_retired_setting_holds_an_odd_
 def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
     import config as _config
 
-    retired = ["pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score"]
+    retired = ["pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score", "quant_shortlist_member", "quant_shortlist_rank"]
     kept = ["ticker", "price"]
     preferences = {}
     for page in ("PORTFOLIO", "WATCHLIST"):
@@ -321,6 +321,7 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
     saved = tmp_path / "retired.json"
     saved.write_text(json.dumps({
         "META_SCORING": {"CRASH_VETO": {"MARKET_STRESS_THRESHOLD": 0.9}},
+        "SCHEDULING": {"STABLE_SHORTLIST": {"ENABLED": True, "TOPK": 8}, "SEASONALITY": {"TIME": "08:45"}},
         "POSITION_SIZING": {"ACCOUNT_VALUE": 500, "RISK_PCT": 2.0, "MIN_RISK_REWARD": 1.8, "STOP_MULTIPLE": 3.0},
         "NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": False, "THRESHOLD": 0.7, "RETRIGGER_PERCENT": 2.0, "REARM_PERCENT": 3.0}},
         "UI_PREFERENCES": preferences,
@@ -330,6 +331,8 @@ def test_load_config_drops_retired_settings_and_column_keys(tmp_path):
         result = _config.load_config()
 
     assert "META_SCORING" not in result
+    assert "STABLE_SHORTLIST" not in result["SCHEDULING"]
+    assert result["SCHEDULING"]["SEASONALITY"]["TIME"] == "08:45"
     assert result["POSITION_SIZING"] == {**_config.DEFAULT_CONFIG["POSITION_SIZING"], "STOP_MULTIPLE": 3.0}
     anomaly = result["NOTIFICATIONS"]["ANOMALY_ALERTS"]
     assert not {"THRESHOLD", "RETRIGGER_PERCENT", "REARM_PERCENT"} & set(anomaly)

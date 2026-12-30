@@ -844,18 +844,6 @@ class TestWorkflowManifest:
             node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "sector_relative_momentum_job")
         assert node["enabled"] is False and node["status"] == "disabled"
 
-    def test_stable_shortlist_job_is_registered_with_canonical_label(self):
-        reload_scheduler()
-        job = _sched_module.scheduler.get_job("stable_shortlist_job")
-        assert job is not None
-        from config import load_config
-        configured_day = load_config()["SCHEDULING"]["STABLE_SHORTLIST"]["DAYS"][0]
-        assert f"day_of_week='{configured_day}'" in str(job.trigger)
-        node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "stable_shortlist_job")
-        assert node["label"] == "Stable Shortlist"
-        assert node["produces"] == ["stable_shortlist_snapshots"]
-        assert display_name_for_config_key("STABLE_SHORTLIST") == "Stable Shortlist"
-
     @pytest.mark.parametrize("anomaly, expected", [({"TIME": "23:15"}, ("23", "15")), ({}, ("18", "30")), ({"TIME": ""}, ("18", "30"))], ids=["configured", "config without a time", "cleared time field"])
     def test_anomaly_training_job_runs_weekdays_at_the_configured_time(self, anomaly, expected):
         cfg = {"NOTIFICATIONS": {"ANOMALY_ALERTS": {"ENABLED": True, **anomaly}}}

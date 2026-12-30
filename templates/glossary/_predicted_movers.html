@@ -3,7 +3,7 @@
         <button class="accordion-button collapsed" type="button"
                 data-bs-toggle="collapse" data-bs-target="#collapse-predicted-movers"
                 aria-expanded="false" aria-controls="collapse-predicted-movers">
-            &#128302; 10-Day Price Range and Stable Shortlist
+            &#128302; 10-Day Price Range
         </button>
     </h2>
     <div id="collapse-predicted-movers" class="accordion-collapse collapse">
@@ -31,35 +31,6 @@
                 <span class="term-title">Independent Periods</span>
                 <p>A range made today and one made tomorrow cover almost the same 10 trading days. They are not two separate tests. <strong>Independent Periods</strong> is the number of dates divided by 10, and it shows how much evidence you really have.</p>
                 <p>With few periods, luck alone can move the shares by several points. Below about 20 periods, do not read much into a gap from the goals.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Stable Shortlist: A Slow-Moving Weekly List</span>
-                <p>A <strong>Stable Shortlist</strong> turns the nightly Quant Score ranking into a list that changes slowly. Once a week the app takes a snapshot of the best-ranked names, up to the list size you set. Between snapshots the list does not move. There is one list for your Portfolio and one for your Watchlist.</p>
-                <p>Each snapshot is saved with its date, settings and the score date it used, so you can trace why a name was on it. The lists are suggestions to review, not trades: the app cannot place orders.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Swap Limit and Minimum Hold</span>
-                <p>To stop the list churning, each snapshot may swap out at most the <strong>Max Swaps per Snapshot</strong> worst-ranked members, and only for better-ranked names that are not already on the list. A member must also stay for the <strong>Minimum Hold</strong> number of snapshots before it can be swapped out, so a name that has just entered cannot leave straight away.</p>
-                <p>A member that stops qualifying — for example its score falls below the minimum, its signal is too old, or it leaves your Portfolio or Watchlist — is removed regardless of these limits, and does not use up the swap allowance.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Sector Cap</span>
-                <p>The <strong>Sector Cap</strong> is the most names from one sector a shortlist may hold, so a single theme cannot fill the whole list. A better-ranked name whose sector is already full is skipped and marked as blocked by the sector cap. Names with no sector on file share one <strong>Unknown</strong> group, which has the same cap.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Quant Score Shortlist Signal</span>
-                <p>The <strong>Quant Score Shortlist</strong> ranks names by the nightly composite quant score (−100 to +100). Names below the <strong>Min Quant Score</strong> setting never qualify, so the list can be shorter than its size.</p>
-                <p>The score must also be recent: one older than the <strong>Signal Max Age</strong> is stale and cannot qualify. Ties are broken alphabetically by ticker, so a snapshot can always be reproduced. A name whose price history looks like a reverse split that was never adjusted cannot qualify.</p>
-            </div>
-
-            <div class="term-box">
-                <span class="term-title">Forward-Only Track Record</span>
-                <p>The Stable Shortlist is judged only on what happens after each snapshot is taken. For each snapshot, the app follows every tracked name for 10 trading sessions from its saved reference close, then compares the members' average return with the average return of the other names that snapshot tracked.</p>
-                <p>Weekly snapshots overlap — each follow-up window is 10 sessions long but a new snapshot starts every 5 — so the results are not independent trades. History is never rebuilt backwards, because that would use information that was not available at the time.</p>
             </div>
 
         </div>
