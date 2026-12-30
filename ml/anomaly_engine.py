@@ -18,7 +18,7 @@ from helpers.cpu_helpers import compute_threads
 from helpers.percentile_helpers import expanding_percentiles
 from helpers.price_history_helpers import dividend_adjusted, pending_dividend_adjustment
 from ml.model_compatibility_engine import dump_sklearn_artifact, load_sklearn_artifact
-from utils import safe_ticker_filename
+from utils import contained_ticker_path
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +69,8 @@ def forget_newest_days(ticker: str) -> None:
 
 
 def _ticker_file(directory: Path, ticker: str, suffix: str) -> Path | None:
-    safe_ticker = safe_ticker_filename(ticker)
-    return directory / f"{safe_ticker}{suffix}" if safe_ticker else None
+    path = contained_ticker_path(directory, ticker, suffix)
+    return Path(path) if path else None
 
 
 def _flatten_columns(df: pd.DataFrame) -> pd.DataFrame:
