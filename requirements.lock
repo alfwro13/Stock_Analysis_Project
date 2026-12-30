@@ -1943,9 +1943,9 @@ python-multipart==0.0.32 \
     # via
     #   -r requirements.txt
     #   mcp
-python-slugify==9.2.1 \
-    --hash=sha256:6fc4952279d6f757f4d1a3f4818a2a712d17aeaa38e5123a44bda56df81fe37c \
-    --hash=sha256:e8632a79ae1acda22ce0fc0d57e996dcd996fcb8fab6e4bfdf94c60ad7bfa0d8
+python-slugify==10.0.1 \
+    --hash=sha256:2a6163ef8d3e0b2c9b7d5da446fdf52bfddcc330833ef9e1c69fd6813d65bfa7 \
+    --hash=sha256:b69543fb9bc065b751a7daf34936b3dcfb876627d45f75e20ff857ef5c25b6f3
     # via -r requirements.txt
 pytz==2026.2 \
     --hash=sha256:04156e608bee23d3792fd45c94ae47fae1036688e75032eea2e3bf0323d1f126 \
