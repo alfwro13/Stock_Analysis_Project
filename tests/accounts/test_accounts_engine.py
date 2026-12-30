@@ -2846,6 +2846,7 @@ def test_a_close_fetched_this_morning_shows_when_it_was_made_and_is_judged_by_it
     times, epochs = accounts_engine.quote_times(tickers), accounts_engine.quote_epochs(tickers)
     assert times["ZZQMADE"] == pytest.approx(made) and epochs["ZZQMADE"] == pytest.approx(fetched)
     assert times["ZZQNOTIME"] == epochs["ZZQNOTIME"] and times["ZZQNIGHT"] == epochs["ZZQNIGHT"]
+    assert accounts_engine.exchange_quote_times(tickers) == {"ZZQMADE": pytest.approx(made)}
     assert accounts_engine.newest_quote_time(["ZZQMADE"]) == pytest.approx(made)
 
 

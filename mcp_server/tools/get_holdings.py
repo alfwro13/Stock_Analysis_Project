@@ -3,7 +3,7 @@ from typing import Annotated, Any, Optional
 from pydantic import Field
 
 from accounts import portfolio_metrics_engine
-from accounts.accounts_engine import newest_quote_time, oldest_quote_epoch, quote_times
+from accounts.accounts_engine import exchange_quote_times, newest_quote_time, oldest_quote_epoch, quote_times
 from constants import MCP_HOLDINGS_MAX_TICKERS, MCP_TICKER_MAX_CHARS, MCP_WEEK_CHANGE_SESSIONS, MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
 from db.helpers import get_alert_signal_rows, get_mutual_fund_tickers
 from helpers.price_history_helpers import LAGGING_PRICE_MAX_BARS, session_window_change_pct
@@ -33,7 +33,7 @@ _HOLDING_UNITS = {
     "allocation_pct": "percent of its own account's equity (an account's positions add to 100), not of the whole portfolio (get_xray has that)",
     "day_change": "per share since the previous close, in market_price_currency",
     "day_change_pct": "percent since the previous close (regular session only)",
-    "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: to the stored close equal to market_price when stored history ends there or up to {LAGGING_PRICE_MAX_BARS} bars later (week_change_is_live false); except for funds, from today's open until today's bar is stored at it, from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before today to market_price (week_change_is_live true); when market_price is the session after the last stored close (its previous close is that close), from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before it (week_change_is_live true); likewise when the last stored bar is market_price's own session at a provisional close; otherwise null (named in missing)",
+    "week_change_pct": f"percent over the last {MCP_WEEK_CHANGE_SESSIONS} sessions: when market_price is from a session after the last stored close (by its quote time, not for funds, or its previous close is that close), from the close {MCP_WEEK_CHANGE_SESSIONS} sessions before that session (week_change_is_live true); else to the stored close equal to market_price, the last one or up to {LAGGING_PRICE_MAX_BARS} bars back (false); except for funds, from today's open until today's bar is stored at it, from {MCP_WEEK_CHANGE_SESSIONS} sessions before today (true); also from {MCP_WEEK_CHANGE_SESSIONS} sessions before the last bar when that bar is a provisional close of market_price's session (true); otherwise null (named in missing)",
     "week_change_is_live": "true when week_change_pct runs to a market_price not yet in stored history (live quote, today's close before its bar is stored at it, or a fund NAV one session ahead of stored history); left out with week_change_pct",
     "pre_market_change_pct/post_market_change_pct": "percent versus the regular close, extended hours only, never mixed into market_price or day_change; omitted outside those windows and always for LSE",
     "extended_hours_as_of": "UTC time of the extended-hours tick itself, not the fetch time; omitted without one",
@@ -125,10 +125,11 @@ def get_holdings(account: AccountArg = ACCOUNT_ALL, tickers: TickersArg = None) 
     week = {}
     priced = sorted({r["ticker"] for r in rows if r["market_price"] and not is_synthetic_ticker(r["ticker"])})
     funds = get_mutual_fund_tickers(priced)
+    made_at = exchange_quote_times(priced)
     for ticker in priced:
         row = next(r for r in rows if r["ticker"] == ticker and r["market_price"])
         price, day_change = row["market_price"], row["market_change_24h"]
-        change = session_window_change_pct(ticker, price, MCP_WEEK_CHANGE_SESSIONS, None if day_change is None else price - day_change, fund=ticker in funds)
+        change = session_window_change_pct(ticker, price, MCP_WEEK_CHANGE_SESSIONS, None if day_change is None else price - day_change, fund=ticker in funds, quote_time=made_at.get(ticker))
         week[ticker] = None if change is None else (round(change[0], 4), change[1])
     no_week = sorted(ticker for ticker, change in week.items() if change is None)
     if no_week:

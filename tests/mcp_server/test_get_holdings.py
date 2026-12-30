@@ -123,7 +123,7 @@ class TestGetHoldings:
         assert "units" not in data
 
     def test_week_change_is_the_five_session_move_with_a_live_flag(self, mcp_client, holdings_book):
-        def change(ticker, price, sessions, previous_close=None, fund=False):
+        def change(ticker, price, sessions, previous_close=None, fund=False, quote_time=None):
             assert sessions == 5
             return (12.3456789, False) if ticker == "ZZMCPA" else (-3.21, True) if ticker == "ZZMCPU" else None
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
@@ -137,15 +137,24 @@ class TestGetHoldings:
         assert "ZZMCPB" in line and "ZZMCPA" not in line
         assert "week_change_pct" in tool_units(mcp_client, "get_holdings") and "week_change_is_live" in tool_units(mcp_client, "get_holdings")
 
-    def test_week_change_is_given_the_quotes_previous_close(self, mcp_client, holdings_book):
-        seen = {}
+    def test_week_change_is_given_the_quotes_previous_close_and_time(self, mcp_client, holdings_book):
+        seen, times = {}, {}
+        made = holdings_book["live_epoch"] - 3600
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE market_pulse_cache SET regular_quote_time = ? WHERE ticker = 'ZZMCPA'", (made,))
+            conn.commit()
+        finally:
+            conn.close()
 
-        def change(ticker, price, sessions, previous_close=None, fund=False):
+        def change(ticker, price, sessions, previous_close=None, fund=False, quote_time=None):
             seen[ticker] = (price, previous_close)
+            times[ticker] = quote_time
             return None
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", side_effect=change):
             self._rows(mcp_client)
         assert seen["ZZMCPA"][0] == 120.0 and seen["ZZMCPA"][1] == pytest.approx(118.5)
+        assert times["ZZMCPA"] == pytest.approx(made)
 
     def test_week_change_missing_line_names_only_tickers_without_a_value(self, mcp_client, holdings_book):
         with patch("mcp_server.tools.get_holdings.session_window_change_pct", return_value=None):

@@ -386,7 +386,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
 
             cursor.execute(
                 f"SELECT ticker, name, price, change_pts, change_pct, is_positive, last_updated, "
-                f"extended_price, extended_change_pts, extended_change_pct, extended_session "
+                f"extended_price, extended_change_pts, extended_change_pct, extended_session, regular_quote_time "
                 f"FROM market_pulse_cache WHERE ticker IN ({placeholders})", all_tickers
             )
             rows = cursor.fetchall()
@@ -448,6 +448,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
                 "change_pts": None if used_fallback else row['change_pts'],
                 "change_pct": None if used_fallback else row['change_pct'],
                 "is_positive": None if row['is_positive'] is None else bool(row['is_positive']),
+                "quote_time": None if used_fallback else row['regular_quote_time'],
                 "is_stale": is_stale,
                 "needs_refresh": needs_refresh,
                 "sentiment_score": sentiment_scores.get(t, None),
@@ -469,6 +470,7 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
                 "change_pts": 0.0,
                 "change_pct": 0.0,
                 "is_positive": True,
+                "quote_time": None,
                 "is_stale": True,
                 "needs_refresh": True,
                 "sentiment_score": sentiment_scores.get(t, None),

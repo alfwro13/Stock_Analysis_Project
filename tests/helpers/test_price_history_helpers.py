@@ -833,6 +833,74 @@ class TestLiveSessionWeekChange:
             assert _anchor_closes_for_ticker("AAA", self.SESSION_DAY)["5d"] is None
 
 
+class TestSessionOfAnUnchangedPrice:
+    """The history ends on Friday 20 November 2026 at 190; a quote of 190 can be Friday's close or an unchanged price of Monday's."""
+
+    FRIDAY = datetime(2026, 11, 20, 20, 0, tzinfo=timezone.utc).timestamp()
+    MONDAY = datetime(2026, 11, 23, 15, 0, tzinfo=timezone.utc).timestamp()
+    SETTLED = (round((190.0 - 140.0) / 140.0 * 100, 6), False)
+    LIVE = (round((190.0 - 150.0) / 150.0 * 100, 6), True)
+    SESSION_DAY = TestLiveSessionWeekChange.SESSION_DAY
+    _frame = TestLiveSessionWeekChange._frame
+    _clock = TestLiveSessionWeekChange._clock
+
+    def _week(self, frame, price=190.0, **quote):
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            return session_window_change_pct("AAA", price, **quote)
+
+    def test_the_quote_time_decides_the_session(self):
+        assert self._week(self._frame(), quote_time=self.MONDAY) == self.LIVE
+        assert self._week(self._frame(), quote_time=self.FRIDAY) == self.SETTLED
+
+    def test_a_quote_before_the_open_belongs_to_the_session_before(self):
+        assert self._week(self._frame(), quote_time=datetime(2026, 11, 23, 14, 0, tzinfo=timezone.utc).timestamp()) == self.SETTLED
+
+    def test_the_history_may_be_more_than_one_session_behind_the_quote(self):
+        assert self._week(self._frame().iloc[:-1], quote_time=self.MONDAY) == self.LIVE
+
+    def test_no_value_when_the_close_the_window_starts_from_is_missing(self):
+        assert self._week(self._frame().drop(pd.Timestamp("2026-11-16")), quote_time=self.MONDAY) is None
+
+    def test_an_official_close_off_the_stored_bar_is_measured_in_its_own_session(self):
+        assert self._week(self._frame(), price=189.0, quote_time=self.FRIDAY) == (round((189.0 - 140.0) / 140.0 * 100, 6), True)
+
+    def test_an_older_quote_never_moves_the_end_of_the_window_back(self):
+        assert self._week(self._frame(), quote_time=datetime(2026, 11, 18, 20, 0, tzinfo=timezone.utc).timestamp()) == self.SETTLED
+
+    def test_without_a_quote_time_the_previous_close_decides_unless_the_bar_before_is_the_same(self):
+        assert self._week(self._frame(), previous_close=190.0) == self.LIVE
+        assert self._week(self._frame(), previous_close=180.0) == self.SETTLED
+        flat = self._frame()
+        flat.loc[pd.Timestamp("2026-11-19"), "Close"] = 190.0
+        assert self._week(flat, previous_close=190.0) == self.SETTLED
+
+    @pytest.mark.parametrize("quote,expected", [
+        ({"price": 190.0, "change_pts": 0.0, "quote_time": MONDAY}, 150.0),
+        ({"price": 190.0, "change_pts": 10.0, "quote_time": FRIDAY}, 140.0),
+        ({"price": 189.0, "change_pts": 4.0, "quote_time": FRIDAY}, 140.0),
+        ({"price": 165.0, "change_pts": None, "quote_time": None}, 150.0),
+        ({"price": None, "change_pts": None}, 150.0),
+    ], ids=["today's unchanged price", "stale quote during the session", "official close off the stored bar", "no quote time goes by the clock", "no price goes by the clock"])
+    def test_the_portfolio_five_day_anchor_of_a_share_follows_its_quote(self, anchor_files, quote, expected):
+        assert self._five_day_anchor(self._frame(), quote) == expected
+
+    def _five_day_anchor(self, frame, quote):
+        from helpers import price_history_helpers as phh
+
+        with patch("helpers.price_history_helpers.load_or_fetch_daily_history", return_value=frame), \
+             patch("helpers.price_history_helpers.get_mutual_fund_tickers", return_value=set()), ExitStack() as stack:
+            for ctx in self._clock():
+                stack.enter_context(ctx)
+            return phh.get_period_anchor_closes(["AAA"], quotes={"AAA": quote})["AAA"]["5d"]
+
+    def test_the_anchor_is_empty_when_the_window_of_the_last_stored_close_has_no_start(self, anchor_files):
+        frame = self._frame().drop(pd.Timestamp("2026-11-13"))
+        older = datetime(2026, 11, 19, 20, 0, tzinfo=timezone.utc).timestamp()
+        assert self._five_day_anchor(frame, {"price": 190.0, "change_pts": 10.0, "quote_time": older}) is None
+
+
 class TestWindowsAcrossAMissingBar:
     """Yahoo left 18 December 2026 out of many London histories; Christmas Day and 28 December had no session."""
 
