@@ -223,7 +223,7 @@ def envelope(
     age_seconds = None if as_of is None else max(0, int(time.time() - as_of))
     basis = as_of if freshness_as_of is None else freshness_as_of
     waiting = {key: entry for key in features if (entry := freshness.pending(key))}
-    only_waiting = behind is None and basis is None and bool(waiting) and all(isinstance(line, ExpectedGap) for line in missing) and not any(map(freshness.first_run_missed, waiting))
+    only_waiting = behind is None and basis is None and bool(waiting) and all(isinstance(line, ExpectedGap) for line in missing)
     if only_waiting:
         behind = False
     if behind is None and job_id:

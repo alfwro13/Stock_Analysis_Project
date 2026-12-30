@@ -6,7 +6,7 @@ from datetime import date
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
 import time_engine
-from constants import ANOMALY_MIN_PAST_DAYS
+from constants import ANOMALY_MIN_PAST_DAYS, RANGE_SCALE_CHANGE_RATIO
 from learn import learn_cards_seed
 from utils import contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
 
@@ -2675,6 +2675,34 @@ def _correct_momentum_history(conn, cursor) -> None:
         raise StartupMigrationError("The 12-month momentum history could not be corrected") from e
 
 
+def _rescale_range_outcomes(cursor) -> tuple[int, bool]:
+    """Measures again each resolved 10-Day Price Range whose outcome was read after a split or unit change and compared with a range on the old price scale; returns (rows corrected, every price history could be read). Safe to repeat."""
+    import pandas as pd
+    from helpers.price_history_helpers import normalized_close, outcome_on_logged_scale
+    by_ticker: dict = {}
+    for row in cursor.execute(
+            "SELECT id, ticker, predicted_date, close_price, price_q10, price_q90, actual_price, actual_date FROM predicted_movers_history "
+            "WHERE actual_price > 0 AND close_price > 0 AND actual_date IS NOT NULL").fetchall():
+        by_ticker.setdefault(row["ticker"], []).append(row)
+    corrected, complete = [], True
+    for ticker, rows in by_ticker.items():
+        path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+        if path is None or not os.path.exists(path):
+            continue
+        try:
+            close = normalized_close(pd.read_parquet(path, columns=["Close"])["Close"])
+        except Exception as e:
+            logger.error("[MIGRATION] Price range outcomes of %s not checked, its history cannot be read: %s", ticker, e)
+            complete = False
+            continue
+        for row in rows:
+            actual = outcome_on_logged_scale(close, row["close_price"], row["predicted_date"], row["actual_date"], row["actual_price"])
+            if actual is not None and not 1 / RANGE_SCALE_CHANGE_RATIO < actual / row["actual_price"] < RANGE_SCALE_CHANGE_RATIO:
+                corrected.append((actual, int(row["price_q10"] <= actual <= row["price_q90"]), row["id"]))
+    cursor.executemany("UPDATE predicted_movers_history SET actual_price = ?, within_band_correct = ? WHERE id = ?", corrected)
+    return len(corrected), complete
+
+
 def _rank_anomaly_scores(cursor) -> int:
     """Replaces each stored anomaly score by the share of the ticker's earlier stored days with a lower one, NULL with too few of them; returns the rows written."""
     from helpers.percentile_helpers import expanding_percentiles
@@ -4807,6 +4835,19 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear the UK Market Volatility of days without a London session: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'range_outcomes_on_logged_scale'")
+        if cursor.fetchone() is None:
+            corrected, complete = _rescale_range_outcomes(cursor)
+            if complete:
+                cursor.execute("INSERT INTO data_migrations (name) VALUES ('range_outcomes_on_logged_scale')")
+            conn.commit()
+            if corrected:
+                logger.info("[MIGRATION] Corrected the outcome of %d price range(s) compared across a split.", corrected)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to correct price range outcomes across a split: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

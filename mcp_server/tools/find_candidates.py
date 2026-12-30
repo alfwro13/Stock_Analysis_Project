@@ -11,6 +11,7 @@ from constants import (
 )
 from db.helpers import get_latest_quant_date, report_liquid_tickers, report_quant_fresh_since
 from helpers.portfolio_service import persisted_fx_reads
+from helpers.price_history_helpers import short_history_tickers
 from reports.reports_engine import (
     get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_screener_rows,
@@ -18,11 +19,12 @@ from reports.reports_engine import (
 from utils import is_missing_sector
 from risk.candidate_returns_engine import load_candidate_returns, measure_candidates
 from scheduling.scheduler_manifest import job_label
-from risk.xray_engine import XRayScopeUnavailable, assemble_xray_report, candidate_correlations
+from risk.current_risk import MIN_MULTI_DAY_RETURNS, MULTI_DAY_WINDOW
+from risk.xray_engine import BLEND_SPARE_DAYS, XRayScopeUnavailable, assemble_xray_report, candidate_correlations, holdings_outside_portfolio_returns
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, cached_report_data, identity, is_fund, market_cap_reader, policy_floors, rounded_discovery_row, scoped_rows, tie_break
 from .. import freshness
-from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, MARKET_CAP_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, OMITTED_UNITS, POLICY_FLOOR_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, date_epoch, dated_part, envelope, split_units, without_null_keys
+from ..envelope import COMPOSITE_SCORE_UNITS, DCF_VERDICT_UNITS, EXPECTATION_GAP_UNITS, IMPLIED_FCF_CAGR_UNITS, MARKET_CAP_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, OMITTED_UNITS, POLICY_FLOOR_UNITS, QUOTE_PRICE_UNITS, THIRD_PARTY_TEXT_UNITS, ExpectedGap, date_epoch, dated_part, envelope, split_units, without_null_keys
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope
 from ..server import READ_ONLY, server
 
@@ -206,6 +208,7 @@ def find_candidates(
                 shortlists["add_to_watchlist"] = sorted(map(evidence, best), key=_sort_key("add_to_watchlist", market_cap_m))[:limit]
                 pools["add_to_watchlist"] = {"min_composite_score": floor, "pool_considered": len(best), **counts, "total_matches": len(found), "truncated": len(found) > limit}
             correlations = candidate_correlations(scope_id, list(dict.fromkeys(row["ticker"] for rows in shortlists.values() for row in rows)))
+            left_out = holdings_outside_portfolio_returns(scope_id)
     except XRayScopeUnavailable as e:
         raise ToolError(str(e)) from e
 
@@ -229,12 +232,19 @@ def find_candidates(
 
     rows = [shaped(row) for row in listed.values()]
     missing = []
+    if left_out and any(row["corr_to_portfolio"] is not None for row in rows):
+        recent = short_history_tickers(list(left_out), MIN_MULTI_DAY_RETURNS + MULTI_DAY_WINDOW + BLEND_SPARE_DAYS)
+        for tickers, line, why in ((sorted(recent), ExpectedGap, "too few stored returns, a recent listing"), (sorted(set(left_out) - recent), str, "return history or exchange rate missing, or history too short")):
+            if tickers:
+                named = ", ".join(f"{t} ({left_out[t]:.1%} of the portfolio)" for t in tickers)
+                missing.append(line(f"The portfolio's return series leaves out {named}: {why}. A candidate similar to one of them can look like good diversification, so check that yourself"))
     if risk_goals and returns is None and freshness.pending("candidate_returns") is None:
         missing.append(f"No stored candidate returns, so diversify and lower_heat could not rank new tickers; the {job_label('candidate_returns_job')} job writes them after the nightly {job_label('quant_analysis_job')}")
     elif returns is not None and all(row["corr_to_portfolio"] is None for row in measures.values()):
-        missing.append("The portfolio's stored return history is too short or missing (one recent holding is enough), so no ticker could be measured against it: diversify and lower_heat could not rank new tickers")
+        missing.append("The portfolio's stored return history is too short or missing for most of its value, so no ticker could be measured against it: diversify and lower_heat could not rank new tickers")
     elif risk_goals and rows and all(r["corr_to_portfolio"] is None and r["max_holding_corr"] is None for r in rows):
         missing.append("No correlation could be computed (the portfolio's cached return history or the candidates' price history is too short), so the rows are not ranked by correlation")
+    missing += freshness.missed_lines({"reverse_dcf": [row.get("implied_fcf_cagr") for row in rows], "ml_confidence": [row.get("ml_confidence_score") for row in rows]})
     epochs = [date_epoch(report["risk_metrics"]["cache_date"]), date_epoch(get_latest_quant_date()), date_epoch(returns.through.strftime("%Y-%m-%d")) if returns is not None else None]
     known = [e for e in epochs if e is not None]
     epoch = min(known) if known else None

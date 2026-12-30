@@ -1059,7 +1059,7 @@ class TestNewFeaturePending:
         try:
             conn.execute("DELETE FROM scheduler_run_history WHERE job_id = 'quant_analysis_job'")
             conn.execute("DELETE FROM reverse_dcf WHERE ticker = ?", (HELD,))
-            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:reverse_dcf', ?)", (_stamp(_utc(days_ago=1)),))
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES ('feature_live:reverse_dcf', ?)", (_stamp(_utc(seconds_ago=90)),))
             conn.commit()
         finally:
             conn.close()

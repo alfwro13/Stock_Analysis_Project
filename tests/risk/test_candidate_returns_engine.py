@@ -55,6 +55,16 @@ def test_the_figures_equal_the_exact_ones(market):
     assert measured.loc["ZZSHORT", ["corr_to_portfolio", "risk_vs_portfolio", "vol_2y"]].isna().all()
 
 
+def test_ranking_and_exact_figures_leave_out_the_same_recent_listing(market, monkeypatch):
+    market["ZZHELDUS"] = market["ZZHELDUS"].iloc[-120:]
+    engine.build_candidate_returns()
+    measured = engine.measure_candidates("all", engine.load_candidate_returns())
+    exact = xray_engine.candidate_correlations("all", ["ZZGB", "ZZUS"])
+    assert set(xray_engine.holdings_outside_portfolio_returns("all")) == {"ZZHELDUS"}
+    for ticker in ("ZZGB", "ZZUS"):
+        assert measured.loc[ticker, "corr_to_portfolio"] == pytest.approx(exact[ticker]["corr_to_portfolio"], abs=0.002)
+
+
 def test_volatilities_are_yearly_and_a_stopped_price_shows_only_in_the_recent_one(market):
     stopped = market["ZZGB"].copy()
     stopped.iloc[-25:] = stopped.iloc[-26]

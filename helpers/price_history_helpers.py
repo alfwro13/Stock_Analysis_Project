@@ -9,7 +9,7 @@ from typing import Dict, Optional, Tuple
 
 import pandas as pd
 
-from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS, QUANT_SCAN_MIN_BARS
+from constants import DAILY_DIVIDEND_COLUMN, DIVIDEND_ADJUST_MAX_FRACTION, DIVIDEND_BOOKED_WINDOW_DAYS, MCP_WEEK_CHANGE_SESSIONS, QUANT_SCAN_MIN_BARS, RANGE_SCALE_CHANGE_RATIO
 from daily_history_writer import exchange_is_known, history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
 from db.helpers import get_mutual_fund_tickers
@@ -224,6 +224,20 @@ def load_daily_close(ticker: str, *, cache_only: bool = False, read_only: bool =
     if df is None or "Close" not in df.columns:
         return None
     return normalized_close(df["Close"], tail)
+
+
+def outcome_on_logged_scale(close: Optional[pd.Series], logged_close: Optional[float], logged_date: str, outcome_date: str, outcome_price: float) -> Optional[float]:
+    """outcome_price as a price on the scale of the day a range was logged: when the ticker's stored daily closes have since moved to another scale (a split, a unit change), the logged close times their move between the two dates. None when that cannot be told."""
+    if not logged_close:
+        return outcome_price
+    if close is None:
+        return None
+    base, end = close.get(pd.Timestamp(logged_date)), close.get(pd.Timestamp(outcome_date))
+    if not base:
+        return None
+    if 1 / RANGE_SCALE_CHANGE_RATIO < base / logged_close < RANGE_SCALE_CHANGE_RATIO:
+        return outcome_price
+    return float(logged_close * end / base) if end else None
 
 
 def short_history_tickers(tickers: list, min_bars: int = QUANT_SCAN_MIN_BARS) -> set:

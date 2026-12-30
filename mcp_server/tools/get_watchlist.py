@@ -270,6 +270,8 @@ def get_watchlist(
                     f"so ml_confidence is null (Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none)"
                     + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
                 ))
+    if not targets_view:
+        missing += freshness.missed_lines({"reverse_dcf": [(reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr") for ticker in page]})
     known = [e for e in epochs if e is not None]
     page_parts = {} if targets_view or not page_signals_epoch else {"signals_as_of": iso_utc(page_signals_epoch)}
     next_offset = offset + len(entries) if offset + len(entries) < total else None

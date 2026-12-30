@@ -443,7 +443,10 @@ class TestPending:
             conn.commit()
         finally:
             conn.close()
-        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=_utc(2026, 12, 1, 22)))
+        monkeypatch.setattr(scheduler_engine.scheduler, "get_job", lambda job_id: SimpleNamespace(next_run_time=_utc(2026, 12, 1, 22), trigger=CronTrigger(hour=22, timezone=UTC)))
+        monkeypatch.setattr(freshness, "time", SimpleNamespace(time=lambda: _utc(2026, 11, 29, 12).timestamp()))
+        real = scheduler_engine.last_due_run_epoch
+        monkeypatch.setattr(scheduler_engine, "last_due_run_epoch", lambda job_id, now=None, lookback_days=8: real(job_id, now=now or _utc(2026, 11, 29, 12), lookback_days=lookback_days))
 
     def test_without_a_live_since_row_nothing_is_pending(self):
         assert freshness.pending(self.FEATURE) is None
@@ -457,19 +460,33 @@ class TestPending:
         assert job_label("quant_analysis_job") in entry["reason"]
         assert "2026-12-01T22:00:00Z" in entry["reason"] and "Not a fault" in entry["reason"]
 
-    def test_an_error_run_after_live_since_keeps_it_pending(self):
+    def test_a_manual_error_run_before_the_first_due_run_keeps_it_pending(self):
         self._migration("2026-11-29 10:00:00")
-        self._run("2026-11-29 22:30:00", status="error")
+        self._run("2026-11-29 11:30:00", status="error")
         assert freshness.pending(self.FEATURE) is not None
+
+    def test_a_missed_due_run_ends_it(self):
+        self._migration("2026-11-28 10:00:00")
+        self._run("2026-11-28 22:30:00", status="error")
+        assert freshness.first_run_missed(self.FEATURE) is True and freshness.pending(self.FEATURE) is None
+        lines = freshness.missed_lines({self.FEATURE: [None, None]})
+        assert len(lines) == 1 and "Reverse DCF has no data" in lines[0] and job_label("quant_analysis_job") in lines[0]
+        assert freshness.missed_lines({self.FEATURE: [None, 0.1]}) == freshness.missed_lines({self.FEATURE: []}) == []
 
     def test_a_success_after_live_since_ends_it(self):
         self._migration("2026-11-29 10:00:00")
         self._run("2026-11-29 22:30:00")
-        assert freshness.pending(self.FEATURE) is None
+        assert freshness.pending(self.FEATURE) is None and freshness.missed_lines({self.FEATURE: [None]}) == []
 
     def test_a_job_that_never_ran_is_pending(self):
         self._migration("2026-11-29 10:00:00")
         assert freshness.pending(self.FEATURE) is not None
+
+    def test_an_unscheduled_job_is_the_reason_and_not_called_new(self, monkeypatch):
+        self._migration("2026-11-28 10:00:00")
+        monkeypatch.setattr(scheduler_engine, "scheduler", SimpleNamespace(running=True, get_job=lambda job_id: None))
+        entry = freshness.pending(self.FEATURE)
+        assert freshness.missed_lines({self.FEATURE: [None]}) == [] and "not scheduled" in entry["reason"] and "Not a fault" not in entry["reason"] and entry["next_update"] is None
 
     def test_record_live_since_stores_each_registered_mark_once_and_keeps_applied_at(self):
         freshness.record_live_since()
@@ -488,3 +505,35 @@ class TestPending:
         before = db_helpers.data_migration_applied_at("ml_confidence_rank_beta_calibration")
         freshness.record_live_since()
         assert db_helpers.data_migration_applied_at("ml_confidence_rank_beta_calibration") == before
+
+
+class TestChainedFeature:
+    """Candidate Returns has no trigger: the nightly Quantamental Analysis Engine starts it, so that job's schedule says when its first data was due."""
+    MARK = "feature_live:candidate_returns"
+
+    @pytest.fixture(autouse=True)
+    def _nightly_parent(self, jobs, clock):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM scheduler_run_history WHERE job_id = 'candidate_returns_job'")
+            conn.execute("INSERT OR REPLACE INTO data_migrations (name, applied_at) VALUES (?, '2026-11-24 10:00:00')", (self.MARK,))
+            conn.commit()
+        finally:
+            conn.close()
+        jobs["quant_analysis_job"] = SimpleNamespace(trigger=CronTrigger(hour=21, minute=20, timezone=LONDON), next_run_time=_utc(2026, 11, 25, 21, 20))
+        self.clock = clock
+
+    def test_before_the_parents_first_run_it_is_new_and_names_that_run(self):
+        self.clock(_utc(2026, 11, 24, 15))
+        assert freshness.pending("candidate_returns")["next_update"] == "2026-11-25T21:20:00Z"
+
+    @pytest.mark.parametrize("running", ["quant_analysis_job", "candidate_returns_job"])
+    def test_a_long_run_of_the_parent_or_of_the_job_itself_is_in_progress(self, monkeypatch, running):
+        self.clock(_utc(2026, 11, 24, 23))
+        monkeypatch.setattr(scheduler_engine, "is_job_running", lambda job_id: job_id == running)
+        monkeypatch.setattr(scheduler_engine, "running_job_overdue", lambda job_id, now: False)
+        assert freshness.pending("candidate_returns") is not None
+
+    def test_after_a_night_without_a_success_it_is_no_longer_new(self):
+        self.clock(_utc(2026, 11, 25, 9))
+        assert freshness.pending("candidate_returns") is None

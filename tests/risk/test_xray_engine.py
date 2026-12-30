@@ -34,6 +34,7 @@ from risk.xray_engine import (
     get_scope_return_series,
     get_scope_returns_matrix,
     candidate_correlations,
+    holdings_outside_portfolio_returns,
     overlap_correlation_matrix,
     XRayScopeUnavailable,
     _country_allocation,
@@ -1920,6 +1921,42 @@ class TestCandidateCorrelations:
     def test_an_unknown_scope_raises_the_curated_error(self):
         with pytest.raises(XRayScopeUnavailable):
             candidate_correlations("acct:999999", ["ZZX"])
+
+    def _with_recent_listing(self, days, values=(6_000, 4_000)):
+        rng = np.random.default_rng(21)
+        t1, t2, candidate = rng.normal(0, 0.012, 400), rng.normal(0, 0.010, days), rng.normal(0, 0.011, 400)
+        candidate = candidate + 0.5 * t1
+        _seed_returns_cache({T1: t1.tolist(), BENCHMARK_SYMBOL: t1.tolist()}, self.DATES)
+        _seed_returns_cache({T2: t2.tolist()}, self.DATES[-days:])
+        return _make_holdings([{"symbol": T1, "value": values[0]}, {"symbol": T2, "value": values[1]}]), candidate, t1
+
+    @pytest.mark.parametrize("days", [40, 255])
+    def test_a_recent_listing_is_left_out_and_the_others_are_scaled_up(self, days):
+        (holdings, total), candidate, t1 = self._with_recent_listing(days)
+        result, _ = self._run(holdings, total, {"ZZX": candidate}, ["ZZX"])
+        five_day = pd.DataFrame({"c": np.log1p(candidate), "p": np.log1p(t1)}).rolling(5).sum().dropna()
+        assert result["ZZX"]["corr_to_portfolio"] == pytest.approx(five_day.corr().iloc[0, 1], abs=1e-3)
+        assert result["ZZX"]["risk_vs_portfolio"] == pytest.approx(five_day.cov().iloc[0, 1] / five_day["p"].var(), abs=0.01)
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, total)):
+            assert holdings_outside_portfolio_returns("all") == {T2: pytest.approx(0.4)}
+
+    def test_a_portfolio_mostly_of_recent_listings_is_not_measured(self):
+        (holdings, total), candidate, _ = self._with_recent_listing(40, values=(2_000, 8_000))
+        result, _ = self._run(holdings, total, {"ZZX": candidate}, ["ZZX"])
+        assert result["ZZX"]["corr_to_portfolio"] is None and result["ZZX"]["risk_vs_portfolio"] is None
+        assert result["ZZX"]["max_holding_corr_with"] == T1
+
+    def test_holdings_with_the_bare_minimum_are_still_measured_together(self):
+        """No holding has spare days, so none can be left out for one that has."""
+        rng = np.random.default_rng(22)
+        t1, t2, candidate = (rng.normal(0, 0.01, 255) for _ in range(3))
+        _seed_returns_cache({T1: t1.tolist(), T2: t2.tolist(), BENCHMARK_SYMBOL: t1.tolist()}, self.DATES[-255:])
+        holdings, total = _make_holdings([{"symbol": T1, "value": 1_000}, {"symbol": T2, "value": 1_000}])
+        padded = np.concatenate([rng.normal(0, 0.01, 145), candidate])
+        result, _ = self._run(holdings, total, {"ZZX": padded}, ["ZZX"])
+        assert result["ZZX"]["corr_to_portfolio"] is not None
+        with patch("risk.xray_engine.resolve_scope_holdings", return_value=(holdings, total)):
+            assert holdings_outside_portfolio_returns("all") == {}
 
 
 def _pair_correlation(a, b, min_shared):

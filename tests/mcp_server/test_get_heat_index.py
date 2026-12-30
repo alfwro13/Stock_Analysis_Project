@@ -128,7 +128,7 @@ class TestGetHeatIndex:
             conn.close()
         monkeypatch.setattr(freshness, "schedule_behind", lambda job_id, as_of, **kwargs: as_of is None or run_missed)
         data = self._heat(mcp_client)
-        assert data["pending_features"] and data["stale"] is stale
+        assert bool(data["pending_features"]) is not stale and bool(data["missing"]) is stale and data["stale"] is stale
         assert (data["freshness"]["status"] == "behind") is stale
 
     def test_top_contributors_are_the_hottest_five_in_order(self, mcp_client, heat_tables):

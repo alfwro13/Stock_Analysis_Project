@@ -23,6 +23,7 @@ from db.helpers import (
     get_unresolved_predicted_movers,
     get_watchlist_only_tickers,
 )
+from helpers.price_history_helpers import load_daily_close, outcome_on_logged_scale
 from ml.band_accuracy import Q_HIGH, Q_LOW, latest_band_accuracy
 from time_engine import fmt_stored_utc, ticker_exchange_from_suffix
 from utils import price_in_major_unit, trading_days_forward
@@ -159,7 +160,8 @@ def backfill_actual_outcomes() -> int:
     """Resolves every predicted_movers_history row whose target_date has passed, using the
     first quant_signals close on/after target_date (mirrors bubble_radar_engine's resolution
     idiom) — scans the whole unresolved set each run, not just the newest (mirrors
-    bull_bear_trap_engine's catch-up discipline)."""
+    bull_bear_trap_engine's catch-up discipline). A row stays pending while its ticker looks like an unadjusted
+    reverse split, or when a price scale change since it was logged cannot be measured."""
     cutoff = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     pending = get_unresolved_predicted_movers(cutoff)
     if not pending:
@@ -167,14 +169,23 @@ def backfill_actual_outcomes() -> int:
 
     conn = None
     payloads: list[tuple[int, float, str, int]] = []
+    closes: dict = {}
+    unclear = 0
     try:
+        split_suspects = get_split_suspect_tickers(row["ticker"] for row in pending)
         conn = get_connection()
         for row in pending:
             future = get_first_close_on_or_after(conn, row["ticker"], row["target_date"])
             if not future or future["close_price"] is None:
                 continue
-            actual_price = future["close_price"]
-            actual_date = future["date"]
+            ticker, actual_date = row["ticker"], future["date"]
+            if ticker not in closes:
+                closes[ticker] = load_daily_close(ticker, read_only=True)
+            actual_price = None if ticker in split_suspects else outcome_on_logged_scale(
+                closes[ticker], row["close_price"], row["predicted_date"], actual_date, future["close_price"])
+            if actual_price is None:
+                unclear += 1
+                continue
             within_band_correct = 1 if row["price_q10"] <= actual_price <= row["price_q90"] else 0
             payloads.append((row["id"], actual_price, actual_date, within_band_correct))
     except Exception as e:
@@ -183,6 +194,8 @@ def backfill_actual_outcomes() -> int:
         if conn:
             conn.close()
 
+    if unclear:
+        logger.info("%d due price range(s) stay pending: the ticker's stored closes cannot show whether its price scale changed.", unclear)
     batch_update_predicted_movers_actuals(payloads)
     return len(payloads)
 
