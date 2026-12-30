@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 from typing import Annotated, Any, Callable, Literal, Optional
@@ -137,6 +138,20 @@ def policy_floors(rows: list[dict], market_cap_m: Callable[[dict], Optional[floa
                     continue
         kept.append(row)
     return kept, counts
+
+
+_ETC_NAME = re.compile(r"\bET[CP]\b", re.IGNORECASE)
+
+
+def is_fund(row: dict) -> bool:
+    """An ETF, or an exchange-traded commodity or note, which Yahoo types EQUITY with no market cap."""
+    return row.get("quote_type") == "ETF" or (row.get("market_cap") is None and (row.get("sector") == "Commodities" or bool(_ETC_NAME.search(row.get("company_name") or ""))))
+
+
+def tie_break(row: dict, market_cap_m: Callable[[dict], Optional[float]]) -> tuple:
+    """Order of rows equal on the asked sort: better quality grade (a fund has none and counts as B, as min_quality_grade treats it), then larger market cap, then ticker."""
+    grade = GRADE_RANK["B"] if is_fund(row) else GRADE_RANK.get(row.get("quality_grade"), -1)
+    return -grade, -(market_cap_m(row) or 0), row["ticker"]
 
 
 def identity(row: dict) -> dict:

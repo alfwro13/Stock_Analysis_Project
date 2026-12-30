@@ -836,6 +836,12 @@ class TestWorkflowManifest:
         assert node["enabled"] is True and node["schedule"] is None and node["status"] != "disabled"
         assert display_name_for_config_key("SECTOR_RELATIVE_MOMENTUM") == "Sector-Relative Momentum"
 
+    def test_a_chained_job_without_a_settings_switch_is_enabled(self):
+        reload_scheduler()
+        assert _sched_module.scheduler.get_job("candidate_returns_job") is None
+        node = next(n for n in build_workflow_graph()["nodes"] if n["id"] == "candidate_returns_job")
+        assert (node["label"], node["chained_from"], node["enabled"]) == ("Candidate Returns", "quant_analysis_job", True)
+
     def test_chained_job_node_follows_its_settings_switch(self):
         from config import load_config
         cfg = load_config()

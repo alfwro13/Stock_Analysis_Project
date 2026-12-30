@@ -451,7 +451,7 @@ Neutral:                  between the two cut-offs
 Red   (metric-poor):      score <= ML_CONFIDENCE_LOW (45)
 ```
 
-`constants.ML_CONFIDENCE_BASE_RATE` (50), `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) are shared by Portfolio, Watchlist, Stock Detail, the Market Screener and GARP pages and the glossary for colours. `find_candidates` reads the score as a tiebreak. The score is context: it casts no vote and sets no tag. Stock Detail shows the 10-Day Price Range as a low and a high.
+`constants.ML_CONFIDENCE_BASE_RATE` (50), `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) are shared by Portfolio, Watchlist, Stock Detail, the Market Screener and GARP pages and the glossary for colours. The score is context: it casts no vote, sets no tag and breaks no tie in `screen_universe` or `find_candidates`. Stock Detail shows the 10-Day Price Range as a low and a high.
 
 ### Re-running from Scratch
 

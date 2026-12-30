@@ -508,6 +508,7 @@ def run_update_pipeline():
 
     if universe_refreshed:
         chain_after_run(_run_chained_sector_relative_momentum)
+        chain_after_run(_run_chained_candidate_returns)
 
 
 def _run_chained_sector_relative_momentum(trigger_source: str):
@@ -517,6 +518,14 @@ def _run_chained_sector_relative_momentum(trigger_source: str):
         logger.info("Sector-Relative Momentum is already running; the chained run is skipped.")
         return
     _run_tracked_job("sector_relative_momentum_job", trigger_source, run_sector_relative_momentum_job)
+
+
+def _run_chained_candidate_returns(trigger_source: str):
+    if is_job_running("candidate_returns_job"):
+        logger.info("Candidate Returns is already running; the chained run is skipped.")
+        return
+    _run_tracked_job("candidate_returns_job", trigger_source, run_candidate_returns_job)
+
 
 def run_ghostfolio_sync():
     _mark_job_started(job_label("ghostfolio_sync_job"))
@@ -1409,6 +1418,21 @@ def run_sector_relative_momentum_job():
     finally:
         _mark_job_done(job_label("sector_relative_momentum_job"))
         record_job_run("sector_relative_momentum_job")
+
+
+def run_candidate_returns_job():
+    """In a child process: one price file per liquid ticker is read, which would hold request threads up in the web process."""
+    _mark_job_started(job_label("candidate_returns_job"))
+    try:
+        summary = run_child_job("candidate_returns")
+        skipped = f", {summary['not_converted']} without an exchange rate left out" if summary["not_converted"] else ""
+        log_sched_notification("Success", f"Candidate Returns complete — {summary['tickers']} ticker(s) stored through {summary['through']}{skipped}.")
+    except Exception as e:
+        logger.error("Candidate Returns failed: %s", e)
+        log_sched_notification("Error", f"Candidate Returns failed: {e}")
+    finally:
+        _mark_job_done(job_label("candidate_returns_job"))
+        record_job_run("candidate_returns_job")
 
 
 def run_gfetcher_job():

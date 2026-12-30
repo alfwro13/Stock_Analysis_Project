@@ -127,11 +127,12 @@ def _load_config() -> dict:
 
 
 def _chained_job_enabled(job_id: str) -> bool:
-    """A chained job has no trigger; its Settings switch (the config key mapped to it) decides whether the parent job starts it."""
+    """A chained job has no trigger; its Settings switch (the config key mapped to it) decides whether the parent job starts it, and one without a switch always runs."""
     from config import load_config
     from scheduling.scheduler_manifest import CONFIG_KEY_TO_JOB
     scheduling = load_config().get("SCHEDULING", {})
-    return any(bool(scheduling.get(key, {}).get("ENABLED")) for key, mapped in CONFIG_KEY_TO_JOB.items() if mapped == job_id)
+    switches = [key for key, mapped in CONFIG_KEY_TO_JOB.items() if mapped == job_id]
+    return not switches or any(bool(scheduling.get(key, {}).get("ENABLED")) for key in switches)
 
 
 def _build_node(job_id: str, meta: dict, job, run_row: dict, parent_run: dict | None = None, config: dict | None = None) -> dict:

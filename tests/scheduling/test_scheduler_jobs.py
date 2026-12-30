@@ -385,6 +385,7 @@ class TestRunUpdatePipelineUniverseTail:
              (nullcontext() if real_gate else patch("scheduling.scheduler_jobs.get_connection")), \
              patch("scheduling.scheduler_jobs.load_config", return_value={"SCHEDULING": {"SECTOR_RELATIVE_MOMENTUM": {"ENABLED": srm_enabled}}}), \
              patch("scheduling.scheduler_jobs.run_sector_relative_momentum_job", side_effect=srm_side_effect or (lambda: order.append("srm"))) as self.srm, \
+             patch("scheduling.scheduler_jobs.run_candidate_returns_job", side_effect=lambda: order.append("candidates")) as self.candidates, \
              patch("scheduling.scheduler_jobs.log_sched_notification") as log:
             if not real_gate:
                 orch.return_value._evaluate_alert_gate.return_value = False
@@ -420,7 +421,7 @@ class TestRunUpdatePipelineUniverseTail:
 
         pool = frozenset({"NVDA", "VOD.L"})
         parent_steps = [x for x in order if not (isinstance(x, tuple) and x[0] == "child")]
-        assert parent_steps == [("update_all_data", {"drip_feed": False}), ("drip", ["AAPL"]), ("quant", {"exclude": pool}), "etf_holdings", "market_caps", "srm"]
+        assert parent_steps == [("update_all_data", {"drip_feed": False}), ("drip", ["AAPL"]), ("quant", {"exclude": pool}), "etf_holdings", "market_caps", "srm", "candidates"]
         assert order.index("market_caps") > order.index(("child", "update_pipeline_universe"))
         assert order.count(("child", "update_pipeline_universe")) == 1
         engine.bulk_download_historical.assert_not_called()
@@ -430,7 +431,7 @@ class TestRunUpdatePipelineUniverseTail:
     def test_a_failed_market_cap_step_does_not_fail_the_run(self):
         order = []
         _engine, _refresh, record, log, _notify = self._run(order, on_caps=MagicMock(side_effect=RuntimeError("db locked")))
-        assert order[-1] == "srm"
+        assert order[-2:] == ["srm", "candidates"]
         assert not [c for c in log.call_args_list if c.args[0] == "Error"]
         record.assert_called_once_with("quant_analysis_job")
 
@@ -459,7 +460,7 @@ class TestRunUpdatePipelineUniverseTail:
         quant_at = next(i for i, x in enumerate(order) if isinstance(x, tuple) and x[0] == "quant")
         etf_at = order.index("etf_holdings")
         assert order.index("drip_done") < quant_at < etf_at < order.index("alert") < order.index("child_done")
-        assert order[-1] == "srm"
+        assert order[-2:] == ["srm", "candidates"]
 
     def test_a_drip_feed_error_is_reported_as_an_error_and_skips_the_parent_quant_pass(self):
         order = []
@@ -520,6 +521,7 @@ class TestRunUpdatePipelineUniverseTail:
         assert "signal 9" in errors[0]
         record.assert_called_once_with("quant_analysis_job")
         self.srm.assert_not_called()
+        self.candidates.assert_not_called()
 
     def test_sector_relative_momentum_runs_after_a_successful_universe_child_as_its_own_tracked_job(self):
         from scheduling.scheduler_engine import get_job_run_history
@@ -574,11 +576,41 @@ class TestRunUpdatePipelineUniverseTail:
     def test_sector_relative_momentum_does_not_run_when_its_switch_is_off(self):
         self._run([], srm_enabled=False)
         self.srm.assert_not_called()
+        self.candidates.assert_called_once_with()
+
+    def test_candidate_returns_runs_as_its_own_tracked_job(self):
+        from scheduling.scheduler_engine import get_job_run_history
+        before = len(get_job_run_history("candidate_returns_job"))
+        self._run([])
+        history = get_job_run_history("candidate_returns_job")
+        assert len(history) == before + 1 and (history[0]["trigger_source"], history[0]["status"]) == ("manual", "success")
 
     def test_sector_relative_momentum_is_skipped_while_it_is_already_running(self):
         with patch("scheduling.scheduler_jobs.is_job_running", return_value=True):
             self._run([])
         self.srm.assert_not_called()
+
+
+class TestRunCandidateReturnsJob:
+    @pytest.mark.parametrize("not_converted, text", [
+        (0, "Candidate Returns complete — 3200 ticker(s) stored through 2026-01-02."),
+        (4, "Candidate Returns complete — 3200 ticker(s) stored through 2026-01-02, 4 without an exchange rate left out."),
+    ])
+    def test_it_runs_in_the_child_and_reports_the_counts(self, not_converted, text):
+        with patch("scheduling.scheduler_jobs.run_child_job", return_value={"tickers": 3200, "not_converted": not_converted, "through": "2026-01-02"}) as child, \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, patch("scheduling.scheduler_jobs.log_sched_notification") as log:
+            scheduler_jobs.run_candidate_returns_job()
+        child.assert_called_once_with("candidate_returns")
+        log.assert_called_once_with("Success", text)
+        record.assert_called_once_with("candidate_returns_job")
+
+    def test_a_failed_child_is_an_error(self):
+        from job_process import ChildJobFailed
+        with patch("scheduling.scheduler_jobs.run_child_job", side_effect=ChildJobFailed("the process was killed")), \
+             patch("scheduling.scheduler_jobs.record_job_run") as record, patch("scheduling.scheduler_jobs.log_sched_notification") as log:
+            scheduler_jobs.run_candidate_returns_job()
+        log.assert_called_once_with("Error", "Candidate Returns failed: the process was killed")
+        record.assert_called_once_with("candidate_returns_job")
 
 
 class TestChainedSectorRelativeMomentumFailure:

@@ -49,6 +49,7 @@ ANOMALY_MODELS_DIR = DATA_DIR / "anomaly_models"
 BACKTEST_HISTORY_DIR = DATA_DIR / "backtest_history"
 SEASONAL_HISTORY_DIR = DATA_DIR / "seasonal_history"
 BACKTEST_RUNS_DIR = DATA_DIR / "strategy_backtests"
+CANDIDATE_RETURNS_PATH = DATA_DIR / "candidate_returns.parquet"
 
 DB_PATH = DATA_DIR / "analysis.db"
 PORTFOLIO_PATH = DATA_DIR / "portfolio.json"

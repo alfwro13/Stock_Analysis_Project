@@ -78,6 +78,12 @@ def _collect_data_sources() -> dict:
     return run_collector()
 
 
+def _build_candidate_returns() -> dict:
+    from risk.candidate_returns_engine import build_candidate_returns
+
+    return build_candidate_returns()
+
+
 # Entry points import their engines inside the child, so the web process never loads those stacks for them.
 # Third field: seconds without a log line after which the child counts as hung and is killed (None: no limit).
 # An entry returns True/False (success/failure, no result) or a JSON-serialisable result, which counts as success and reaches the caller of run_child_job.
@@ -87,6 +93,7 @@ CHILD_JOBS = {
     "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk, None),
     "update_pipeline_universe": (job_label("quant_analysis_job"), _update_universe, CHILD_JOB_SILENCE_KILL_SECONDS),
     "data_source_collector": (job_label("data_source_collector_job"), _collect_data_sources, CHILD_JOB_SILENCE_KILL_SECONDS),
+    "candidate_returns": (job_label("candidate_returns_job"), _build_candidate_returns, CHILD_JOB_SILENCE_KILL_SECONDS),
 }
 
 
