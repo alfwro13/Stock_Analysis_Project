@@ -559,39 +559,6 @@ def get_predicted_movers_accuracy_data(
         return _error_500(e)
 
 
-@analysis_router.get("/predicted-movers/shortlist")
-@limiter.limit("20/minute")
-async def get_stable_shortlist(
-    request: Request,
-    scope: str = Query(default="portfolio", pattern=r"^(portfolio|watchlist)$"),
-):
-    """Returns the latest Stable Shortlist snapshot for `scope`: members, the changes since the previous snapshot, the other candidates with their reasons, and the forward-only evaluation."""
-    try:
-        from backtesting.stable_shortlist_engine import SIGNAL_QUANT
-        from backtesting.stable_shortlist_reads import get_shortlist
-        data = await run_in_threadpool(get_shortlist, SIGNAL_QUANT, scope)
-        return JSONResponse(content={"status": "success", **data})
-    except Exception as e:
-        logger.error("predicted-movers/shortlist failed: %s", e)
-        return _error_500(e)
-
-
-@analysis_router.post("/predicted-movers/shortlist/run")
-@limiter.limit("4/minute")
-def run_stable_shortlist_scan(request: Request, background_tasks: BackgroundTasks):
-    """Manually triggers a Stable Shortlist run (outcome resolution plus this week's snapshots) in the background."""
-    try:
-        from scheduling.scheduler_engine import run_stable_shortlist_job
-        busy = job_busy_response("stable_shortlist_job")
-        if busy:
-            return busy
-        background_tasks.add_task(run_manual_job, "stable_shortlist_job", run_stable_shortlist_job)
-        return JSONResponse(content={"status": "success", "message": "Stable Shortlist run triggered."})
-    except Exception as e:
-        logger.error("Failed to trigger Stable Shortlist run: %s", e)
-        return _error_500(e)
-
-
 @analysis_router.get("/earnings-volatility/accuracy")
 @limiter.limit("20/minute")
 def get_earnings_drift_accuracy_data(request: Request):

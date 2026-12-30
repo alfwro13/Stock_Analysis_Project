@@ -711,7 +711,6 @@ def test_no_endpoint_returns_500(client):
         "/api/sector-relative-momentum/results",
         "/api/predicted-movers/ranges",
         "/api/predicted-movers/accuracy",
-        "/api/predicted-movers/shortlist",
         "/api/earnings-volatility/accuracy",
     ]
     failures = []
@@ -1186,26 +1185,6 @@ def test_predicted_movers_accuracy_accepts_each_scope_and_rejects_others(client)
         assert _json(resp).get("status") == "success"
     for scope in ("universe", "portfolio_watchlist", "bogus"):
         assert client.get(f"/api/predicted-movers/accuracy?scope={scope}").status_code == 422
-
-
-@pytest.mark.api
-def test_predicted_movers_shortlist_returns_empty_payload_without_a_snapshot(client):
-    """GET /api/predicted-movers/shortlist must return the list shape even before the first snapshot."""
-    for scope in ("portfolio", "watchlist"):
-        resp = client.get(f"/api/predicted-movers/shortlist?scope={scope}")
-        assert resp.status_code == 200, f"{scope} → {resp.status_code}"
-        data = _json(resp)
-        assert data.get("status") == "success"
-        for key in ("snapshot", "members", "changes", "others", "evaluation", "schedule", "label"):
-            assert key in data, f"Missing '{key}': {data}"
-        assert isinstance(data["members"], list)
-        assert (data["signal_type"], data["label"]) == ("quant_score", "Quant Score Shortlist")
-
-
-@pytest.mark.api
-def test_predicted_movers_shortlist_rejects_invalid_parameters(client):
-    """GET /api/predicted-movers/shortlist with an unknown scope must 422, not 500."""
-    assert client.get("/api/predicted-movers/shortlist?scope=universe").status_code == 422
 
 
 @pytest.mark.api

@@ -79,7 +79,6 @@ JOB_GRAPH: dict[str, dict] = {
     "bubble_radar_job":               {"label": "Bubble Radar Scan",                              "category": "quant",       "engine": "risk/bubble_radar_engine.py",        "produces": ["bubble_radar_metrics", "bubble_radar_history"],               "consumes": ["quant_signals", "stock_signals", "macro_indicators", "yahoo_price_data", "finviz_data"],               "settings_anchor": "tools-card"},
     "pairs_spread_monitor_job":       {"label": "Pairs Spread Monitor",                           "category": "quant",       "engine": "tools/pairs_spread_engine.py",        "produces": ["pairs_spread_results"],                                       "consumes": ["historical_parquet", "portfolio", "stock_signals"],                 "settings_anchor": "tools-card"},
     "sector_relative_momentum_job":   {"label": "Sector-Relative Momentum",                       "category": "quant",       "engine": "quant/sector_relative_momentum_engine.py", "produces": ["sector_relative_momentum_results"],                       "consumes": ["historical_parquet", "stock_signals"],                              "chained_from": "quant_analysis_job", "settings_anchor": "sector-relative-momentum-card"},
-    "stable_shortlist_job":           {"label": "Stable Shortlist",                               "category": "quant",       "engine": "backtesting/stable_shortlist_engine.py",    "produces": ["stable_shortlist_snapshots"],                                 "consumes": ["quant_signals", "portfolio", "stock_signals"],                      "settings_anchor": "stable-shortlist-card"},
 
     # Pairs Spread Monitor's Universe scope — not a scheduled job; an operator-triggered,
     # on-demand-only full market-universe correlation scan (too expensive to run nightly).
@@ -149,7 +148,7 @@ JOB_GRAPH: dict[str, dict] = {
     # Strategy Backtester — not a scheduled job; on-demand historical replay of the Portfolio
     # Optimizer's allocation rules plus simple rebalancing rules over cached (or separately
     # prepared extended) daily history. Saves each run under data/strategy_backtests/.
-    "strategy_backtester_source":    {"label": "Strategy Backtester",                            "category": "manual",      "engine": "backtesting/strategy_backtest_engine.py",     "produces": ["strategy_backtest_runs"],                                   "consumes": ["historical_parquet", "macro_indicators", "portfolio", "stable_shortlist_snapshots"],     "non_job": True, "settings_anchor": None},
+    "strategy_backtester_source":    {"label": "Strategy Backtester",                            "category": "manual",      "engine": "backtesting/strategy_backtest_engine.py",     "produces": ["strategy_backtest_runs"],                                   "consumes": ["historical_parquet", "macro_indicators", "portfolio"],     "non_job": True, "settings_anchor": None},
 
     # Pre-Trade Gatekeeper (Pillar A) — not a scheduled job; on-demand what-if VaR/correlation
     # simulation from the Stock Detail Risk-Based Position Sizing panel, using the same X-ray caches
@@ -196,7 +195,6 @@ CONFIG_KEY_TO_JOB: dict[str, str] = {
     "PAIRS_SPREAD_MONITOR": "pairs_spread_monitor_job",
     "PATTERN_DETECTION":  "pattern_detection_job",
     "SECTOR_RELATIVE_MOMENTUM": "sector_relative_momentum_job",
-    "STABLE_SHORTLIST":   "stable_shortlist_job",
     "MARKET_SENTIMENT":   "market_sentiment_job",
     "EARNINGS_ALERTS":          "earnings_alert_job",
     "INSIDER_TRADING":          "insider_alert_job",
@@ -233,7 +231,6 @@ TIME_INPUT_IDS: dict[str, str] = {
     "BUBBLE_RADAR":             "BUBBLE_RADAR_TIME",
     "PAIRS_SPREAD_MONITOR":     "PAIRS_SPREAD_TIME",
     "PATTERN_DETECTION":        "PATTERN_DETECTION_TIME",
-    "STABLE_SHORTLIST":         "STABLE_SHORTLIST_TIME",
     "MARKET_SENTIMENT":         "FNG_TIME",
     "EARNINGS_ALERTS":          "EARNINGS_TIME",
     "ANOMALY_ALERTS":           "ANOMALY_ALERTS_TIME",

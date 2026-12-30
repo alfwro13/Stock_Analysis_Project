@@ -183,7 +183,7 @@ def test_trigger_endpoint_answers_409_busy_while_the_job_is_running(client, endp
     "/api/bubble-radar/run", "/api/risk-orchestrator/run",
     "/api/pairs-spread/run", "/api/pairs-spread/run-universe", "/api/pattern-detection/run",
     "/api/pattern-detection/backfill", "/api/market-regime/run", "/api/sector-relative-momentum/run",
-    "/api/predicted-movers/shortlist/run", "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
+    "/api/forensic-scores/run-fetch", "/api/forensic-scores/run-score",
     "/api/xray/trigger", "/api/accounts/value-snapshot/trigger",
     "/api/accounts/treasury-bills/maturity-sweep/trigger", "/api/gfetcher/run-now", "/api/gfetcher/probe", "/api/finviz-news/run-now",
     "/api/markets/sector-performance/run", "/api/trigger-freetrade-enrichment", "/api/data-sources/collector/run", "/api/data-sources/check/run",
@@ -642,19 +642,6 @@ def test_post_settings_with_macro_actuals_fill_round_trips_and_rejects_bad_times
 
 
 @pytest.mark.api
-def test_post_settings_with_stable_shortlist_round_trips(client, step_up_headers):
-    """POST /api/settings with SCHEDULING.STABLE_SHORTLIST must persist every field and reload the scheduler."""
-    import config as _config
-    block = {"ENABLED": True, "DAYS": ["thu"], "TIME": "20:15", "TOPK": 8, "N_DROP": 3, "HOLD_THRESH": 1,
-             "SECTOR_CAP": 3, "MAX_SIGNAL_AGE_DAYS": 5, "MIN_QUANT_SCORE": 60}
-    resp = client.post("/api/settings", json={"SCHEDULING": {"STABLE_SHORTLIST": block}},
-                       headers=step_up_headers)
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
-    saved = _config.load_config()["SCHEDULING"]["STABLE_SHORTLIST"]
-    assert {k: saved[k] for k in block} == block
-
-
-@pytest.mark.api
 def test_post_settings_with_seasonality_round_trips(client, step_up_headers):
     """POST /api/settings with SCHEDULING.SEASONALITY must persist every field and reload the scheduler."""
     import config as _config
@@ -663,18 +650,6 @@ def test_post_settings_with_seasonality_round_trips(client, step_up_headers):
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
     saved = _config.load_config()["SCHEDULING"]["SEASONALITY"]
     assert {k: saved[k] for k in block} == block
-
-
-@pytest.mark.api
-@pytest.mark.parametrize("field,value", [
-    ("TOPK", 0), ("TOPK", 51), ("N_DROP", -1), ("HOLD_THRESH", 13), ("SECTOR_CAP", 0),
-    ("MAX_SIGNAL_AGE_DAYS", 0), ("MIN_QUANT_SCORE", 101),
-])
-def test_post_settings_rejects_out_of_range_stable_shortlist_values(client, step_up_headers, field, value):
-    """The Stable Shortlist turnover settings are bounded at the settings boundary."""
-    resp = client.post("/api/settings", json={"SCHEDULING": {"STABLE_SHORTLIST": {field: value}}},
-                       headers=step_up_headers)
-    assert resp.status_code == 422, f"{field}={value} → {resp.status_code}"
 
 
 @pytest.mark.api
@@ -1580,18 +1555,6 @@ def test_sector_relative_momentum_run_returns_success(client):
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
     assert resp.json().get("status") == "success"
     assert add_task.call_args.args[1] == "sector_relative_momentum_job"
-
-
-# ── Stable Shortlist ──────────────────────────────────────────────────────────
-
-@pytest.mark.api
-def test_stable_shortlist_run_returns_success(client):
-    """POST /api/predicted-movers/shortlist/run must return 200 {status: success} immediately."""
-    with patch.object(_StarletteBackgroundTasks, "add_task", return_value=None) as add_task:
-        resp = client.post("/api/predicted-movers/shortlist/run")
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}"
-    assert resp.json().get("status") == "success"
-    assert add_task.call_args.args[1] == "stable_shortlist_job"
 
 
 # ── Forensic Screener ──────────────────────────────────────────────────────────
@@ -3672,7 +3635,7 @@ def test_post_settings_stores_an_empty_time_as_the_default(client, step_up_heade
 @pytest.mark.api
 @pytest.mark.parametrize("bad", ["7am", "24:00"])
 @pytest.mark.parametrize("section, key", [
-    ("SCHEDULING", "QUANT_ANALYSIS"), ("NOTIFICATIONS", "MARKET_SENTIMENT"), ("SCHEDULING", "STABLE_SHORTLIST"),
+    ("SCHEDULING", "QUANT_ANALYSIS"), ("NOTIFICATIONS", "MARKET_SENTIMENT"),
     ("SCHEDULING", "PATTERN_DETECTION"), ("SCHEDULING", "RISK_ORCHESTRATOR"), ("SCHEDULING", "SEASONALITY"),
 ])
 def test_post_settings_rejects_a_malformed_time(client, step_up_headers, scratch_config, section, key, bad):

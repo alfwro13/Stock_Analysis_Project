@@ -126,16 +126,6 @@ Only scored rows contribute a value; a ticker that is unavailable (not an equity
 than 5 comparable peers, ...) shows `N/A`, and the report at `/sector-relative-momentum` states the
 reason. See `assets/sector_relative_momentum.md`.
 
-### Stable Shortlist columns
-
-Two columns in the `Stable Shortlist` category, on both pages: `quant_shortlist_member`
-(`fmt: "bool01"`, Yes/No) and `quant_shortlist_rank` (`fmt: "int"`, 1 = best). Values come from
-`backtesting.stable_shortlist_reads.get_column_values()`, one batched read of each list's latest
-snapshot, merged into each row dict by `pages.page_data_portfolio.enrich_signal_row()`
-(used by both pages) before `build_optional_column_cells()`. Rank is the candidate's rank at the
-latest snapshot even when it was not selected; a ticker the snapshot did not track (or no snapshot
-yet) shows `N/A`. See `assets/stable_shortlist.md`.
-
 ## Deferred columns (Watchlist)
 
 `/watchlist` sends the optional columns that the saved preferences hide as empty cells, which

@@ -238,8 +238,8 @@ DEFAULT_CONFIG = {
         "FONT_SIZE_SECONDARY": 13,
         "FONT_SIZE_METRIC": 22,
         "FONT_SIZE_HERO": 40,
-        "WATCHLIST_COLUMN_ORDER": ["ticker", "company_name", "price", "daily_change", "target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "piotroski", "altman_z", "beneish_m", "low_target", "high_target", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "quality_grade", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "quant_shortlist_member", "quant_shortlist_rank", "vp_exit_zone", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"],
-        "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "quant_shortlist_member", "quant_shortlist_rank", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
+        "WATCHLIST_COLUMN_ORDER": ["ticker", "company_name", "price", "daily_change", "target", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "piotroski", "altman_z", "beneish_m", "low_target", "high_target", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "quality_grade", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "vp_exit_zone", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "dcf_reading", "implied_revenue_cagr"],
+        "PORTFOLIO_COLUMN_ORDER": ["ticker", "company_name", "price", "change", "global_value", "global_pnl", "trend_50d", "trend_200d", "pl_peg", "stop_loss", "entry_zone", "exit_target", "rsi", "ml_conf", "var_95", "sentiment", "earnings", "score", "setup_tags", "signal", "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "free_cash_flow", "roe", "debt_to_equity", "profit_margin", "revenue_growth", "current_ratio", "operating_cash_flow", "dividend_yield", "ex_dividend_date", "beta", "short_interest", "institutional_ownership", "yield_correlation", "analyst_rating", "fifty_two_week_low", "fifty_two_week_high", "ma_50_day", "ma_200_day", "sector", "country", "quote_type", "industry", "index_membership", "market_cap", "macd", "macd_signal", "macd_hist", "sma_200", "atr_pct", "cvar_95", "mom_1m", "mom_3m", "mom_6m", "mom_12m_skip1m", "rel_strength_5d", "rel_strength_20d", "hist_vol_20", "week52_pct", "anomaly_score", "vp_poc", "vp_val", "vp_vah", "kc_z_score", "kc_entry_signal", "kc_exit_signal", "price_q10", "price_q90", "volume", "implied_fcf_cagr", "expectation_gap", "dcf_verdict", "implied_revenue_cagr", "quality_grade", "heat_index", "sector_rel_mom_63", "sector_rel_rank_63", "sector_rel_mom_126", "sector_rel_rank_126", "target_price", "piotroski_f_score", "altman_z_score", "beneish_m_score", "low_target", "high_target", "xray_beta", "xray_annualized_vol", "earnings_implied_move", "position_value", "shares", "stop_price", "risk_amount"]
     },
     "POSITION_SIZING": {
         "DEFAULT_ACCOUNT": "",
@@ -448,17 +448,6 @@ DEFAULT_CONFIG = {
         },
         "SECTOR_RELATIVE_MOMENTUM": {
             "ENABLED": True
-        },
-        "STABLE_SHORTLIST": {
-            "ENABLED": True,
-            "DAYS": ["fri"],
-            "TIME": "23:00",
-            "TOPK": 10,
-            "N_DROP": 2,
-            "HOLD_THRESH": 2,
-            "SECTOR_CAP": 2,
-            "MAX_SIGNAL_AGE_DAYS": 4,
-            "MIN_QUANT_SCORE": 50
         },
         "PATTERN_DETECTION": {
             "ENABLED": True,
@@ -1028,7 +1017,7 @@ def _seed_intraday_scan(saved: dict) -> dict:
     return {k: legacy.get((k, source[k]), source[k]) for k in INTRADAY_SCAN_FIELDS if source.get(k) not in (None, "")}
 
 
-_RETIRED_COLUMN_KEYS = {"pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score"}
+_RETIRED_COLUMN_KEYS = {"pillar_confluence", "regime_weighted_score", "buy_recommendation", "earnings_edge_score", "quant_shortlist_member", "quant_shortlist_rank"}
 
 
 _RENAMED_SCORE_LABELS = {  # a saved view filter compares its text with the label in the table
@@ -1041,6 +1030,9 @@ def _drop_retired_settings(config: dict) -> None:
     """Removes settings and table column keys nothing reads and renames the score labels in saved filters, so the next save does not write the old ones back."""
     config.pop("META_SCORING", None)
     # Any saved value can have any type: a raise here would replace the whole saved config with the defaults.
+    schedules = config.get("SCHEDULING")
+    if isinstance(schedules, dict):
+        schedules.pop("STABLE_SHORTLIST", None)
     sizing = config.get("POSITION_SIZING")
     if isinstance(sizing, dict):
         for key in ("MIN_RISK_REWARD", "ACCOUNT_VALUE", "RISK_PCT"):

@@ -96,8 +96,8 @@ def account():
 
 def _request(account_id, tickers, **overrides):
     req = {
-        "basket_type": "account", "account_id": account_id, "include_tickers": tickers,
-        "shortlist_signal": None, "shortlist_scope": None, "currency": None,
+        "account_id": account_id, "include_tickers": tickers,
+        "currency": None,
         "strategies": ["buy_hold_ew", "rebalanced_ew"], "cadence": "quarterly", "lookback": 60,
         "initial_capital": 10000.0, "cost_preset": "low", "commission_bps": 0.0, "spread_bps": 0.0,
         "slippage_bps": 0.0, "cash_rate": 0.0, "band_pp": 5.0, "max_weight": 0.5, "cash_reserve": 0.0,
@@ -593,48 +593,18 @@ class TestRetentionAndCleanup:
         assert listed[run_id]["state"] == "completed"
         assert listed[run_id]["tickers"] == 2 and listed[run_id]["currency"] == "GBP"
 
-    def test_a_saved_ml_upside_basket_keeps_its_label(self):
-        label = sbq._basket_label({"shortlist": {"signal_type": "ml_upside", "scope": "portfolio"}})
-        assert label == "ML Upside Shortlist (Portfolio)"
+    @pytest.mark.parametrize("signal, label", [("ml_upside", "ML Upside Shortlist (Portfolio)"), ("quant_score", "Quant Score Shortlist (Portfolio)")])
+    def test_a_saved_shortlist_basket_keeps_its_label(self, signal, label):
+        assert sbq._basket_label({"shortlist": {"signal_type": signal, "scope": "portfolio"}}) == label
 
-
-class TestShortlistBasket:
-    def test_shortlist_members_become_the_basket(self, histories):
-        payload = {
-            "snapshot": {"id": 7, "decision_ts": "2026-10-02 19:30:00"},
-            "members": [{"ticker": SBT_A}, {"ticker": SBT_B}, {"ticker": SBT_C}],
-        }
-        with patch("backtesting.strategy_backtest_data.get_shortlist", return_value=payload):
-            basket = sbd.resolve_basket({
-                "basket_type": "shortlist", "shortlist_signal": "quant_score", "shortlist_scope": "portfolio",
-                "currency": None, "account_id": "all",
-            })
-        assert basket["tickers"] == [SBT_A, SBT_B, SBT_C]
-        assert basket["shortlist"]["snapshot_id"] == 7
-        assert basket["current_weights"] is None
-
-    def test_missing_snapshot_is_rejected(self):
-        with patch("backtesting.strategy_backtest_data.get_shortlist", return_value={"snapshot": None, "members": []}):
-            with pytest.raises(sbd.BasketError, match="no snapshot"):
-                sbd.resolve_basket({"basket_type": "shortlist", "shortlist_signal": "quant_score", "shortlist_scope": "watchlist"})
-
-    def test_the_retired_ml_upside_basket_is_refused(self, client):
+    def test_a_request_for_a_shortlist_basket_starts_no_run(self, client):
+        """A page loaded before an update still sends the old fields, with no tickers."""
         response = client.post("/api/strategy-backtester/run", json={
-            "basket_type": "shortlist", "shortlist_signal": "ml_upside", "shortlist_scope": "portfolio",
+            "basket_type": "shortlist", "shortlist_signal": "quant_score", "shortlist_scope": "portfolio",
+            "include_tickers": [], "strategies": ["buy_hold_ew"],
         })
-        assert response.status_code == 422
-        assert "shortlist_signal" in response.text
-
-    def test_listing_only_includes_lists_with_a_snapshot(self, histories):
-        def fake(signal, scope):
-            if (signal, scope) == ("quant_score", "portfolio"):
-                return {"label": "Quant Score Shortlist", "snapshot": {"id": 1, "decision_ts": "2026-10-02 19:30:00"},
-                        "members": [{"ticker": SBT_A, "company_name": "A"}, {"ticker": SBT_USD, "company_name": "U"}]}
-            return {"label": "x", "snapshot": None, "members": []}
-        with patch("backtesting.strategy_backtest_data.get_shortlist", side_effect=fake):
-            baskets = sbd.list_shortlist_baskets()
-        assert len(baskets) == 1
-        assert baskets[0]["by_currency"] == {"GBP": [SBT_A], "USD": [SBT_USD]}
+        assert response.json()["status"] == "error"
+        assert "Select at least" in response.json()["message"]
 
 
 class TestApi:
@@ -656,7 +626,6 @@ class TestApi:
         {"strategies": ["buy_hold_ew"], "cash_reserve": 1},
         {"strategies": ["buy_hold_ew"], "commission_bps": -1},
         {"strategies": ["buy_hold_ew"], "initial_capital": 0},
-        {"strategies": ["buy_hold_ew"], "basket_type": "shortlist"},
     ])
     def test_run_rejects_invalid_requests(self, client, body):
         assert client.post("/api/strategy-backtester/run", json=body).status_code == 422
@@ -711,7 +680,3 @@ class TestApi:
             data = client.post("/api/strategy-backtester/prepare-history", json={"tickers": [SBT_A]}).json()
         assert data["status"] == "error"
         assert sbd._prepare_state.get(SBT_A) is None
-
-    def test_shortlists_endpoint(self, client):
-        with patch("api.routes_backtester.list_shortlist_baskets", return_value=[]):
-            assert client.get("/api/strategy-backtester/shortlists").json() == {"status": "success", "baskets": []}

@@ -1,5 +1,5 @@
 var sbState = {
-    accountId: "all", meta: null, candidates: [], currencies: [], shortlists: [],
+    accountId: "all", meta: null, candidates: [], currencies: [],
     runId: null, result: null, pollTimer: null, historyTimer: null, prefill: null,
 };
 
@@ -47,10 +47,6 @@ function toggleFullscreen(wrapperId) {
 window.addEventListener("resize", function () {
     SB_CHART_WRAPPERS.forEach(function (id) { ChartFullscreen.relayoutForCurrentState(id, SB_CHART_OPTS); });
 });
-
-function sbBasketType() {
-    return document.querySelector("input[name=sb-basket]:checked").value;
-}
 
 function sbHistoryMode() {
     return document.querySelector("input[name=sb-history]:checked").value;
@@ -150,7 +146,7 @@ function sbApplyPrefillTickers() {
     if (!prefill || !prefill.tickers.length) return;
     var wanted = new Set(prefill.tickers);
     document.querySelectorAll("#sb-candidates-list input[type=checkbox]").forEach(function (cb) {
-        if (!cb.disabled) cb.checked = wanted.has(cb.value);
+        cb.checked = wanted.has(cb.value);
     });
     prefill.tickers = [];
 }
@@ -179,7 +175,7 @@ function sbBuildPayload() {
     if (tickers.length < sbState.meta.limits.min_tickers) throw new Error("Select at least " + sbState.meta.limits.min_tickers + " tickers.");
     if (tickers.length > sbState.meta.limits.max_tickers) throw new Error("Select at most " + sbState.meta.limits.max_tickers + " tickers.");
     var payload = {
-        basket_type: sbBasketType(), account_id: sbState.accountId, include_tickers: tickers,
+        account_id: sbState.accountId, include_tickers: tickers,
         currency: sbConverting() || ["null", "Unknown"].indexOf(sbSelectedCurrency()) >= 0 ? null : sbSelectedCurrency(),
         convert_currency: sbConverting(), strategies: strategies,
         cadence: sbEl("sb-cadence").value,
@@ -195,13 +191,6 @@ function sbBuildPayload() {
         slippage_bps: sbReadNumber("sb-slippage", 0, 500, "Slippage must be between 0 and 500 bps."),
         benchmark: sbEl("sb-benchmark").value.trim() || "auto", history: sbHistoryMode(),
     };
-    if (payload.basket_type === "shortlist") {
-        var basket = sbSelectedShortlist();
-        if (!basket) throw new Error("No Stable Shortlist snapshot is available yet.");
-        payload.shortlist_signal = basket.signal_type;
-        payload.shortlist_scope = basket.scope;
-        payload.include_tickers = [];
-    }
     return payload;
 }
 
@@ -269,12 +258,6 @@ function sbPollRun(runId, attempts) {
     });
 }
 
-function sbOnBasketChange() {
-    sbShow("sb-account-section", sbBasketType() === "account");
-    sbShow("sb-shortlist-section", sbBasketType() === "shortlist");
-    sbRenderBasket();
-}
-
 function sbInit() {
     sbState.prefill = readStrategyHandoff();
     if (sbState.prefill) sbState.prefill.convert = true;
@@ -282,17 +265,14 @@ function sbInit() {
     sbFetchJson("/api/strategy-backtester/meta").then(function (meta) {
         sbRenderMeta(meta);
         sbLoadAccounts();
-        sbLoadShortlists();
         sbLoadRuns();
     }).catch(function (err) { sbShowError(err.message); });
 
-    document.querySelectorAll("input[name=sb-basket]").forEach(function (el) { el.addEventListener("change", sbOnBasketChange); });
     document.querySelectorAll("input[name=sb-history]").forEach(function (el) { el.addEventListener("change", sbRefreshHistoryStatus); });
     sbEl("sb-currency").addEventListener("change", function () {
-        if (sbBasketType() === "account") sbRenderAccountCandidates(); else sbRenderShortlistCandidates();
+        sbRenderAccountCandidates();
         sbRefreshHistoryStatus();
     });
-    sbEl("sb-shortlist-select").addEventListener("change", sbRenderBasket);
     sbEl("sb-candidates-list").addEventListener("change", function () {
         sbRefreshHistoryStatus();
         sbRenderExplanations();

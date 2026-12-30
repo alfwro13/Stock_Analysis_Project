@@ -19,8 +19,6 @@ from backtesting.fx_conversion_helpers import BaseCurrencyConverter
 from backtesting.portfolio_optimizer_engine import list_candidates
 from helpers.portfolio_service import fx_pair
 from helpers.price_history_helpers import normalized_close
-from backtesting.stable_shortlist_engine import SIGNAL_QUANT
-from backtesting.stable_shortlist_reads import get_shortlist
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename
 from risk.xray_engine import resolve_scope_holdings
@@ -39,9 +37,6 @@ COST_PRESETS = {
     "typical": {"label": "Typical (25 bps per side)", "commission_bps": 10.0, "spread_bps": 10.0, "slippage_bps": 5.0},
 }
 BENCHMARK_COLUMN = "__benchmark__"
-SHORTLIST_BASKETS = (
-    (SIGNAL_QUANT, "portfolio"), (SIGNAL_QUANT, "watchlist"),
-)
 
 _prepare_state: Dict[str, str] = {}
 _prepare_lock = threading.Lock()
@@ -167,26 +162,6 @@ def list_backtest_candidates(account_id: str) -> Dict:
     return result
 
 
-def list_shortlist_baskets() -> List[Dict]:
-    baskets = []
-    for signal_type, scope in SHORTLIST_BASKETS:
-        payload = get_shortlist(signal_type, scope)
-        members = [m["ticker"] for m in payload["members"]]
-        if not payload["snapshot"] or not members:
-            continue
-        buckets = currency_buckets(members)
-        by_currency: Dict[str, List[str]] = {}
-        for ticker in members:
-            by_currency.setdefault(buckets[ticker] or "Unknown", []).append(ticker)
-        baskets.append({
-            "signal_type": signal_type, "scope": scope, "label": payload["label"],
-            "snapshot_id": payload["snapshot"]["id"], "decision_ts": payload["snapshot"]["decision_ts"],
-            "members": [{"symbol": m["ticker"], "name": m.get("company_name") or m["ticker"], "currency": buckets[m["ticker"]]} for m in payload["members"]],
-            "by_currency": by_currency,
-        })
-    return baskets
-
-
 def _single_currency(tickers: List[str], chosen: Optional[str]) -> Dict:
     buckets = currency_buckets(tickers)
     if chosen:
@@ -217,19 +192,7 @@ def _convertible(tickers: List[str]) -> Dict:
 
 def resolve_basket(req: Dict) -> Dict:
     warnings: List[str] = []
-    current_weights = None
-    shortlist = None
-    if req["basket_type"] == "shortlist":
-        payload = get_shortlist(req.get("shortlist_signal"), req.get("shortlist_scope"))
-        if not payload["snapshot"]:
-            raise BasketError("That Stable Shortlist has no snapshot yet.")
-        tickers = _clean_tickers([m["ticker"] for m in payload["members"]])
-        shortlist = {
-            "signal_type": req["shortlist_signal"], "scope": req["shortlist_scope"],
-            "snapshot_id": payload["snapshot"]["id"], "decision_ts": payload["snapshot"]["decision_ts"],
-        }
-    else:
-        tickers = _clean_tickers(req.get("include_tickers") or [])
+    tickers = _clean_tickers(req.get("include_tickers") or [])
     if len(tickers) < MIN_TICKERS:
         raise BasketError(f"Select at least {MIN_TICKERS} tickers.")
     if len(tickers) > MAX_TICKERS:
@@ -241,19 +204,17 @@ def resolve_basket(req: Dict) -> Dict:
     if len(tickers) < MIN_TICKERS:
         raise BasketError(f"Fewer than {MIN_TICKERS} tickers are quoted in {resolved['currency']}.")
 
-    if req["basket_type"] == "account":
-        try:
-            holdings, _ = resolve_scope_holdings(req["account_id"])
-        except RuntimeError as e:
-            raise BasketError(str(e))
-        weights = {h["symbol"]: h["weight"] for h in holdings if h.get("weight", 0) > 0 and h["symbol"] in tickers}
-        current_weights = weights or None
+    try:
+        holdings, _ = resolve_scope_holdings(req["account_id"])
+    except RuntimeError as e:
+        raise BasketError(str(e))
+    weights = {h["symbol"]: h["weight"] for h in holdings if h.get("weight", 0) > 0 and h["symbol"] in tickers}
     converted_from = resolved.get("converted_from", [])
     if converted_from:
         warnings.append(f"Prices quoted in {', '.join(converted_from)} are converted to {resolved['currency']} at each day's FX close.")
     return {
         "tickers": tickers, "currency": resolved["currency"], "convert_currency": bool(req.get("convert_currency")), "converted_from": converted_from,
-        "current_weights": current_weights, "shortlist": shortlist, "account_id": req.get("account_id"), "warnings": warnings,
+        "current_weights": weights or None, "account_id": req.get("account_id"), "warnings": warnings,
     }
 
 

@@ -4,11 +4,11 @@ The Strategy Backtester replays simple allocation rules over the daily prices th
 
 Page route: `GET /strategy-backtester` (Tools hub card)
 Engines: `backtesting/strategy_backtest_engine.py` (pure simulation), `backtesting/strategy_backtest_strategies.py` (allocation rules), `backtesting/strategy_backtest_data.py` (baskets, currency, price history), `backtesting/strategy_backtest_runs.py` (run lifecycle and storage), `backtesting/strategy_backtest_reads.py` (saved-run list, result payload, allocation history)
-Front end: `templates/strategy_backtester.html`, `static/js/strategy_backtester.js` (state, helpers, rules, explanations, Optimizer hand-off prefill, run and polling), `static/js/strategy_backtester_basket.js` (accounts, shortlists, candidate lists, extended-history preparation), `static/js/strategy_backtester_results.js` (results, charts, saved runs)
+Front end: `templates/strategy_backtester.html`, `static/js/strategy_backtester.js` (state, helpers, rules, explanations, Optimizer hand-off prefill, run and polling), `static/js/strategy_backtester_basket.js` (accounts, candidate lists, extended-history preparation), `static/js/strategy_backtester_results.js` (results, charts, saved runs)
 DB table: `strategy_backtest_runs`
 Files: `data/strategy_backtests/<run_id>/` (run results), `data/backtest_history/` (extended price history)
 Endpoints: `/api/strategy-backtester/*` (see `assets/api_reference.md` §32), router `api/routes_backtester.py`
-Workflow Monitor: `strategy_backtester_source` (non-job entry; consumes `historical_parquet`, `portfolio`, `stable_shortlist_snapshots`, produces `strategy_backtest_runs`)
+Workflow Monitor: `strategy_backtester_source` (non-job entry; consumes `historical_parquet`, `macro_indicators`, `portfolio`, produces `strategy_backtest_runs`)
 
 ---
 
@@ -16,10 +16,7 @@ Workflow Monitor: `strategy_backtester_source` (non-job entry; consumes `histori
 
 Every run is a **fixed-current-basket test**: it takes the tickers chosen today and replays them over the past. Companies that failed or were dropped along the way are not in the basket, so absolute results flatter an investor. Use runs to compare rules on the same basket, not to estimate what you would have earned.
 
-Basket sources:
-
-- **Account Holdings** — the same account-scope picker as the Portfolio Optimizer. Held tickers are ticked, Watchlist tickers can be ticked in.
-- **Stable Shortlist** — the members of the latest snapshot of one of the two Quant Score Shortlists (Portfolio or Watchlist). The list is frozen at that snapshot, so this tests today's members over the past. Shortlists only exist from their first snapshot onwards; nothing is back-filled.
+A basket is an account scope, picked as in the Portfolio Optimizer. Held tickers are ticked, Watchlist tickers can be ticked in.
 
 **One currency per run, or convert to the base currency.** Pence and pound quotes (GBp/GBX/GBP) share one bucket (`utils.normalize_currency_bucket`); the currency of a ticker is `stock_signals.currency`, else `asset_profiles.currency`. By default a basket spanning several currencies is rejected and the page asks for one; tickers in other currencies are named as excluded, and the benchmark must be quoted in the same bucket (default `SWDA.L` for GBP, `SPY` for USD, editable, or `none`).
 
@@ -33,7 +30,7 @@ Between 2 and 40 tickers are allowed.
 |---|---|---|
 | Buy-and-Hold Equal Weight | first purchase only | Quantities are held, so weights drift |
 | Rebalanced Equal Weight | every Rebalance Cadence date | |
-| Current Portfolio Weights (Rebalanced) | every cadence date | Today's weights of the selected held tickers, renormalised; account baskets only; skipped if none of the selected tickers is held |
+| Current Portfolio Weights (Rebalanced) | every cadence date | Today's weights of the selected held tickers, renormalised; skipped if none of the selected tickers is held |
 | Inverse-Volatility Weighting | every cadence date | `w_i = (1/σ_i) / Σ(1/σ_j)` over the Training Lookback; zero or undefined volatility makes the decision unavailable |
 | Tolerance-Band Rebalancing | **every session** | Start equal weight; trade back to equal weight when `max|w - 1/N|` exceeds the band (default 5 pp). The cadence setting does not apply |
 | Rolling Steadiest Mix (Min-Variance) | every cadence date | Long-only SLSQP on the trailing lookback window only (Weight Cap default 20%, Cash Reserve default 0%) |
@@ -70,7 +67,7 @@ If a rolling strategy cannot produce a valid mix on its **first** decision it is
 
 ## 5. Storage, reproducibility and retention
 
-SQLite `strategy_backtest_runs`: `id`, `state` (`queued` / `running` / `completed` / `failed`), `created_at` / `finished_at` (UTC), `config_json` (immutable settings incl. the config version, costs, cadence, lookback, risk-free rate, benchmark and current weights used), `basket_json` (tickers, currency, account or shortlist snapshot, skipped strategies, warnings), `inputs_json` (per-ticker source, actual start/end and sessions, exchanges, a SHA-256 digest of the aligned price matrix), `summary_json` (per-strategy metrics, period, shared window, issues, incomplete flag), `decisions_json` (decision log), `error`.
+SQLite `strategy_backtest_runs`: `id`, `state` (`queued` / `running` / `completed` / `failed`), `created_at` / `finished_at` (UTC), `config_json` (immutable settings incl. the config version, costs, cadence, lookback, risk-free rate, benchmark and current weights used), `basket_json` (tickers, currency, account scope, skipped strategies, warnings; a saved run whose `basket_json` holds a `shortlist` key is labelled with that list's name), `inputs_json` (per-ticker source, actual start/end and sessions, exchanges, a SHA-256 digest of the aligned price matrix), `summary_json` (per-strategy metrics, period, shared window, issues, incomplete flag), `decisions_json` (decision log), `error`.
 
 Parquet under `data/strategy_backtests/<run_id>/`: `equity.parquet` (net equity per strategy, `<id>|gross` equity, `<id>|cash` fraction, benchmark), `allocations.parquet` (`<id>|<ticker>` weights), `transactions.parquet`. Returns, drawdowns and each strategy's and the benchmark's ratios are derived from the stored equity series when read, so every saved run follows the same formulas. A completed run is never rewritten: corrected source data means a new run. The digest identifies the inputs but does not make overwritten prices replayable.
 

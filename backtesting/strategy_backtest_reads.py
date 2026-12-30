@@ -7,7 +7,6 @@ import pandas as pd
 
 import time_engine
 from db.database import get_connection
-from backtesting.stable_shortlist_reads import SIGNAL_LABELS
 from backtesting.strategy_backtest_engine import series_metrics
 from backtesting.strategy_backtest_runs import (
     MAX_TRANSACTIONS_PER_STRATEGY,
@@ -21,10 +20,13 @@ from risk.xray_engine import MIN_ANNUALISED_RETURNS, native_max_drawdown
 from utils import sanitize_floats
 
 
+_SHORTLIST_LABELS = {"ml_upside": "ML Upside Shortlist", "quant_score": "Quant Score Shortlist"}  # new runs cannot use a shortlist; saved ones keep their name
+
+
 def _basket_label(basket: dict) -> str:
     if basket.get("shortlist"):
         short = basket["shortlist"]
-        return f"{SIGNAL_LABELS[short['signal_type']]} ({short['scope'].title()})"
+        return f"{_SHORTLIST_LABELS[short['signal_type']]} ({short['scope'].title()})"
     return "Account scope: " + ("Global (All Accounts)" if basket.get("account_id") == "all" else str(basket.get("account_id")))
 
 

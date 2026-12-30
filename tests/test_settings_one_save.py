@@ -103,7 +103,7 @@ def test_every_editable_control_is_saved_or_excluded_from_tracking():
             klass = (attrs.get("class") or "").split()
             if "{{" in ident:
                 continue
-            if "data-notif-source" in attrs or ident == "STABLE_SHORTLIST_PRESET":
+            if "data-notif-source" in attrs:
                 continue
             if f"'{ident}'" in shared or any(f".{c}" in shared for c in klass if c.endswith(("-day", "-target", "-checkbox"))):
                 continue

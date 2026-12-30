@@ -6,7 +6,6 @@ import threading as _threading
 import time as _time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.base import STATE_PAUSED, STATE_RUNNING
@@ -1131,23 +1130,6 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Pairs Spread Monitor: %s", e)
 
-    stable_shortlist_cfg = scheduling.get("STABLE_SHORTLIST", {})
-    if stable_shortlist_cfg.get("ENABLED", False):
-        try:
-            days = ",".join(stable_shortlist_cfg.get("DAYS", ["fri"]))
-            time_str = stable_shortlist_cfg.get("TIME", "19:30")
-            run_h, run_m = map(int, time_str.split(":"))
-            scheduler.add_job(
-                run_stable_shortlist_job,
-                CronTrigger(day_of_week=days, hour=run_h, minute=run_m, timezone=user_tz),
-                id="stable_shortlist_job",
-                replace_existing=True,
-                misfire_grace_time=600,
-            )
-            logger.info("Stable Shortlist scheduled for %s at %s.", days, time_str)
-        except Exception as e:
-            logger.error("Failed to schedule Stable Shortlist: %s", e)
-
     pattern_detection_cfg = scheduling.get("PATTERN_DETECTION", {})
     if pattern_detection_cfg.get("ENABLED", False):
         try:
@@ -1530,7 +1512,7 @@ from scheduling.scheduler_jobs import (
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,
-    run_sector_relative_momentum_job, run_stable_shortlist_job, run_seasonality_job, run_gfetcher_job, run_gfetcher_probe, run_finviz_news_job, run_sector_performance_job, run_data_source_collector_job, run_data_source_check_job,
+    run_sector_relative_momentum_job, run_seasonality_job, run_gfetcher_job, run_gfetcher_probe, run_finviz_news_job, run_sector_performance_job, run_data_source_collector_job, run_data_source_check_job,
     run_pattern_detection_job, run_pattern_detection_accuracy_fill_job, run_pattern_detection_backfill_job,
     run_market_regime_hmm_job, run_universe_csv_import_scan, run_etf_predictor_job, run_etf_predictor_fill_actuals_job,
     register_etf_predictor_jobs, unregister_etf_predictor_jobs,

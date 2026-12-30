@@ -36,14 +36,12 @@ def portfolio_account_options(config_data):
 
 def load_signal_enrichments(tickers):
     from quant.sector_relative_momentum_engine import get_column_values as get_sector_momentum_values
-    from backtesting.stable_shortlist_reads import get_column_values as get_shortlist_values
     from universe.reverse_dcf_engine import get_column_values as get_reverse_dcf_values
 
     with measure_request_stage("enrichment"):
         return {
             "pattern_tags": get_pattern_tags_by_ticker(tickers),
             "sector_momentum": get_sector_momentum_values(sorted(tickers)),
-            "shortlist": get_shortlist_values(sorted(tickers)),
             "reverse_dcf": get_reverse_dcf_values(sorted(tickers)),
         }
 
@@ -68,7 +66,6 @@ def enrich_signal_row(row_dict, enrichments):
     row_dict['report_liquid'] = ticker in enrichments["report_liquid"]
     row_dict.update(compute_badge_tags(row_dict))
     row_dict.update(enrichments["sector_momentum"].get(ticker, {}))
-    row_dict.update(enrichments["shortlist"].get(ticker, {}))
     row_dict.update(enrichments["reverse_dcf"].get(ticker, {}))
 
 

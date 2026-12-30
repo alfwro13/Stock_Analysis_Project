@@ -25,28 +25,13 @@
         <div class="card card-bg mb-3">
             <div class="card-body">
                 <h6 class="card-title mb-2">1. Basket</h6>
-                <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Basket source">
-                    <input type="radio" class="btn-check" name="sb-basket" id="sb-basket-account" value="account" checked>
-                    <label class="btn btn-outline-primary" for="sb-basket-account">Account Holdings</label>
-                    <input type="radio" class="btn-check" name="sb-basket" id="sb-basket-shortlist" value="shortlist">
-                    <label class="btn btn-outline-primary" for="sb-basket-shortlist">Stable Shortlist</label>
+                <div id="sb-accounts-bar" class="d-none mb-2">
+                    <p class="text-muted small mb-1">Select account scope:</p>
+                    <div id="sb-accounts-tiles" class="d-flex flex-wrap gap-2"></div>
                 </div>
-
-                <div id="sb-account-section">
-                    <div id="sb-accounts-bar" class="d-none mb-2">
-                        <p class="text-muted small mb-1">Select account scope:</p>
-                        <div id="sb-accounts-tiles" class="d-flex flex-wrap gap-2"></div>
-                    </div>
-                    <p class="text-muted small mb-2">
-                        Everything you hold is ticked. <a href="/watchlist">Watchlist</a> tickers are listed too, unticked. Pick one currency, or convert everything to your base currency.
-                    </p>
-                </div>
-
-                <div id="sb-shortlist-section" class="d-none">
-                    <label for="sb-shortlist-select" class="form-label small mb-1">Which <a href="/predicted-movers">Stable Shortlist</a></label>
-                    <select class="form-select form-select-sm mb-2" id="sb-shortlist-select"></select>
-                    <p id="sb-shortlist-note" class="text-muted small mb-2"></p>
-                </div>
+                <p class="text-muted small mb-2">
+                    Everything you hold is ticked. <a href="/watchlist">Watchlist</a> tickers are listed too, unticked. Pick one currency, or convert everything to your base currency.
+                </p>
 
                 <label for="sb-currency" class="form-label small mb-1"><abbr title="Test one quote currency as is (pence-quoted and pound-quoted London listings count as one), or convert every ticker to your base currency using each day's FX close.">Currency</abbr></label>
                 <select class="form-select form-select-sm mb-2" id="sb-currency"></select>
@@ -292,7 +277,7 @@
                         <div class="sentiment-module module-default mb-0">
                             <div class="p-3">
                                 <h4 class="text-primary small fw-semibold">1. Pick a Basket</h4>
-                                <p class="mb-0 small text-muted lh-base">Choose your holdings (plus any Watchlist tickers) or the latest Stable Shortlist, then one currency or all converted to your base currency. The basket is today's list, so treat results as a comparison between rules, not a forecast.</p>
+                                <p class="mb-0 small text-muted lh-base">Choose your holdings (plus any Watchlist tickers), then one currency or all converted to your base currency. The basket is today's list, so treat results as a comparison between rules, not a forecast.</p>
                             </div>
                         </div>
                     </div>
