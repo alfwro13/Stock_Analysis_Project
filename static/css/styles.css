@@ -392,7 +392,7 @@ details.settings-card.danger-zone > summary::after { color: #dc3545; }
 .macro-card.markets-closed-card { border-top-color: #555 !important; background: rgba(128, 128, 128, 0.1) !important; }
 .macro-card.markets-stale-data-card { border-top-color: #555 !important; background: repeating-linear-gradient(135deg, rgba(128, 128, 128, 0.15), rgba(128, 128, 128, 0.15) 8px, rgba(210, 90, 0, 0.3) 8px, rgba(210, 90, 0, 0.3) 16px) !important; }
 .macro-sparkline { width: 100%; height: 28px; margin: 4px 0; }
-.macro-sparkline polyline { fill: none; stroke-width: 2; }
+.macro-sparkline polyline { fill: none; stroke: #888; stroke-width: 2; }
 .macro-sparkline.positive polyline { stroke: #00ffcc; }
 .macro-sparkline.negative polyline { stroke: #ff4d4d; }
 .notification-list { display: flex; flex-direction: column; gap: 15px; }

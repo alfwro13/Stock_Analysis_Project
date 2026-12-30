@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
 
 from db.change_history import record_change, validate_source
+from db.connection import write_or_defer
 from db.database import get_connection
 from helpers.read_failure_helpers import note_read_failure
 from utils import is_currency_code, is_iso_date, is_valid_ticker
@@ -505,6 +506,88 @@ def replace_value_snapshot_currencies(account_id: int, snapshot_date: str, rows:
     finally:
         if conn:
             conn.close()
+
+
+def write_value_snapshots(account_id: int, snapshots: list) -> None:
+    """Replaces the given past days, each (date, total, cash, equity, net contributions, {currency: (native, base, rate)}), all or none; a failure raises."""
+    if not snapshots:
+        return
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.executemany(
+            """INSERT INTO account_value_history
+                   (account_id, snapshot_date, total_value, cash_value, equity_value, net_contributions)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(account_id, snapshot_date) DO UPDATE SET
+                   total_value = excluded.total_value,
+                   cash_value = excluded.cash_value,
+                   equity_value = excluded.equity_value,
+                   net_contributions = excluded.net_contributions""",
+            [(account_id, *row[:5]) for row in snapshots]
+        )
+        cursor.executemany(
+            "DELETE FROM account_value_history_currency WHERE account_id = ? AND snapshot_date = ?",
+            [(account_id, row[0]) for row in snapshots]
+        )
+        cursor.executemany(
+            """INSERT INTO account_value_history_currency
+                   (account_id, snapshot_date, currency, equity_value_native, equity_value_base, fx_rate)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            [(account_id, row[0], currency, *values) for row in snapshots for currency, values in row[5].items()]
+        )
+        conn.commit()
+        _bump_snapshot_revision()
+    except Exception:
+        if conn:
+            conn.rollback()
+        raise
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_history_state(account_id: int) -> dict:
+    """{rebuild_due, tickers_at_cost}: whether a rebuild of the account's past values was stopped, and the holdings its last nightly snapshot valued at cost (None before the first one). A failed read raises."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT rebuild_due, tickers_at_cost FROM account_history_state WHERE account_id = ?", (account_id,)).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    if row is None:
+        return {"rebuild_due": False, "tickers_at_cost": None}
+    return {"rebuild_due": bool(row["rebuild_due"]), "tickers_at_cost": None if row["tickers_at_cost"] is None else set(json.loads(row["tickers_at_cost"]))}
+
+
+def _write_history_state(sql: str, params: tuple) -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_history_state(account_id: int, tickers_at_cost: set, rebuild_due: bool) -> None:
+    _write_history_state(
+        """INSERT INTO account_history_state (account_id, rebuild_due, tickers_at_cost) VALUES (?, ?, ?)
+           ON CONFLICT(account_id) DO UPDATE SET rebuild_due = excluded.rebuild_due, tickers_at_cost = excluded.tickers_at_cost""",
+        (account_id, int(rebuild_due), json.dumps(sorted(tickers_at_cost))))
+
+
+def clear_history_rebuild(account_id: int) -> None:
+    _write_history_state("UPDATE account_history_state SET rebuild_due = 0 WHERE account_id = ? AND rebuild_due = 1", (account_id,))
+
+
+def mark_history_rebuild_due(account_id: int) -> None:
+    """Deferred when the database refuses the write, because the failure that stopped the rebuild may be the database itself."""
+    write_or_defer(f"Value history rebuild of account {account_id}", lambda: _write_history_state(
+        "INSERT INTO account_history_state (account_id, rebuild_due) VALUES (?, 1) ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 1", (account_id,)))
 
 
 def get_value_history_currency(account_id: int) -> list:

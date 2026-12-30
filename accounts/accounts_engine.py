@@ -22,12 +22,17 @@ from db.account_store import (
     get_pending_topup, get_price_as_of, get_price_history, get_transaction, get_transactions,
     get_value_history, get_value_history_currency, get_watchlist_account, get_watchlist_items, register_ledger_listener, resolve_pending_topup, update_account,
     update_transaction, upsert_performance_cache, upsert_value_snapshot,
+    clear_history_rebuild,
+    get_history_state,
+    mark_history_rebuild_due,
     replace_value_snapshot_currencies,
+    save_history_state,
+    write_value_snapshots,
 )
 from db.database import get_connection
 from backtesting.fx_conversion_helpers import cached_fx_close, fx_level_on
 from helpers.portfolio_service import get_rate_to_base
-from helpers.read_failure_helpers import note_read_failure
+from helpers.read_failure_helpers import note_read_failure, track_read_failures
 from utils import contained_ticker_path, csv_safe_cell, has_cached_fundamentals, is_excluded_from_yahoo_fetch, is_synthetic_ticker, listing_name, normalize_ticker, ignored_tickers_set, safe_ticker_filename
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -1005,18 +1010,20 @@ def tickers_needing_refresh(tickers: list, refresh_rate: int, extended_hours_onl
     return stale
 
 
-def _bucket_equity_by_currency(open_holdings: dict, price_lookup) -> tuple:
+def _bucket_equity_by_currency(open_holdings: dict, price_lookup, at_cost: Optional[set] = None) -> tuple:
     """Shared by the live (_equity_value) and historical (backfill_value_history) equity paths.
     `price_lookup(ticker, holding) -> Optional[(price, currency, fx_rate)]`, or None if unpriced.
     Returns (total_base, {currency: {"native": float, "base": float, "fx_rate": float}}). An
     unpriced holding falls back to cost basis for the total (matching the pre-existing behaviour
-    of both callers) and contributes nothing to the per-currency breakdown."""
+    of both callers), contributes nothing to the per-currency breakdown and is added to `at_cost`."""
     total = 0.0
     breakdown: dict[str, dict] = {}
     for ticker, holding in open_holdings.items():
         priced = price_lookup(ticker, holding)
         if not priced or not priced[0]:
             total += holding["total_investment"]
+            if at_cost is not None:
+                at_cost.add(ticker)
             continue
         price, currency, fx_rate = priced
         native = holding["shares"] * price
@@ -1034,7 +1041,7 @@ def _equity_value(open_holdings: dict, prices: Optional[dict] = None) -> float:
     return total
 
 
-def _equity_value_with_breakdown(open_holdings: dict, prices: Optional[dict] = None) -> tuple:
+def _equity_value_with_breakdown(open_holdings: dict, prices: Optional[dict] = None, at_cost: Optional[set] = None) -> tuple:
     if not open_holdings:
         return 0.0, {}
     if prices is None:
@@ -1048,7 +1055,7 @@ def _equity_value_with_breakdown(open_holdings: dict, prices: Optional[dict] = N
         rate = get_rate_to_base(currency)
         return None if rate is None else (price, currency, rate)
 
-    return _bucket_equity_by_currency(open_holdings, _lookup)
+    return _bucket_equity_by_currency(open_holdings, _lookup, at_cost)
 
 
 def _equity_value_for_account(acc: dict, open_holdings: dict, prices: Optional[dict] = None) -> float:
@@ -1065,12 +1072,12 @@ def _equity_value_for_account(acc: dict, open_holdings: dict, prices: Optional[d
     return 0.0 if rate is None else price * rate
 
 
-def _equity_value_for_account_with_breakdown(acc: dict, open_holdings: dict) -> tuple:
+def _equity_value_for_account_with_breakdown(acc: dict, open_holdings: dict, at_cost: Optional[set] = None) -> tuple:
     """Currency-breakdown-aware counterpart of `_equity_value_for_account`, for callers
     (snapshot_all_accounts/resnapshot_account) that need both the total and the per-currency
     split from a single pass. House is always single-currency = acc['currency']."""
     if acc["account_type"] != "House":
-        return _equity_value_with_breakdown(open_holdings)
+        return _equity_value_with_breakdown(open_holdings, at_cost=at_cost)
     from accounts.account_scraper_engine import latest_price
     priced = latest_price(acc["id"])
     if not priced or not priced[0]:
@@ -1304,15 +1311,20 @@ def fx_rate_on_date(currency: str, date_str: Optional[str]) -> Optional[float]:
         return None if gbp_rate is None else 0.01 * gbp_rate
     if date_str and date_str < datetime.now(timezone.utc).date().isoformat():
         pair = f"{currency}{BASE_CURRENCY}=X"
+        close = None
         for load in (cached_fx_close, _deep_fx_close):
             try:
                 close = load(pair)
             except Exception as e:
+                close = None
                 logger.warning("Historical FX lookup failed for %s on %s: %s", pair, date_str, e)
                 continue
             rate = None if close is None else fx_level_on(date_str, close)
             if rate is not None:
                 return rate
+        if close is None:
+            # The cached history can be shorter than the account: without the deep one a missing day is not known to have no rate
+            note_read_failure(f"{currency} exchange rate history")
         return None
     return get_rate_to_base(currency)
 
@@ -1330,11 +1342,12 @@ def filter_value_history_by_period(history: list, period: str) -> list:
     return [row for row in history if row["snapshot_date"] >= cutoff_str]
 
 
+def _currency_rows(breakdown: dict) -> dict:
+    return {currency: (round(bucket["native"], 2), round(bucket["base"], 2), bucket["fx_rate"]) for currency, bucket in breakdown.items()}
+
+
 def _write_currency_breakdown(account_id: int, snapshot_date: str, breakdown: dict) -> None:
-    replace_value_snapshot_currencies(account_id, snapshot_date, {
-        currency: (round(bucket["native"], 2), round(bucket["base"], 2), bucket["fx_rate"])
-        for currency, bucket in breakdown.items()
-    })
+    replace_value_snapshot_currencies(account_id, snapshot_date, _currency_rows(breakdown))
 
 
 def _part_at_cost(row: dict, currency_rows: list) -> bool:
@@ -1343,14 +1356,20 @@ def _part_at_cost(row: dict, currency_rows: list) -> bool:
     return abs(row["equity_value"] - priced) > 0.05
 
 
-def _rebuild_history_once_priced(account_id: int, snapshot_date: str) -> None:
-    """Rebuilds past values when the snapshot before `snapshot_date` counted a holding at cost and this one prices them all; left alone, the step from cost to price would read as one day's gain."""
-    rows = [row for row in get_value_history(account_id) if row["snapshot_date"] <= snapshot_date][-2:]
-    if len(rows) < 2 or rows[1]["snapshot_date"] != snapshot_date:
-        return
-    currency_rows = get_value_history_currency(account_id)
-    if _part_at_cost(rows[0], currency_rows) and not _part_at_cost(rows[1], currency_rows):
-        logger.info("Account %s: every holding has a price again, rebuilding its value history.", account_id)
+def _rebuild_history_when_due(account_id: int, snapshot_date: str, open_holdings: dict, at_cost: set) -> None:
+    """Rebuilds past values when an earlier rebuild was stopped, or when a holding that the last snapshot counted at cost has a price again; left alone, the step from cost to price would read as one day's gain. The debt is stored before the rebuild starts, so an interrupted one is done again."""
+    state = get_history_state(account_id)
+    if state["tickers_at_cost"] is None:
+        rows = [row for row in get_value_history(account_id) if row["snapshot_date"] <= snapshot_date][-2:]
+        currency_rows = get_value_history_currency(account_id)
+        priced_again = (len(rows) == 2 and rows[1]["snapshot_date"] == snapshot_date
+                        and _part_at_cost(rows[0], currency_rows) and not _part_at_cost(rows[1], currency_rows))
+    else:
+        priced_again = bool((state["tickers_at_cost"] - at_cost) & set(open_holdings))
+    due = state["rebuild_due"] or priced_again
+    save_history_state(account_id, at_cost, due)
+    if due:
+        logger.info("Account %s: rebuilding its value history (%s).", account_id, "a holding has a price again" if priced_again else "the last rebuild was stopped")
         backfill_value_history(account_id, before=snapshot_date)
 
 
@@ -1377,14 +1396,16 @@ def snapshot_all_accounts(scheduled: bool = True) -> int:
         aid = acc["id"]
         try:
             open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(aid, with_names=False)
-            equity, breakdown = _equity_value_for_account_with_breakdown(acc, open_holdings)
+            at_cost: set = set()
+            equity, breakdown = _equity_value_for_account_with_breakdown(acc, open_holdings, at_cost)
             # Pension/House have no real cash sub-ledger — cash_balance() would just return initial_cash
             # as a phantom baseline, double-counting money already represented in equity_value.
             cash = 0.0 if acc["account_type"] in ("Pension", "House") else cash_balance(aid)
             contributions = net_contributions(aid)
             upsert_value_snapshot(aid, today, round(cash + equity, 2), round(cash, 2), round(equity, 2), contributions)
             _write_currency_breakdown(aid, today, breakdown)
-            _rebuild_history_once_priced(aid, today)
+            if acc["account_type"] != "House":
+                _rebuild_history_when_due(aid, today, open_holdings, at_cost)
             written += 1
         except Exception as e:
             logger.warning("Account Value Snapshot failed for account %s (%s): %s", acc["name"], aid, e)
@@ -1404,6 +1425,17 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
     and slices it per day across a potentially year-long range, which would be wasteful work to
     repeat here for what's normally exactly one date. House has no ledger to replay (see
     backfill_value_history) so it isn't supported here — callers just get None and fall through."""
+    with track_read_failures() as failures:
+        value = _value_as_of_date_from_reads(account_id, date_str)
+    for source in failures:
+        note_read_failure(source)
+    if failures:
+        logger.error("No value of account %s for %s: %s could not be read.", account_id, date_str, ", ".join(sorted(set(failures))))
+        return None
+    return value
+
+
+def _value_as_of_date_from_reads(account_id: int, date_str: str) -> Optional[dict]:
     acc = get_account(account_id)
     if not acc or acc["account_type"] == "House":
         return None
@@ -1422,6 +1454,7 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
         ticker_currency = _read_native_currencies(list(open_holdings.keys()))
     except Exception as e:
         logger.error("No value of account %s for %s: quote currencies could not be read: %s", account_id, date_str, e)
+        note_read_failure("quote currencies")
         return None
 
     def _lookup(ticker, holding):
@@ -1445,7 +1478,9 @@ def _value_as_of_date(account_id: int, date_str: str) -> Optional[dict]:
             return None
         try:
             series = pd.read_parquet(parquet_path)["Close"].dropna().sort_index()
-        except Exception:
+        except Exception as e:
+            logger.error("Price history of %s could not be read: %s", ticker, e)
+            note_read_failure(f"price history of {ticker}")
             return None
         window = series.loc[:date_str]
         if window.empty:
@@ -1485,22 +1520,38 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
     """One-time historical snapshot fill from Parquet so the account-value chart has data
     immediately on account create/import, covering every day from the earliest transaction up to
     yesterday (today is left to the nightly snapshot job), or up to the day before `before`, which keeps
-    that day's live-priced snapshot. Returns rows written; 0 if there are no transactions yet."""
-    acc = get_account(account_id)
-    if not acc:
-        return 0
-    if acc["account_type"] == "House":
-        return _backfill_house_value_history(account_id, acc)
+    that day's live-priced snapshot. Returns rows written; 0 if there are no transactions yet. A failed
+    read stops it before the first write, since that holding's past would turn into its cost; the
+    next nightly snapshot then tries again."""
+    with track_read_failures() as failures:
+        acc = get_account(account_id)
+        if acc and acc["account_type"] == "House":
+            return _backfill_house_value_history(account_id, acc)
+        snapshots = _past_snapshots(account_id, acc, before, failures) if acc else []
+    if not failures:
+        try:
+            write_value_snapshots(account_id, snapshots)
+            clear_history_rebuild(account_id)
+            return len(snapshots)
+        except Exception as e:
+            logger.error("Past values of account %s could not be stored: %s", account_id, e)
+            failures.append("the value history table")
+    logger.error("Value history of account %s left as it is, to be rebuilt after the next nightly snapshot: %s failed.", account_id, ", ".join(sorted(set(failures))))
+    mark_history_rebuild_due(account_id)
+    return 0
 
+
+def _past_snapshots(account_id: int, acc: dict, before: Optional[str], failures: list) -> list:
+    """[(date, total, cash, equity, net contributions, {currency: (native, base, rate)})] of every day backfill_value_history() covers; empty after a failed read, which the caller finds in `failures` (its track_read_failures() list)."""
     transactions = get_transactions(account_id)
     if not transactions:
-        return 0
+        return []
 
     start_date = transactions[0]["txn_date"]
     end_day = date.fromisoformat(before) if before else datetime.now(timezone.utc).date()
     end_date = (end_day - timedelta(days=1)).isoformat()
     if start_date > end_date:
-        return 0
+        return []
 
     from accounts.account_scraper_engine import parse_pension_account_id
     from accounts.account_scraper_engine import price_series as scraped_price_series
@@ -1533,15 +1584,26 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
         try:
             price_series[ticker] = pd.read_parquet(parquet_path)["Close"].dropna().sort_index()
         except Exception as e:
-            logger.warning("backfill_value_history: failed to read parquet for %s: %s", ticker, e)
+            logger.error("Price history of %s could not be read: %s", ticker, e)
+            note_read_failure(f"price history of {ticker}")
 
     try:
         ticker_currency = _read_native_currencies(list(price_series.keys()))
     except Exception as e:
-        logger.error("Value history of account %s left as it is: quote currencies could not be read: %s", account_id, e)
-        return 0
-    written = 0
+        logger.error("Quote currencies of account %s could not be read: %s", account_id, e)
+        note_read_failure("quote currencies")
+        return []
+    rates_seen: dict[str, bool] = {}
+
+    def _rate(currency, date_str):
+        rate = fx_rate_on_date(currency, date_str)
+        rates_seen[currency] = rates_seen.get(currency, False) or rate is not None
+        return rate
+
+    snapshots = []
     for date_str in pd.date_range(start_date, end_date, freq="D").strftime("%Y-%m-%d"):
+        if failures:
+            return []
         open_holdings, _closed, _realized, _realized_by_txn = _ledger_for_account(
             account_id, as_of_date=date_str, transactions=transactions, with_names=False
         )
@@ -1550,7 +1612,7 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
         def _lookup(ticker, holding, date_str=date_str):
             bill = tbill_rows.get(ticker)
             if bill is not None:
-                rate = fx_rate_on_date(holding["currency"], date_str)
+                rate = _rate(holding["currency"], date_str)
                 return None if rate is None else (accreted_price(bill, date_str), holding["currency"], rate)
             series = price_series.get(ticker)
             if series is None:
@@ -1565,15 +1627,16 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
             # holding["currency"] — see native_currencies() docstring for why the two can disagree. A
             # ticker without one is valued at cost, as today's value is; a scraped price has only the ledger's.
             currency = holding["currency"] if ticker in scraped_tickers else ticker_currency.get(ticker)
-            rate = fx_rate_on_date(currency, date_str) if currency else None
+            rate = _rate(currency, date_str) if currency else None
             return None if rate is None else (price, currency, rate)
 
         equity, breakdown = _bucket_equity_by_currency(open_holdings, _lookup)
         contributions = _net_contributions_as_of(acc, transactions, date_str)
-        upsert_value_snapshot(account_id, date_str, round(cash + equity, 2), round(cash, 2), round(equity, 2), round(contributions, 2))
-        _write_currency_breakdown(account_id, date_str, breakdown)
-        written += 1
-    return written
+        snapshots.append((date_str, round(cash + equity, 2), round(cash, 2), round(equity, 2), round(contributions, 2), _currency_rows(breakdown)))
+    # Days before a rate history starts have no rate by design; no rate on the last day either means the history did not load
+    for currency in sorted(c for c, seen in rates_seen.items() if not seen and fx_rate_on_date(c, end_date) is None):
+        note_read_failure(f"{currency} exchange rate history")
+    return snapshots
 
 
 def _backfill_house_value_history(account_id: int, acc: dict) -> int:

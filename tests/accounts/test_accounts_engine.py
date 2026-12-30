@@ -1,6 +1,6 @@
 import time
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -12,7 +12,7 @@ from db.database import (
     add_transaction,
 )
 
-pytestmark = pytest.mark.restore_tables("asset_profiles", "watchlist_target_changes", "account_benchmark_tickers", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "market_pulse_cache", "scheduler_run_log", "stock_signals", "system_notifications", "treasury_bills")
+pytestmark = pytest.mark.restore_tables("asset_profiles", "watchlist_target_changes", "account_benchmark_tickers", "account_history_state", "account_performance_cache", "account_price_history", "account_transactions", "account_value_history", "account_value_history_currency", "market_pulse_cache", "scheduler_run_log", "stock_signals", "system_notifications", "treasury_bills")
 
 
 def _seed_stock_signal(ticker: str, price: float, currency: str, last_updated: str = None) -> None:
@@ -2111,10 +2111,10 @@ def test_snapshot_all_accounts_isolates_per_account_failure():
 
     original = accounts_engine._equity_value_for_account_with_breakdown
 
-    def _boom(acc, open_holdings):
+    def _boom(acc, open_holdings, at_cost=None):
         if acc["id"] == aid_bad:
             raise RuntimeError("price fetch failed")
-        return original(acc, open_holdings)
+        return original(acc, open_holdings, at_cost)
 
     with patch("accounts.accounts_engine._equity_value_for_account_with_breakdown", side_effect=_boom):
         with pytest.raises(RuntimeError, match="BadAcc"):
@@ -3072,3 +3072,138 @@ def test_a_quote_of_unknown_currency_is_valued_at_cost_never_in_the_ledger_curre
     assert portfolio_metrics_engine.portfolio_gain_fx_decomposition([aid]) == (0.0, 0.0)
     held = next(h for h in portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"] if h["ticker"] == "NCUNKNOWN.L")
     assert held["market_price_currency"] is None and held["market_price_in_base_currency"] is None
+
+
+class TestStoppedHistoryRebuild:
+    """A failed read must not turn a holding's past into its cost: nothing is written, and the next nightly snapshot rebuilds."""
+    DAYS = pd.date_range("2025-01-01", periods=5, freq="D")
+
+    @pytest.fixture
+    def account(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+        self.path = tmp_path / "ZZREBUILD.parquet"
+        self._write_prices(10.0)
+        _seed_stock_signal("ZZREBUILD", 10.0, "GBP")
+        aid = create_account("RebuildAcc", "GBP")
+        add_transaction(aid, "Buy", "2025-01-01", ticker="ZZREBUILD", currency="GBP", quantity=3, unit_price=7, exchange_rate=1.0)
+        return aid
+
+    def _write_prices(self, price):
+        pd.DataFrame({"Close": [price] * 5}, index=self.DAYS).to_parquet(self.path)
+
+    @staticmethod
+    def _equity(aid):
+        from db.database import get_value_history
+        return {row["snapshot_date"]: row["equity_value"] for row in get_value_history(aid)}
+
+    @staticmethod
+    def _due(aid):
+        from db.database import get_history_state
+        return get_history_state(aid)["rebuild_due"]
+
+    @staticmethod
+    def _swallowed_failure(result):
+        from helpers.read_failure_helpers import note_read_failure
+
+        def read(*args):
+            note_read_failure("a table")
+            return result
+        return read
+
+    def test_an_unreadable_price_file_stops_the_rebuild_and_the_next_snapshot_does_it(self, account):
+        accounts_engine.backfill_value_history(account)
+        before = self._equity(account)
+        assert set(before.values()) == {30.0} and self._due(account) is False
+        self.path.write_bytes(b"not parquet")
+        assert accounts_engine.backfill_value_history(account) == 0
+        assert self._equity(account) == before and self._due(account) is True
+        self._write_prices(12.0)
+        accounts_engine.snapshot_all_accounts()
+        assert self._equity(account)["2025-01-03"] == 36.0 and self._due(account) is False
+
+    @pytest.mark.parametrize("reader, result", [("get_transactions", []), ("_read_native_currencies", None)])
+    def test_a_failed_database_read_stops_the_rebuild(self, account, monkeypatch, reader, result):
+        accounts_engine.backfill_value_history(account)
+        before = self._equity(account)
+        failing = self._swallowed_failure(result) if result is not None else MagicMock(side_effect=RuntimeError("disk"))
+        monkeypatch.setattr(accounts_engine, reader, failing)
+        assert accounts_engine.backfill_value_history(account) == 0
+        assert self._equity(account) == before and self._due(account) is True
+
+    def test_a_failed_pension_price_read_stops_the_rebuild(self, monkeypatch):
+        from accounts import account_scraper_engine
+        aid = create_account("RebuildPension", "GBP", account_type="Pension")
+        accounts_engine.record_pension_contribution(aid, "2025-01-01", 100.0, unit_price=2.0)
+        monkeypatch.setattr(account_scraper_engine, "price_series", self._swallowed_failure(pd.Series(dtype=float)))
+        assert accounts_engine.backfill_value_history(aid) == 0
+        assert self._equity(aid) == {} and self._due(aid) is True
+
+    def test_a_currency_without_any_rate_stops_it_but_days_before_its_first_rate_do_not(self, account, monkeypatch):
+        _seed_stock_signal("ZZREBUILD", 10.0, "USD")
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: None)
+        assert accounts_engine.backfill_value_history(account) == 0 and self._equity(account) == {}
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: 0.5 if day >= "2025-01-03" else None)
+        assert accounts_engine.backfill_value_history(account) > 0
+        equity = self._equity(account)
+        assert (equity["2025-01-02"], equity["2025-01-03"], self._due(account)) == (21.0, 15.0, False)
+
+    def test_a_holding_sold_before_the_rate_history_starts_does_not_stop_it(self, account, monkeypatch):
+        _seed_stock_signal("ZZREBUILD", 10.0, "USD")
+        add_transaction(account, "Sell", "2025-01-03", ticker="ZZREBUILD", currency="GBP", quantity=3, unit_price=8, exchange_rate=1.0)
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: 0.5 if day >= "2025-01-05" else None)
+        assert accounts_engine.backfill_value_history(account) > 0
+        assert self._equity(account)["2025-01-02"] == 21.0 and self._due(account) is False
+
+    def test_a_failed_write_leaves_every_day_as_it_was(self, account, monkeypatch):
+        accounts_engine.backfill_value_history(account)
+        before = self._equity(account)
+        self._write_prices(12.0)
+        real = accounts_engine._currency_rows
+        monkeypatch.setattr(accounts_engine, "_currency_rows", lambda breakdown: {currency: values[:2] for currency, values in real(breakdown).items()})
+        assert accounts_engine.backfill_value_history(account) == 0
+        assert self._equity(account) == before and self._due(account) is True
+
+    def test_a_holding_priced_again_starts_a_rebuild_while_another_stays_at_cost(self, account):
+        """ZZATCOST never has a price; the history of ZZREBUILD must not wait for it."""
+        from db.database import get_history_state, save_history_state
+        add_transaction(account, "Buy", "2025-01-01", ticker="ZZATCOST", currency="GBP", quantity=1, unit_price=5, exchange_rate=1.0)
+        save_history_state(account, {"ZZREBUILD", "ZZATCOST"}, False)
+        accounts_engine.snapshot_all_accounts()
+        assert self._equity(account)["2025-01-03"] == 35.0
+        assert get_history_state(account) == {"rebuild_due": False, "tickers_at_cost": {"ZZATCOST"}}
+        with patch("accounts.accounts_engine.backfill_value_history") as again:
+            accounts_engine.snapshot_all_accounts()
+        assert account not in [call.args[0] for call in again.call_args_list]
+
+    def test_a_sold_holding_starts_no_rebuild(self, account):
+        from db.database import save_history_state
+        save_history_state(account, {"ZZSOLDATCOST"}, False)
+        with patch("accounts.accounts_engine.backfill_value_history") as rebuild:
+            accounts_engine.snapshot_all_accounts()
+        assert account not in [call.args[0] for call in rebuild.call_args_list]
+
+    def test_the_value_of_one_day_is_unavailable_after_a_failed_read(self, account):
+        assert accounts_engine._value_as_of_date(account, "2025-01-03")["equity_value"] == 30.0
+        self.path.write_bytes(b"not parquet")
+        from helpers.read_failure_helpers import track_read_failures
+        with track_read_failures() as outer:
+            assert accounts_engine._value_as_of_date(account, "2025-01-03") is None
+        assert outer
+
+    def test_a_deep_rate_history_that_does_not_load_stops_the_rebuild(self, account, monkeypatch):
+        """The cached history starts after the account does, so the older days need the deep one."""
+        _seed_stock_signal("ZZREBUILD", 10.0, "USD")
+        monkeypatch.setattr(accounts_engine, "cached_fx_close", lambda pair: pd.Series([0.5], index=self.DAYS[3:4]))
+        monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: None)
+        assert accounts_engine.backfill_value_history(account) == 0
+        assert self._equity(account) == {} and self._due(account) is True
+        monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: pd.Series([0.4], index=self.DAYS[1:2]))
+        assert accounts_engine.backfill_value_history(account) > 0
+        assert self._equity(account)["2025-01-01"] == 21.0 and self._due(account) is False
+
+    def test_unreadable_quote_currencies_are_noted_for_the_value_of_one_day(self, account, monkeypatch):
+        from helpers.read_failure_helpers import track_read_failures
+        monkeypatch.setattr(accounts_engine, "_read_native_currencies", MagicMock(side_effect=RuntimeError("disk")))
+        with track_read_failures() as outer:
+            assert accounts_engine._value_as_of_date(account, "2025-01-03") is None
+        assert outer

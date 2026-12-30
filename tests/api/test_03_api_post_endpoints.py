@@ -3653,3 +3653,10 @@ def test_every_default_schedule_block_passes_the_settings_model():
     for key in SchedulingConfig.model_fields:
         if key in blocks:
             SchedulingConfig(**{key: blocks[key]})
+
+
+@pytest.mark.parametrize("tickers, status", [(["AAPL"] * 2_000, 200), (["AAPL"] * 2_001, 422), (["A" * 101], 422), (None, 200)])
+def test_market_pulse_caps_its_ticker_list(client, tickers, status):
+    empty = {"indexes": [], "assets": []}
+    with patch("api.routes_system.get_cached_pulse_from_db", return_value=empty), patch("api.routes_system.STREAM"):
+        assert client.post("/api/market-pulse", json={"tickers": tickers}).status_code == status

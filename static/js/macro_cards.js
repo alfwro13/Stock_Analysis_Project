@@ -126,7 +126,9 @@ function renderMacroCards(data) {
         // per-ticker arrays so a newly-added registry ticker gets correct styling automatically.
         const isForex = index.asset_type === 'FX';
 
-        if (index.invert_color) {
+        if (isPos === null) {
+            // Direction unknown: neither colour
+        } else if (index.invert_color) {
             // Inverted polarity: Surging yields/dollar = Red (Danger), Dropping = Green (Safe)
             cardClass = isPos ? 'negative' : 'positive';
             changeClass = isPos ? 'negative' : 'positive';
@@ -161,7 +163,7 @@ function renderMacroCards(data) {
 
         let formattedPrice = Number(index.price).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         if (index.asset_type === 'Commodity' && index.currency === 'USD') formattedPrice = '$' + formattedPrice;
-        const formattedChange = Number(index.change_pct).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const formattedChange = index.change_pct === null ? 'Change n/a' : sign + Number(index.change_pct).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%';
 
         let linkStyle = '';
         if (isMobile) {
@@ -176,7 +178,7 @@ function renderMacroCards(data) {
                     <div class="macro-title ${staleText}">${escapeHtml(index.name)}</div>
                     <div class="macro-price ${staleText}">${formattedPrice}</div>
                     <div class="macro-change ${changeClass} ${staleText}">
-                        ${sign}${formattedChange}%
+                        ${formattedChange}
                     </div>
                     ${quoteSourceBadgeHTML(index.quote_source_label)}
                     ${sentBadgeHTML}

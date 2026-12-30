@@ -52,7 +52,7 @@ function marketsSparklineSVG(points, isPositive) {
         const y = height - ((p[1] - min) / range) * height;
         return x.toFixed(2) + ',' + y.toFixed(2);
     }).join(' ');
-    const cls = isPositive ? 'positive' : 'negative';
+    const cls = isPositive === null ? '' : isPositive ? 'positive' : 'negative';
     return `<svg class="macro-sparkline ${cls}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"><polyline points="${coords}"></polyline></svg>`;
 }
 
@@ -61,6 +61,7 @@ function marketsCardVisualState(isPositive, invertColor, isForex, isStale, marke
     // which trades near-continuously) — color by data freshness only, never grey for "closed".
     if (marketOpen === false) return { cardClass: 'markets-closed-card', changeClass: '', stale: true };
     if (isStale) return { cardClass: 'markets-stale-data-card', changeClass: '', stale: true };
+    if (isPositive === null) return { cardClass: '', changeClass: '', stale: false };
     if (invertColor) return { cardClass: isPositive ? 'negative' : 'positive', changeClass: isPositive ? 'negative' : 'positive', stale: false };
     if (isForex) return { cardClass: 'chart-wrapper-accent-cyan', changeClass: 'text-accent-cyan', stale: false };
     return { cardClass: isPositive ? 'positive' : 'negative', changeClass: isPositive ? 'positive' : 'negative', stale: false };
@@ -70,7 +71,7 @@ function marketsCardHTML(ticker, displayName, price, changePct, currency, sparkl
     const sign = changePct >= 0 ? '+' : '';
     const prefix = MARKETS_CURRENCY_PREFIX[currency] || '';
     const formattedPrice = prefix + Number(price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const formattedChange = Number(changePct).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const formattedChange = changePct === null ? 'Change n/a' : sign + Number(changePct).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
     const staleText = visual.stale ? 'stale-text' : '';
     const badgeHTML = badgeText ? `<div class="mt-10"><span class="sent-badge sent-neutral">${escapeHtml(badgeText)}</span></div>` : '';
     const sentimentHTML = sentimentScore !== undefined ? marketsSentimentBadgeHTML(sentimentScore) : '';
@@ -79,9 +80,9 @@ function marketsCardHTML(ticker, displayName, price, changePct, currency, sparkl
         <a href="/index/${encodeURIComponent(ticker)}" class="macro-card-link" data-ticker="${escapeHtml(ticker)}">
             <div class="macro-card ${visual.cardClass}">
                 <div class="macro-title ${staleText}">${escapeHtml(displayName)}</div>
-                ${marketsSparklineSVG(sparkline, changePct >= 0)}
+                ${marketsSparklineSVG(sparkline, changePct === null ? null : changePct >= 0)}
                 <div class="macro-price ${staleText}">${formattedPrice}</div>
-                <div class="macro-change ${visual.changeClass} ${staleText}">${sign}${formattedChange}%</div>
+                <div class="macro-change ${visual.changeClass} ${staleText}">${formattedChange}</div>
                 ${badgeHTML}
                 ${quoteSourceBadgeHTML(sourceLabel)}
                 ${sentimentHTML}
