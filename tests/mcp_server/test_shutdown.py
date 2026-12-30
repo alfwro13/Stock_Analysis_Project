@@ -1,4 +1,4 @@
-"""A restart: open subscriptions/listen streams and live log views are ended before uvicorn waits for open requests, and a client that left before its body was read is answered quietly."""
+"""A restart: open subscriptions/listen streams and live log views are ended before uvicorn waits for open requests, and a client that left before its body was read or while its call waited is answered quietly."""
 import asyncio
 import http.client
 import json
@@ -113,7 +113,7 @@ class TestClientLeftBeforeItsRequestWasRead:
         [{"type": "http.disconnect"}], [{"type": "http.request", "body": b'{"jsonrpc"', "more_body": True}, {"type": "http.disconnect"}],
     ], ids=["no body", "part of the body"])
     def test_it_is_logged_as_a_client_disconnect_without_an_error_and_without_calling_the_sdk(self, mcp_client, monkeypatch, caplog, messages):
-        logged, released, sent, queue = [], [], [], list(messages)
+        logged, left, sent, queue = [], [], [], list(messages)
 
         async def sdk(scope, receive, send):
             raise AssertionError("the SDK was called")
@@ -124,10 +124,10 @@ class TestClientLeftBeforeItsRequestWasRead:
         async def send(message):
             sent.append(message)
 
-        real_release = limits.release
+        real_leave = limits.leave
         monkeypatch.setattr(transport.endpoint, "active", [sdk])
         monkeypatch.setattr(transport.audit, "record", lambda *args: logged.append(args))
-        monkeypatch.setattr(transport.limits, "release", lambda key: (released.append(key), real_release(key)))
+        monkeypatch.setattr(transport.limits, "leave", lambda key, ran: (left.append(ran), real_leave(key, ran=ran)))
         scope = {
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http", "path": "/mcp", "raw_path": b"/mcp",
             "query_string": b"", "root_path": "", "client": (_HOST, 5000), "server": ("localhost", 8090),
@@ -138,5 +138,45 @@ class TestClientLeftBeforeItsRequestWasRead:
         assert sent[0]["status"] == transport.CLIENT_DISCONNECTED
         ((_, _, method, name, status, *_),) = logged
         assert (method, name, status) == (None, None, transport.CLIENT_DISCONNECTED)
-        assert len(released) == 1
+        assert left == [False] and not limits._active
         assert not [r for r in caplog.records if r.exc_info]
+
+    def test_a_client_that_leaves_while_its_call_waits_is_dropped_before_the_call_runs(self, mcp_client, monkeypatch):
+        logged, sent = [], []
+        body = b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_accounts", "arguments": {}}}'
+
+        async def sdk(scope, receive, send):
+            raise AssertionError("the SDK was called")
+
+        async def send(message):
+            sent.append(message)
+
+        monkeypatch.setattr(limits, "MCP_RATE_CONCURRENT_CALLS", 0)
+        monkeypatch.setattr(transport.endpoint, "active", [sdk])
+        monkeypatch.setattr(transport.audit, "record", lambda *args: logged.append(args))
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http", "path": "/mcp", "raw_path": b"/mcp",
+            "query_string": b"", "root_path": "", "client": (_HOST, 5000), "server": ("localhost", 8090),
+            "headers": [(b"host", b"localhost"), (b"authorization", f"Bearer {MCP_KEY}".encode()), (b"content-type", b"application/json")],
+        }
+
+        async def scenario():
+            queue, waiting = asyncio.Queue(), asyncio.Event()
+            real_wait = limits.wait_turn
+
+            async def wait_turn(*args):
+                waiting.set()
+                return await real_wait(*args)
+
+            monkeypatch.setattr(transport.limits, "wait_turn", wait_turn)
+            queue.put_nowait({"type": "http.request", "body": body, "more_body": False})
+            request = asyncio.create_task(main.app(scope, queue.get, send))
+            await asyncio.wait_for(waiting.wait(), 5)
+            queue.put_nowait({"type": "http.disconnect"})
+            await asyncio.wait_for(request, 5)
+
+        asyncio.run(scenario())
+        assert sent[0]["status"] == transport.CLIENT_DISCONNECTED
+        ((_, _, method, name, status, *_),) = logged
+        assert (method, name, status) == ("tools/call", "get_accounts", transport.CLIENT_DISCONNECTED)
+        assert not limits._active and not limits._admitted and not limits._queues
