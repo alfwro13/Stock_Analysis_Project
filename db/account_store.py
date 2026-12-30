@@ -482,32 +482,26 @@ def get_value_history(account_id: int) -> list:
             conn.close()
 
 
-def upsert_value_snapshot_currency(
-    account_id: int,
-    snapshot_date: str,
-    currency: str,
-    native_value: float,
-    base_value: float,
-    fx_rate: float,
-) -> None:
+def replace_value_snapshot_currencies(account_id: int, snapshot_date: str, rows: dict) -> None:
+    """Writes one day's whole breakdown, `{currency: (native_value, base_value, fx_rate)}`, so a currency the day does not hold leaves no row behind."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
+            "DELETE FROM account_value_history_currency WHERE account_id = ? AND snapshot_date = ?",
+            (account_id, snapshot_date)
+        )
+        cursor.executemany(
             """INSERT INTO account_value_history_currency
                    (account_id, snapshot_date, currency, equity_value_native, equity_value_base, fx_rate)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(account_id, snapshot_date, currency) DO UPDATE SET
-                   equity_value_native = excluded.equity_value_native,
-                   equity_value_base = excluded.equity_value_base,
-                   fx_rate = excluded.fx_rate""",
-            (account_id, snapshot_date, currency, native_value, base_value, fx_rate)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            [(account_id, snapshot_date, currency, *values) for currency, values in rows.items()]
         )
         conn.commit()
         _bump_snapshot_revision()
     except Exception as e:
-        logger.error("Failed to upsert currency value snapshot for account %s: %s", account_id, e)
+        logger.error("Failed to write the currency value snapshot of account %s: %s", account_id, e)
     finally:
         if conn:
             conn.close()

@@ -1,5 +1,5 @@
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pandas as pd
@@ -662,6 +662,7 @@ def test_backfill_value_history_writes_rows_from_parquet(monkeypatch, tmp_path):
     df = pd.DataFrame({"Close": [100.0 + i for i in range(len(idx))]}, index=idx)
     df.to_parquet(tmp_path / "ZZBACKFILL.parquet")
     monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZBACKFILL", 102.0, "GBP")
 
     aid = create_account("BackfillAcc", "GBP", initial_cash=1000.0)
     add_transaction(aid, "Buy", "2025-01-03", ticker="ZZBACKFILL", currency="GBP",
@@ -687,6 +688,7 @@ def test_value_as_of_date_prices_holding_from_parquet(monkeypatch, tmp_path):
     df = pd.DataFrame({"Close": [100.0 + i for i in range(len(idx))]}, index=idx)
     df.to_parquet(tmp_path / "ZZASOFDATE.parquet")
     monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZASOFDATE", 102.0, "GBP")
 
     aid = create_account("ValueAsOfDateAcc", "GBP", initial_cash=1000.0)
     add_transaction(aid, "Buy", "2025-01-03", ticker="ZZASOFDATE", currency="GBP",
@@ -708,6 +710,7 @@ def test_backfill_value_history_gbp_pence_holding_not_double_converted(monkeypat
     df = pd.DataFrame({"Close": [1000.0 + i for i in range(len(idx))]}, index=idx)  # price in pence
     df.to_parquet(tmp_path / "ZZPENCEBACKFILL.parquet")
     monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZPENCEBACKFILL", 1002.0, "GBp")
 
     aid = create_account("PenceBackfillAcc", "GBP", initial_cash=1000.0)
     add_transaction(aid, "Buy", "2025-01-03", ticker="ZZPENCEBACKFILL", currency="GBp",
@@ -760,6 +763,147 @@ def test_value_as_of_date_uses_native_currency_not_transaction_currency(monkeypa
 
     result = accounts_engine._value_as_of_date(aid, "2025-01-03")
     assert result["equity_value"] == 176.04
+
+
+@pytest.mark.db
+def test_past_value_of_a_ticker_without_a_quote_currency_is_its_cost_never_the_ledger_currency(monkeypatch, tmp_path):
+    from db.database import get_value_history
+
+    idx = pd.date_range("2025-01-01", "2025-01-10", freq="D")
+    pd.DataFrame({"Close": [8800.0] * len(idx)}, index=idx).to_parquet(tmp_path / "ZZNOCCY.L.parquet")
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    aid = create_account("NoQuoteCcyAcc", "GBP", initial_cash=1000.0)
+    add_transaction(aid, "Buy", "2025-01-03", ticker="ZZNOCCY.L", currency="GBP", quantity=2, unit_price=88.02, exchange_rate=1.0)
+
+    assert accounts_engine._value_as_of_date(aid, "2025-01-05")["equity_value"] == 176.04
+    accounts_engine.backfill_value_history(aid)
+    assert {row["equity_value"] for row in get_value_history(aid)} == {176.04}
+
+
+@pytest.mark.db
+def test_past_value_skips_a_stored_bar_without_a_close(monkeypatch, tmp_path):
+    from db.database import get_value_history
+
+    idx = pd.date_range("2025-01-03", "2025-01-05", freq="D")
+    pd.DataFrame({"Close": [100.0, float("nan"), 110.0]}, index=idx).to_parquet(tmp_path / "ZZNANBAR.parquet")
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZNANBAR", 110.0, "GBP")
+    aid = create_account("NanBarAcc", "GBP", initial_cash=1000.0)
+    add_transaction(aid, "Buy", "2025-01-03", ticker="ZZNANBAR", currency="GBP", quantity=2, unit_price=90, exchange_rate=1.0)
+
+    assert accounts_engine._value_as_of_date(aid, "2025-01-04")["equity_value"] == 200.0
+    accounts_engine.backfill_value_history(aid)
+    history = {row["snapshot_date"]: row["equity_value"] for row in get_value_history(aid)}
+    assert (history["2025-01-03"], history["2025-01-04"], history["2025-01-05"]) == (200.0, 200.0, 220.0)
+
+
+@pytest.mark.db
+def test_backfill_values_a_pension_at_its_scraped_price_in_the_ledger_currency():
+    from accounts.account_scraper_engine import import_price_csv, pension_ticker
+    from db.database import get_value_history
+
+    aid = create_account("PensionBackfillAcc", "GBP", account_type="Pension")
+    import_price_csv(aid, "date;marketPrice\n2026-01-05;12.5\n")
+    add_transaction(aid, "Buy", "2026-01-05", ticker=pension_ticker(aid), currency="GBP", quantity=10, unit_price=10.0, exchange_rate=1.0)
+
+    accounts_engine.backfill_value_history(aid)
+    assert {row["equity_value"] for row in get_value_history(aid)} == {125.0}
+
+
+@pytest.mark.db
+def test_past_values_are_left_alone_when_the_quote_currencies_cannot_be_read(monkeypatch, tmp_path):
+    from db.database import get_value_history
+
+    idx = pd.date_range("2025-01-01", "2025-01-10", freq="D")
+    pd.DataFrame({"Close": [8800.0] * len(idx)}, index=idx).to_parquet(tmp_path / "ZZREADFAIL.parquet")
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZREADFAIL", 8800.0, "GBp")
+    aid = create_account("CcyReadFailAcc", "GBP", initial_cash=1000.0)
+    add_transaction(aid, "Buy", "2025-01-03", ticker="ZZREADFAIL", currency="GBP", quantity=2, unit_price=50.0, exchange_rate=1.0)
+    accounts_engine.backfill_value_history(aid)
+    before = get_value_history(aid)
+    assert before[0]["equity_value"] == 176.0
+
+    def failed_read(tickers):
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(accounts_engine, "_read_native_currencies", failed_read)
+    assert accounts_engine.backfill_value_history(aid) == 0
+    assert accounts_engine._value_as_of_date(aid, "2025-01-05") is None
+    assert get_value_history(aid) == before
+
+
+@pytest.mark.db
+def test_the_snapshot_rebuilds_the_history_once_a_holding_at_cost_gets_its_currency(monkeypatch, tmp_path):
+    from db.database import get_value_history, get_value_history_currency
+
+    today = datetime.now(timezone.utc).date()
+    bought, yesterday = (today - timedelta(days=5)).isoformat(), (today - timedelta(days=1)).isoformat()
+    idx = pd.date_range(today - timedelta(days=10), today, freq="D")
+    pd.DataFrame({"Close": [8800.0] * len(idx)}, index=idx).to_parquet(tmp_path / "ZZLATECCY.parquet")
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    aid = create_account("LateCcyAcc", "GBP", initial_cash=1000.0)
+    monkeypatch.setattr(accounts_engine, "get_accounts", lambda: [accounts_engine.get_account(aid)])
+    add_transaction(aid, "Buy", bought, ticker="ZZLATECCY", currency="GBP", quantity=2, unit_price=50.0, exchange_rate=1.0)
+    accounts_engine.backfill_value_history(aid)
+    assert {row["equity_value"] for row in get_value_history(aid)} == {100.0}
+    assert get_value_history_currency(aid) == []
+
+    _seed_stock_signal("ZZLATECCY", 8800.0, "GBp")
+    with patch.object(accounts_engine, "backfill_value_history", wraps=accounts_engine.backfill_value_history) as rebuilt:
+        accounts_engine.snapshot_all_accounts()
+        accounts_engine.snapshot_all_accounts()
+    assert rebuilt.call_count == 1
+    history = get_value_history(aid)
+    assert (history[0]["snapshot_date"], history[-1]["snapshot_date"]) == (bought, yesterday)
+    assert {row["equity_value"] for row in history} == {176.0}
+
+
+@pytest.mark.db
+def test_the_rebuild_keeps_the_live_snapshot_of_a_holding_without_stored_history(monkeypatch, tmp_path):
+    """No stored bars: history can only say cost, so it must not overwrite the live-priced snapshot and
+    make every following night rebuild again."""
+    from db.database import get_value_history
+
+    today = datetime.now(timezone.utc).date()
+    bought, yesterday = (today - timedelta(days=5)).isoformat(), (today - timedelta(days=1)).isoformat()
+    monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZNOBARS", 8800.0, "GBp")
+    aid = create_account("NoBarsAcc", "GBP", initial_cash=1000.0)
+    monkeypatch.setattr(accounts_engine, "get_accounts", lambda: [accounts_engine.get_account(aid)])
+    add_transaction(aid, "Buy", bought, ticker="ZZNOBARS", currency="GBP", quantity=2, unit_price=50.0, exchange_rate=1.0)
+    accounts_engine.backfill_value_history(aid)
+
+    with patch.object(accounts_engine, "backfill_value_history", wraps=accounts_engine.backfill_value_history) as rebuilt:
+        accounts_engine.snapshot_all_accounts()
+        accounts_engine.snapshot_all_accounts(scheduled=False)
+    assert rebuilt.call_count == 1
+    history = {row["snapshot_date"]: row["equity_value"] for row in get_value_history(aid)}
+    assert (history[bought], history[yesterday], history[today.isoformat()]) == (100.0, 176.0, 176.0)
+
+
+@pytest.mark.db
+def test_value_as_of_date_converts_a_pension_price_from_the_ledger_currency(monkeypatch):
+    from accounts.account_scraper_engine import import_price_csv, pension_ticker
+
+    monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str: 0.5)
+    aid = create_account("PensionFxAcc", "USD", account_type="Pension")
+    import_price_csv(aid, "date;marketPrice\n2026-01-05;12.5\n")
+    add_transaction(aid, "Buy", "2026-01-05", ticker=pension_ticker(aid), currency="USD", quantity=10, unit_price=10.0, exchange_rate=0.5)
+
+    assert accounts_engine._value_as_of_date(aid, "2026-01-06")["equity_value"] == 62.5
+
+
+@pytest.mark.db
+def test_a_day_keeps_no_row_of_a_currency_it_does_not_hold():
+    from db.database import get_value_history_currency, replace_value_snapshot_currencies
+
+    aid = create_account("BreakdownReplaceAcc", "GBP")
+    replace_value_snapshot_currencies(aid, "2026-01-05", {"GBP": (8800.0, 8800.0, 1.0), "USD": (10.0, 8.0, 0.8)})
+    replace_value_snapshot_currencies(aid, "2026-01-05", {"USD": (11.0, 8.8, 0.8)})
+    assert [(r["currency"], r["equity_value_base"]) for r in get_value_history_currency(aid)] == [("USD", 8.8)]
+    replace_value_snapshot_currencies(aid, "2026-01-05", {})
+    assert get_value_history_currency(aid) == []
 
 
 @pytest.mark.db
@@ -2107,6 +2251,8 @@ def test_backfill_currency_breakdown_matches_total_equity_across_two_currencies(
     gbp_df.to_parquet(tmp_path / "ZZCURRGBP.parquet")
     usd_df.to_parquet(tmp_path / "ZZCURRUSD.parquet")
     monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
+    _seed_stock_signal("ZZCURRGBP", 10.0, "GBP")
+    _seed_stock_signal("ZZCURRUSD", 20.0, "USD")
     monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str: 0.5 if currency == "USD" else 1.0)
 
     aid = create_account("CurrencyBreakdownAcc", "GBP")
