@@ -1154,6 +1154,28 @@ def test_post_market_pulse_with_mocked_fetch(client):
     assert resp.status_code == 200, f"Expected 200, got {resp.status_code}\n{resp.text}"
 
 
+@pytest.mark.api
+def test_market_pulse_sends_period_anchors_only_when_asked_and_only_for_fresh_quotes(client):
+    def pulse(tickers, refresh_rate):
+        rows = [{"ticker": "FRESH", "price": 110.0, "change_pts": 1.0, "is_stale": False}, {"ticker": "STALE", "price": 90.0, "change_pts": 1.0, "is_stale": True}]
+        return {"indexes": [], "assets": rows}
+
+    anchors = {"5d": 100.0, "1m": None, "6m": None, "ytd": None, "1y": None}
+    with patch("api.routes_system.get_cached_pulse_from_db", side_effect=pulse), \
+         patch("helpers.price_history_helpers.get_period_anchor_closes", return_value={"FRESH": anchors}) as read:
+        plain = client.post("/api/market-pulse", json={"tickers": ["FRESH", "STALE"]}).json()["data"]["assets"]
+        read.assert_not_called()
+        asked = client.post("/api/market-pulse", json={"tickers": ["FRESH", "STALE"], "period_anchors": True}).json()["data"]["assets"]
+    assert all("period_anchors" not in item for item in plain)
+    fresh, stale = asked
+    assert fresh["period_anchors"] == anchors
+    assert "period_anchors" not in stale
+    args, kwargs = read.call_args
+    assert args == (["FRESH"],)
+    assert kwargs["cache_only"] is True and kwargs["queue_refresh"] is False
+    assert kwargs["quotes"]["FRESH"]["price"] == 110.0
+
+
 # ── Data refresh single (mocked DataEngine) ──────────────────────────────────
 
 _REFRESH_STEPS = [

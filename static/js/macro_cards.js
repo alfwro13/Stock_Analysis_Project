@@ -20,7 +20,10 @@ async function fetchMarketPulse() {
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ tickers: requestedTickers })
+            body: JSON.stringify({
+                tickers: requestedTickers,
+                period_anchors: Boolean(window.PORTFOLIO_CHANGE_PERIOD || window.WATCHLIST_CHANGE_PERIOD)
+            })
         });
 
         const result = await response.json();
@@ -242,6 +245,10 @@ function updateAssetPrices(assets) {
                 rowEl.setAttribute('data-live-price', asset.price);
                 rowEl.setAttribute('data-day1-change-pct', asset.change_pct);
                 rowEl.setAttribute('data-day1-is-positive', asset.is_positive ? '1' : '0');
+                // The anchors move with the session the new price is from; a stale quote brings none.
+                Object.entries(asset.period_anchors || {}).forEach(([period, close]) => {
+                    rowEl.dataset['close' + period] = close === null ? '' : close;
+                });
             }
 
             const activePeriod = window.PORTFOLIO_CHANGE_PERIOD || window.WATCHLIST_CHANGE_PERIOD;

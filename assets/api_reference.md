@@ -803,9 +803,12 @@ Fetches live pulse data for a custom list of tickers and caches the results. Ret
 
 ```json
 {
-  "tickers": ["AAPL", "MSFT", "^GSPC"]
+  "tickers": ["AAPL", "MSFT", "^GSPC"],
+  "period_anchors": false
 }
 ```
+
+`period_anchors` (optional, default `false`; the Portfolio and Watchlist pages send `true`) adds the reference closes of the Change Period buttons to every item of `assets` whose quote is not stale: `"period_anchors": {"5d": 198.4, "1m": 190.1, "6m": null, "ytd": 171.2, "1y": 165.0}`, in the ticker's quote currency, `null` where that close is not stored. `5d` is counted back from the session the returned price is from, so the page's change stays five sessions long when a new session starts; the calendar periods are counted back from the current UTC date. A stale quote carries no `period_anchors`, and asking for them never queues a history download.
 
 **Response**
 

@@ -118,12 +118,12 @@ def _live_session_anchor(ticker: str, close: Optional[pd.Series], sessions: int,
     return _close_sessions_before(ticker, close, batch.today(history_exchange(ticker)), sessions, batch)
 
 
-def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False, batch: Optional[_BatchCalendar] = None) -> Dict[str, Optional[float]]:
+def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = False, queue_refresh: bool = True, batch: Optional[_BatchCalendar] = None) -> Dict[str, Optional[float]]:
     batch = batch or _BatchCalendar()
     anchors: Dict[str, Optional[float]] = {key: None for key in PERIOD_KEYS}
     if is_synthetic_ticker(ticker):
         return anchors
-    revision = daily_history_cache_revision(ticker, refresh_stale=cache_only, settled_closes=batch.settled_closes)
+    revision = daily_history_cache_revision(ticker, refresh_stale=cache_only and queue_refresh, settled_closes=batch.settled_closes)
     with _anchor_cache_lock:
         for key in list(_anchor_cache):
             if _anchor_cache[key][0] != today:
@@ -134,12 +134,12 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
             count_request_event("anchor_hit")
             return _with_live_week_anchor(ticker, dict(cached[2]), cached[3], batch)
     count_request_event("anchor_miss")
-    # cache_only: the revision call above already queued the refresh for a missing or stale file.
+    # cache_only: the revision call above already queued the refresh for a missing or stale file, unless the caller polls.
     df = load_or_fetch_daily_history(ticker, read_only=True, columns=["Close"]) if cache_only else load_or_fetch_daily_history(ticker, columns=["Close"])
     if df is None or df.empty:
         return anchors
 
-    close = df["Close"]
+    close = df["Close"].dropna()
     tail = normalized_close(close, _bars_to_load(MCP_WEEK_CHANGE_SESSIONS))
     if tail is not None:
         anchors["5d"] = _close_sessions_before(ticker, tail, tail.index[-1].date(), MCP_WEEK_CHANGE_SESSIONS, batch)
@@ -172,14 +172,14 @@ def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tai
     return anchors
 
 
-def get_period_anchor_closes(tickers: list, *, cache_only: bool = False, quotes: Optional[Dict[str, dict]] = None) -> Dict[str, Dict[str, Optional[float]]]:
-    """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time. `quotes` are the Market Pulse rows shown beside them, needed to tell which session a fund's price is from."""
+def get_period_anchor_closes(tickers: list, *, cache_only: bool = False, queue_refresh: bool = True, quotes: Optional[Dict[str, dict]] = None) -> Dict[str, Dict[str, Optional[float]]]:
+    """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time. `quotes` are the Market Pulse rows shown beside them, needed to tell which session a fund's price is from. A polling caller passes queue_refresh=False with cache_only, so repeated reads never queue history fetches."""
     today = datetime.now(timezone.utc).date()
     batch = _BatchCalendar(frozenset(get_mutual_fund_tickers(tickers)), quotes)
     result: Dict[str, Dict[str, Optional[float]]] = {}
     for ticker in tickers:
         try:
-            result[ticker] = _anchor_closes_for_ticker(ticker, today, cache_only=cache_only, batch=batch)
+            result[ticker] = _anchor_closes_for_ticker(ticker, today, cache_only=cache_only, queue_refresh=queue_refresh, batch=batch)
         except Exception as e:
             logger.error("Failed to compute period anchor closes for %s: %s", ticker, e)
             result[ticker] = {key: None for key in PERIOD_KEYS}
