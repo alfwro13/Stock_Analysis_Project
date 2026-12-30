@@ -14,7 +14,7 @@ from daily_history_writer import exchange_is_known, history_exchange
 from data_engine import daily_history_cache_revision, load_or_fetch_daily_history
 from db.helpers import get_mutual_fund_tickers
 from markets.market_session_helpers import reported_session
-from time_engine import exchange_had_session, exchange_local_date, is_trading_session, session_before, session_close_utc, trading_days_since
+from time_engine import exchange_had_session, exchange_local_date, is_trading_session, last_session_open_utc, session_before, session_close_utc, trading_days_since, utc_to_exchange_local
 from utils import count_request_event, epoch_to_iso_date, is_synthetic_ticker, load_fundamentals_dump
 
 logger = logging.getLogger(__name__)
@@ -160,20 +160,32 @@ def _anchor_closes_for_ticker(ticker: str, today: date, *, cache_only: bool = Fa
 
 
 def _with_live_week_anchor(ticker: str, anchors: Dict[str, Optional[float]], tail: Optional[pd.Series], batch: _BatchCalendar) -> Dict[str, Optional[float]]:
-    """The 5-session anchor for the current price: the close 5 sessions before the session the price is from, or none when that close is not stored; the settled anchor would stretch the window whenever the history ends before that session. Applied after the cache so an open or close never needs a cache refill. A fund's price can lag its history or run ahead of it, so its session is found from the price itself (_session_window()); without a price the settled anchor stays."""
+    """The 5-session anchor for the current price: the close 5 sessions before the session the price is from, or none when that close is not stored; the settled anchor would stretch the window whenever the history ends before that session. Applied after the cache so an open or close never needs a cache refill. A price can lag its history or run ahead of it, so its session is found from the quote (_session_window()); a share whose price fits no stored close goes by the time of its quote, else by the clock, and a fund without a price keeps the settled anchor."""
     if tail is None or is_synthetic_ticker(ticker) or not exchange_is_known(ticker):
         return anchors
-    if ticker not in batch.funds:
-        anchors["5d"] = _close_sessions_before(ticker, tail, batch.price_session(history_exchange(ticker)), MCP_WEEK_CHANGE_SESSIONS, batch)
-    elif (quote := batch.quotes.get(ticker)) and quote.get("price"):
+    fund = ticker in batch.funds
+    quote = batch.quotes.get(ticker) or {}
+    window = None
+    if quote.get("price"):
         previous_close = None if quote.get("change_pts") is None else quote["price"] - quote["change_pts"]
-        window = _session_window(ticker, tail, quote["price"], MCP_WEEK_CHANGE_SESSIONS, previous_close, True, batch)
-        anchors["5d"] = None if window is None else window[1]
+        window = _session_window(ticker, tail, quote["price"], MCP_WEEK_CHANGE_SESSIONS, previous_close, fund, batch, quote.get("quote_time"))
+    if window is not None:
+        anchors["5d"] = window[1]
+    elif not fund:
+        # The official close can differ from the stored bar and match none; the session itself is still certain.
+        session = _quote_session(ticker, quote.get("quote_time")) if quote.get("price") else None
+        if session is None:
+            session = batch.price_session(history_exchange(ticker))
+        elif _ends_at(tail, quote["price"]):
+            session = max(session, tail.index[-1].date())
+        anchors["5d"] = _close_sessions_before(ticker, tail, session, MCP_WEEK_CHANGE_SESSIONS, batch)
+    elif quote.get("price"):
+        anchors["5d"] = None
     return anchors
 
 
 def get_period_anchor_closes(tickers: list, *, cache_only: bool = False, queue_refresh: bool = True, quotes: Optional[Dict[str, dict]] = None) -> Dict[str, Dict[str, Optional[float]]]:
-    """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time. `quotes` are the Market Pulse rows shown beside them, needed to tell which session a fund's price is from. A polling caller passes queue_refresh=False with cache_only, so repeated reads never queue history fetches."""
+    """Batch-once-then-enrich (mirrors accounts_engine.current_price_map); returns each period's reference CLOSE (not a %) so callers can combine it with the live price at render/recompute time. `quotes` are the Market Pulse rows shown beside them, needed to tell which session a price is from. A polling caller passes queue_refresh=False with cache_only, so repeated reads never queue history fetches."""
     today = datetime.now(timezone.utc).date()
     batch = _BatchCalendar(frozenset(get_mutual_fund_tickers(tickers)), quotes)
     result: Dict[str, Dict[str, Optional[float]]] = {}
@@ -280,7 +292,17 @@ def last_session_change(ticker: str, price: float, sessions: int = 1) -> Optiona
     return _settled_change(ticker, load_daily_close(ticker, read_only=True, tail=_bars_to_load(sessions)), price, sessions)
 
 
-def _session_window(ticker: str, close: pd.Series, price: float, sessions: int, previous_close: Optional[float], fund: bool, batch: Optional[_BatchCalendar] = None) -> Optional[Tuple[float, float, bool]]:
+def _quote_session(ticker: str, quote_time: Optional[float]) -> Optional[date]:
+    """The exchange-local date of the session a quote made at `quote_time` is from; None when the time or the ticker's exchange calendar is unknown."""
+    if not quote_time or not exchange_is_known(ticker):
+        return None
+    exchange = history_exchange(ticker)
+    opened = last_session_open_utc(exchange, datetime.fromtimestamp(quote_time, timezone.utc))
+    return utc_to_exchange_local(opened, exchange).date()
+
+
+def _session_window(ticker: str, close: pd.Series, price: float, sessions: int, previous_close: Optional[float], fund: bool, batch: Optional[_BatchCalendar] = None,
+                    quote_time: Optional[float] = None) -> Optional[Tuple[float, float, bool]]:
     """(end price, anchor close, is_live) of the move over `sessions` sessions ending at the session `price` is from; see session_window_change_pct() for how that session is found."""
     def window(stored: pd.Series, end_price: float, is_live: bool, back: int = sessions) -> Optional[Tuple[float, float, bool]]:
         anchor = _close_sessions_before(ticker, stored, stored.index[-1].date(), back, batch)
@@ -299,11 +321,21 @@ def _session_window(ticker: str, close: pd.Series, price: float, sessions: int, 
                 return window(close, price, True)
         return window(matches[0], float(matches[0].iloc[-1]), False) if matches else None
 
+    # An unchanged price equals the close of the session before too, so equal prices alone cannot tell the quote's session.
+    quote_session = _quote_session(ticker, quote_time)
+    if quote_session is not None and quote_session > close.index[-1].date():
+        anchor = _close_sessions_before(ticker, close, quote_session, sessions, batch)
+        return (price, anchor, True) if anchor is not None and anchor > 0 else None
     if _ends_at(close, price):
+        if quote_session is None and previous_close is not None and _ends_at(close, previous_close) and not _ends_at(close.iloc[:-1], previous_close):
+            return window(close, price, True, sessions - 1)
         settled = window(close, float(close.iloc[-1]), False)
         if settled is not None:
             return settled
-    anchor = _live_session_anchor(ticker, close, sessions, batch)
+    elif quote_session == close.index[-1].date():
+        return window(close, price, True)
+    # The clock tells the session of a price only while its quote does not.
+    anchor = _live_session_anchor(ticker, close, sessions, batch) if quote_session is None else None
     if anchor is not None and anchor > 0:
         return price, anchor, True
     # A price found on a stored bar whose window start is missing has no value: a later rule would measure another window.
@@ -313,7 +345,7 @@ def _session_window(ticker: str, close: pd.Series, price: float, sessions: int, 
         earlier = close.iloc[:-lag]
         if _ends_at(earlier, price):
             return window(earlier, float(earlier.iloc[-1]), False)
-    if len(close) > 1 and close.index[-1].date() == exchange_local_date(history_exchange(ticker)):
+    if quote_session is None and len(close) > 1 and close.index[-1].date() == exchange_local_date(history_exchange(ticker)):
         anchor = _live_session_anchor(ticker, close.iloc[:-1], sessions, batch)
         if anchor is not None and anchor > 0:
             return price, anchor, True
@@ -326,10 +358,10 @@ def _session_window(ticker: str, close: pd.Series, price: float, sessions: int, 
     return None
 
 
-def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS, previous_close: Optional[float] = None, fund: bool = False) -> Optional[Tuple[float, bool]]:
-    """(change %, is_live) over `sessions` sessions: the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached), else the move from the close `sessions` sessions before the quote's session when `previous_close` (the quote's own previous close) is the last stored close (is_live True: a fund NAV reaches the Market Pulse one session before its bar is stored), else the move from the close `sessions` sessions before the last stored bar when `previous_close` is the close before it (is_live True: a nightly write can store a provisional bar for the quote's own session that differs from its official close); None otherwise, and whenever the close dated exactly `sessions` sessions back is not stored. A `fund` has no price of its own during a session, so its price is only looked for on the stored bars and through `previous_close`, and a stored bar whose own previous close is not `previous_close` counts only when nothing else fits."""
+def session_window_change_pct(ticker: str, price: float, sessions: int = MCP_WEEK_CHANGE_SESSIONS, previous_close: Optional[float] = None, fund: bool = False, quote_time: Optional[float] = None) -> Optional[Tuple[float, bool]]:
+    """(change %, is_live) over `sessions` sessions: the move from the close `sessions` sessions before the session of `quote_time` (the epoch the exchange made the price) when that session is later than the last stored bar (is_live True), or, without a quote time, before the session after the last stored bar when `price` and `previous_close` both equal that bar's close and the bar before differs (is_live True); else, when the quote is from the last stored bar's session at another price, the move ending at `price` (is_live True: the official close can differ from the bar); else, with the clock asked only when there is no quote time, the settled move when stored history ends at `price` (is_live False), else the move from the close `sessions` sessions before today's session while today's session is open or closed but not yet stored (is_live True: the price is not a stored close), else the settled move ending at the stored bar `price` equals among the newest LAGGING_PRICE_MAX_BARS bars before the last (is_live False: a fund NAV reaches the stored history at the nightly write before the Market Pulse catches up), else the live move when today's stored bar is not at `price` (is_live True: the first nightly write after the close can store a close the Market Pulse has not reached), else the move from the close `sessions` sessions before the quote's session when `previous_close` (the quote's own previous close) is the last stored close (is_live True: a fund NAV reaches the Market Pulse one session before its bar is stored), else the move from the close `sessions` sessions before the last stored bar when `previous_close` is the close before it (is_live True: a nightly write can store a provisional bar for the quote's own session that differs from its official close); None otherwise, and whenever the close dated exactly `sessions` sessions back is not stored. A `fund` has no price of its own during a session, so its price is only looked for on the stored bars and through `previous_close`, and a stored bar whose own previous close is not `previous_close` counts only when nothing else fits."""
     close = load_daily_close(ticker, read_only=True, tail=_bars_to_load(sessions) + LAGGING_PRICE_MAX_BARS)
-    window = None if close is None else _session_window(ticker, close, price, sessions, previous_close, fund)
+    window = None if close is None else _session_window(ticker, close, price, sessions, previous_close, fund, quote_time=quote_time)
     if window is None:
         return None
     end_price, anchor, is_live = window

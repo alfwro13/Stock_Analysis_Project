@@ -779,6 +779,11 @@ def quote_times(tickers: list) -> dict:
     return {ticker: made or epoch for ticker, (_, _, epoch, made) in _price_map_with_quote_epochs(tickers).items() if epoch}
 
 
+def exchange_quote_times(tickers: list) -> dict:
+    """ticker -> unix time the exchange made the price behind current_price_map(), to tell the session a price is from; a price whose source sent no time is absent."""
+    return {ticker: made for ticker, (_, _, _, made) in _price_map_with_quote_epochs(tickers).items() if made}
+
+
 def _price_map_with_quote_epochs(tickers: list) -> dict:
     """current_price_map()'s implementation: ticker -> (price, currency, epoch the price was fetched or None, epoch the exchange made it or None when unknown)."""
     if not tickers:

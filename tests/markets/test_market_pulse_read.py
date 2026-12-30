@@ -171,6 +171,17 @@ class TestGetCachedPulseFromDb:
         index_tickers = [r["ticker"] for r in result["indexes"]]
         assert ASSET_TICKER not in index_tickers
 
+    def test_the_time_of_the_quote_comes_with_its_price(self):
+        _seed_pulse(ASSET_TICKER, quote_time=1795449600.0)
+        result = _mp.get_cached_pulse_from_db([ASSET_TICKER, "_MPR_NO_ROW"], refresh_rate=60)
+        assert {r["ticker"]: r["quote_time"] for r in result["assets"]} == {ASSET_TICKER: 1795449600.0, "_MPR_NO_ROW": None}
+
+    def test_a_price_from_stock_signals_has_no_quote_time(self):
+        _seed_pulse(ASSET_TICKER, price=100.0, last_updated=time.time() - 864000, quote_time=1795449600.0)
+        _seed_stock_signal(ASSET_TICKER, 120.0, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+        asset = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)["assets"][0]
+        assert (asset["price"], asset["quote_time"]) == (120.0, None)
+
     def test_is_stale_false_when_fresh(self):
         _seed_pulse(ASSET_TICKER, last_updated=time.time())
         result = _mp.get_cached_pulse_from_db([ASSET_TICKER], refresh_rate=60)
