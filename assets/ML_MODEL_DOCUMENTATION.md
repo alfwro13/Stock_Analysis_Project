@@ -52,7 +52,7 @@ target  = 0  otherwise
 
 **Small exchanges:** an exchange with fewer than `constants.ML_EXCHANGE_MIN_TICKERS` (100) tickers on a date has no median or rank of its own; its tickers are labelled, z-scored and ranked against that date's whole cross-section.
 
-**Horizon selection rationale:** technical momentum factors need time to play out before mean-reversion noise dominates at very short horizons (Jegadeesh & Titman, 1993, found optimal momentum horizons of 3–12 months; at 5-day horizons market microstructure noise dominates), so the horizon is 10 trading days (`PREDICTION_HORIZON_DAYS`).
+**Horizon selection rationale:** technical momentum factors need time to play out before mean-reversion noise dominates at very short horizons (Jegadeesh & Titman, 1993, found momentum over holding periods of 3 to 12 months), so the horizon is 10 trading days (`PREDICTION_HORIZON_DAYS`) and not 5. That paper supports momentum over months; 10 days is this app's own choice.
 
 **Class distribution at 10-day horizon:**
 ```
@@ -111,14 +111,14 @@ The model uses **18 features** in four categories (§4.1 to §4.4). The fundamen
 
 ### 4.2 Momentum Factors (4)
 
-Based on Jegadeesh & Titman (1993) *"Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency"*, Journal of Finance 48(1), pp. 65–91.
+Based on Jegadeesh & Titman (1993) *"Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency"*, Journal of Finance 48(1), pp. 65–91, [doi:10.1111/j.1540-6261.1993.tb04702.x](https://doi.org/10.1111/j.1540-6261.1993.tb04702.x). The reversal over one month is from Jegadeesh (1990) *"Evidence of Predictable Behavior of Security Returns"*, Journal of Finance 45(3), pp. 881–898, [doi:10.1111/j.1540-6261.1990.tb05110.x](https://doi.org/10.1111/j.1540-6261.1990.tb05110.x). Kenneth French's [daily momentum factor](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_mom_factor_daily.html) leaves out the latest month in the same way.
 
 | Feature | Formula | Rationale |
 |---|---|---|
 | `mom_1m` | `pct_change(21)` | Short-term trend signal |
 | `mom_3m` | `pct_change(63)` | Intermediate momentum |
 | `mom_6m` | `pct_change(126)` | Medium-term momentum |
-| `mom_12m_skip1m` | `close[T-21] / close[T-252] - 1` | 12-1 momentum: the return from 12 months ago to 1 month ago. The most recent month is left out to remove the short-term mean-reversal effect documented by Jegadeesh & Titman. Raw 12-month momentum is contaminated by the last month's return which tends to reverse at short horizons |
+| `mom_12m_skip1m` | `close[T-21] / close[T-252] - 1` | 12-1 momentum: the return from 12 months ago to 1 month ago. The most recent month is left out to remove the short-term mean-reversal effect documented by Jegadeesh (1990). Raw 12-month momentum is contaminated by the last month's return which tends to reverse at short horizons |
 
 **Computation strategy:** All momentum features are computed during `run_historical_backfill()` from the full 504-day yfinance download *before* the `dropna()` call. This ensures the 252-day lookback has sufficient history. Values are stored in the `quant_signals` table and read directly at training and inference — no historical lookback is required at inference time. The weekly backfill, the Daily Quant Screener (latest row only) and Repair Data (from a repaired bar forward) all derive these `quant_signals` indicator columns from the single shared builder `quant.indicators.compute_quant_indicator_frame()`, so the formulas cannot drift between writers.
 
@@ -451,7 +451,7 @@ Neutral:                  between the two cut-offs
 Red   (metric-poor):      score <= ML_CONFIDENCE_LOW (45)
 ```
 
-`constants.ML_CONFIDENCE_BASE_RATE` (50), `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) are shared by Portfolio, Watchlist, Stock Detail, the Market Screener and GARP pages and the glossary for colours. The score is context: it casts no vote, sets no tag and breaks no tie in `screen_universe` or `find_candidates`. Stock Detail shows the 10-Day Price Range as a low and a high.
+`constants.ML_CONFIDENCE_BASE_RATE` (50), `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) are shared by Portfolio, Watchlist, Stock Detail, the Market Screener and GARP pages and the glossary for colours. The score is context: it casts no vote, sets no tag and breaks no tie in `screen_universe` or `find_candidates`. The reason: in liquid shares it has not been shown to rank later returns once each share's volatility is taken out, and part of it is a ranking of calm shares. That is "not shown", not "without value". Models with a one-month horizon also earn close to nothing after costs since 2004 in a published test: D. Blitz and others (2023), [doi:10.2139/ssrn.4474637](https://doi.org/10.2139/ssrn.4474637). The same paper finds better results for longer horizons. Stock Detail shows the 10-Day Price Range as a low and a high.
 
 ### Re-running from Scratch
 

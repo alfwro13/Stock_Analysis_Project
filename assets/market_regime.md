@@ -6,7 +6,7 @@
 
 `macro/regime_engine.py` measures how sharply each market has been moving lately, as an annualised percentage. It shows the size of moves, not their direction.
 
-There are two readings, one for the US (`SPY`) and one for the UK (`^FTSE`). Each is realized volatility: the exponentially weighted moving average (EWMA, λ = 0.94) of the squared daily log returns, annualised. Each older day counts 6% less than the next, so a day from a month ago has a bit over a quarter of today's weight. Both markets use the same formula, so equal readings mean equally large moves.
+There are two readings, one for the US (`SPY`) and one for the UK (`^FTSE`). Each is realized volatility: the exponentially weighted moving average (EWMA, λ = 0.94) of the squared daily log returns, annualised. Each older day counts 6% less than the next, so a day from a month ago has a bit over a quarter of today's weight. Both markets use the same formula, so equal readings mean equally large moves. The factor 0.94 is the value commonly used for daily data; Bank of England [Working Paper 525](https://www.bankofengland.co.uk/working-paper/2015/filtered-historical-simulation-value-at-risk-models-and-their-competitors) gives 0.94 to 0.99 as the usual range. The measure is not the "financial turbulence" of M. Kritzman and Y. Li (2010), Financial Analysts Journal 66(5), [doi:10.2469/faj.v66.n5.3](https://doi.org/10.2469/faj.v66.n5.3), which compares many assets at once.
 
 The VIX is stored and displayed beside it for context. It is not part of it.
 
@@ -96,7 +96,7 @@ The system maintains this context completely hands-free via the APScheduler back
 
 ## 6. VIX Percentile
 
-The VIX is worked out from S&P 500 option prices: it shows how large the swings are that the options market expects over about a month, not their direction. The **VIX Percentile** (`macro/vix_percentile.py`) compares the latest VIX close with every S&P 500 session since 1990 and, as context, with the past year. From 80% it is higher than usual, from 95% very high. A very high reading has come both before further falls and near lows.
+The [VIX](https://www.cboe.com/tradable-products/vix/) is worked out by Cboe from S&P 500 option prices: it shows how large the swings are that the options market expects over about a month, not their direction. The **VIX Percentile** (`macro/vix_percentile.py`) compares the latest VIX close with every S&P 500 session since 1990 and, as context, with the past year. From 80% it is higher than usual, from 95% very high. A very high reading has come both before further falls and near lows. The ranking uses the whole history because, after a calm year, a past-year percentile calls ordinary days extreme. The 80% and 95% lines are this app's own.
 
 The Quantamental Analysis Engine stores each new session in `vix_percentiles`. The next run takes the newest stored close again, because the VIX is calculated until 16:15 New York time, after the stock market's close; older days never change. It is shown on `/trap-monitor` and in the MCP tools `get_market_regime` and `get_changes`.
 

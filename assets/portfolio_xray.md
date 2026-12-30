@@ -138,11 +138,20 @@ Every risk figure is measured in `BASE_CURRENCY`. A return in another currency i
 | **Max Drawdown** | `min over t of (valueₜ / running_max(value) − 1)` over the trailing year of the portfolio return series, with the value before the first return counting as a peak |
 | **Compound Annual Return** | `Π(1 + r)^(252 / days) − 1` over all shared days |
 | **Sharpe Ratio** | `mean(x) / std(x) × √252`, where `x = r − rf_day / 252` (arithmetic mean) and `rf_day` is that day's short rate (see below) |
-| **Sharpe 95% range** | `S ± 1.96 × √(252 / days × (1 + S² / 504))` (Lo, 2002) |
+| **Sharpe 95% range** | `S ± 1.96 × √(252 / days × (1 + S² / 504))` (Lo, 2002; see the sources below) |
 | **Return / Worst Fall** | `Compound Annual Return / abs(Max Drawdown)`, both over all shared days. The Calmar ratio is the same sum over 36 months |
 | **HHI** | `Σ wᵢ²` |
 
 **Short rate.** `helpers.short_rate_helpers.short_rates_on()` gives each date the stored Bank Rate (GBP) or Fed funds rate (USD) from `macro_indicators`, the last one, as long as the rate was last published no more than 45 days before that date. A date without one, and every date in another base currency, takes the configured `RISK_FREE_RATE`, and a data warning says for how many days it is assumed.
+
+**Why these formulas, and their sources**
+
+- **Sharpe Ratio.** Mean and standard deviation come from the same series of returns above the short rate, which is Sharpe's own definition: W. F. Sharpe (1994), "The Sharpe Ratio", Journal of Portfolio Management 21(1), [doi:10.3905/jpm.1994.409501](https://doi.org/10.3905/jpm.1994.409501), [author's copy](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm).
+- **Sharpe 95% range.** A. W. Lo (2002), "The Statistics of Sharpe Ratios", Financial Analysts Journal 58(4), [doi:10.2469/faj.v58.n4.2453](https://doi.org/10.2469/faj.v58.n4.2453). The formula assumes that returns are independent and alike over time. Real returns are not quite, so the true range can be wider.
+- **VaR from recent volatility.** It follows the risk carried at present. P. Gurrola-Perez and D. Murphy (2015), Bank of England [Working Paper 525](https://www.bankofengland.co.uk/working-paper/2015/filtered-historical-simulation-value-at-risk-models-and-their-competitors), give 0.94 to 0.99 as the usual range of the factor. 0.97 is this app's choice, because a lower factor makes the figure jump more from day to day. In a backtest on long index series this method had a lower loss than a bell-curve, a historical and a volatility-adjusted historical VaR. In the 2007 to 2009 crisis the volatility-adjusted historical VaR was exceeded on fewer days.
+- **Beta from 5-day returns.** Exchanges close at different times and some shares react late, so 1-day returns make beta read too low. The problem is described by M. Scholes and J. Williams (1977), Journal of Financial Economics 5(3), [doi:10.1016/0304-405X(77)90041-1](https://doi.org/10.1016/0304-405X%2877%2990041-1), and E. Dimson (1979), Journal of Financial Economics 7(2), [doi:10.1016/0304-405X(79)90013-8](https://doi.org/10.1016/0304-405X%2879%2990013-8). They correct it with other estimators; longer returns are this app's simpler way.
+- **Risk-Weighted Correlation.** It is 1 divided by the square of the diversification ratio of Y. Choueifaty and Y. Coignard (2008), "Toward Maximum Diversification", Journal of Portfolio Management 35(1), [doi:10.3905/JPM.2008.35.1.40](https://doi.org/10.3905/JPM.2008.35.1.40). Counting a fund as the shares inside it is this app's addition.
+- **This app's own choices:** the 252-day minimum for yearly figures (a shorter record would be scaled up), the 250-day minimum for beta and the 45-day age limit of the short rate.
 
 ---
 

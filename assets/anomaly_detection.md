@@ -47,7 +47,7 @@ The key design principle is multi-dimensional detection. Traditional risk engine
 
 ## 2. Why Isolation Forest
 
-The Isolation Forest algorithm was chosen over alternatives for the following reasons:
+The Isolation Forest (F. T. Liu, K. M. Ting and Z.-H. Zhou, 2008, IEEE International Conference on Data Mining, [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)) was chosen over alternatives for the following reasons:
 
 **vs. rolling standard deviation (current crash_engine approach):**  
 Rolling std is univariate. It cannot detect multi-dimensional anomalies. Isolation Forest operates natively in N-dimensional space.
@@ -131,7 +131,9 @@ Each model is saved as a dict via `ml.model_compatibility_engine.dump_sklearn_ar
 - **A closed day:** the share of the ticker's *earlier* training days that were less unusual (`helpers.percentile_helpers.expanding_percentiles()`). A day needs `constants.ANOMALY_MIN_PAST_DAYS` (60) earlier days; before that it has no score.
 - **Today's running bar:** the share of all training days that were less unusual than the running bar (`AnomalyEngine.score_live()`).
 
-A score of 0.90 means the day was more unusual than 90% of the days it is compared with. It is not a probability.
+A score of 0.90 means the day was more unusual than 90% of the days it is compared with. It is not a probability, and unusual does not mean bad: a day can be unusual because the price rose.
+
+**Why a percentile:** the forest's own scale differs from ticker to ticker, while a percentile means the same for all of them. Each day is ranked only against days before it. The score of a closed day is stored once and not ranked again, unless its price history is corrected (section 7). The minimum numbers of days are this app's own choices.
 
 ---
 

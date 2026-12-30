@@ -186,7 +186,17 @@ Two implementation details worth knowing if touching this chart again:
 
 - **No cointegration test or half-life.** The z-score is not evidence that a gap closes: two unrelated
   random walks also bring a rolling z-score back to zero most of the time, because the average moves
-  towards the price. The app therefore says that it does not test for this instead of implying it.
+  towards the price. The app therefore says that it does not test for this instead of implying it. In simulations with one
+  year of data, unrelated random walks are beyond 2 standard deviations on about 15% of days. In a
+  separate simulation with a 60-day window, the z-score of a random walk was back at zero within 60 days of
+  first reaching 3 in about 77% of cases. One year is also too short for a cointegration test, which
+  then often misses gaps that do close.
+- **What published tests say.** E. Gatev, W. Goetzmann and K. G. Rouwenhorst (2006), Review of Financial
+  Studies 19(3), [doi:10.1093/rfs/hhj020](https://doi.org/10.1093/rfs/hhj020), found profits in US pairs. D. A. Bowen and
+  M. C. Hutchinson (2016), European Journal of Finance 22(14),
+  [doi:10.1080/1351847X.2014.953698](https://doi.org/10.1080/1351847X.2014.953698), found risk-adjusted UK returns
+  generally not significantly different from zero once risk may change over time. Both choose pairs in another way than
+  this page, so neither says whether its gaps close.
 - **Same-currency pairs only.** No cross-currency pairing, and therefore no FX conversion
   anywhere in this engine — a cross-currency pair's ratio would otherwise conflate genuine
   equity-relationship divergence with FX-rate movement.
