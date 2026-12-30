@@ -1,6 +1,7 @@
 import json
 import os
 import logging
+from datetime import date
 
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
@@ -4783,6 +4784,21 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to remove the unused market stress model file: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'uk_volatility_own_session_date'")
+        if cursor.fetchone() is None:
+            stored = [row["date"] for row in cursor.execute(
+                "SELECT date FROM market_regimes WHERE ftse_volatility IS NOT NULL OR uk_turbulence IS NOT NULL OR uk_regime_label IS NOT NULL").fetchall()]
+            closed = [(day,) for day in stored if not time_engine.exchange_had_session("LSE", date.fromisoformat(day))]
+            cursor.executemany("UPDATE market_regimes SET ftse_volatility = NULL, uk_turbulence = NULL, uk_regime_label = NULL WHERE date = ?", closed)
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('uk_volatility_own_session_date')")
+            conn.commit()
+            if closed:
+                logger.info("[MIGRATION] Cleared the UK Market Volatility of %d day(s) on which London was shut; each was a copy of its last session's.", len(closed))
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear the UK Market Volatility of days without a London session: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

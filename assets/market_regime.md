@@ -53,7 +53,7 @@ US and UK sides are scored independently — there is no single blended `systemi
 
 ### Market Volatility Levels (`market_regimes`)
 
-`us_regime_label` and `uk_regime_label` hold the Normal, Raised or Extreme label described in section 2.
+`us_regime_label` and `uk_regime_label` hold the Normal, Raised or Extreme label described in section 2. Each market is stored under the date of its own last session, so on a holiday in one country the row of that day holds only the other market.
 
 ### Systemic Macro Threat Levels (`macro_regimes`)
 

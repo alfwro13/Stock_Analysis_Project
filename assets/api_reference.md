@@ -3601,8 +3601,9 @@ Price-action Hidden Markov Model (3 states: Bull / Chop / High Volatility, ranke
 
 Returns the latest HMM regime state and the most recent regime transition, found in the full daily `price_hmm_states` history (`last_change` is null only when the label never changed in it). Lightweight; used by the Trap Monitor panel. `current.us_regime_label`/`uk_regime_label` are a *different* taxonomy from
 `current.label` — the per-country Market Volatility level, `Normal`/`Raised`/`Extreme`
-(`macro.regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state — both
-happen to live on the same `market_regimes` row/date.
+(`macro.regime_engine.calculate_market_regime()`), not the HMM's own `Bull`/`Chop`/`High Volatility` state. Each is
+its market's newest stored level (null when none is stored); `current.as_of` is the date of the HMM state only, because a
+holiday in one country puts the two markets on different days.
 
 **Response:**
 ```json

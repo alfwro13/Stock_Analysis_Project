@@ -144,6 +144,33 @@ class TestCalculateMarketRegime:
                     "us_regime_label", "ftse_volatility", "uk_turbulence", "uk_regime_label"):
             assert key in row
 
+    @pytest.mark.parametrize("us_days, uk_days", [(0, 1), (1, 0)], ids=["london-shut", "new-york-shut"])
+    def test_each_market_is_stored_under_its_own_last_session(self, us_days, uk_days):
+        spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
+        full = {"SPY": spy_df, "^VIX": vix_df, "^FTSE": ftse_df}
+        cut = {name: df.iloc[:len(df) - (uk_days if name == "^FTSE" else us_days)] for name, df in full.items()}
+        previous, last = (spy_df.index[i].strftime("%Y-%m-%d") for i in (-2, -1))
+        us_date, uk_date = (last, previous) if uk_days else (previous, last)
+        conn = database.get_connection()
+        try:
+            conn.execute("INSERT INTO market_regimes (date, us_regime_label, us_turbulence, uk_regime_label, uk_turbulence) VALUES (?, 'Extreme', 99, 'Extreme', 99)", (previous,))
+            conn.commit()
+            with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=cut), \
+                 patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+                 patch("macro.regime_engine.update_vix_percentile", return_value={}):
+                calculate_market_regime()
+            rows = {row["date"]: dict(row) for row in conn.execute("SELECT * FROM market_regimes").fetchall()}
+        finally:
+            conn.close()
+        assert set(rows) == {previous, last}
+        closed = "uk" if uk_days else "us"
+        assert rows[last][f"{closed}_regime_label"] is None and rows[last][f"{closed}_turbulence"] is None
+        assert rows[us_date]["us_turbulence"] not in (None, 99) and rows[uk_date]["uk_turbulence"] not in (None, 99)
+        kept = "us" if uk_days else "uk"
+        assert rows[previous][f"{kept}_turbulence"] == 99
+        from macro.regime_engine import latest_volatility_levels
+        assert {market: level["as_of"] for market, level in latest_volatility_levels().items()} == {"us": us_date, "uk": uk_date}
+
     def test_missing_tickers_does_not_raise(self):
         with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={}):
             calculate_market_regime()  # must not raise
@@ -1100,6 +1127,13 @@ class TestCurrentHmmRegime:
             "us_regime_label": "Normal", "uk_regime_label": "Raised",
         }
         assert result["last_change"] is None
+
+    def test_a_market_that_was_shut_on_the_hmm_day_keeps_its_newest_level(self, isolated_regime_tables):
+        from macro.regime_engine import current_hmm_regime
+        _insert_regime_row("2026-05-01", us_regime_label="Normal", uk_regime_label="Raised")
+        _insert_regime_row("2026-05-04", price_hmm_state=0, price_hmm_label="Bull", price_hmm_prob=0.9, us_regime_label="Extreme")
+        current = current_hmm_regime()["current"]
+        assert (current["as_of"], current["us_regime_label"], current["uk_regime_label"]) == ("2026-05-04", "Extreme", "Raised")
 
     def test_last_change_names_the_first_day_of_the_current_label(self, isolated_regime_tables):
         from macro.regime_engine import current_hmm_regime

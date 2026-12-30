@@ -82,16 +82,22 @@ _WINDOW_TABLES = {
         "scope", "snapshot_date", ("phi_score", "tier", "var_tier", "correlation_tier", "drawdown_tier"), f"method_version = {HEAT_INDEX_METHOD_VERSION}",
     ),
     "account_value_history": ("account_id", "snapshot_date", ("total_value",), "total_value IS NOT NULL"),
-    "market_regimes": (None, "date", ("us_regime_label", "uk_regime_label"), "(us_regime_label IS NOT NULL OR uk_regime_label IS NOT NULL)"),
+    "us_market_volatility": (None, "date", ("us_regime_label",), "us_regime_label IS NOT NULL"),
+    "uk_market_volatility": (None, "date", ("uk_regime_label",), "uk_regime_label IS NOT NULL"),
     "price_hmm_states": (None, "date", ("label",), None),
     "vix_percentiles": (None, "date", ("close", "percentile"), "percentile IS NOT NULL"),
     "fear_greed_history": (None, "date", ("value",), None),
 }
 
 
-def history_window(table: str, since: str, keys: Optional[Iterable] = None) -> dict:
+# The two markets close on different holidays, so each has its own first and last day in the shared table.
+_SHARED_TABLES = {"us_market_volatility": "market_regimes", "uk_market_volatility": "market_regimes"}
+
+
+def history_window(series: str, since: str, keys: Optional[Iterable] = None) -> dict:
     """Per key (None-keyed tables use ''): {first, last, anchored} where `first` is the newest row dated at or before `since` (anchored) or, when the history starts later, its earliest row after it; `last` is the newest row. A key with one row has first == last. `keys` limits the keyed tables; a read failure raises."""
-    key_column, date_column, columns, where = _WINDOW_TABLES[table]
+    key_column, date_column, columns, where = _WINDOW_TABLES[series]
+    table = _SHARED_TABLES.get(series, series)
     extra = f" AND {where}" if where else ""
     key_select = f"{key_column} AS k, " if key_column else "'' AS k, "
     same_key = f"t2.{key_column} = t.{key_column} AND " if key_column else ""
@@ -118,9 +124,8 @@ def history_window(table: str, since: str, keys: Optional[Iterable] = None) -> d
             conn.close()
     grouped: dict = {}
     for row in rows:
-        series = grouped.setdefault(row["k"], [])
-        series.append({**{c: row[c] for c in columns}, "date": row["d"]})
-    return {key: {"first": series[0], "last": series[-1], "anchored": series[0]["date"] <= since} for key, series in grouped.items()}
+        grouped.setdefault(row["k"], []).append({**{c: row[c] for c in columns}, "date": row["d"]})
+    return {key: {"first": points[0], "last": points[-1], "anchored": points[0]["date"] <= since} for key, points in grouped.items()}
 
 
 def get_changes_since(since: str, limit: int) -> list:
