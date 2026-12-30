@@ -1,6 +1,8 @@
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Optional
+
 from config import BASE_CURRENCY, load_config
 from utils import normalize_currency_bucket
 from data_sources.yahoo_engine import yahoo_engine
@@ -51,8 +53,11 @@ def _resolve_fx_rate(pair: str):
     return None
 
 
-def get_rate_to_base(stock_currency: str, *, cache_only: bool = False):
-    if not stock_currency or stock_currency == BASE_CURRENCY:
+def get_rate_to_base(stock_currency: Optional[str], *, cache_only: bool = False) -> Optional[float]:
+    """None without a currency too: a pence quote taken as pounds would be worth 100 times too much."""
+    if not stock_currency:
+        return None
+    if stock_currency == BASE_CURRENCY:
         return 1.0
     if stock_currency == 'GBp':
         if BASE_CURRENCY == 'GBP':

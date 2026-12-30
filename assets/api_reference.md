@@ -5415,7 +5415,7 @@ Like `portfolio-totals` above, this endpoint also self-triggers a background liv
 }
 ```
 
-`priced_at_cost_count` is the number of the account's holdings that had no usable price or FX rate in the cached snapshot and were valued at cost basis (`null` for a snapshot written without the column). The values themselves are not altered by it; the MCP Server's `get_accounts` uses it to null the figures that include the stand-in.
+`priced_at_cost_count` is the number of the account's holdings that had no usable price, quote currency or FX rate in the cached snapshot and were valued at cost basis (`null` for a snapshot written without the column). The values themselves are not altered by it; the MCP Server's `get_accounts` uses it to null the figures that include the stand-in.
 
 `gain_1d`/`gain_1w`/`gain_1m`/`gain_3m`/`gain_1y` are `period_returns()`'s currency gain/loss over each window, excluding the effect of deposits/withdrawals during the period. `mwrr_pct` is `money_weighted_return()` — a since-inception Modified Dietz approximation of IRR, `null` if the account has no contribution history yet.
 

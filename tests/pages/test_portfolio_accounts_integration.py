@@ -721,3 +721,25 @@ def test_earnings_column_shows_only_a_date_from_today_on(client, page):
             conn.commit()
         finally:
             conn.close()
+
+
+@pytest.mark.pages
+@pytest.mark.parametrize("profile_currency, shown", [("GBp", "16.00 GBP"), (None, "currency of ZZNOCUR.L is not known")])
+def test_a_holding_without_a_stored_currency_is_valued_in_its_profile_currency_or_not_at_all(client, monkeypatch, profile_currency, shown):
+    ticker = "ZZNOCUR.L"
+    _seed_stock_signal(ticker, 800.0, None)
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO asset_profiles (ticker, currency) VALUES (?, ?)", (ticker, profile_currency))
+        conn.commit()
+        monkeypatch.setattr("accounts.accounts_engine.get_combined_holdings", lambda: {
+            ticker: {"ticker": ticker, "global_shares": 2.0, "global_buy_price": 5.0, "accounts": []}
+        })
+        response = client.get("/portfolio")
+    finally:
+        conn.execute("DELETE FROM asset_profiles WHERE ticker = ?", (ticker,))
+        conn.commit()
+        conn.close()
+    assert response.status_code == 200
+    assert shown in response.text and "1,600.00" not in response.text
+    assert ("£8.00" in response.text) is (profile_currency == "GBp")

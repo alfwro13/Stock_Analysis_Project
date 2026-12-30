@@ -131,7 +131,7 @@ def holdings_with_metrics_all_accounts() -> dict:
             native_price, native_currency = priced if has_price else (None, h["currency"])
             market_price_in_base = None
             if native_price is not None:
-                price_rate = get_rate_to_base(native_currency or h["currency"])
+                price_rate = get_rate_to_base(native_currency)
                 if price_rate is not None:
                     market_price_in_base = round(native_price * price_rate, 4)
             signals = signals_map.get(ticker, {})
@@ -616,7 +616,6 @@ def portfolio_gain_fx_decomposition(account_ids: list, account_inputs: Optional[
             if not priced or not priced[0]:
                 continue
             price, currency = priced
-            currency = currency or h["currency"]
             shares = h["global_shares"]
             rate = get_rate_to_base(currency)
             if rate is None:

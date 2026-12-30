@@ -28,17 +28,16 @@ class TestGetRateToBase:
         result = self._call("GBp", base="GBP")
         assert result == pytest.approx(0.01)
 
-    def test_empty_currency_returns_1(self):
-        result = self._call("", base="GBP")
-        assert result == 1.0
+    def test_empty_currency_has_no_rate(self):
+        assert self._call("", base="GBP") is None
 
-    def test_none_currency_returns_1(self):
+    def test_none_currency_has_no_rate(self):
         with patch("helpers.portfolio_service.BASE_CURRENCY", "GBP"):
             with patch("helpers.portfolio_service.yahoo_engine") as mock_yf:
                 mock_yf.get_fx_rate.return_value = 1.25
                 from helpers.portfolio_service import get_rate_to_base
                 result = get_rate_to_base(None)
-        assert result == 1.0
+        assert result is None
 
     def test_gbp_pence_to_non_gbp_base_converts_via_gbp(self):
         # GBp → USD = 0.01 * GBPUSD rate (previously returned 1.0 — bug)
