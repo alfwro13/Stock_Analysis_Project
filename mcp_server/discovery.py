@@ -124,7 +124,7 @@ def policy_floors(rows: list[dict], market_cap_m: Callable[[dict], Optional[floa
         counts.update(excluded_by_min_market_cap_m=0, market_cap_not_checked=0)
     kept = []
     for row in rows:
-        if row.get("quote_type") == "EQUITY":
+        if row.get("quote_type") == "EQUITY" and not is_fund(row):
             currency = normalize_currency_bucket(row["currency"])
             if currency in prices and price_in_major_unit(row["close_price"], row["currency"]) < prices[currency]:
                 counts[f"excluded_by_min_price_{currency.lower()}"] += 1
@@ -144,7 +144,7 @@ _ETC_NAME = re.compile(r"\bET[CP]\b", re.IGNORECASE)
 
 
 def is_fund(row: dict) -> bool:
-    """An ETF, or an exchange-traded commodity or note, which Yahoo types EQUITY with no market cap."""
+    """An ETF, or an exchange-traded commodity, which Yahoo types EQUITY with no market cap."""
     return row.get("quote_type") == "ETF" or (row.get("market_cap") is None and (row.get("sector") == "Commodities" or bool(_ETC_NAME.search(row.get("company_name") or ""))))
 
 

@@ -319,6 +319,20 @@ def test_without_stored_returns_a_watched_ticker_is_measured_and_new_ones_are_re
     assert any("No stored candidate returns" in line for line in result["missing"]) and result["incomplete"] is True
 
 
+def test_a_portfolio_too_young_to_measure_against_is_reported_missing(mcp_client, engine, monkeypatch):
+    monkeypatch.setattr("mcp_server.tools.find_candidates.measure_candidates", _stored({t: _NO_CORRELATION for t in _CORRELATIONS}))
+    result = tool_data(call(mcp_client, "find_candidates", {"goal": "diversify"}))
+    assert result["data"]["rows"] == [] and result["incomplete"] is True and any("too short or missing" in line for line in result["missing"])
+
+
+def test_an_exchange_traded_commodity_passes_the_floors_and_has_no_sector_weight(mcp_client, engine):
+    seed.update_signal(seed.NEW_LOW, market_cap=None, sector="Commodities")
+    seed.execute("UPDATE market_universe SET sector = NULL WHERE ticker = ?", (seed.NEW_LOW,))
+    data = _find(mcp_client, goal="add_to_watchlist", min_price_usd=10_000, min_market_cap_m=1)
+    row = {r["ticker"]: r for r in data["rows"]}[seed.NEW_LOW]
+    assert row["sector_weight"] is None and data["market_cap_not_checked"] == 0
+
+
 def test_before_the_first_run_the_feature_is_pending_and_nothing_is_missing(mcp_client, engine, monkeypatch):
     monkeypatch.setattr("mcp_server.tools.find_candidates.load_candidate_returns", lambda: None)
     entry = {"feature": "Candidate Returns", "reason": "new", "next_update": None}

@@ -172,7 +172,7 @@ def find_candidates(
             sector_weights = {item["name"].casefold(): item["weight"] for item in report["sector_allocation"]}
 
             def evidence(row: dict) -> dict:
-                known_sector = row["quote_type"] == "EQUITY" and not is_missing_sector(row.get("sector"))
+                known_sector = not is_fund(row) and not is_missing_sector(row.get("sector"))
                 return {
                     **row, "reports": [name for name, tickers in matches.items() if row["ticker"] in tickers],
                     "sector_weight": sector_weights.get(row["sector"].casefold(), 0.0) if known_sector else None,
@@ -231,6 +231,8 @@ def find_candidates(
     missing = []
     if risk_goals and returns is None and freshness.pending("candidate_returns") is None:
         missing.append(f"No stored candidate returns, so diversify and lower_heat could not rank new tickers; the {job_label('candidate_returns_job')} job writes them after the nightly {job_label('quant_analysis_job')}")
+    elif returns is not None and all(row["corr_to_portfolio"] is None for row in measures.values()):
+        missing.append("The portfolio's stored return history is too short or missing (one recent holding is enough), so no ticker could be measured against it: diversify and lower_heat could not rank new tickers")
     elif risk_goals and rows and all(r["corr_to_portfolio"] is None and r["max_holding_corr"] is None for r in rows):
         missing.append("No correlation could be computed (the portfolio's cached return history or the candidates' price history is too short), so the rows are not ranked by correlation")
     epochs = [date_epoch(report["risk_metrics"]["cache_date"]), date_epoch(get_latest_quant_date()), date_epoch(returns.through.strftime("%Y-%m-%d")) if returns is not None else None]
