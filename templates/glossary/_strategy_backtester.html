@@ -51,7 +51,7 @@
 
             <div class="term-box">
                 <span class="term-title">Rolling Strategies and the Training Lookback</span>
-                <p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver as the Portfolio Optimizer page), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
+                <p>The Rolling Steadiest Mix and Rolling Best Reward-for-Risk Mix strategies solve a long-only mix afresh at every rebalance date (the Steadiest Mix with the same solver and the same shrunk links between tickers as the Portfolio Optimizer's Long-Only mode), using <strong>only the past trading days up to that date</strong>, never later prices. The number of past days used is the <strong>Training Lookback</strong> (default 252, about a year).</p>
                 <div class="rule">Each decision date solves the Long-Only problem (Weight Cap default 20%, Cash Reserve default 0%) on the trailing Training Lookback window. The first decision can only be made once that many sessions exist, so every selected strategy starts on the same day: the latest start any of them needs.</div>
                 <p>If the solver cannot produce a valid mix on the very first date, or the Weight Cap is too small for the number of tickers, that strategy is reported as unavailable with the reason. Later failed decisions simply keep the existing holdings and are logged.</p>
             </div>

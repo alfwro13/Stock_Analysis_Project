@@ -6,7 +6,12 @@ from typing import Callable, Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from backtesting.portfolio_optimizer_engine import TRADING_DAYS, long_only_allocations
+from backtesting.portfolio_optimizer_engine import (
+    TRADING_DAYS,
+    long_only_max_sharpe,
+    long_only_steadiest_mix,
+    steadier_covariance,
+)
 
 SCHEDULE_INITIAL_ONLY = "initial_only"
 SCHEDULE_CADENCE = "cadence"
@@ -83,24 +88,28 @@ def _inverse_volatility(ctx: DecisionContext) -> Decision:
     return inverse / inverse.sum(), _label(ctx, f"Scheduled rebalance by 1 / volatility over {ctx.config['lookback']} sessions")
 
 
-def _rolling_optimizer(ctx: DecisionContext, key: str, name: str) -> Decision:
-    returns = _window_returns(ctx)
-    mu = returns.mean().to_numpy() * TRADING_DAYS
-    cov = returns.cov().to_numpy() * TRADING_DAYS
-    budget = 1.0 - ctx.config["cash_reserve"]
-    solved = long_only_allocations(mu, cov, ctx.config["risk_free_rate"], ctx.config["max_weight"], budget)
-    weights = solved[key]
+def _rolling_decision(ctx: DecisionContext, name: str, weights: Optional[np.ndarray], reason: Optional[str]) -> Decision:
     if weights is None:
-        return None, f"{name} unavailable: {solved['warnings'][-1]}"
+        return None, f"{name} unavailable: {reason}"
     return weights, _label(ctx, f"Rolling {name} over {ctx.config['lookback']} sessions")
 
 
 def _rolling_min_variance(ctx: DecisionContext) -> Decision:
-    return _rolling_optimizer(ctx, "w_mv", "Steadiest Mix")
+    returns = _window_returns(ctx)
+    weights, warnings = long_only_steadiest_mix(
+        returns.cov().to_numpy() * TRADING_DAYS, steadier_covariance(returns) * TRADING_DAYS,
+        ctx.config["max_weight"], 1.0 - ctx.config["cash_reserve"],
+    )
+    return _rolling_decision(ctx, "Steadiest Mix", weights, warnings[-1] if warnings else None)
 
 
 def _rolling_max_sharpe(ctx: DecisionContext) -> Decision:
-    return _rolling_optimizer(ctx, "w_ms", "Best Reward-for-Risk Mix")
+    returns = _window_returns(ctx)
+    weights, warning = long_only_max_sharpe(
+        returns.mean().to_numpy() * TRADING_DAYS, returns.cov().to_numpy() * TRADING_DAYS,
+        ctx.config["risk_free_rate"], ctx.config["max_weight"], 1.0 - ctx.config["cash_reserve"],
+    )
+    return _rolling_decision(ctx, "Best Reward-for-Risk Mix", weights, warning)
 
 
 def _lookback(config: dict) -> int:
@@ -177,12 +186,14 @@ STRATEGIES: Dict[str, Strategy] = {s.id: s for s in (
     ),
     Strategy(
         "min_variance", "Rolling Steadiest Mix (Min-Variance)",
-        "Long-only mix with the least historical bumpiness, re-solved on every rebalance date from only the trailing lookback window.",
+        "Long-only mix aimed at the least bumpiness, re-solved on every rebalance date from only the trailing lookback window.",
         (
             "On the last trading day of each {period}, take the last {lookback} sessions of returns for the {n} tickers. "
             "Nothing after that day is used.",
-            "Solve for the long-only mix with the least bumpiness (lowest variance), with no ticker above {max_weight_pct}% "
-            "and {cash_reserve_pct}% kept in cash. This is the same solver as the Portfolio Optimizer's Steadiest Mix.",
+            "Measure how strongly the tickers move together and pull those links part of the way towards zero, because one window "
+            "of prices overstates some of them. Each ticker keeps its own measured bumpiness.",
+            "Solve for the long-only mix with the least bumpiness (lowest variance) on those figures, with no ticker above {max_weight_pct}% "
+            "and {cash_reserve_pct}% kept in cash. This is the same solver as the Portfolio Optimizer's Steadiest Mix in Long-Only mode.",
             _NEXT_CLOSE + " If the solver finds no valid mix, the holdings are kept and the decision is logged. " + _ROLLING_START,
         ),
         SCHEDULE_CADENCE, _rolling_min_variance, warmup=_lookback,

@@ -2140,7 +2140,7 @@ CARDS = [
         "section_id": "portfolio-optimizer",
         "term_title": "Min-Variance Portfolio (\"Steadiest Mix\")",
         "question": "How does the Portfolio Optimizer compute the Min-Variance (Steadiest Mix) weights?",
-        "answer": "It finds the mix of the selected tickers that moved least in the past",
+        "answer": "It finds the mix of the selected tickers with the least estimated bumpiness",
         "distractors": [
             "It finds the mix of the selected tickers that returned most in the past",
             "It gives every selected ticker a share in proportion to its market value",

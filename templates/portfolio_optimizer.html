@@ -10,7 +10,7 @@
 <h1 class="mb-1">&#129513; Portfolio Optimizer</h1>
 <p class="text-muted mb-3">
     Compares your current mix of holdings against two alternative mixes:
-    a <abbr title="The mix of your tickers that would have bounced around the least — the smoothest, steadiest ride, even if the returns weren't the highest.">Steadiest Mix</abbr>,
+    a <abbr title="The mix of your tickers aimed at the smoothest, steadiest ride, judged by how they moved in the past, even if the returns weren't the highest.">Steadiest Mix</abbr>,
     worked out from how these tickers have actually moved in the past,
     and a plain <abbr title="Every selected ticker gets the same share — a simple baseline to compare the other mixes against.">Equal Weight Mix</abbr> as a baseline.
     Neither tries to guess which ticker will return the most, because past returns are a weak guide to future ones.
@@ -96,7 +96,7 @@
                         <tr>
                             <th>Ticker</th>
                             <th><abbr title="Your current share of each ticker, rescaled so the tickers compared here add up to 100%.">What You Hold Now</abbr></th>
-                            <th><abbr title="The steadiest possible mix of these tickers — lowest ups-and-downs historically, not necessarily the highest return.">Steadiest Mix</abbr></th>
+                            <th><abbr title="The mix of these tickers aimed at the lowest ups and downs, not necessarily the highest return. In Long-Only mode, the measured links between tickers are first pulled part of the way towards zero.">Steadiest Mix</abbr></th>
                             <th><abbr title="Change from what you hold now, in percentage points.">Δ</abbr></th>
                             <th><abbr title="Every selected ticker gets the same share — a simple baseline to compare the other mixes against.">Equal Weight Mix</abbr></th>
                             <th><abbr title="Change from what you hold now, in percentage points.">Δ</abbr></th>
@@ -141,8 +141,8 @@
                     <span class="sentiment-footer-title">How to read this chart:</span>
                     <div class="sentiment-footer-text">
                         <p class="mb-2">Every dot on this chart is one possible way of mixing the tickers you selected. The further <strong>right</strong> a dot sits, the bumpier that mix's year-to-year ride has been historically; the further <strong>up</strong> a dot sits, the more it returned per year over the past days used here. That is not a forecast.</p>
-                        <p class="mb-2">The <strong>white circle</strong> is where your actual portfolio sits today. The <strong>purple curve</strong> is every mix that gave the best possible return for its level of bumpiness — no mix below-and-right of that curve makes sense, since you could always get more return for the same bumpiness (or less bumpiness for the same return) by picking a mix that's on the curve instead. In Long-Only mode the curve only includes mixes that follow your rules (no negative amounts, nothing above the Weight Cap, the Cash Reserve held back).</p>
-                        <p class="mb-0">The <strong>green diamond</strong> is the single steadiest mix on the curve; the <strong>blue square</strong> is the Equal Weight Mix. If your white circle sits well below or to the right of the curve, it means — purely based on how these tickers moved in the past — a different mix of the exact same tickers would have done better on those past days. It is not advice to act on; it's a comparison point.</p>
+                        <p class="mb-2">The <strong>white circle</strong> is where your actual portfolio sits today. The <strong>purple curve</strong> shows the steadiest mix for each level of return. A mix below and to the right of it gave less return for the same bumpiness, or more bumpiness for the same return, than a mix on the curve. In Long-Only mode the curve only includes mixes that follow your rules (no negative amounts, nothing above the Weight Cap, the Cash Reserve held back).</p>
+                        <p class="mb-0">The <strong>green diamond</strong> is the Steadiest Mix, where the curve starts; the <strong>blue square</strong> is the Equal Weight Mix. In Long-Only mode the mixes are chosen with cautious estimates of how tickers move together, but every dot shows the bumpiness that really happened, so another dot can sit slightly to the left of the diamond or the curve. If your white circle sits well below or to the right of the curve, it means — purely based on how these tickers moved in the past — a different mix of the exact same tickers would have done better on those past days. It is not advice to act on; it's a comparison point.</p>
                     </div>
                 </div>
             </div>

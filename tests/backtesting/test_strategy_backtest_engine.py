@@ -10,6 +10,7 @@ Covers:
   • Cost maths on both sides and budget conservation (initial entry, partial rebalance, liquidation)
   • Cadence decision dates, next-eligible execution across a non-tradable day
   • Tolerance-band triggering, rolling-strategy look-ahead protection, unavailable strategies
+  • Which covariance each rolling strategy decides with (shrunk for the Steadiest Mix, plain for Max-Sharpe)
   • Insufficient warm-up, deterministic reruns, benchmark alignment and cost treatment
 """
 
@@ -17,6 +18,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backtesting.portfolio_optimizer_engine import (
+    long_only_max_sharpe,
+    long_only_steadiest_mix,
+    steadier_covariance,
+)
 from backtesting.strategy_backtest_engine import (
     InsufficientHistory,
     _execute,
@@ -360,3 +366,38 @@ class TestSnapshotTarget:
         weights, _ = snapshot_target("min_variance", self._returns(), self._config(max_weight=0.5, cash_reserve=0.1))
         assert weights.sum() == pytest.approx(0.9, abs=1e-3)
         assert weights.max() <= 0.5 + 1e-4
+
+    def _linked_returns(self, n_days=60, seed=6):
+        """One common factor behind all tickers, so that the plain and shrunk covariance give different mixes."""
+        rng = np.random.default_rng(seed)
+        factor = rng.normal(0, 0.01, (n_days, 1))
+        betas = np.array([0.4, 0.7, 1.0, 1.3, 1.6])
+        own = rng.normal(0, [0.004, 0.005, 0.006, 0.007, 0.008], (n_days, 5))
+        drift = np.array([0.0008, 0.0012, 0.0016, 0.0020, 0.0024])
+        return pd.DataFrame(drift + factor * betas + own, columns=[f"T{i}" for i in range(5)])
+
+    def test_min_variance_decides_with_the_shrunk_matrix(self):
+        from backtesting.strategy_backtest_strategies import snapshot_target
+
+        returns = self._linked_returns()
+        cov = returns.cov().to_numpy() * 252
+        shrunk, _ = long_only_steadiest_mix(cov, steadier_covariance(returns) * 252, 1.0, 1.0)
+        plain, _ = long_only_steadiest_mix(cov, cov, 1.0, 1.0)
+        assert np.abs(shrunk - plain).max() > 0.01
+
+        weights, _ = snapshot_target("min_variance", returns, self._config())
+
+        assert weights == pytest.approx(shrunk, abs=1e-4)
+
+    def test_max_sharpe_decides_with_the_plain_matrix(self):
+        from backtesting.strategy_backtest_strategies import snapshot_target
+
+        returns = self._linked_returns()
+        mu = returns.mean().to_numpy() * 252
+        plain, _ = long_only_max_sharpe(mu, returns.cov().to_numpy() * 252, 0.02, 1.0, 1.0)
+        shrunk, _ = long_only_max_sharpe(mu, steadier_covariance(returns) * 252, 0.02, 1.0, 1.0)
+        assert np.abs(shrunk - plain).max() > 0.01
+
+        weights, _ = snapshot_target("max_sharpe", returns, self._config())
+
+        assert weights == pytest.approx(plain, abs=1e-4)

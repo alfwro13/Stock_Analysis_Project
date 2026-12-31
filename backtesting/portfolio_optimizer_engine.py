@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
+from sklearn.covariance import ledoit_wolf
 
 from accounts.accounts_engine import native_currencies
 from config import load_config
@@ -229,10 +230,10 @@ def _max_return_weights(mu: np.ndarray, cap: float, budget: float) -> np.ndarray
     return w
 
 
-def _long_only_max_sharpe(
+def long_only_max_sharpe(
     mu: np.ndarray, cov: np.ndarray, rf: float, cap: float, budget: float
 ) -> Tuple[Optional[np.ndarray], Optional[str]]:
-    """Starts from the max-excess mix: the ratio is quasi-concave where wᵀ(μ − rf) > 0, so SLSQP's local optimum is global."""
+    """Used only by the Strategy Backtester. Starts from the max-excess mix: the ratio is quasi-concave where wᵀ(μ − rf) > 0, so SLSQP's local optimum is global."""
     excess = mu - rf
     x0 = _max_return_weights(mu, cap, budget)
     if float(x0 @ excess) <= ZERO_VARIANCE:
@@ -264,10 +265,22 @@ def _long_only_max_sharpe(
     return w, None
 
 
+def steadier_covariance(returns: pd.DataFrame) -> np.ndarray:
+    """Daily covariance for choosing long-only Steadiest Mix weights: Ledoit-Wolf on standardised returns, so each ticker keeps its own variance and only the links between tickers move towards zero. Never for a displayed volatility."""
+    x = returns.to_numpy(dtype=float)
+    n = len(x)
+    std = x.std(axis=0, ddof=1)
+    if np.any(std == 0):
+        return returns.cov().to_numpy()
+    shrunk, _ = ledoit_wolf((x - x.mean(axis=0)) / std)
+    return shrunk * n / (n - 1) * np.outer(std, std)
+
+
 def _long_only_frontier(
-    mu: np.ndarray, cov: np.ndarray, w_mv: np.ndarray, cap: float, budget: float, cash_return: float
+    mu: np.ndarray, cov: np.ndarray, steadier_cov: np.ndarray, w_mv: np.ndarray, cap: float, budget: float,
+    cash_return: float,
 ) -> List[Dict]:
-    """Per-target min-variance solves, because the unconstrained two-fund blend can breach the bounds."""
+    """Per-target min-variance solves, because the unconstrained two-fund blend can breach the bounds. Weights come from steadier_cov, the shown volatility from cov."""
     low = float(w_mv @ mu)
     high = float(_max_return_weights(mu, cap, budget) @ mu)
     if high - low <= SOLVER_TOL:
@@ -275,7 +288,7 @@ def _long_only_frontier(
     points = []
     x0 = w_mv
     for target in np.linspace(low, high, FRONTIER_POINTS):
-        w = _long_only_min_variance(cov, cap, budget, mu=mu, target_return=float(target), x0=x0)
+        w = _long_only_min_variance(steadier_cov, cap, budget, mu=mu, target_return=float(target), x0=x0)
         if w is None:
             continue
         points.append(_risk_return_point(w, mu, cov, cash_return))
@@ -287,8 +300,10 @@ def cap_is_infeasible(n: int, cap: float, budget: float) -> bool:
     return n * cap < budget - SOLVER_TOL
 
 
-def long_only_steadiest_mix(cov: np.ndarray, cap: float, budget: float) -> Tuple[Optional[np.ndarray], List[str]]:
-    """Long-only Min-Variance weights (None where the solver fails) with their warnings; shared by the Portfolio Optimizer and the Strategy Backtester."""
+def long_only_steadiest_mix(
+    cov: np.ndarray, steadier_cov: np.ndarray, cap: float, budget: float
+) -> Tuple[Optional[np.ndarray], List[str]]:
+    """Long-only Min-Variance weights from steadier_cov (None where the solver fails) with their warnings; shared by the Portfolio Optimizer and the Strategy Backtester. The singularity check reads cov, because shrinking hides duplicate tickers."""
     warnings: List[str] = []
     if np.linalg.cond(cov) > 1e10:
         warnings.append(
@@ -296,21 +311,10 @@ def long_only_steadiest_mix(cov: np.ndarray, cap: float, budget: float) -> Tuple
             "or flat-priced tickers) — several different mixes can be almost equally good, so "
             "treat individual weights loosely."
         )
-    w_mv = _long_only_min_variance(cov, cap, budget)
+    w_mv = _long_only_min_variance(steadier_cov, cap, budget)
     if w_mv is None:
         warnings.append("The Steadiest Mix solver did not converge for this candidate set.")
     return w_mv, warnings
-
-
-def long_only_allocations(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float, budget: float) -> Dict:
-    """Min-Variance and Max-Sharpe long-only weights (None where unavailable) with their warnings, for the Strategy Backtester's rolling strategies."""
-    w_mv, warnings = long_only_steadiest_mix(cov, cap, budget)
-    if w_mv is None:
-        return {"w_mv": None, "w_ms": None, "warnings": warnings}
-    w_ms, ms_warning = _long_only_max_sharpe(mu, cov, rf, cap, budget)
-    if ms_warning:
-        warnings.append(ms_warning)
-    return {"w_mv": w_mv, "w_ms": w_ms, "warnings": warnings}
 
 
 def _growth_series(returns_df: pd.DataFrame, mixes: List[Tuple[str, str, np.ndarray]], short_rates: pd.Series) -> Dict:
@@ -433,11 +437,12 @@ def optimize_portfolio(
     cash_return = (1.0 - budget) * rf
 
     if long_only:
-        w_mv, solver_warnings = long_only_steadiest_mix(cov, max_weight, budget)
+        steadier_cov = steadier_covariance(returns_df) * TRADING_DAYS
+        w_mv, solver_warnings = long_only_steadiest_mix(cov, steadier_cov, max_weight, budget)
         data_warnings.extend(solver_warnings)
         if w_mv is None:
             return _no_result(data_warnings, estimation_window)
-        frontier_points = _long_only_frontier(mu, cov, w_mv, max_weight, budget, cash_return)
+        frontier_points = _long_only_frontier(mu, cov, steadier_cov, w_mv, max_weight, budget, cash_return)
     else:
         w_mv, shift, solver_warnings = _unconstrained_min_variance(mu, cov)
         data_warnings.extend(solver_warnings)

@@ -18,9 +18,10 @@
 
             <div class="term-box">
                 <span class="term-title">Min-Variance Portfolio ("Steadiest Mix")</span>
-                <p>The mix of your selected tickers that would have bounced around the <strong>least</strong> historically — the smoothest ride, not necessarily the highest return.</p>
-                <div class="rule">Long-Only: minimise wᵀΣw subject to Σw = 1 − Cash Reserve and 0 ≤ w ≤ Weight Cap (SLSQP solver). Unconstrained: w ∝ Σ⁻¹ · 1, normalized so the weights sum to 1 (Σ = annualised covariance matrix).</div>
+                <p>The mix of your selected tickers aimed at bouncing around the <strong>least</strong>, judged by how they moved in the past — the smoothest ride, not necessarily the highest return.</p>
+                <div class="rule">Long-Only: minimise wᵀSw subject to Σw = 1 − Cash Reserve and 0 ≤ w ≤ Weight Cap (SLSQP solver). Unconstrained: w ∝ C⁻¹ · 1, normalized so the weights sum to 1. C = annualised covariance matrix; S = the same with every correlation multiplied by (1 − k), where k (0 to 1) comes from the data (Ledoit-Wolf shrinkage on standardised daily returns).</div>
                 <p>In Long-Only mode a numerical solver finds the steadiest mix that follows your rules; in Unconstrained mode it's the closed-form answer with no shorting or position-size limits. Either way it answers "if I only cared about the smoothest possible ride, how would I have weighted these holdings?"</p>
+                <p>One year of prices gives only a rough picture of how tickers move together, and a solver leans on the accidents in it. Long-Only mode therefore pulls every link between two tickers part of the way towards zero before it solves, while each ticker keeps its own measured bumpiness. In tests on past prices this made the mix change a little less from one rebalance to the next without making it bumpier; it does not raise returns. The bumpiness shown for every mix is always the one that really happened.</p>
             </div>
 
             <div class="term-box">
@@ -58,7 +59,7 @@
             <div class="term-box">
                 <span class="term-title">Efficient Frontier (the curve on the chart)</span>
                 <p>Imagine plotting every possible way of mixing your selected tickers as a dot, with bumpiness on one axis and return on the other. The return shown is the yearly return over the past days used (normally the past year), not a forecast. The efficient frontier is the curve connecting the <em>best</em> of those dots — the mixes where you can't get more return without accepting more bumpiness, or less bumpiness without giving up return. Your own portfolio's dot is also shown, so you can see how far it sits from that curve.</p>
-                <p>In Long-Only mode the Optimizer solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow. In Unconstrained mode it uses <strong>two-fund separation</strong>: every point on the curve is the Steadiest Mix plus more or less of one fixed adjustment, which moves money between tickers without changing the total. The curve runs from the Steadiest Mix's return up to the return of the best single ticker (further if betting against tickers already lifts the Steadiest Mix that high), and does not depend on the risk-free rate. If every ticker has the same return, it is a single point.</p>
+                <p>In Long-Only mode the Optimizer solves for the steadiest rule-following mix at a series of target returns, from the Steadiest Mix up to the highest return the rules allow. These mixes are chosen with the same shrunk links as the Steadiest Mix but drawn at the bumpiness that really happened, so another mix can sit slightly to the left of the curve. In Unconstrained mode it uses <strong>two-fund separation</strong>: every point on the curve is the Steadiest Mix plus more or less of one fixed adjustment, which moves money between tickers without changing the total. The curve runs from the Steadiest Mix's return up to the return of the best single ticker (further if betting against tickers already lifts the Steadiest Mix that high), and does not depend on the risk-free rate. If every ticker has the same return, it is a single point.</p>
             </div>
 
             <div class="term-box">
