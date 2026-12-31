@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from accounts import accounts_engine, ledger_price_history
 from accounts.ledger_price_history import PriceHistoryUnavailable, closes_for_ledger
@@ -99,15 +100,15 @@ class TestStore:
         closes, answered = _run(tmp_path, [_trade("2025-01-06", 50)])
         assert answered and len(closes) == 20
         yahoo["ZZLPH"] = RuntimeError("rate limited")
-        assert _run(tmp_path, [_trade("2025-01-06", 50)])[1] is True
+        closes, answered = _run(tmp_path, [_trade("2025-01-06", 50)])
+        assert not answered and len(closes) == 20
 
     def test_a_failed_request_is_told_from_a_ticker_without_history(self, tmp_path, yahoo):
         assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, True)
         yahoo["ZZLPH"] = RuntimeError("timeout")
         assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, False)
         _closes([50.0] * 30).to_parquet(tmp_path / "ZZLPH.parquet")
-        closes, answered = _run(tmp_path, [_trade("2025-01-06", 50)])
-        assert not answered and len(closes) == 30
+        assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, False), "the regular closes are dividend-adjusted"
         assert not ledger_price_history.LEDGER_PRICES_DIR.exists()
 
     def test_a_pence_and_pound_difference_follows_the_regular_file(self, tmp_path, yahoo):
@@ -150,6 +151,71 @@ class TestLedgerUnits:
         assert "fits no side" in caplog.text
 
 
+    def test_free_shares_keep_the_units_of_the_trade_before_them(self, tmp_path, yahoo):
+        yahoo["ZZLPH"] = _closes([50.0] * 30, splits={"2025-02-03": 2.0})
+        closes, _ = _run(tmp_path, [_trade("2025-01-06", 100), _trade("2025-01-20", 0)])
+        assert closes["2025-01-10"] == closes["2025-01-27"] == 100.0 and closes["2025-02-03"] == 50.0
+
+    def test_a_split_seen_only_in_the_regular_file_waits_for_the_full_history(self, tmp_path, yahoo):
+        yahoo["ZZLPH"] = _closes([100.0] * 20, DAYS[:20])
+        _run(tmp_path, [_trade("2025-01-06", 100)], last_day="2025-01-31")
+        _closes([50.0] * 30).to_parquet(tmp_path / "ZZLPH.parquet")
+        for answer in (None, RuntimeError("timeout")):
+            yahoo["ZZLPH"] = answer
+            closes, complete = _run(tmp_path, [_trade("2025-01-06", 100)])
+            assert not complete and set(closes) == {100.0} and len(closes) == 20
+
+    def test_a_closed_position_imported_again_after_a_split_is_downloaded_again(self, tmp_path, yahoo):
+        yahoo["ZZLPH"] = _closes([100.0] * 30)
+        _run(tmp_path, [_trade("2025-01-06", 100)], last_day="2025-01-20")
+        yahoo["ZZLPH"] = _closes([50.0] * 30)
+        closes, complete = _run(tmp_path, [_trade("2025-01-06", 50)], last_day="2025-01-20")
+        assert complete and set(closes) == {50.0}
+
+    def test_a_store_that_cannot_be_written_is_a_failure(self, tmp_path, yahoo, monkeypatch):
+        yahoo["ZZLPH"] = _closes([50.0] * 30)
+        monkeypatch.setattr(ledger_price_history, "write_parquet_atomic", MagicMock(side_effect=OSError("disk full")))
+        assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, False)
+
+
+class TestFetch:
+    """_fetch() on yfinance's own answers."""
+    @pytest.fixture
+    def history(self, monkeypatch):
+        answer = MagicMock()
+        session = SimpleNamespace(_transient_failures=0)
+        monkeypatch.setattr("data_sources.yahoo_engine.yf.Ticker", lambda ticker, session: SimpleNamespace(history=answer))
+        monkeypatch.setattr("data_sources.yahoo_engine._yahoo_call", lambda context, fetch, **kwargs: fetch(session))
+        monkeypatch.setattr(ledger_price_history, "_fetch", _REAL_FETCH)
+        yahoo_engine._cache.clear()
+        answer.session = session
+        yield answer
+        yahoo_engine._cache.clear()
+
+    def test_an_empty_answer_after_a_swallowed_network_error_is_a_failure(self, history):
+        history.return_value = pd.DataFrame()
+        assert ledger_price_history._fetch("ZZLPH", "2025-01-06") is None
+
+        def fail(**kwargs):
+            history.session._transient_failures += 1
+            return pd.DataFrame()
+        history.side_effect = fail
+        with pytest.raises(PriceHistoryUnavailable):
+            ledger_price_history._fetch("ZZLPH", "2025-01-06")
+
+    def test_the_bar_of_the_day_of_the_request_is_left_out_even_from_the_cache(self, history, monkeypatch):
+        today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+        days = pd.DatetimeIndex([today - pd.Timedelta(days=n) for n in (3, 2, 1, 0)])
+        history.return_value = pd.DataFrame({c: [10.0, 10.0, 10.0, 11.0] for c in ("Open", "High", "Low", "Close", "Volume")}, index=days)
+        for _ in range(2):
+            assert today not in ledger_price_history._fetch("ZZLPH", str(days[0].date())).index
+        assert history.call_count == 1
+
+    def test_an_ignored_ticker_is_not_asked_for(self, history, monkeypatch):
+        monkeypatch.setattr(ledger_price_history, "is_excluded_from_yahoo_fetch", lambda ticker: True)
+        assert ledger_price_history._fetch("ZZLPH", "2025-01-06") is None and not history.called
+
+
 class TestRebuild:
     @pytest.fixture
     def account(self, monkeypatch, tmp_path, yahoo):
@@ -183,14 +249,13 @@ class TestRebuild:
         assert self._equity(account)["2025-01-20"] == 15.0
         assert get_history_state(account)["rebuild_due"] is False and get_history_state(account)["problem"] is None
 
-    def test_closes_of_the_regular_file_stand_in_for_a_failed_download_until_it_works(self, account, yahoo, tmp_path):
+    def test_days_after_the_stored_closes_wait_for_a_failed_download(self, account, yahoo):
+        yahoo["ZZTWO"] = _closes([5.0] * 15, DAYS[:15])
+        accounts_engine.backfill_value_history(account, before="2025-01-25")
         yahoo["ZZTWO"] = RuntimeError("timeout")
-        _closes([4.0] * 30).to_parquet(tmp_path / "ZZTWO.parquet")
         accounts_engine.backfill_value_history(account)
-        assert self._equity(account)["2025-01-20"] == 14.0 and get_history_state(account)["rebuild_due"] is True
-        yahoo["ZZTWO"] = _closes([5.0] * 30)
-        accounts_engine.backfill_value_history(account)
-        assert self._equity(account)["2025-01-20"] == 15.0 and get_history_state(account)["rebuild_due"] is False
+        equity = self._equity(account)
+        assert equity["2025-01-24"] == 15.0 and "2025-02-03" not in equity and get_history_state(account)["rebuild_due"] is True
 
     def test_a_ticker_without_history_counts_at_cost_and_is_marked(self, account, yahoo):
         yahoo["ZZTWO"] = None
@@ -213,6 +278,31 @@ class TestRebuild:
         add_transaction(account, "Buy", "2025-01-21", ticker="ZZTWO", currency="GBP", quantity=1, unit_price=3, exchange_rate=1.0)
         accounts_engine.backfill_value_history(account)
         assert (self._equity(account)["2025-01-20"], self._equity(account)["2025-01-21"]) == (15.0, 16.0)
+
+    def test_a_buy_moved_to_a_ticker_without_a_price_replaces_the_priced_days(self, account, yahoo):
+        accounts_engine.backfill_value_history(account)
+        assert self._equity(account)["2025-01-20"] == 15.0
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE account_transactions SET ticker = 'ZZNONE' WHERE account_id = ? AND ticker = 'ZZTWO'", (account,))
+            conn.commit()
+        finally:
+            conn.close()
+        accounts_engine.backfill_value_history(account)
+        assert (self._equity(account)["2025-01-17"], self._equity(account)["2025-01-20"]) == (10.0, 13.0)
+
+    def test_a_failed_rate_history_is_asked_for_once_per_rebuild(self, account, yahoo, monkeypatch):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET currency = 'SEK' WHERE ticker IN ('ZZONE', 'ZZTWO')")
+            conn.commit()
+        finally:
+            conn.close()
+        deep = MagicMock(side_effect=RuntimeError("timeout"))
+        monkeypatch.setattr(accounts_engine, "cached_fx_close", lambda pair: None)
+        monkeypatch.setattr(accounts_engine, "_deep_fx_close", deep)
+        assert accounts_engine.backfill_value_history(account) == 0
+        assert deep.call_count == 1 and get_history_state(account)["rebuild_due"] is True
 
     def test_two_failed_nights_send_one_message_and_a_complete_rebuild_one_more(self, account, yahoo):
         yahoo["ZZTWO"] = RuntimeError("timeout")

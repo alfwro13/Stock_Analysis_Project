@@ -1,5 +1,6 @@
 # GUI name: "Accounts". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -1314,19 +1315,19 @@ def _deep_fx_close(pair: str) -> Optional[pd.Series]:
     return df["Close"] if df is not None and not df.empty and "Close" in df else None
 
 
-def fx_rate_on_date(currency: str, date_str: Optional[str]) -> Optional[float]:
-    """Historical FX rate to BASE_CURRENCY for backfilling a transaction's missing exchange rate; None when unavailable — never a live-rate or 1.0 stand-in for a missing past date."""
+def fx_rate_on_date(currency: str, date_str: Optional[str], *, deep: bool = True) -> Optional[float]:
+    """`deep` False leaves out the download of the longer history, for a caller that has seen it fail. Historical FX rate to BASE_CURRENCY for backfilling a transaction's missing exchange rate; None when unavailable — never a live-rate or 1.0 stand-in for a missing past date."""
     if not currency or currency == BASE_CURRENCY:
         return 1.0
     if currency == "GBp":
         if BASE_CURRENCY == "GBP":
             return 0.01
-        gbp_rate = fx_rate_on_date("GBP", date_str)
+        gbp_rate = fx_rate_on_date("GBP", date_str, deep=deep)
         return None if gbp_rate is None else 0.01 * gbp_rate
     if date_str and date_str < datetime.now(timezone.utc).date().isoformat():
         pair = f"{currency}{BASE_CURRENCY}=X"
         close = None
-        for load in (cached_fx_close, _deep_fx_close):
+        for load in (cached_fx_close, _deep_fx_close) if deep else (cached_fx_close,):
             try:
                 close = load(pair)
             except Exception as e:
@@ -1587,14 +1588,16 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
             return _backfill_house_value_history(account_id, acc)
         snapshots, unread = _past_snapshots(account_id, acc, before, failures) if acc else ([], set())
         stored = _priced_days(account_id) if snapshots and not failures else {}
+        ledger_days = _ledger_digests(get_transactions(account_id))
+        rebuilt_from = get_history_state(account_id)["ledger_days"]
     written = 0
     if not failures:
-        kept = [row for row in snapshots if not _would_lose_prices(row, stored.get(row[0]))]
+        kept = [row for row in snapshots if not (_same_ledger(ledger_days, rebuilt_from, row[0]) and _would_lose_prices(row, stored.get(row[0])))]
         try:
             write_value_snapshots(account_id, kept)
             written = len(kept)
             if not unread:
-                clear_history_rebuild(account_id)
+                clear_history_rebuild(account_id, ledger_days)
                 return written
         except Exception as e:
             logger.error("Past values of account %s could not be stored: %s", account_id, e)
@@ -1608,6 +1611,23 @@ def backfill_value_history(account_id: int, before: Optional[str] = None) -> int
 def _priced_days(account_id: int) -> dict:
     """{date: stored row} of the past days whose holdings all had a price."""
     return {row["snapshot_date"]: row for row in _history_with_cost_marks(account_id) if row["equity_value"] and not row["part_at_cost"]}
+
+
+def _ledger_digests(transactions: list) -> dict:
+    """{transaction date: digest of every transaction up to it}, which tells from which day on a ledger changed."""
+    digest, days = "", {}
+    for txn in transactions:
+        fields = [txn[k] for k in ("txn_type", "ticker", "quantity", "unit_price", "currency", "exchange_rate", "price_in_pence")]
+        digest = days[txn["txn_date"]] = hashlib.sha256(f"{digest}{fields}".encode()).hexdigest()[:12]
+    return days
+
+
+def _same_ledger(days: dict, before: Optional[dict], day: str) -> bool:
+    """Whether the transactions up to `day` are those of the last complete rebuild; an account without a recorded one counts as unchanged."""
+    if before is None:
+        return True
+    upto, upto_before = (max((d for d in digests if d <= day), default=None) for digests in (days, before))
+    return upto == upto_before and days.get(upto) == before.get(upto_before)
 
 
 def _would_lose_prices(snapshot: tuple, stored: Optional[dict]) -> bool:
@@ -1645,7 +1665,7 @@ def _past_snapshots(account_id: int, acc: dict, before: Optional[str], failures:
         if key not in rates:
             # A currency whose history cannot be read holds back only the days that need it.
             with track_read_failures() as rate_failures:
-                rates[key] = fx_rate_on_date(currency, date_str)
+                rates[key] = fx_rate_on_date(currency, date_str, deep=currency not in failed_currencies)
             if rate_failures:
                 unread.update(rate_failures)
                 failed_currencies.add(currency)
@@ -1692,7 +1712,6 @@ def _past_snapshots(account_id: int, acc: dict, before: Optional[str], failures:
         if series is not None:
             price_series[ticker] = series
         if not answered:
-            # Closes from the regular file stand in, but they are dividend-adjusted and may hold a split the trades do not.
             unanswered.add(ticker)
             unread.add(f"price history of {ticker}")
 
@@ -1719,9 +1738,10 @@ def _past_snapshots(account_id: int, acc: dict, before: Optional[str], failures:
                 price = accreted_price(bill, date_str)
             else:
                 window = price_series[ticker].loc[:date_str] if ticker in price_series else ()
+                if ticker in unanswered and (not len(window) or window.index[-1] == price_series[ticker].index[-1] < pd.Timestamp(date_str)):
+                    no_price.add(ticker)
+                    return None
                 if not len(window):
-                    if ticker in unanswered:
-                        no_price.add(ticker)
                     return None
                 price = float(window.iloc[-1])
             if not currency:

@@ -2383,7 +2383,8 @@ def init_db() -> None:
                 rebuild_due      INTEGER NOT NULL DEFAULT 0,
                 tickers_at_cost  TEXT,
                 problem          TEXT,
-                failed_nights    INTEGER NOT NULL DEFAULT 0
+                failed_nights    INTEGER NOT NULL DEFAULT 0,
+                ledger_days      TEXT
             )
         ''')
 
@@ -4460,7 +4461,7 @@ def migrate_db(conn, cursor) -> None:
 
     try:
         columns = {row[1] for row in cursor.execute("PRAGMA table_info(account_history_state)")}
-        for column, kind in (("problem", "TEXT"), ("failed_nights", "INTEGER NOT NULL DEFAULT 0")):
+        for column, kind in (("problem", "TEXT"), ("failed_nights", "INTEGER NOT NULL DEFAULT 0"), ("ledger_days", "TEXT")):
             if columns and column not in columns:
                 cursor.execute(f"ALTER TABLE account_history_state ADD COLUMN {column} {kind}")
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'account_history_full_prices'")
