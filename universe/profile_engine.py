@@ -2,12 +2,13 @@
 import logging
 import json
 import math
+import sqlite3
 import time
 import random
 import threading
 from pathlib import Path
 from datetime import datetime, timezone
-from config import load_config, HISTORICAL_DIR, FUNDAMENTALS_DIR, RECENT_BARS_DIR
+from config import load_config, DELISTED_HISTORY_DIR, HISTORICAL_DIR, FUNDAMENTALS_DIR, RECENT_BARS_DIR
 from constants import DATA_SOURCE_PROFILE_FILL_BATCH, UNIVERSE_HISTORY_EMPTY_NIGHTS_TO_BLACKLIST
 from db.database import get_connection, get_all_account_tickers, get_registry_spot_future_tickers
 from data_sources import provenance
@@ -85,8 +86,18 @@ def protected_tickers() -> set:
     return protected
 
 
+def _in_a_test_log(ticker: str) -> bool:
+    conn = None
+    try:
+        conn = get_connection()
+        return any(conn.execute(f"SELECT 1 FROM {table} WHERE ticker = ? LIMIT 1", (ticker,)).fetchone() for table in ("ml_score_log", "price_range_log"))
+    finally:
+        if conn:
+            conn.close()
+
+
 def _delete_ticker_files(ticker: str, protected: set) -> int:
-    """Removes the ticker's daily-history parquet, its recent-bar copy and its fundamentals dump, which QuantEngine.run_all() would otherwise re-analyse into a fresh stock_signals row every night."""
+    """Removes the ticker's daily-history parquet, its recent-bar copy and its fundamentals dump, which QuantEngine.run_all() would otherwise re-analyse into a fresh stock_signals row every night. The daily history of a share in ml_score_log or price_range_log is moved to DELISTED_HISTORY_DIR instead: without it a later test loses exactly the shares that were delisted."""
     safe = safe_ticker_filename(ticker)
     if not safe or normalize_ticker(ticker) in protected:
         return 0
@@ -94,9 +105,12 @@ def _delete_ticker_files(ticker: str, protected: set) -> int:
     for path in (HISTORICAL_DIR / f"{safe}.parquet", RECENT_BARS_DIR / f"{safe}.parquet", FUNDAMENTALS_DIR / f"{safe}.json"):
         try:
             if path.exists():
-                path.unlink()
+                if path.parent == HISTORICAL_DIR and _in_a_test_log(ticker):
+                    path.replace(DELISTED_HISTORY_DIR / f"{safe}_{datetime.now(timezone.utc):%Y%m%d%H%M%S}.parquet")
+                else:
+                    path.unlink()
                 removed += 1
-        except OSError as e:
+        except (OSError, sqlite3.Error) as e:
             logger.warning("Failed to delete %s: %s", path, e)
     return removed
 

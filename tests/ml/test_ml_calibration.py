@@ -120,6 +120,16 @@ class TestExchangeRankBetaEnsemble:
             {POOLED: (1.0, 1.0, 0.0), "A": (1.0, 1.0, 0.0), "B": (1.5, 0.5, 0.2)}, "label",
         )
 
+    def test_raw_scores_handed_in_are_used_instead_of_being_computed_again(self):
+        dates, groups = _frame()
+        rng = np.random.default_rng(5)
+        X = pd.DataFrame({"f1": rng.uniform(size=len(dates)), "f2": rng.uniform(size=len(dates))})
+        model = self._ensemble()
+        raw = model.raw_scores(X)
+        expected = model.probabilities(X, dates, groups)
+        model.estimators_ = []
+        assert model.probabilities(X, dates, groups, raw=raw) == pytest.approx(expected)
+
     def test_shifting_one_exchanges_raw_scores_does_not_change_its_probabilities(self):
         dates, groups = _frame()
         rng = np.random.default_rng(4)

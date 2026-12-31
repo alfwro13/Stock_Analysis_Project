@@ -76,6 +76,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "risk_orchestrator_digest": {"label": "Risk Orchestrator Daily Rollup", "job_id": "risk_orchestrator_digest_job", "default": dict(_ON)},
     "sentiment_scan_degraded": {"label": "NLP Sentiment Scan Degraded",    "job_id": "sentiment_scan_job",     "default": dict(_ON)},
     "ml_inference_stale_features": {"label": "Daily ML Inference — Stale Features", "job_id": "ml_inference_job", "default": dict(_ON)},
+    "ml_score_log_gap": {"label": "Daily ML Inference — ML Confidence Score Test Gap", "job_id": "ml_inference_job", "default": dict(_ON)},
     "universe_history_degraded": {"label": "Universe History Refresh Degraded", "job_id": "quant_analysis_job", "default": dict(_ON)},
     "market_session_loss":     {"label": "Market Session Missing from Yahoo", "job_id": "quant_analysis_job", "default": dict(_ON)},
     "fundamentals_refresh_degraded": {"label": "Fundamentals Refresh Degraded", "job_id": "quant_analysis_job", "default": dict(_ON)},

@@ -6,12 +6,14 @@ import os
 import re
 import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Optional
@@ -624,3 +626,19 @@ def is_daily_bar_still_forming(last_daily_date: Any, last_live_date: Any, exchan
     from datetime import datetime, timezone
     today = datetime.now(timezone.utc).date()
     return last_daily_date >= last_live_date and last_daily_date >= today
+
+
+def git_head() -> Optional[str]:
+    try:
+        result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5, cwd=str(Path(__file__).resolve().parent))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+@lru_cache(maxsize=1)
+def running_commit() -> Optional[str]:
+    """Commit the running process was started from: api.routes_system asks at start-up, before a git pull can move HEAD away from the loaded code."""
+    return git_head()

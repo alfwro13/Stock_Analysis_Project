@@ -31,7 +31,8 @@ pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals")
 def _fake_model(prob=0.8):
     model = MagicMock()
     model.label_ = ML_LABEL
-    model.probabilities.side_effect = lambda X, dates, groups: np.full(len(X), prob)
+    model.raw_scores.side_effect = lambda X: np.linspace(0.1, 0.9, len(X))
+    model.probabilities.side_effect = lambda X, dates, groups, raw=None: np.full(len(X), prob)
     return model
 
 
@@ -311,6 +312,8 @@ class TestInferenceScoresTheWholeCrossSectionOnce:
         model.probabilities.assert_called_once()
         X, dates, groups = model.probabilities.call_args.args
         assert len(X) == len(dates) == len(groups) == len(tickers) - 1
+        model.raw_scores.assert_called_once()
+        assert len(model.probabilities.call_args.kwargs["raw"]) == len(X)
         conn = _db_module.get_connection()
         try:
             rows = {r["ticker"]: r["ml_confidence_score"] for r in conn.execute(
@@ -319,6 +322,35 @@ class TestInferenceScoresTheWholeCrossSectionOnce:
         finally:
             conn.close()
         assert rows == {tickers[0]: 80.0, tickers[1]: None}
+
+
+    def test_a_flat_calibration_still_stores_each_tickers_own_raw_score(self, fake_inference_df, tmp_path):
+        tickers = TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe()
+        fake_df = fake_inference_df(tickers, date_str=_session_date())
+        fake_df["mom_1m"] = np.arange(len(tickers)) / 100.0
+        model = _fake_model()
+        seen = []
+
+        def raw_scores(X):
+            seen.append(X["mom_1m_z"].rank().to_numpy() / 100.0)
+            return seen[-1]
+
+        model.raw_scores.side_effect = raw_scores
+
+        target = tickers[10:14]
+
+        self._run(fake_df, target, tmp_path, model)
+
+        assert len(seen) == 1
+        assert model.probabilities.call_args.kwargs["raw"] is seen[0]
+        conn = _db_module.get_connection()
+        try:
+            rows = {r["ticker"]: (r["ml_confidence_score"], r["ml_raw_score"]) for r in conn.execute(
+                f"""SELECT ticker, ml_confidence_score, ml_raw_score FROM quant_signals
+                    WHERE ticker IN ({', '.join('?' * 4)}) AND date = ?""", (*target, _session_date()))}
+        finally:
+            conn.close()
+        assert rows == {ticker: (80.0, pytest.approx((i + 1) / 100.0)) for i, ticker in enumerate(target, start=10)}
 
 
 class TestAlertUnscoredHoldings:

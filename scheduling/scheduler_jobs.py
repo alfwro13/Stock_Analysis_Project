@@ -875,6 +875,9 @@ def run_ml_inference():
         if tickers:
             scan_finished = run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
             alert_unscored_holdings(update_daily_ml_predictions(tickers))
+            from ml.ml_score_log import log_liquid_scores, warn_about_missing_scores
+            logger.info("ML Confidence Score test: copied %d new scores of liquid shares.", log_liquid_scores())
+            warn_about_missing_scores()
             scoring_started = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             score_quantile_predictions(tickers)
             from ml.predicted_movers_engine import backfill_actual_outcomes, log_liquid_ranges, log_predictions

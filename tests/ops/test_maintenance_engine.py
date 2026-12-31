@@ -543,6 +543,27 @@ class TestGetActiveTickers:
             active = eng._get_active_tickers()
         assert {"ZZHELD", "ZZWATCH"} <= active
 
+    @pytest.mark.restore_tables("watchlist_target_changes", "fundamentals_refresh_runs", "market_pulse_cache", "price_range_log")
+    def test_shares_of_the_test_logs_are_protected(self):
+        from db import database
+        conn = database.get_connection()
+        try:
+            conn.execute("""INSERT INTO ml_score_log (date, ticker, run_id, currency, close_price, raw_score, ml_confidence_score, median_value_traded)
+                            VALUES ('2024-02-09', 'ZZSCORED', 1, 'USD', 1, 0.5, 50, 1000000)""")
+            conn.execute("""INSERT INTO price_range_log (date, ticker, scored_at, currency, close_price, price_q10, price_q90, median_value_traded)
+                            VALUES ('2024-02-09', 'ZZRANGED', '2024-02-10 01:40:00', 'USD', 1, 0.9, 1.1, 1000000)""")
+            conn.commit()
+            with (
+                patch("ops.maintenance_engine.get_combined_holdings", return_value={}),
+                patch("ops.maintenance_engine.get_watchlist_tickers", return_value=[]),
+            ):
+                active = _engine()._get_active_tickers()
+            assert {"ZZSCORED", "ZZRANGED"} <= active
+        finally:
+            conn.execute("DELETE FROM ml_score_log WHERE ticker = 'ZZSCORED'")
+            conn.commit()
+            conn.close()
+
     def test_holdings_failure_still_returns_watchlist_and_db_tickers(self):
         eng = _engine()
         with (

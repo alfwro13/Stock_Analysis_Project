@@ -28,9 +28,13 @@ Covers:
 
 import inspect
 import json
+import re
+import sqlite3
 from unittest.mock import patch, MagicMock
 
 import pytest
+
+from db import database
 
 pytestmark = pytest.mark.restore_tables("asset_profiles", "scheduler_run_log", "system_notifications", "profile_empty_strikes")
 
@@ -534,13 +538,124 @@ def ticker_dirs(tmp_path):
     fundamentals = tmp_path / "fundamentals"
     history.mkdir()
     fundamentals.mkdir()
-    with patch("universe.profile_engine.HISTORICAL_DIR", history), patch("universe.profile_engine.FUNDAMENTALS_DIR", fundamentals):
+    delisted = tmp_path / "delisted_history"
+    delisted.mkdir()
+    with patch("universe.profile_engine.HISTORICAL_DIR", history), patch("universe.profile_engine.FUNDAMENTALS_DIR", fundamentals), \
+         patch("universe.profile_engine.DELISTED_HISTORY_DIR", delisted):
         yield history, fundamentals
 
 
 def _touch_ticker_files(ticker, history, fundamentals):
     (history / f"{ticker}.parquet").write_bytes(b"x")
     (fundamentals / f"{ticker}.json").write_text("{}")
+
+
+def _log_in(table, ticker):
+    conn = database.get_connection()
+    try:
+        if table == "ml_score_log":
+            conn.execute("""INSERT INTO ml_score_log (date, ticker, run_id, currency, close_price, raw_score, ml_confidence_score, median_value_traded)
+                            VALUES ('2024-02-09', ?, 1, 'USD', 1, 0.5, 50, 1000000)""", (ticker,))
+        else:
+            conn.execute("""INSERT INTO price_range_log (date, ticker, scored_at, currency, close_price, price_q10, price_q90, median_value_traded)
+                            VALUES ('2024-02-09', ?, '2024-02-10 01:40:00', 'USD', 1, 0.9, 1.1, 1000000)""", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.restore_tables("asset_profiles", "scheduler_run_log", "system_notifications", "profile_empty_strikes", "price_range_log")
+class TestDeletedHistoryOfLoggedShares:
+    @pytest.fixture(autouse=True)
+    def _clear_score_log(self):
+        yield
+        # ml_score_log is WITHOUT ROWID, which the restore_tables marker cannot handle.
+        conn = database.get_connection()
+        try:
+            conn.execute("DELETE FROM ml_score_log WHERE ticker LIKE 'PQ%' OR ticker = '../escape'")
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _files(ticker, ticker_dirs, recent):
+        history, fundamentals = ticker_dirs
+        recent.mkdir(exist_ok=True)
+        _touch_ticker_files(ticker, history, fundamentals)
+        (history / f"{ticker}.parquet").write_bytes(b"full history")
+        (recent / f"{ticker}.parquet").write_bytes(b"recent")
+        return [history / f"{ticker}.parquet", fundamentals / f"{ticker}.json", recent / f"{ticker}.parquet"]
+
+    @pytest.fixture
+    def recent(self, tmp_path):
+        folder = tmp_path / "recent"
+        with patch("universe.profile_engine.RECENT_BARS_DIR", folder):
+            yield folder
+
+    @pytest.mark.parametrize("table", ["ml_score_log", "price_range_log"])
+    def test_the_history_of_a_logged_share_is_moved_and_its_other_files_deleted(self, table, ticker_dirs, recent, tmp_path):
+        from universe import profile_engine
+        files = self._files("PQLOG", ticker_dirs, recent)
+        _log_in(table, "PQLOG")
+        assert profile_engine._delete_ticker_files("PQLOG", set()) == 3
+        assert not any(path.exists() for path in files)
+        [archived] = (tmp_path / "delisted_history").iterdir()
+        assert re.fullmatch(r"PQLOG_\d{14}\.parquet", archived.name)
+        assert archived.read_bytes() == b"full history"
+
+    def test_a_second_purge_on_the_same_day_keeps_both_histories(self, ticker_dirs, recent, tmp_path, monkeypatch):
+        from datetime import datetime, timezone
+        from universe import profile_engine
+        now = [datetime(2024, 2, 9, 10, 0, 0, tzinfo=timezone.utc)]
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now[0]
+
+        monkeypatch.setattr(profile_engine, "datetime", Clock)
+        _log_in("ml_score_log", "PQLOG")
+        history = ticker_dirs[0] / "PQLOG.parquet"
+        for hour, content in ((10, b"first"), (11, b"second")):
+            now[0] = now[0].replace(hour=hour)
+            history.write_bytes(content)
+            assert profile_engine._delete_ticker_files("PQLOG", set()) == 1
+        assert {p.name: p.read_bytes() for p in (tmp_path / "delisted_history").iterdir()} == {
+            "PQLOG_20240209100000.parquet": b"first", "PQLOG_20240209110000.parquet": b"second"}
+
+    def test_the_history_stays_when_the_logs_cannot_be_read(self, ticker_dirs, recent, tmp_path, caplog):
+        from universe import profile_engine
+        history, fundamentals, recent_bars = self._files("PQLOG", ticker_dirs, recent)
+        with patch("universe.profile_engine._in_a_test_log", side_effect=sqlite3.OperationalError("locked")):
+            assert profile_engine._delete_ticker_files("PQLOG", set()) == 2
+        assert history.read_bytes() == b"full history"
+        assert not fundamentals.exists() and not recent_bars.exists()
+        assert list((tmp_path / "delisted_history").iterdir()) == []
+        assert "Failed to delete" in caplog.text
+
+    def test_an_unlogged_share_is_simply_deleted(self, ticker_dirs, recent, tmp_path):
+        from universe import profile_engine
+        files = self._files("PQPLAIN", ticker_dirs, recent)
+        assert profile_engine._delete_ticker_files("PQPLAIN", set()) == 3
+        assert not any(path.exists() for path in files)
+        assert list((tmp_path / "delisted_history").iterdir()) == []
+
+    def test_a_protected_share_in_a_log_is_left_where_it_is(self, ticker_dirs, recent, tmp_path):
+        from universe import profile_engine
+        files = self._files("PQKEEP", ticker_dirs, recent)
+        _log_in("ml_score_log", "PQKEEP")
+        assert profile_engine._delete_ticker_files("PQKEEP", {"PQKEEP"}) == 0
+        assert all(path.exists() for path in files)
+        assert list((tmp_path / "delisted_history").iterdir()) == []
+
+    def test_an_unsafe_logged_name_archives_nothing(self, ticker_dirs, tmp_path):
+        from universe import profile_engine
+        outside = tmp_path / "escape.parquet"
+        outside.write_bytes(b"x")
+        _log_in("ml_score_log", "../escape")
+        assert profile_engine._delete_ticker_files("../escape", set()) == 0
+        assert outside.exists()
+        assert list((tmp_path / "delisted_history").iterdir()) == []
 
 
 class TestBlacklistPurgeFiles:

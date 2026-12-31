@@ -73,3 +73,23 @@ def test_mcp_limits_share_rows(client):
     for field in ("mcp_write_limit_changes_per_day", "mcp-talk-per-hour", "mcp-reports-per-hour"):
         assert f'id="{field}"' in grids[0]
     assert 'id="mcp_research_limit_tickers_per_day"' in grids[1]
+
+
+@pytest.mark.restore_tables("ml_score_log_runs")
+def test_ml_score_test_block_shows_the_collected_dates_of_both_markets(client):
+    from constants import ML_FEATURES, ML_LABEL, ML_SCORE_LOG_MIN_SHARES
+    from db import database as db
+    conn = db.get_connection()
+    try:
+        conn.execute("DELETE FROM ml_score_log_runs")
+        conn.executemany("""INSERT INTO ml_score_log_runs (date, exchange, scored_at, on_time, model_trained_at, label, features, rows)
+                            VALUES (?, ?, '2024-02-10 01:40:00', 1, NULL, ?, ?, ?)""",
+                         [(day, exchange, ML_LABEL, ML_FEATURES, ML_SCORE_LOG_MIN_SHARES[exchange])
+                          for day, exchange in (("2024-02-08", "NYSE"), ("2024-02-09", "NYSE"), ("2024-02-09", "LSE"))])
+        conn.commit()
+    finally:
+        conn.close()
+    html = client.get("/settings").text
+    assert "ML Confidence Score Test" in html
+    assert "once 200 trading days are collected" in html
+    assert "Collected so far: New York 2, London 1." in html

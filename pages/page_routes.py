@@ -90,6 +90,7 @@ def settings_page(request: Request):
     from scheduling.scheduler_engine import CONFIG_KEY_TO_JOB, JOB_GRAPH, job_label
     from scheduling.scheduler_manifest import chained_parent
     from data_sources.registry import ADAPTERS
+    from ml.ml_score_log import score_test_progress
     from notifications.notification_engine import build_routing_panel
     config_data = load_config()
     auction_sched = config_data.get("SCHEDULING", {}).get("MACRO_AUCTIONS", {})
@@ -109,6 +110,7 @@ def settings_page(request: Request):
             "auction_am_input": auction_am_input,
             "auction_pm_input": auction_pm_input,
             "exchange_list": sorted(time_engine.EXCHANGE_HOURS.keys()),
+            "ml_score_test": score_test_progress(),
             "host_cores": host_cores(),
             "cpu_reserved_cores_max": CPU_RESERVED_CORES_MAX,
             "unread_count": get_unread_count(),
