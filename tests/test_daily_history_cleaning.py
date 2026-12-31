@@ -1119,3 +1119,13 @@ class TestDeleteMisdatedQuantRows:
                     assert self._days("ZZONCE.L") == expected
         finally:
             conn.close()
+
+
+@pytest.mark.parametrize("ticker, kept", [("ES=F", True), ("AAPL", False)])
+def test_a_close_only_bar_of_a_future_does_not_replace_a_stored_full_bar(ticker, kept):
+    from daily_history_writer import _keep_full_future_bars
+    days = pd.to_datetime(["2026-12-28", "2026-12-29"])
+    stored = pd.DataFrame({"Open": [1.0, 2.0], "High": [3.0, 4.0], "Low": [0.5, 1.5], "Close": [2.0, 3.0], "Volume": [10, 20]}, index=days)
+    answer = pd.DataFrame({"Open": [1.1, 3.1], "High": [3.1, 3.1], "Low": [0.6, 3.1], "Close": [2.1, 3.1], "Volume": [11, 0]}, index=days)
+    got = _keep_full_future_bars(ticker, answer, stored)
+    assert got["High"].tolist() == ([3.1, 4.0] if kept else [3.1, 3.1]) and got["Close"].tolist() == [2.1, 3.0 if kept else 3.1]

@@ -1,6 +1,7 @@
 import threading
 import sys
 import sqlite3
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
@@ -597,6 +598,22 @@ class TestQuoteFallback:
         self.queued.pop()()
         assert self.asked == [["NIY=F"]]
         assert _read_cache(self.TICKER)["price"] == 99.0 and _provenance_rows(self.TICKER) == {}
+
+    @pytest.mark.parametrize("age, expected", [(900, 98.0), (7200, 99.0)])
+    def test_the_hourly_yahoo_price_of_a_future_is_the_last_stand_in(self, monkeypatch, age, expected):
+        """Stored with its own time and without a change, and never over a newer price."""
+        self.TICKER, traded_at = "ES=F", int(time.time()) - age
+        self.answers = {}
+        monkeypatch.setattr(_mw, "quote_session_floor", lambda ticker: (True, 0.0))
+        monkeypatch.setattr(_mw.yahoo_engine, "get_quote_snapshot", lambda ticker: {"regular_price": 98.0, "regular_market_time": traded_at})
+        _clear_cache(self.TICKER)
+        self._seed(3600)
+        _mw._request_fallback_quotes([self.TICKER])
+        self.queued.pop()()
+        row = _read_cache(self.TICKER)
+        assert row["price"] == expected
+        if age == 900:
+            assert (row["last_updated"], row["regular_quote_time"], row["change_pct"], row["change_pts"]) == (traded_at, traded_at, None, None)
 
     def test_a_stand_in_tile_price_never_becomes_the_rate_that_values_holdings(self):
         self.TICKER = "AUDUSD=X"

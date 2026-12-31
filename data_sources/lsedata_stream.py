@@ -88,6 +88,7 @@ class StreamSocket:
         self._retry_at: dict[str, float] = {}
         self._wanted = wanted
         self._on_tick = on_tick
+        self.stage = "connecting"  # what the socket was doing when it failed
 
     def rejected(self, symbol: str) -> bool:
         """True while a symbol the vendor refused waits to be asked for again."""
@@ -95,11 +96,14 @@ class StreamSocket:
 
     async def run(self) -> None:
         """Streams until `wanted` answers None. Raises StreamRefused on a refusal, OSError or WebSocketException when the connection fails."""
+        self.stage = "connecting"
         try:
             async with _open(self.host) as ws:
+                self.stage = "logging in"
                 async with asyncio.timeout(LOGIN_TIMEOUT_SECONDS):
                     await self._log_in(ws)
                 self.ready = True
+                self.stage = "streaming"
                 while (symbols := self._wanted(self)) is not None:
                     await self._subscribe_to(ws, symbols[:self.max_symbols])
                     await self._read(ws, 1.0)

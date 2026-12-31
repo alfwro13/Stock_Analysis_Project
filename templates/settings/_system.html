@@ -627,8 +627,17 @@
                 </div>
             </div>
 
-            {% if data_source_keys %}
             {% from "settings/_secret_field.html" import secret_field %}
+            <div class="settings-panel border-left-cyan" data-save-group="yahoo-sign-in">
+                <h4 class="settings-panel-header text-cyan">Yahoo Sign-In</h4>
+                <p class="settings-desc-sm">Optional. Yahoo gives some data only to a signed-in visitor: futures charts, for example. Every kind of data is still asked for without a sign-in first; only what Yahoo then leaves out is asked for again with your own Yahoo sign-in, and what it does not give either comes from the other sources. A free account is enough; one used only for this app is safest, because Yahoo may limit an account that sends many requests. To get the two <abbr title="Small texts a website stores in your browser to remember that you are signed in. Whoever has them can use the account, so they are kept in the .env file on this server and never shown again.">cookies</abbr>: sign in at finance.yahoo.com, open the browser's developer tools (F12), go to Application or Storage, Cookies, finance.yahoo.com, and copy the values of <strong>T</strong> and <strong>Y</strong>. Signing out in that browser can end the sign-in here. Then switch on Yahoo Finance (signed in) above.</p>
+                {{ secret_field("yahoo-cookie-t", "Cookie T", secrets_set["YAHOO_COOKIE_T"]) }}
+                {{ secret_field("yahoo-cookie-y", "Cookie Y", secrets_set["YAHOO_COOKIE_Y"]) }}
+                <button type="button" class="btn btn-primary mt-0" id="yahoo-sign-in-test">🧪 Test sign-in</button>
+                <div id="yahoo-sign-in-msg" class="status-msg-sm d-none"></div>
+            </div>
+
+            {% if data_source_keys %}
             <div class="settings-panel border-left-cyan" data-save-group="data-source-keys">
                 <h4 class="settings-panel-header text-cyan">API Keys</h4>
                 <p class="settings-desc-sm">A blank field keeps the stored key. Test key checks the stored key, so save a new one first.</p>

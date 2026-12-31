@@ -8,6 +8,8 @@ from data_sources.provenance import YAHOO
 
 # One entry per mapped future, replaced at the next outage; after a restart the ratio is measured again from the stored, already converted quote while that is recent enough.
 _ratios: dict[str, float] = {}
+_measured_on: dict[str, object] = {}  # the day of the daily close behind each ratio
+_ROLL_TOLERANCE = 0.03  # two contract months of an index, oil or a metal differ by less
 # finviz has the dollar-settled Nikkei, Yahoo the yen one: the moves agree, but the raw price is another instrument's and is never shown.
 _CONVERTED_ONLY = frozenset({"NIY=F"})
 
@@ -27,14 +29,30 @@ def _measured_ratio(price: float, previous_close: float, stored: Optional[Stored
     return ratio if math.isclose(ratio, stored.price / price, rel_tol=DATA_SOURCE_FUTURE_RATIO_TOLERANCE) else None
 
 
-def on_yahoo_contract(ticker: str, price: float, previous_close: float, stored: Optional[StoredQuote]) -> Optional[tuple[float, float]]:
-    """(price, previous close) on Yahoo's contract; finviz's own figures when no ratio can be measured, None for a _CONVERTED_ONLY future. The change in percent is the same either way."""
-    ratio = _ratios.get(ticker) if stored is not None and stored.source != YAHOO else None
+def _ratio_of_closes(price: float, previous_close: float, last_close: Optional[tuple], kept: Optional[float]) -> Optional[float]:
+    """Yahoo's newest stored daily close against finviz's previous close: measures a contract roll while Yahoo gives no live quote. A close of another trading day is told by a ratio away from the one kept, or, with none kept, too far from 1."""
+    if last_close is None or last_close[1] <= 0:
+        return None
+    ratio = last_close[1] / previous_close
+    return ratio if math.isclose(ratio, kept or 1.0, rel_tol=_ROLL_TOLERANCE) else None
+
+
+def on_yahoo_contract(ticker: str, price: float, previous_close: float, stored: Optional[StoredQuote], last_close: Optional[tuple] = None) -> Optional[tuple[float, float]]:
+    """(price, previous close) on Yahoo's contract; finviz's own figures when no ratio can be measured, None for a _CONVERTED_ONLY future. The change in percent is the same either way. `last_close` is (day, close) of Yahoo's newest stored daily bar; each new day measures the ratio again."""
+    kept = _ratios.get(ticker)
+    ratio = kept if stored is None or stored.source != YAHOO else None
     if ratio is None:
         ratio = _measured_ratio(price, previous_close, stored)
-        if ratio is None:
-            if ticker in _CONVERTED_ONLY:
-                return None
-            ratio = 1.0
-        _ratios[ticker] = ratio
+        if ratio is not None and last_close is not None:
+            _measured_on[ticker] = last_close[0]
+    if last_close is not None and _measured_on.get(ticker) != last_close[0]:
+        by_close = _ratio_of_closes(price, previous_close, last_close, ratio or kept)
+        if by_close is not None:
+            ratio, _measured_on[ticker] = by_close, last_close[0]
+    ratio = ratio or kept
+    if ratio is None:
+        if ticker in _CONVERTED_ONLY:
+            return None
+        ratio = 1.0
+    _ratios[ticker] = ratio
     return price * ratio, previous_close * ratio

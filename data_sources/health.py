@@ -162,7 +162,7 @@ def source_status() -> list:
 
     import time_engine
     from config import load_config
-    from data_sources import registry
+    from data_sources import registry, yahoo_account
     from data_sources.yahoo_transport import GATE as YAHOO_GATE
     from utils import utc_today_iso
 
@@ -192,6 +192,7 @@ def source_status() -> list:
             "last_success": time_engine.fmt_stored_utc(state.get("last_success_at")),
             "key_refused_at": time_engine.fmt_stored_utc(state.get("auth_failed_at")),
             "last_24h": last_24h.get(source, {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}),
+            "requests_today": yahoo_account.requests_today() if source == yahoo_account.SOURCE else None,
             "rows_today": store.rows_used(source, utc_today_iso()),
             "warnings": sorted(kind for episode_source, kind in episodes if episode_source == source),
         })

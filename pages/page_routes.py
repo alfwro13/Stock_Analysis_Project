@@ -33,7 +33,7 @@ from tools.monte_carlo_engine import ASSET_CLASS_DRIFTS_PCT, BONDS, CASH, DRIFT_
 from constants import (
     IMPLIED_MOVE_REASONS,
     CPU_RESERVED_CORES_MAX,
-    DATA_SOURCE_API_KEY_ENV,
+    DATA_SOURCE_API_KEY_ENV, YAHOO_COOKIE_ENV,
     MCP_WRITE_CHANGES_ROWS,
     MCP_REPORTS_PER_HOUR_BOUNDS,
     MCP_RESEARCH_LIMIT_BOUNDS,
@@ -131,7 +131,7 @@ def settings_page(request: Request):
                 for name in (
                     "API_KEY", "EMBED_TOKEN", "NEXTCLOUD_APP_PASSWORD", "NEXTCLOUD_CONVERSATION_TOKEN",
                     "NEXTCLOUD_MCP_APP_PASSWORD", "NEXTCLOUD_MCP_CONVERSATION_TOKEN",
-                    "GHOSTFOLIO_TOKEN", "FRED_API_KEY", "HF_TOKEN", "SMTP_PASS", *DATA_SOURCE_API_KEY_ENV.values(),
+                    "GHOSTFOLIO_TOKEN", "FRED_API_KEY", "HF_TOKEN", "SMTP_PASS", *DATA_SOURCE_API_KEY_ENV.values(), *YAHOO_COOKIE_ENV.values(),
                 )
             },
             "data_source_keys": [
@@ -448,7 +448,7 @@ def data_sources_usage_page(request: Request, source: str = Query(default="yahoo
 def data_source_check_log_page(request: Request):
     from data_sources.check import FIELD_LABELS
     from data_sources.registry import ADAPTERS
-    sources = [{"id": key, "label": adapter.label} for key, adapter in ADAPTERS.items() if key != "yahoo"]
+    sources = [{"id": key, "label": adapter.label} for key, adapter in ADAPTERS.items() if key != "yahoo" and adapter.capabilities]
     return templates.TemplateResponse(
         request=request,
         name="data_source_check_log.html",

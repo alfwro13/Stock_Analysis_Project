@@ -95,6 +95,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | Market pulse tickers | `tickers` at most 2,000 entries (`MARKET_PULSE_MAX_TICKERS`) of at most 100 characters each (`TICKER_SEARCH_MAX_CHARS`) (`422`) | `POST /api/market-pulse` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Data source API key | `api_key` at most 200 printable characters without spaces (`DATA_SOURCE_API_KEY_MAX_CHARS`, `422`) | `POST /api/data-sources/{source}/api-key` |
+| Yahoo sign-in cookies | `cookie_t` and `cookie_y` at most 2,000 printable characters each, without spaces or semicolons (`YAHOO_COOKIE_MAX_CHARS`, `422`); one without the other is `400` | `POST /api/data-sources/yahoo-sign-in` |
 | Data Source Check log filter | `ticker` and `field` 1 to 64 characters (`DATA_SOURCE_CHECK_FILTER_MAX_CHARS`); `source` one of `yahoo`, `lsedata`, `finviz`; `verdict` one of `agree`, `disagree`, `not_compared`; `run_id` at least 1 (`422`) | `GET /api/data-sources/check/log` |
 | Account scope | `account_id` at most 64 characters (`ACCOUNT_SCOPE_MAX_CHARS`, `422`) | `POST /api/monte-carlo/run` |
 | Account name | 100 characters (`422`) | `POST /api/accounts`, `PUT /api/accounts/{id}` |
@@ -1471,7 +1472,7 @@ A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the bo
 | `FILE_LOGGING.LOG_DIR` | A relative folder that resolves inside the project root (`log_config.resolve_log_dir()`). Absolute paths, `..` escapes, symlinks that leave the project and empty values are refused. `configure_file_logging()` and the `/api/logs/*` reader apply the same check to a value already in `config.json` and fall back to `logs/` with a warning |
 | `NOTIFICATION_ROUTING` | Keys must be a registered source (`notifications.notification_engine.NOTIFICATION_SOURCES`, a non-dynamic `JOB_GRAPH` job id, or `scheduler_status`); each value an object whose keys are only `log_file`, `in_app`, `nextcloud_talk` and whose values are booleans (`notifications.notification_engine.validate_routing_map()`). `effective_routing()` also ignores an already-stored entry that is not an object, so one bad entry cannot stop that source's alerts |
 | `XRAY_TARGETS` | Sections and threshold keys must exist in `config.DEFAULT_CONFIG["XRAY_TARGETS"]`. The band sections (`market_development`, `regional_clusters`, `country_concentration`, `sector_targets`, `asset_class_targets`) take up to 100 entries of 1–64 characters, each `{min, max}` with a number from 0 to 100 or `null`. Threshold keys take a number or `null`: `*_pct` keys 0–100, `hhi_max` 0–1, others any finite number (`config.validate_xray_targets()`) |
-| `DATA_SOURCES` | The whole section: exactly the sources `lsedata` and `finviz`, each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the page Save button, which sends the Data Sources card's switches and limits as this section; Yahoo Finance has no entry |
+| `DATA_SOURCES` | The whole section: exactly the sources `lsedata`, `finviz` and `yahooaccount` (`enabled`, default `false`; `requests_per_day`, default 2,000), each with exactly its keys (`enabled` a boolean; limits whole numbers from 0, meaning no limit, to 1,000,000,000 (`DATA_SOURCE_LIMIT_MAX`), except Finviz `calls_per_minute`, 1 to 15). Saved by the page Save button, which sends the Data Sources card's switches and limits as this section; signed-out Yahoo Finance has no entry |
 | `FINVIZ_INSIDER_FEED` | Exactly the keys `BUY`, `SALE`, `OPTION_EXERCISE` and `PROPOSED_SALE`, each a boolean (defaults true, true, false, false); any other shape is `422`. Saved with the Insider Activity panel of Settings → Data Sources after a password step-up. A hand-edited `config.json` with another shape falls back to the defaults at load |
 | `LIVE_PRICE_STREAM` | `"on_demand"` (default) or `"full_session"`, the connection mode of the Live Price Stream; any other value is `422`. Saved with the Live Price Stream panel of Settings → System → Data Sources. A hand-edited `config.json` with another value falls back to `"on_demand"` at load |
 
@@ -1481,12 +1482,13 @@ The credential endpoints are:
 |---|---|---|
 | FRED API key | `POST /api/save-fred-api-key` | `FRED_API_KEY` |
 | LSE Data API key | `POST /api/data-sources/lsedata/api-key` | `LSE_DATA_API_KEY` |
+| Yahoo sign-in cookies T and Y | `POST /api/data-sources/yahoo-sign-in` | `YAHOO_COOKIE_T`, `YAHOO_COOKIE_Y` |
 | Ghostfolio URL + token | `POST /api/save-ghostfolio-settings` | `GHOSTFOLIO_URL`, `GHOSTFOLIO_TOKEN` |
 | Nextcloud Talk credentials | `POST /api/save-nextcloud-settings` | `NEXTCLOUD_URL`, `NEXTCLOUD_BOT_USERNAME`, `NEXTCLOUD_APP_PASSWORD`, `NEXTCLOUD_CONVERSATION_TOKEN`, `NEXTCLOUD_MCP_BOT_USERNAME`, `NEXTCLOUD_MCP_APP_PASSWORD`, `NEXTCLOUD_MCP_CONVERSATION_TOKEN` |
 | HuggingFace token | `POST /api/save-hf-token` | `HF_TOKEN` |
 | SMTP password (with host, port, user, from) | `POST /api/save-smtp-settings` | `SMTP_PASS` (with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM`) |
 
-**Stored secrets are write-only.** `GET /settings` never renders a stored secret: it shows only whether each of the API key, embed token, SMTP password, Nextcloud app password, Nextcloud conversation token, Ghostfolio token, FRED key, Data Sources keys and HF token is set, and sends `Cache-Control: no-store`. Every secret field in the save endpoints above is optional: an absent, empty or whitespace-only value leaves the stored value unchanged, a non-empty value replaces it, and a `CLEAR_<FIELD>` flag (`CLEAR_FRED_API_KEY`, `CLEAR_HF_TOKEN`, `CLEAR_GHOSTFOLIO_TOKEN`, `CLEAR_APP_PASSWORD`, `CLEAR_CONVERSATION_TOKEN`, and `clear_smtp_pass` on the SMTP endpoint) set to `true` empties it. The URL, host and user-name fields of those endpoints are not secrets and are still always written.
+**Stored secrets are write-only.** `GET /settings` never renders a stored secret: it shows only whether each of the API key, embed token, SMTP password, Nextcloud app password, Nextcloud conversation token, Ghostfolio token, FRED key, Data Sources keys, Yahoo sign-in cookies and HF token is set, and sends `Cache-Control: no-store`. Every secret field in the save endpoints above is optional: an absent, empty or whitespace-only value leaves the stored value unchanged, a non-empty value replaces it, and a `CLEAR_<FIELD>` flag (`clear` for the Yahoo sign-in, `CLEAR_FRED_API_KEY`, `CLEAR_HF_TOKEN`, `CLEAR_GHOSTFOLIO_TOKEN`, `CLEAR_APP_PASSWORD`, `CLEAR_CONVERSATION_TOKEN`, and `clear_smtp_pass` on the SMTP endpoint) set to `true` empties it. The URL, host and user-name fields of those endpoints are not secrets and are still always written.
 
 Request-path hardening keys. `BIND_HOST`, `ALLOWED_HOSTS`, `COOKIE_SECURE`, `FRAME_ANCESTORS` and `MCP_PUBLIC_HOST` are applied at the next restart; `SCRAPER_ALLOWED_HOSTS` takes effect on the next scrape and the two other `MCP_REMOTE_*` keys on the next request:
 
@@ -1685,7 +1687,7 @@ Returns the currently active Yahoo Finance routing mode and its health status. I
 
 ### `GET /api/data-sources/status`
 
-Session-authenticated and read-only. `sources` has one row per data source (Yahoo Finance, Finviz, LSE Data) for the Data Sources card in Settings; `providers` has one row per outside service for the Data Providers & Connectors table in System Diagnostics. A key is never returned, only whether one is set.
+Session-authenticated and read-only. `sources` has one row per data source (Yahoo Finance, Yahoo Finance (signed in), Finviz, LSE Data) for the Data Sources card in Settings; `providers` has one row per outside service for the Data Providers & Connectors table in System Diagnostics. A key is never returned, only whether one is set.
 
 **Response**
 
@@ -1706,6 +1708,7 @@ Session-authenticated and read-only. `sources` has one row per data source (Yaho
       "last_success": null,
       "key_refused_at": null,
       "last_24h": { "calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0 },
+      "requests_today": null,
       "rows_today": 0,
       "warnings": []
     }
@@ -1730,16 +1733,17 @@ Session-authenticated and read-only. `sources` has one row per data source (Yaho
 
 | Field | Description |
 |---|---|
-| `settings` | The source's `DATA_SOURCES` section (`enabled` and its limits); `null` for Yahoo Finance, which has no switch or limits |
-| `limit_ranges` | Allowed range of each limit, `[min, max]` (0 means no limit, except Finviz `calls_per_minute`, 1 to 15); `null` for Yahoo Finance |
+| `settings` | The source's `DATA_SOURCES` section (`enabled` and its limits); `null` for signed-out Yahoo Finance, which has no switch or limits |
+| `limit_ranges` | Allowed range of each limit, `[min, max]` (0 means no limit, except Finviz `calls_per_minute`, 1 to 15); `null` for signed-out Yahoo Finance |
 | `needs_key` / `key_set` | Whether the source needs an API key, and whether one is stored in the server environment (`key_set` is `null` when no key is needed) |
-| `state` | `ok`, `disabled`, `no API key`, `API key refused` or `cooling down` |
+| `state` | `ok`, `disabled`, `no API key`, `API key refused` or `cooling down`; the signed-in Yahoo source (`yahooaccount`) uses `ok`, `disabled`, `no cookies`, `sign-in expired`, `cooling down` or `daily limit reached` |
 | `cooldown_until` / `cooldown_reason` | End and cause of the active cooldown, otherwise `null` |
 | `last_success` | Time of the last successful call, or `null` |
-| `key_refused_at` | When the vendor last refused the key, or `null` |
+| `key_refused_at` | When the vendor last refused the key (for `yahooaccount`, when the sign-in was found expired), or `null` |
 | `last_24h` | Calls, ok, rate-limited and failed calls, and vendor-charged rows over the last 24 hours |
-| `rows_today` | Vendor-charged rows of the current UTC day, the figure the `rows_per_day` limit is judged on |
-| `warnings` | Kinds of open Data Source Health Warning episodes for the source (`cooldown`, `key_refused`, `layout`, `failing`, `overdue`) |
+| `rows_today` | Vendor-charged rows of the current UTC day, the figure the `rows_per_day` limit is judged on; for `yahooaccount`, the stored count of requests |
+| `requests_today` | `yahooaccount` only: requests sent with the sign-in in the current UTC day, the figure the `requests_per_day` limit is judged on; `null` for every other source |
+| `warnings` | Kinds of open Data Source Health Warning episodes for the source (`cooldown`, `key_refused`, `layout`, `failing`, `overdue`, and for `yahooaccount` `moved:<dataset>:<group>`, a kind of data Yahoo gives only with a sign-in) |
 
 Fields of each `providers` row:
 
@@ -1748,7 +1752,7 @@ Fields of each `providers` row:
 | `source` / `label` | Identifier and display name of the provider |
 | `group` | `data` (supplies data) or `connector` (Nextcloud Talk, Ghostfolio, HuggingFace) |
 | `supplies` / `called` | What the provider supplies and how often it is normally called |
-| `state` | `ok`, `no calls yet`, `failing`, `format changed`, `overdue`, `cooling down`, `disabled`, `no API key` or `not configured`; Yahoo Finance, Finviz and LSE Data can also give their `sources` state |
+| `state` | `ok`, `no calls yet`, `failing`, `format changed`, `overdue`, `cooling down`, `disabled`, `no API key` or `not configured`; Yahoo Finance, Yahoo Finance (signed in), Finviz and LSE Data can also give their `sources` state |
 | `last_success` | Time of the last successful call, or `null` |
 | `last_24h` | Calls, ok, rate-limited and failed calls, and vendor-charged rows over the last 24 hours |
 | `last_problem` / `last_problem_at` | HTTP status, error class or short fixed phrase of the latest counted failure and its time, or `null` (always `null` for Google News) |
@@ -1758,7 +1762,7 @@ Fields of each `providers` row:
 
 ### `GET /api/data-sources/{source}/stats`
 
-Returns daily call counts of one data source (`yahoo`, `finviz` or `lsedata`) for the past 8 days, from `data_source_call_stats`. An unknown source returns `404`.
+Returns daily call counts of one data source (`yahoo`, `yahooaccount`, `finviz` or `lsedata`) for the past 8 days, from `data_source_call_stats`. An unknown source returns `404`.
 
 **Response**
 
@@ -1789,7 +1793,7 @@ Returns daily call counts of one data source (`yahoo`, `finviz` or `lsedata`) fo
 | `rate_limited` | Calls that received a rate-limit answer. For Yahoo Finance this includes calls that returned normally because `yf.download` swallowed a per-ticker 429 (the 429 circuit breaker tripped while the call ran, so every call overlapping a trip is counted) |
 | `failed` | Calls that raised a non-rate-limit error; an LSE Data answer that it has no data for the symbol (`data-unavailable`) is an answered call, counted as ok |
 | `lib_logged_errors` | Yahoo Finance only: ERROR-level lines the `yfinance` library itself logged during a call without raising (for example no data for the requested range); they never count as `failed` but explain "yfinance" ERROR lines in the Log Viewer |
-| `rows` | LSE Data only: rows the vendor charged that day |
+| `rows` | LSE Data: rows the vendor charged that day. `yahooaccount`: requests sent with the sign-in |
 
 ---
 
@@ -1923,7 +1927,7 @@ On success the server sets a `stepup` cookie: signed, `HttpOnly`, `SameSite=Stri
 
 **Step-up-gated routes.** These return `403` with the header `X-Step-Up-Required: 1` and detail `Password confirmation required.` until a valid `stepup` cookie is present; the Settings page reacts by opening the password prompt and retrying the action:
 
-`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-keys/{id}/name`, `/api/mcp-remote/grants/{id}/name`, `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-talk/enabled` (only when enabling), `/api/mcp-talk/limit` (only when raising), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-keys/{id}/talk` (only when enabling), `/api/mcp-remote/grants/{id}/talk` (only when enabling), `/api/mcp-research/enabled` (only when enabling), `/api/mcp-research/limits` (only when raising), `/api/mcp-keys/{id}/research` (only when enabling), `/api/mcp-remote/grants/{id}/research` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/data-sources/{source}/api-key`, `/api/data-sources/{source}/test-key`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
+`POST /api/settings`, `/api/system/git-pull`, `/api/system/restart`, `/api/system/force-restart`, `/api/system/terminate-jobs`, `/api/backup/restore`, `/api/generate-api-key`, `/api/generate-embed-token`, `/api/mcp-keys` (create and delete), `/api/mcp-keys/{id}/name`, `/api/mcp-remote/grants/{id}/name`, `/api/mcp-lan/enabled` (only when enabling), `/api/mcp-writes/enabled` (only when enabling), `/api/mcp-dip-radar/enabled` (only when enabling), `/api/mcp-talk/enabled` (only when enabling), `/api/mcp-talk/limit` (only when raising), `/api/mcp-writes/limits` (only when raising), `/api/mcp-problems/report-limit` (only when raising), `/api/mcp-keys/{id}/writes` (only when enabling), `/api/mcp-remote/grants/{id}/writes` (only when enabling), `/api/mcp-keys/{id}/talk` (only when enabling), `/api/mcp-remote/grants/{id}/talk` (only when enabling), `/api/mcp-research/enabled` (only when enabling), `/api/mcp-research/limits` (only when raising), `/api/mcp-keys/{id}/research` (only when enabling), `/api/mcp-remote/grants/{id}/research` (only when enabling), `/api/mcp-remote/enabled` (only when enabling), `/api/mcp-remote/token-life` (only for a life above 900 seconds), `/api/mcp-remote/token-boost`, `/api/mcp-remote/client`, `/api/mcp-remote/pairing`, `/api/mcp-remote/requests/{id}/approve`, `/api/save-account-email`, `/api/save-nextcloud-settings`, `/api/test-nextcloud-message`, `/api/save-ghostfolio-settings`, `/api/save-fred-api-key`, `/api/data-sources/{source}/api-key`, `/api/data-sources/{source}/test-key`, `/api/data-sources/yahoo-sign-in`, `/api/data-sources/yahoo-sign-in/test`, `/api/save-hf-token`, `/api/test-hf-token`, `/api/change-username`, `/api/rotate-app-secret`, `/api/logout-everywhere`, `/api/save-smtp-settings`, `/api/send-test-email`.
 
 ---
 
@@ -3303,6 +3307,8 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `GET` | `/api/data-sources/check/log` | Data Source Check rows with the run list, filterable by `run_id`, `ticker`, `field`, `source`, `verdict` |
 | `GET` | `/api/data-sources/check/disagreements` | Open Data Source Disagreements |
 | `POST` | `/api/data-sources/{source}/test-key` | Check a source's stored key with one call to the vendor's usage endpoint (step-up; `400` with one fixed message when the key cannot be confirmed, details in the server log; `404` for an unknown source; 5/minute) |
+| `POST` | `/api/data-sources/yahoo-sign-in` | Save the Yahoo sign-in cookies to `.env` (step-up; body `{ "cookie_t": "...", "cookie_y": "...", "clear": false }`; both or neither, both empty keeps the stored ones, `clear: true` removes them; a save or clear resets an expired sign-in; 10/minute) |
+| `POST` | `/api/data-sources/yahoo-sign-in/test` | Ask Yahoo for a futures chart with the stored cookies (step-up; works with the source switched off or the sign-in expired, and a pass with the source switched on restores an expired one; `400` with a fixed message when there are no cookies, the source is cooling down, the daily limit is reached, Yahoo cannot be asked or Yahoo answers as if signed out; 5/minute) |
 | `POST` | `/api/save-ghostfolio-settings` | Persist Ghostfolio URL + token to `.env` (empty token keeps the stored one; `CLEAR_GHOSTFOLIO_TOKEN` clears it) |
 | `POST` | `/api/save-nextcloud-settings` | Persist Nextcloud Talk credentials to `.env` (empty app password or conversation token keeps the stored one; `CLEAR_APP_PASSWORD` / `CLEAR_CONVERSATION_TOKEN` clear them). Optional second Talk account, the MCP Bot: body fields `MCP_BOT_USERNAME`, `MCP_APP_PASSWORD`, `MCP_CONVERSATION_TOKEN` (empty secret keeps the stored one; `CLEAR_MCP_APP_PASSWORD` / `CLEAR_MCP_CONVERSATION_TOKEN` clear them). Messages sent as the MCP sender use the notification bot when the MCP username or password is empty (the pair falls back together) and the notification conversation when the MCP token is empty |
 | `POST` | `/api/test-hf-token` | Verify the posted HuggingFace token, or the stored one when none is posted, with a direct request to the Hub's `whoami-v2` endpoint (works under `HF_HUB_OFFLINE=1`). A failure returns `400` with one of two fixed texts (`HuggingFace rejected the token.` for HTTP 401/403, otherwise `HuggingFace could not be reached.`); the exception text is only logged |

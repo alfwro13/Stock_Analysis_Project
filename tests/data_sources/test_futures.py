@@ -9,8 +9,10 @@ from data_sources.futures import StoredQuote, on_yahoo_contract
 @pytest.fixture(autouse=True)
 def _no_ratios():
     futures._ratios.clear()
+    futures._measured_on.clear()
     yield
     futures._ratios.clear()
+    futures._measured_on.clear()
 
 
 def stored(price, previous_close, source="yahoo", age=300):
@@ -47,3 +49,17 @@ def test_without_a_comparable_quote_finvizs_own_price_is_kept_for_the_whole_outa
 def test_the_dollar_nikkei_is_shown_converted_or_not_at_all():
     assert on_yahoo_contract("NIY=F", 40400.0, 40000.0, None) is None
     assert on_yahoo_contract("NIY=F", 40400.0, 40000.0, stored(40300.0, 39900.0))[0] == pytest.approx(40299.0)
+
+
+def test_each_new_daily_close_measures_the_ratio_again_across_a_contract_roll():
+    from datetime import date
+    on_yahoo_contract("ES=F", 100.0, 100.0, stored(100.0, 100.0))
+    assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 17), 100.0))[0] == pytest.approx(101.0)
+    assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 18), 101.0))[0] == pytest.approx(102.01)
+    assert on_yahoo_contract("ES=F", 101.0, 102.0, None, (date(2026, 12, 18), 101.0))[0] == pytest.approx(102.01)
+
+
+def test_a_close_of_another_day_far_from_the_kept_ratio_is_not_used():
+    from datetime import date
+    on_yahoo_contract("ES=F", 100.0, 100.0, stored(100.0, 100.0))
+    assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 18), 105.0))[0] == pytest.approx(101.0)

@@ -550,6 +550,20 @@ def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = (
     return written
 
 
+def _keep_full_future_bars(ticker: str, df: pd.DataFrame, stored: Optional[pd.DataFrame]) -> pd.DataFrame:
+    """Yahoo gives a signed-out visitor only the close of a future's newest bar; a stored bar of that day with its range stays."""
+    if stored is None or not ticker.endswith("=F") or not {"Open", "High", "Low"} <= set(stored.columns) & set(df.columns):
+        return df
+    days = df.index[df["High"] == df["Low"]].intersection(stored.index[stored["High"] > stored["Low"]])
+    if not len(days):
+        return df
+    df = df.copy()
+    columns = [c for c in DAILY_BAR_COLUMNS if c in df.columns and c in stored.columns]
+    df[columns] = df[columns].astype(float)
+    df.loc[days, columns] = stored.loc[days, columns].astype(float)
+    return df
+
+
 def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[str, Optional[float]]], repaired_days: Sequence[str]) -> pd.DataFrame:
     """Yahoo answers with a symbol's last bar alone once its listing is gone or damaged (found 2026-10-16: replacing the file erased 475-508 stored bars for 23 tickers); when the answer fails to cover at least as many stored in-window bars as it carries, the stored bars are kept and the answer is merged in. Returns the frame written."""
     try:
@@ -602,6 +616,7 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
             )
     elif recent is not None:
         df, _ = _keep_own_bars(ticker, df, recent, fills, rebuilt)
+    df = _keep_full_future_bars(ticker, df, stored)
     write_parquet_atomic(df, path)
     if fills is not None and not answer.empty:
         try:

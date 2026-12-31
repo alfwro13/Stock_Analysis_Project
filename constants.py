@@ -334,9 +334,12 @@ MCP_RESEARCH_LIMIT_BOUNDS   = {                # (min, max) a saved research lim
 DATA_SOURCE_API_KEY_ENV = {                   # Data Sources sources that need a key: source id -> .env name (never written to config.json)
     "lsedata": "LSE_DATA_API_KEY",
 }
+YAHOO_COOKIE_ENV = {"T": "YAHOO_COOKIE_T", "Y": "YAHOO_COOKIE_Y"}  # the user's own Yahoo sign-in cookies: cookie name -> .env name
+YAHOO_COOKIE_MAX_CHARS = 2000                 # a Yahoo sign-in cookie (POST /api/data-sources/yahoo-sign-in)
 DATA_SOURCE_LIMIT_DEFAULTS = {                # config.json DATA_SOURCES: per-source switch and limits (LSE Data free plan; finviz low-volume pacing); 0 = no limit unless DATA_SOURCE_LIMIT_RANGES says otherwise
     "lsedata": {"enabled": True, "calls_per_minute": 60, "rows_per_day": 12_500_000, "concurrent_downloads": 1},
     "finviz": {"enabled": True, "calls_per_minute": 13},
+    "yahooaccount": {"enabled": False, "requests_per_day": 2000},
 }
 LIVE_PRICE_STREAM_MODES = ("on_demand", "full_session")  # config.json LIVE_PRICE_STREAM: open while prices are being looked at (default), or for each market's whole session
 LIVE_STREAM_IDLE_SECONDS = 120               # Live Price Stream, on demand: seconds after the last use before the stream closes (never under two page refresh intervals)
@@ -456,7 +459,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.339" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.340" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
