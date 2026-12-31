@@ -204,7 +204,7 @@ def closes_for_ledger(ticker: str, trades: list, last_day: str, regular_path, ba
     except OSError as e:
         logger.warning("The price store of %s could not be written: %s", ticker, e)
         return None, False
-    if frame is None and Path(regular_path).exists():
+    if frame is None and regular is None and Path(regular_path).exists():
         # Its price file is there and cannot be read, which a repair or a new download ends.
         complete = False
     return (None if frame is None or frame.empty else _in_ledger_units(ticker, frame, trades, base_rate)), complete

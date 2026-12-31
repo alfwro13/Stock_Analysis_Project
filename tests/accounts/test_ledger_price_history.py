@@ -103,6 +103,10 @@ class TestStore:
         closes, answered = _run(tmp_path, [_trade("2025-01-06", 50)])
         assert not answered and len(closes) == 20
 
+    def test_an_empty_price_file_of_a_delisted_ticker_is_no_failure(self, tmp_path, yahoo):
+        _closes([], DAYS[:0]).to_parquet(tmp_path / "ZZLPH.parquet")
+        assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, True)
+
     def test_a_failed_request_is_told_from_a_ticker_without_history(self, tmp_path, yahoo):
         assert _run(tmp_path, [_trade("2025-01-06", 50)]) == (None, True)
         yahoo["ZZLPH"] = RuntimeError("timeout")
