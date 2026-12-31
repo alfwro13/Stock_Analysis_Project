@@ -20,7 +20,7 @@ _RESULT = {
     "phi_score": 40.0, "tier": "GREEN", "phi_score_before": 38.0, "tier_before": "GREEN", "red_constraints": [], "var_pct_of_equity": 1.0, "var_tier": "GREEN",
     "weighted_correlation": 0.3, "correlation_tier": "GREEN", "drawdown_pct": 2.0, "drawdown_tier": "GREEN", "hypothetical_weight": 0.05,
     "new_portfolio_total_value": 21000.0, "suggested_reduced_value": None, "risk_cache_date": "2026-10-15",
-    "unavailable_inputs": [], "data_warnings": [],
+    "unavailable_inputs": [], "data_warnings": [], "price_note": None,
 }
 _TAMPERED = "x" + "A" * 60
 

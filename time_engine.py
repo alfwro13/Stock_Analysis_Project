@@ -592,6 +592,11 @@ def last_reported_session_end_utc(tz_name: str, regular_end: str) -> datetime:
     return end.astimezone(timezone.utc)
 
 
+def reported_session_end_utc(tz_name: str, regular_end: str, session_date) -> datetime:
+    """UTC end of the regular window of *session_date* that ends at local *regular_end* in *tz_name*."""
+    return datetime.combine(session_date, _parse_hm(regular_end), tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
+
+
 def reset_cron_trigger_params(exchange: Optional[str] = None) -> dict:
     """Return APScheduler CronTrigger kwargs for 5 min after exchange close; uses exchange tz so DST is automatic."""
     if exchange is None:

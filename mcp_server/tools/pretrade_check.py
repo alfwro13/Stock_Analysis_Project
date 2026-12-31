@@ -9,6 +9,7 @@ from config import BASE_CURRENCY
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_PRETRADE_AMOUNT_MAX
 from db.helpers import parse_utc_epoch
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED
+from markets.price_age import held_risk_note
 from pages.page_helpers import get_portfolio_heat_row
 from helpers.portfolio_service import persisted_fx_reads
 from risk.risk_orchestrator_engine import evaluate_pretrade_check
@@ -106,10 +107,12 @@ def _sell_context(ticker: str, scope: str) -> dict[str, Any]:
         missing.append("Portfolio Heat Index has not been computed for this account (the Risk Orchestrator Scan has not run, or has no scan for it)")
     elif row is not None:
         heat, missing = heat_summary(row)
+    price_note = held_risk_note() if row else None
     as_of = None if row is None else parse_utc_epoch(row["last_updated"]) or None
     return envelope(
         {"side": "sell", "ticker": ticker, "account": scope, "verdict": None, "note": _SELL_NOTE, "heat_index": heat},
-        as_of=as_of, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("heat_index_method",),
+        as_of=as_of, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        behind=True if price_note else None, behind_reason=price_note, features=("heat_index_method",),
     )
 
 
@@ -145,7 +148,7 @@ def _buy_check(ticker: str, scope: str, amount: float) -> dict[str, Any]:
             "reverse_dcf": reverse_dcf, "reverse_dcf_note": reverse_dcf_note,
         },
         as_of=date_epoch(check["risk_cache_date"]), units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("base_currency_risk",),
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if check["price_note"] else None, behind_reason=check["price_note"], features=("base_currency_risk",),
     )
 
 

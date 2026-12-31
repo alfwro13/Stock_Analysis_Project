@@ -149,6 +149,8 @@ EXTENDED_CHANGE_MAX_BASE_GAP_PCT = 2.0  # Yahoo measures the pre/post-market cha
 QUOTE_CHANGE_TOLERANCE_PCT = 0.5  # a Yahoo regularMarketChange within this many percent of regularMarketPreviousClose (of its size) from the negative of it is the glitch that sent -19.92 for a 19.92 previous close; any other disagreement is left to Yahoo's fields, because regularMarketPreviousClose is sometimes a session stale (^AXJO, ^HSI, DX-Y.NYB)
 
 QUOTE_CLOSE_GRACE_SECONDS = 900  # a cached quote taken this close before its exchange's close still counts as that session's last one: the intraday scan runs every 10 minutes and stops at the close, so its final quote is up to 10 minutes short of it
+NEXT_SESSION_QUOTE_GAP_SECONDS = 4 * 3600  # a quote made this long after a stored price's own time is from a later session: London trades reported late are stamped up to about 70 minutes after the close
+PRICE_BEHIND_GRACE_HOURS = 18  # hours after an exchange's close before a stored price without that close counts as old: a Tokyo close waits about 16 hours for the evening Quantamental Analysis Engine
 
 PORTFOLIO_TOTALS_CACHE_MAX_AGE_SECONDS = 600 # GET /api/accounts/portfolio-totals and /holdings-list treat its answer as current this long, even when no input changed
 PORTFOLIO_TOTALS_STALE_MAX_AGE_SECONDS = 1800  # a price, FX or snapshot change, or an expired answer, is served while a background recompute runs, but never older than this (LR-10)

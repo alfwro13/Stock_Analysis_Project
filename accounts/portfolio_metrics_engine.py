@@ -20,6 +20,7 @@ from db.account_store import (
     get_watchlist_items, ledger_revision, snapshot_revision, upsert_holding_price_limit,
 )
 from helpers.portfolio_service import get_rate_to_base, persisted_fx_reads
+from markets.market_pulse import QuoteSessionJudge
 from accounts.treasury_bill_engine import daily_accretion_change, get_treasury_bill_by_ticker, parse_tbill_buy_txn_id
 from utils import normalize_ticker, upcoming_iso_date
 
@@ -54,7 +55,8 @@ def _market_pulse_change_map(tickers: list) -> dict:
     """Batched market_pulse_cache change_pts/change_pct/extended_* lookup, mirroring
     current_price_map()'s own market_pulse_cache query style. extended_change_pct/extended_session
     are kept separate from change_pts/change_pct rather than merged, per the "never mix session
-    data" rule — change_pts/change_pct are always the settled regular-session delta."""
+    data" rule — change_pts/change_pct are always the settled regular-session delta, and None when they
+    were fetched before the ticker's last completed session (an earlier day's move)."""
     if not tickers:
         return {}
     conn = None
@@ -62,20 +64,23 @@ def _market_pulse_change_map(tickers: list) -> dict:
         conn = get_connection()
         cursor = conn.cursor()
         placeholders = ",".join("?" * len(tickers))
+        judge = QuoteSessionJudge(tickers)
         cursor.execute(
-            f"""SELECT ticker, change_pts, change_pct, extended_change_pct, extended_session, extended_quote_time
-                FROM market_pulse_cache WHERE ticker IN ({placeholders})""",
+            f"""SELECT p.ticker, p.change_pts, p.change_pct, p.last_updated, p.extended_change_pct, p.extended_session, p.extended_quote_time, s.currency
+                FROM market_pulse_cache p LEFT JOIN stock_signals s ON s.ticker = p.ticker WHERE p.ticker IN ({placeholders})""",
             tickers
         )
+        rows = cursor.fetchall()
+        old = {r["ticker"] for r in rows if judge.change_is_old(r["ticker"], r["currency"], r["last_updated"])}
         return {
             r["ticker"]: {
-                "change_pts": r["change_pts"],
-                "change_pct": r["change_pct"],
+                "change_pts": None if r["ticker"] in old else r["change_pts"],
+                "change_pct": None if r["ticker"] in old else r["change_pct"],
                 "extended_change_pct": r["extended_change_pct"],
                 "extended_session": r["extended_session"],
                 "extended_quote_time": r["extended_quote_time"],
             }
-            for r in cursor.fetchall()
+            for r in rows
         }
     except Exception as e:
         logger.error("Failed to load market_pulse_cache change map: %s", e)

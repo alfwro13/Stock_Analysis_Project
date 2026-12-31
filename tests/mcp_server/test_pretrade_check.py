@@ -16,7 +16,7 @@ _CHECK = {
     "phi_score": 52.5, "tier": "YELLOW", "phi_score_before": 48.0, "tier_before": "YELLOW", "red_constraints": [], "var_pct_of_equity": 1.8, "var_tier": "GREEN", "weighted_correlation": 0.82,
     "correlation_tier": "YELLOW", "drawdown_pct": 6.1, "drawdown_tier": "GREEN", "hypothetical_weight": 0.05,
     "new_portfolio_total_value": 21000.0, "suggested_reduced_value": 400.0, "risk_cache_date": "2026-10-15",
-    "unavailable_inputs": [], "data_warnings": [],
+    "unavailable_inputs": [], "data_warnings": [], "price_note": None,
 }
 _HEAT_ROW = {
     "scope": "all", "scope_label": "All Accounts", "phi_score": 62.5, "tier": "YELLOW",
@@ -79,6 +79,11 @@ class TestBuy:
         assert (body["verdict"], body["tier"], body["phi_score"], body["phi_score_before"], body["tier_before"]) == ("warn", "RED", 84.0, 100.0, "RED")
         assert body["red_constraints"] == ["Correlation", "Drawdown"]
         assert "red_constraints" in tool_units(mcp_client, "pretrade_check") and "phi_score_before / tier_before" in tool_units(mcp_client, "pretrade_check")
+
+    def test_old_prices_mark_the_verdict_behind(self, mcp_client):
+        with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value={**_CHECK, "price_note": "Old prices: 3 of 4 holdings."}):
+            data = tool_data(_check(mcp_client))
+        assert data["stale"] is True and data["freshness"]["reason"] == "Old prices: 3 of 4 holdings."
 
     def test_ticker_is_trimmed_and_upper_cased(self, mcp_client):
         with patch.object(pretrade_tool, "evaluate_pretrade_check", return_value=dict(_CHECK)) as engine:

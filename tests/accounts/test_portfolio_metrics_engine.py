@@ -1083,6 +1083,21 @@ def test_account_day_pnl_sums_day_change_times_shares_at_each_quote_currency_rat
 
 
 @pytest.mark.db
+def test_day_change_of_an_earlier_session_is_left_out_of_holdings_and_day_pnl(monkeypatch):
+    import time
+    _day_pnl_rates(monkeypatch)
+    _seed_stock_signal("ZZDPOLD", 100.0, "USD")
+    _seed_market_pulse_cache("ZZDPOLD", 100.0, -4.0, -3.8)
+    _write("UPDATE market_pulse_cache SET last_updated = ? WHERE ticker = 'ZZDPOLD'", (time.time() - 9 * 86400,))
+    aid = create_account("DayPnlOldAcc", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZDPOLD", currency="USD", quantity=5, unit_price=90, exchange_rate=0.8)
+
+    row = next(r for r in portfolio_metrics_engine.holdings_with_metrics_all_accounts()["holdings"] if r["account_id"] == aid)
+    assert (row["market_change_24h"], row["market_change_pct_24h"]) == (None, None) and row["market_price"] == 100.0
+    assert portfolio_metrics_engine.account_day_pnl()[aid] == {"day_pnl": None, "unavailable": ["ZZDPOLD"]}
+
+
+@pytest.mark.db
 def test_account_day_pnl_matches_the_day_change_the_holdings_rows_carry(monkeypatch):
     _day_pnl_rates(monkeypatch)
     _seed_stock_signal("ZZDPSAME", 100.0, "USD")

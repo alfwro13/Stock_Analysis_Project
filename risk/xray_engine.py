@@ -21,6 +21,7 @@ from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from backtesting.fx_conversion_helpers import BaseCurrencyConverter, cached_fx_close
 from helpers.portfolio_service import risk_currency
 from helpers.short_rate_helpers import short_rates_on
+from markets.price_age import risk_price_note
 from risk.current_risk import (
     MIN_MULTI_DAY_RETURNS, MULTI_DAY_LOOKBACK, MULTI_DAY_WINDOW, Z_95, RiskInputs, fill_closed_days, load_sector_volatilities, measured_weights, shared_window,
     multi_day_beta, multi_day_returns, refresh_sector_volatilities,
@@ -1756,6 +1757,9 @@ def assemble_xray_report(account_id: str) -> Dict:
                 )
         except Exception:
             logger.debug("Could not compute risk cache age, skipping staleness check", exc_info=True)
+    price_note = risk_price_note(h["symbol"] for h in holdings_sorted)
+    if price_note:
+        data_warnings.append(price_note)
     ignored_tickers = ignored_tickers_set(load_config())
     uncovered = [
         h["symbol"] for h in holdings_sorted
@@ -1874,6 +1878,7 @@ def assemble_xray_report(account_id: str) -> Dict:
         },
         "tooltips": XRAY_TOOLTIPS,
         "data_warnings": data_warnings,
+        "price_note": price_note,
         "recommendations": recommendations,
     }
     return sanitize_floats(report)

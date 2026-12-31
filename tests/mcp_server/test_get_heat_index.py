@@ -73,6 +73,14 @@ class TestGetHeatIndex:
         assert heat["computed_at"].endswith("Z") and data["as_of"] is not None
         assert data["missing"] == [] and data["stale"] is False
 
+    def test_old_prices_mark_the_answer_behind_whatever_the_scan_time(self, mcp_client, heat_tables):
+        from risk.risk_orchestrator_engine import persist_heat_index
+        persist_heat_index(dict(_HEAT_ROW))
+        with patch.object(get_heat_index_tool, "held_risk_note", return_value="Old prices: 3 of 4 holdings."):
+            data = self._heat(mcp_client)
+        assert data["stale"] is True
+        assert (data["freshness"]["status"], data["freshness"]["reason"]) == ("behind", "Old prices: 3 of 4 holdings.")
+
     def test_raw_tier_is_given_only_when_this_scan_differs_from_the_shown_colour(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index
         persist_heat_index({**_HEAT_ROW, "tier": "RED", "raw_tier": "GREEN"})

@@ -198,6 +198,19 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
         finally:
             conn.close()
 
+    def test_price_time_follows_the_price_and_is_cleared_when_unknown(self):
+        def stored():
+            conn = _db.get_connection()
+            try:
+                return conn.execute("SELECT price_time FROM stock_signals WHERE ticker=?", (self.TICKER,)).fetchone()[0]
+            finally:
+                conn.close()
+
+        QuantEngine().save_to_db(self.TICKER, **{**_SAVE_TO_DB_DEFAULTS, "price_time": "2026-12-04 21:00:00"})
+        assert stored() == "2026-12-04 21:00:00"
+        QuantEngine().save_to_db(self.TICKER, **_SAVE_TO_DB_DEFAULTS)
+        assert stored() is None
+
     def test_second_write_preserves_other_engines_columns(self):
         conn = _db.get_connection()
         conn.execute(
@@ -461,9 +474,10 @@ def test_the_scan_stores_the_earnings_date_yahoo_gives_or_null(tmp_path, days_ah
 
     conn = _db.get_connection()
     try:
-        row = conn.execute("SELECT next_earnings_date, next_earnings_is_estimate FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+        row = conn.execute("SELECT next_earnings_date, next_earnings_is_estimate, price_time FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
     finally:
         conn.close()
+    assert row["price_time"].startswith(index[-1].strftime("%Y-%m-%d"))
     assert row["next_earnings_date"] == (report.strftime("%Y-%m-%d") if report else None)
     assert row["next_earnings_is_estimate"] == (1 if report else None)
 

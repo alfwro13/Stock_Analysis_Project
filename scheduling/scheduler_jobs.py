@@ -22,6 +22,7 @@ from alerts.analyst_engine import run_analyst_alert
 from risk.earnings_vol_engine import backfill_earnings_drift_outcomes, format_failure_reasons, log_near_earnings_predictions, run_earnings_vol_scan
 from markets.market_pulse_write import clear_stale_extended_quotes, fetch_and_save_pulse
 from markets.market_session_helpers import is_quote_settled
+from markets.price_age import held_price_note
 from accounts.freetrade_engine import enrich_freetrade_instruments, sync_freetrade_universe
 from accounts.ghostfolio_sync import GhostfolioSyncEngine
 from news.huggingface_engine import update_all_sentiment, run_central_bank_nlp_alert
@@ -278,8 +279,10 @@ def run_account_value_snapshot(scheduled: bool = True):
         refresh_all_trading_performance_caches()
         # The snapshot rows invalidated the cached portfolio totals; recompute now so the next Home Assistant poll is a hit.
         queue_portfolio_totals_refresh()
+        price_note = held_price_note()
         notify("account_value_snapshot_status", "Success",
-               f"Account Value Snapshot completed: {written} account(s) updated.", level="info")
+               f"Account Value Snapshot completed: {written} account(s) updated." + (f" {price_note}" if price_note else ""),
+               level="warning" if price_note else "info")
     except Exception as e:
         notify("account_value_snapshot_status", "Error",
                f"Account Value Snapshot failed: {e}", level="error")

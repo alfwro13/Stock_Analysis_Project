@@ -15,6 +15,7 @@ from helpers.cache_refresh_helpers import request_cache_refresh
 from config import DATA_DIR, HISTORICAL_DIR
 from constants import DAILY_BAR_COLUMNS
 from db.database import get_connection
+from markets.price_age import bar_price_time
 from quant.indicators import dead_quote_start
 from quant.quant_signals import QuantEngine
 from reports.reports_engine import mark_quant_signals_written
@@ -398,7 +399,9 @@ def remove_daily_bar(ticker, bar_date, fingerprint):
     conn = None
     try:
         conn = get_connection()
-        conn.execute("UPDATE stock_signals SET current_price=? WHERE ticker=?", (latest_bar["Close"], ticker))
+        row = conn.execute("SELECT currency FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()
+        conn.execute("UPDATE stock_signals SET current_price=?, price_time=? WHERE ticker=?",
+                     (latest_bar["Close"], bar_price_time(ticker, row["currency"] if row else None, updated_df.index[-1].date()), ticker))
         conn.commit()
     finally:
         if conn:

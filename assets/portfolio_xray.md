@@ -47,6 +47,8 @@ Nine scannable single-number cards, each with a `?` tooltip explaining the metri
 
 One sentence under the cards puts the VaR and the VaR if Everything Falls Together side by side in money. It is shown when both exist and their rounded amounts differ.
 
+When at least half of the holdings have no closing price from their market's last session, the report's data warnings include an **Old prices** sentence (`assets/risk_orchestrator.md`, section 9).
+
 ### Return and Risk Cards
 
 A further set of cards appears when at least 30 days of returns are shared by the holdings: Historical VaR (95%, last 252 days), CVaR, Annual Return, Sharpe Ratio, Return / Worst Fall, skewness and excess kurtosis among them. Annual Return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share (about two years), show the day count, and read `N/A` below 252 days, with a warning naming the ticker with the shortest history. The Sharpe Ratio card shows its 95% range beside the figure: a range that includes 0 means the record is too short to tell the result from luck. No X-Ray Allocation Target is set on the Sharpe Ratio, for the same reason.

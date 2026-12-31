@@ -5,6 +5,7 @@ from pydantic import Field
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS
 from db.helpers import get_latest_quant_date, get_split_suspect_tickers
+from markets.price_age import scan_date_behind
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows, tie_break
@@ -143,6 +144,7 @@ def screen_universe(
     rows = get_screener_rows(freetrade_only=False)
     newest = get_latest_quant_date() if rows else None
     epoch = date_epoch(newest)
+    price_note = scan_date_behind(newest)
     kept, excluded = scoped_rows(rows, scope)
     verdicts = [
         (row, _matches(
@@ -167,5 +169,5 @@ def screen_universe(
     ]
     missing = [] if epoch is not None else ["The screener holds no dated rows, so its age is not known"]
     missing += freshness.missed_lines({"reverse_dcf": [row.get("implied_fcf_cagr") for row in paged["rows"]], "ml_confidence": [row["ml_confidence_score"] for row in paged["rows"]]})
-    data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**paged, "excluded_by_freetrade_switch": excluded, "excluded_by_missing_value": unjudged, **floor_counts}, stale_after=NIGHTLY_STALE_AFTER_SECONDS)}
-    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("reverse_dcf", "ml_confidence"))
+    data = {"scope": scope, "sort_by": sort_by, **dated_part(epoch, {**paged, "excluded_by_freetrade_switch": excluded, "excluded_by_missing_value": unjudged, **floor_counts}, stale_after=NIGHTLY_STALE_AFTER_SECONDS, behind_reason=price_note)}
+    return envelope(data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if price_note else None, behind_reason=price_note, features=("reverse_dcf", "ml_confidence"))

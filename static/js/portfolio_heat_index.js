@@ -19,11 +19,16 @@ function _phiMetricClass(tier) {
     return 'metric-excellent';
 }
 
-function _phiRenderScopes(scopes, methodNote) {
+function _phiShowNote(id, text) {
+    const note = document.getElementById(id);
+    note.textContent = text || '';
+    note.classList.toggle('d-none', !text);
+}
+
+function _phiRenderScopes(scopes, methodNote, priceNote) {
     const el = document.getElementById('phi-scopes');
-    const note = document.getElementById('phi-method-note');
-    note.textContent = methodNote || '';
-    note.classList.toggle('d-none', !methodNote);
+    _phiShowNote('phi-method-note', methodNote);
+    _phiShowNote('phi-price-note', priceNote);
     if (!scopes.length) {
         el.innerHTML = '<p class="text-muted">No Portfolio Heat Index data yet — run a scan to populate this page.</p>';
         return;
@@ -62,7 +67,7 @@ async function loadPortfolioHeatIndex() {
         const resp = await fetch('/api/risk-orchestrator/status');
         const data = await resp.json();
         if (data.status === 'success') {
-            _phiRenderScopes(data.scopes || [], data.method_note);
+            _phiRenderScopes(data.scopes || [], data.method_note, data.price_note);
             _phiRenderTickers(data.tickers || []);
         }
     } catch (e) {

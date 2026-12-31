@@ -22,6 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from accounts.accounts_engine import current_price_map
 from db import database as _db
 from db.helpers import parse_utc_epoch
 from markets import market_pulse as _mp
@@ -365,6 +366,39 @@ class TestGetAllCachedPulse:
         _seed_stock_signal(ASSET_TICKER, price=219.05, last_updated=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(now)))
         row = _mp.get_all_cached_pulse()[ASSET_TICKER]
         assert row["used_fallback"] is True and row["quote_time"] is None
+
+    def test_a_scan_of_an_old_bar_keeps_the_newer_quote_on_every_reader(self):
+        now = time.time()
+        text = lambda epoch: time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch))
+        _seed_pulse(ASSET_TICKER, price=297.11, last_updated=now - 10 * 3600, quote_time=now - 10 * 3600)
+        _seed_stock_signal(ASSET_TICKER, price=219.05, last_updated=text(now))
+        assert _mp.get_all_cached_pulse()[ASSET_TICKER]["price"] == 219.05
+        c = _conn()
+        c.execute("UPDATE stock_signals SET price_time = ? WHERE ticker = ?", (text(now - 3 * 86400), ASSET_TICKER))
+        c.commit()
+        c.close()
+        assert _mp.get_all_cached_pulse()[ASSET_TICKER]["price"] == 297.11
+        assert current_price_map([ASSET_TICKER])[ASSET_TICKER][0] == 297.11
+
+    def test_a_nightly_price_is_dated_by_its_own_time(self):
+        now = int(time.time())
+        text = lambda epoch: time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch))
+        _seed_pulse(ASSET_TICKER, price=297.11, last_updated=now - 9 * 86400, quote_time=now - 9 * 86400)
+        _seed_stock_signal(ASSET_TICKER, price=219.05, last_updated=text(now))
+        c = _conn()
+        c.execute("UPDATE stock_signals SET price_time = ? WHERE ticker = ?", (text(now - 3 * 86400), ASSET_TICKER))
+        c.commit()
+        c.close()
+        row = _mp.get_all_cached_pulse()[ASSET_TICKER]
+        assert row["used_fallback"] is True and row["price_as_of"] == row["quote_time"] == now - 3 * 86400
+        assert row["is_stale"] is True
+
+    def test_day_change_of_an_earlier_session_is_dropped_and_the_price_stays(self):
+        _seed_pulse(ASSET_TICKER, price=297.11, change_pts=2.0, change_pct=0.6, last_updated=time.time() - 9 * 86400)
+        row = _mp.get_all_cached_pulse()[ASSET_TICKER]
+        assert (row["price"], row["change_pts"], row["change_pct"]) == (297.11, None, None)
+        _seed_pulse(ASSET_TICKER, price=297.11, change_pts=2.0, change_pct=0.6)
+        assert _mp.get_all_cached_pulse()[ASSET_TICKER]["change_pct"] == 0.6
 
     def test_keeps_live_price_when_stock_signals_not_meaningfully_fresher(self):
         now = time.time()

@@ -173,5 +173,5 @@ def get_xray(account: AccountArg = ACCOUNT_ALL) -> dict[str, Any]:
     data, missing = _xray_summary(report, caches_pending=bool(pending("base_currency_risk")))
     return envelope(
         data, as_of=date_epoch(report["risk_metrics"]["cache_date"]), units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, features=("base_currency_risk",),
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if report["price_note"] else None, behind_reason=report["price_note"], features=("base_currency_risk",),
     )
