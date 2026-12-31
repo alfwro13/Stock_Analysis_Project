@@ -1,34 +1,25 @@
-"""Integrity of learn/learn_cards_seed.py and its
-1:1 coverage against every glossary term-box (templates/glossary/_*.html)."""
+"""Integrity of learn/learn_cards_seed.py, its 1:1 coverage against every glossary
+term-box (templates/glossary/_*.html) and the card text learn/glossary_card_text.py
+takes from the rendered term-boxes."""
 
+import collections
 import html
+import logging
 import re
-from pathlib import Path
+import shutil
 
+import jinja2
 import pytest
 
-from learn import learn_cards_seed
+from learn import glossary_card_text, learn_cards_seed
 
-GLOSSARY_DIR = Path(__file__).parent.parent.parent / "templates" / "glossary"
-
-TERM_TITLE_RE = re.compile(r'<span class="term-title">(.*?)</span>', re.DOTALL)
+# Deliberately not the module's HTML parser, so that text it drops or mangles shows up.
 TERM_BOX_RE = re.compile(
-    r'<span class="term-title">(.*?)</span>(.*?)(?=<div class="term-box">|\Z)', re.DOTALL
+    r'<span class="term-title">(.*?)</span>(.*?)(?=<div class="term-box"|\Z)', re.DOTALL
 )
-
-
-def _glossary_candle_html_by_title() -> dict:
-    result = {}
-    for path in GLOSSARY_DIR.glob("_*.html"):
-        content = path.read_text(encoding="utf-8")
-        for title, body in TERM_BOX_RE.findall(content):
-            if 'class="candle-display"' not in body:
-                continue
-            start = body.index('<div class="candle-display">')
-            end = body.index("</div>", body.index("candle-explanation", start))
-            end = body.index("</div>", end + 6) + len("</div>")
-            result[_normalize(title)] = body[start:end].strip()
-    return result
+CANDLE_RE = re.compile(
+    r'<div class="candle-display">.*?<div class="candle-explanation">.*?</div>\s*</div>', re.DOTALL
+)
 
 
 def _normalize(text: str) -> str:
@@ -39,13 +30,39 @@ def _plain_text(markup: str) -> str:
     return _normalize(re.sub(r"<[^>]+>", " ", markup))
 
 
-def _glossary_term_titles() -> set:
-    titles = set()
-    for path in GLOSSARY_DIR.glob("_*.html"):
-        content = path.read_text(encoding="utf-8")
-        for match in TERM_TITLE_RE.findall(content):
-            titles.add(_normalize(match))
-    return titles
+def _tags(markup: str) -> collections.Counter:
+    return collections.Counter(re.findall(r"<([a-z][a-z0-9]*)", markup))
+
+
+def _rendered_boxes() -> list:
+    boxes = []
+    for name in glossary_card_text.partial_names():
+        rendered = glossary_card_text.render_partial(name)
+        boxes += [(_normalize(title), body) for title, body in TERM_BOX_RE.findall(rendered)]
+    return boxes
+
+
+@pytest.fixture(scope="module")
+def boxes() -> dict:
+    return dict(_rendered_boxes())
+
+
+@pytest.fixture(scope="module")
+def texts() -> dict:
+    return glossary_card_text.derive_card_texts()
+
+
+def _card_texts(texts) -> list:
+    return [(c, *texts[_normalize(c["term_title"])]) for c in learn_cards_seed.CARDS]
+
+
+def _partials_in(tmp_path, monkeypatch, **partials):
+    """Point the module at a glossary folder holding only the given partials."""
+    folder = tmp_path / "glossary"
+    folder.mkdir()
+    for name, body in partials.items():
+        (folder / f"_{name}.html").write_text(body, encoding="utf-8")
+    monkeypatch.setattr(glossary_card_text, "TEMPLATES_DIR", tmp_path)
 
 
 def test_term_keys_are_unique():
@@ -83,58 +100,112 @@ def test_every_card_section_id_is_a_declared_level():
         assert card["section_id"] in level_ids, card["term_key"]
 
 
-def test_glossary_coverage_every_term_box_has_a_seed_card():
-    glossary_titles = _glossary_term_titles()
+def test_glossary_coverage_every_term_box_has_a_seed_card(boxes):
     seed_titles = {_normalize(c["term_title"]) for c in learn_cards_seed.CARDS}
-    missing = glossary_titles - seed_titles
+    missing = set(boxes) - seed_titles
     assert not missing, f"glossary term-boxes with no seed card: {missing}"
 
 
-def test_glossary_coverage_no_orphan_seed_cards():
-    glossary_titles = _glossary_term_titles()
+def test_glossary_coverage_no_orphan_seed_cards(boxes):
     seed_titles = {_normalize(c["term_title"]) for c in learn_cards_seed.CARDS}
-    orphans = seed_titles - glossary_titles
+    orphans = seed_titles - set(boxes)
     assert not orphans, f"seed cards with no matching glossary term-box: {orphans}"
 
 
-def test_mcp_server_cards_say_the_same_as_the_glossary():
-    content = (GLOSSARY_DIR / "_mcp_server.html").read_text(encoding="utf-8")
-    boxes = {_plain_text(title): _plain_text(body) for title, body in TERM_BOX_RE.findall(content)}
-    cards = {_plain_text(c["term_title"]): _plain_text(c["explanation"]) for c in learn_cards_seed.CARDS if c["section_id"] == "mcp-server"}
-    assert cards == boxes
+def test_term_box_titles_are_unique():
+    titles = [title for title, _ in _rendered_boxes()]
+    assert len(titles) == len(set(titles))
 
 
-def test_every_card_has_a_nonempty_explanation():
+def test_every_card_gets_a_nonempty_explanation(texts):
     for card in learn_cards_seed.CARDS:
-        assert card.get("explanation", "").strip(), card["term_key"]
+        explanation, _ = texts.get(_normalize(card["term_title"]), ("", None))
+        assert _plain_text(explanation), card["term_key"]
 
 
-def test_candle_html_cards_contain_candle_display_markup():
-    for card in learn_cards_seed.CARDS:
-        candle_html = card.get("candle_html")
-        if candle_html is not None:
-            assert "candle-display" in candle_html, card["term_key"]
+def test_every_card_says_the_same_as_its_term_box(boxes, texts):
+    for card, explanation, _ in _card_texts(texts):
+        body = CANDLE_RE.sub("", boxes[_normalize(card["term_title"])])
+        assert _plain_text(explanation) == _plain_text(body), card["term_key"]
+        # The box's slice ends with the closing tags of its containers, so only opening tags are counted.
+        assert _tags(explanation) == _tags(body), card["term_key"]
 
 
-def test_candle_html_is_well_formed():
-    for card in learn_cards_seed.CARDS:
-        candle_html = card.get("candle_html")
-        if candle_html is not None:
-            opens = len(re.findall(r"<div", candle_html))
-            closes = len(re.findall(r"</div>", candle_html))
-            assert opens == closes, f"{card['term_key']}: unbalanced <div> tags in candle_html"
-            assert candle_html.strip().endswith("</div>"), card["term_key"]
-
-
-def test_candle_html_matches_glossary_term_box_markup():
-    glossary_candle_html = _glossary_candle_html_by_title()
-    for card in learn_cards_seed.CARDS:
-        candle_html = card.get("candle_html")
-        if candle_html is None:
+def test_candle_drawing_goes_to_candle_html_and_not_into_the_explanation(boxes, texts):
+    with_drawing = 0
+    for card, explanation, candle_html in _card_texts(texts):
+        drawings = CANDLE_RE.findall(boxes[_normalize(card["term_title"])])
+        assert 'class="candle' not in explanation, card["term_key"]
+        if not drawings:
+            assert candle_html is None, card["term_key"]
             continue
-        title = _normalize(card["term_title"])
-        assert title in glossary_candle_html, card["term_key"]
-        assert candle_html.strip() == glossary_candle_html[title], card["term_key"]
+        with_drawing += 1
+        assert _plain_text(candle_html) == _plain_text("".join(drawings)), card["term_key"]
+        assert _tags(candle_html) == _tags("".join(drawings)), card["term_key"]
+        assert candle_html.count("<div") == candle_html.count("</div>"), card["term_key"]
+    assert with_drawing
+
+
+def test_no_card_links_to_a_bare_anchor(texts):
+    explanations = [explanation for explanation, _ in texts.values()]
+    assert not [e for e in explanations if 'href="#' in e]
+    assert any('href="/glossary#' in e for e in explanations)
+
+
+def test_anchor_links_point_to_the_glossary_page_and_ids_are_dropped(tmp_path, monkeypatch):
+    _partials_in(tmp_path, monkeypatch, x=(
+        '<div class="term-box" id="box"><span class="term-title">T &amp; U</span>'
+        '<p id="para">See <a href="#other">other</a> and <a href="/markets#m">Markets</a>.</p></div>'
+    ))
+    explanation, candle_html = glossary_card_text.derive_card_texts()["T & U"]
+    assert explanation == '<p>See <a href="/glossary#other" target="_blank" rel="noopener">other</a> and <a href="/markets#m">Markets</a>.</p>'
+    assert candle_html is None
+
+
+def test_an_undefined_variable_raises(tmp_path, monkeypatch):
+    _partials_in(tmp_path, monkeypatch, x="<p>{{ not_a_glossary_value }}</p>")
+    with pytest.raises(jinja2.UndefinedError):
+        glossary_card_text.render_partial("glossary/_x.html")
+
+
+def test_a_box_with_no_text_gives_no_card_text(tmp_path, monkeypatch):
+    _partials_in(tmp_path, monkeypatch, x='<div class="term-box"><span class="term-title">Empty</span><p> </p></div>')
+    assert glossary_card_text.derive_card_texts() == {}
+
+
+@pytest.mark.restore_tables("learn_cards", "learn_term_state")
+def test_a_partial_that_fails_to_render_keeps_the_stored_text(tmp_path, monkeypatch, caplog):
+    from db.database import get_connection
+    from db.schema import _seed_learn_cards
+
+    templates = tmp_path / "glossary"
+    shutil.copytree(glossary_card_text.TEMPLATES_DIR / "glossary", templates)
+    (templates / "_candlesticks.html").write_text("{{ not_a_glossary_value }}", encoding="utf-8")
+    monkeypatch.setattr(glossary_card_text, "TEMPLATES_DIR", tmp_path)
+
+    conn = get_connection()
+    try:
+        stale = "UPDATE learn_cards SET question = 'old', explanation = 'stored', candle_html = 'drawing' WHERE term_key = ?"
+        conn.execute(stale, ("hammer-bullish-rejection",))
+        conn.execute(stale, ("stocks-and-shares",))
+        with caplog.at_level(logging.ERROR):
+            _seed_learn_cards(conn.cursor())
+        conn.commit()
+        rows = {
+            r["term_key"]: r for r in conn.execute(
+                "SELECT term_key, question, explanation, candle_html FROM learn_cards "
+                "WHERE term_key IN ('hammer-bullish-rejection', 'stocks-and-shares')"
+            )
+        }
+    finally:
+        conn.close()
+
+    failed, rendered = rows["hammer-bullish-rejection"], rows["stocks-and-shares"]
+    assert (failed["explanation"], failed["candle_html"]) == ("stored", "drawing")
+    assert failed["question"] != "old"
+    assert rendered["explanation"].startswith("<p>") and rendered["candle_html"] is None
+    assert "_candlesticks.html could not be read" in caplog.text
+    assert "hammer-bullish-rejection" in caplog.text
 
 
 def test_progress_on_the_old_mcp_server_card_key_moves_to_the_new_key():

@@ -342,7 +342,7 @@ details.settings-card.danger-zone > summary::after { color: #dc3545; }
 .tn-note-updated { font-style: italic; color: #888; }
 /* Glossary Hub Enhancements */
 .glossary-wrapper { display: grid; grid-template-columns: 280px 1fr; gap: 30px; margin-top: 20px; align-items: flex-start; }
-.glossary-section, .doc-section-divider { scroll-margin-top: var(--glossary-sticky-top); }
+.glossary-section, .doc-section-divider, .term-box[id] { scroll-margin-top: var(--glossary-sticky-top); }
 .glossary-sidebar { position: sticky; top: var(--glossary-sticky-top); max-height: calc(100vh - var(--glossary-sticky-top) - 20px); overflow-y: auto; background-color: #1e1e1e; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
 .sidebar-link { display: block; padding: 10px 0; color: #4da6ff; font-size: var(--font-size-nav); border-bottom: 1px solid #333; transition: color 0.2s; }
 .sidebar-link:hover { color: #00ffcc; text-decoration: none; }
@@ -891,8 +891,8 @@ table.dataTable tbody tr td { color: #ccc; }
 .doc-content li { margin-bottom: 4px; }
 .doc-content code { background: #1a1a1a; border: 1px solid #333; padding: 1px 5px; border-radius: 3px; font-family: monospace; font-size: var(--font-size-secondary); color: #e0e0e0; }
 .doc-content pre { background: #121212; border: 1px solid #333; border-left: 3px solid #4da6ff; padding: 14px 16px; border-radius: 5px; overflow-x: auto; margin: 0.8em 0; }
-.term-box pre { background: #121212; border: 1px solid #333; border-left: 3px solid #4da6ff; padding: 14px 16px; border-radius: 5px; overflow-x: auto; margin: 0.8em 0; }
-.term-box pre code { background: none; border: none; padding: 0; font-size: var(--font-size-body); color: #e0e0e0; white-space: pre; }
+.term-box pre, .learn-explanation pre { background: #121212; border: 1px solid #333; border-left: 3px solid #4da6ff; padding: 14px 16px; border-radius: 5px; overflow-x: auto; margin: 0.8em 0; }
+.term-box pre code, .learn-explanation pre code { background: none; border: none; padding: 0; font-size: var(--font-size-body); color: #e0e0e0; white-space: pre; }
 .doc-content pre code { background: none; border: none; padding: 0; font-size: var(--font-size-secondary); color: #e0e0e0; }
 .doc-content table { width: 100%; border-collapse: collapse; margin: 0.8em 0; font-size: var(--font-size-secondary); }
 .doc-content th { background: #2c2c2c; color: #4da6ff; padding: 8px 12px; text-align: left; border-bottom: 2px solid #444; }
@@ -1738,7 +1738,12 @@ details[open] > .trap-accuracy-summary::before { transform: rotate(90deg); }
 .learn-grade-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .learn-feedback { border-top: 1px solid #444; padding-top: 14px; }
 .learn-explanation { color: #ccc; line-height: 1.6; margin-bottom: 14px; }
-.learn-explanation p:last-child { margin-bottom: 0; }
+.learn-explanation ul, .learn-explanation ol { margin: 0 0 1rem; padding-left: 1.5rem; }
+.learn-explanation li { margin-bottom: 4px; }
+.learn-explanation .rule { margin-bottom: 1rem; }
+.learn-explanation table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; font-size: var(--font-size-secondary); }
+.learn-explanation th, .learn-explanation td { padding: 6px 10px; border-bottom: 1px solid #444; text-align: left; vertical-align: top; }
+.learn-explanation > :last-child { margin-bottom: 0; }
 
 table.DTCR_clonedTable.dataTable {
     position: absolute !important;
