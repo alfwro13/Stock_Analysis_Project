@@ -221,6 +221,10 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "Value at Risk (95%, 1-day, recent volatility): the loss to expect on about one trading day in twenty, or worse. "
         "It is 1.645 × the volatility of the current mix, with the last few weeks counting most, so it follows today's risk and does not predict a crash."
     ),
+    "var_undiversified": (
+        "VaR if Everything Falls Together: the same one-day figure as the VaR (95%), but as if all your holdings moved as one. "
+        "The gap to the VaR is what spreading your money saves you on a bad day. It is a what-if, not a forecast and not the most you can lose."
+    ),
     "weighted_correlation": (
         "Risk-Weighted Correlation: how far your holdings move as one, weighted by size and volatility and looking inside funds. "
         "1 = no diversification (one share), near 0 = well spread. It is the correlation input of the Portfolio Heat Index."
@@ -1569,6 +1573,7 @@ def assemble_xray_report(account_id: str) -> Dict:
     portfolio_vol: Optional[float] = None
     yearly_swing: Optional[float] = None
     var_95_1d: Optional[float] = None
+    var_95_1d_undiversified: Optional[float] = None
     avg_pairwise_corr: Optional[float] = None
     max_pairwise_corr: Optional[float] = None
 
@@ -1578,6 +1583,7 @@ def assemble_xray_report(account_id: str) -> Dict:
     weighted_corr = risk_inputs.weighted_correlation(risky)
     if recent_vol is not None:
         var_95_1d = round(recent_vol * Z_95 * total_value, 2)
+        var_95_1d_undiversified = round(risk_inputs.undiversified_volatility(risky) * Z_95 * total_value, 2)
     input_warnings += risk_inputs.warnings(risky)
     data_warnings += [w for w in input_warnings if w not in data_warnings]
 
@@ -1833,6 +1839,7 @@ def assemble_xray_report(account_id: str) -> Dict:
             "annualized_vol": portfolio_vol,
             "max_drawdown": max_drawdown,
             "var_95_1d": var_95_1d,
+            "var_95_1d_undiversified": var_95_1d_undiversified,
             "historical_var_95_1d": historical_var_95_1d,
             "cvar_95_1d": cvar_95_1d,
             "weighted_correlation": round(weighted_corr, 3) if weighted_corr is not None else None,

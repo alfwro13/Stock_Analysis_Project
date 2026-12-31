@@ -921,6 +921,58 @@ def test_risk_share_chart_draws_every_holding_against_its_share_of_the_money():
     assert result.returncode == 0, result.stderr
 
 
+_TOGETHER_NODE_CHECK = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const content = {innerHTML: ''};
+const context = {
+    window: {}, localStorage: {getItem: () => null},
+    document: {getElementById: () => content},
+    $: () => ({ready: () => {}}),
+    Plotly: {newPlot: () => {}},
+};
+vm.createContext(context);
+for (const path of [process.argv[2], process.argv[1]]) vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+context._renderMacroSection = () => ({html: ''});
+for (const name of ['_plotDonut', '_plotCountries', '_plotConcentration', '_plotCorrHeatmap', '_plotPnL']) context[name] = () => {};
+
+const render = (var95, together) => {
+    content.innerHTML = '';
+    context._renderXray({
+        base_currency: 'GBP', holdings: [], sector_allocation: [], tooltips: {},
+        risk_metrics: {var_95_1d: var95, var_95_1d_undiversified: together, sharpe_ratio: null},
+    }, null);
+    const card = content.innerHTML.split('VaR if Everything Falls Together')[1].split('HHI Score')[0];
+    const sentence = content.innerHTML.match(/On a bad day[^<]*/);
+    return {card, sentence: sentence && sentence[0]};
+};
+
+const both = render(165, 247);
+assert.ok(both.card.includes('£247'), both.card);
+assert.ok(both.sentence.includes('£165 or more') && both.sentence.includes('that would be £247.'), both.sentence);
+
+const none = render(null, null);
+assert.ok(none.card.includes('N/A'), none.card);
+assert.equal(none.sentence, null);
+
+const same = render(164.6, 165.2);
+assert.ok(same.card.includes('£165'), same.card);
+assert.equal(same.sentence, null);
+"""
+
+
+def test_the_var_if_everything_falls_together_card_and_sentence():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for the X-ray card check")
+    js = Path(__file__).resolve().parents[2] / "static/js"
+    result = subprocess.run(
+        [node, "-e", _TOGETHER_NODE_CHECK, str(js / "portfolio.js"), str(js / "utils.js")], text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 8. Tooltips include new feature entries
 # ─────────────────────────────────────────────────────────────────────────────
