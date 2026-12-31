@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from db import mcp_oauth as db_mcp_oauth
 from config import BASE_DIR, DATA_DIR, DB_PATH, load_config
-from db.database import DatabaseInUse, database_swap_gate, get_connection
+from db.database import DatabaseInUse, configure_live_connection, database_swap_gate, get_connection
 from notifications.notification_engine import notify
 from scheduling.scheduler_manifest import job_label
 
@@ -68,6 +68,7 @@ def _snapshot_database(destination: Path) -> None:
     source = target = None
     try:
         source = sqlite3.connect(DB_PATH, timeout=20.0)
+        configure_live_connection(source)
         target = sqlite3.connect(destination)
         source.backup(target)
     finally:
@@ -499,6 +500,28 @@ def _quiesced_database():
         raise RestoreBusy(RESTORE_BUSY_MESSAGE) from e
 
 
+def _checkpoint_live_database() -> None:
+    """The live -wal can hold committed rows the database file lacks, and the swap deletes it: fold them in first, so a swap that fails loses none. A corrupt live database is replaced as it is."""
+    if not DB_PATH.exists():
+        return
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=20.0)
+        configure_live_connection(conn)
+        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError as e:
+        logger.warning("Could not checkpoint the live database before replacing it: %s", e)
+        return
+    finally:
+        if conn:
+            conn.close()
+    if busy:
+        logger.warning("Restore refused: another process is using the database.")
+        raise RestoreBusy(RESTORE_BUSY_MESSAGE)
+
+
 def _swap_database(staged: Path) -> None:
     sidecars = [Path(str(DB_PATH) + suffix) for suffix in _DB_SIDECARS]
     for sidecar in sidecars:
@@ -523,6 +546,7 @@ def _merge_backup_history(rows: list) -> None:
     conn = None
     try:
         conn = sqlite3.connect(DB_PATH, timeout=20.0)
+        configure_live_connection(conn)
         columns = {r[1] for r in conn.execute("PRAGMA table_info(backup_history)")}
         if "sha256" not in columns:
             conn.execute("ALTER TABLE backup_history ADD COLUMN sha256 TEXT")
@@ -567,6 +591,7 @@ def _apply_archive(local_copy: Path, adopted_row: Optional[dict]) -> None:
             history = _read_backup_history() if staged else []
             if staged:
                 with _quiesced_database():
+                    _checkpoint_live_database()
                     tar.extractall(path=BASE_DIR, members=to_extract, filter="data")
                     _swap_database(staged)
                     staged = None

@@ -1,7 +1,9 @@
 import hashlib
 import io
+import os
 import sqlite3
 import subprocess
+import sys
 import tarfile
 from unittest.mock import patch
 
@@ -12,7 +14,7 @@ from apscheduler.schedulers.base import STATE_PAUSED, STATE_RUNNING
 from ops import backup_engine
 from scheduling import scheduler_engine
 from db import connection as _conn
-from db.database import database_swap_gate, get_connection
+from db.database import configure_live_connection, database_swap_gate, get_connection
 
 pytestmark = pytest.mark.restore_tables("scheduler_run_log", "system_notifications")
 
@@ -747,6 +749,85 @@ class TestRestoreBackup:
         assert not _conn._swap_gate_closed
         get_connection().close()
 
+    def _archive(self, app_tree, name, db_bytes=None):
+        return _craft_archive(app_tree, name, [("data/analysis.db", "file", db_bytes or _db_bytes(app_tree))])
+
+    @staticmethod
+    def _leave_rows_only_in_the_wal(app_tree):
+        conn = sqlite3.connect(app_tree / "data" / "analysis.db")
+        try:
+            conn.execute("PRAGMA journal_mode=WAL").close()
+            configure_live_connection(conn)
+            conn.execute("UPDATE marker SET v = 'only-in-wal'")
+            conn.commit()
+        finally:
+            conn.close()
+        assert (app_tree / "data" / "analysis.db-wal").stat().st_size > 0
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="Connection.setconfig needs Python 3.12")
+    def test_a_failed_swap_keeps_the_rows_that_were_only_in_the_wal(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100004.tar.gz")
+        self._leave_rows_only_in_the_wal(app_tree)
+        real_replace = os.replace
+
+        def replace(source, target):
+            if str(target).endswith("analysis.db"):
+                raise OSError("disk gone")
+            real_replace(source, target)
+
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine.os.replace", side_effect=replace):
+            assert backup_engine.restore_backup(path.name)["status"] == "error"
+        assert _live_marker(app_tree) == "only-in-wal"
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="Connection.setconfig needs Python 3.12")
+    def test_a_failed_extraction_leaves_the_live_wal_in_place(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100008.tar.gz")
+        self._leave_rows_only_in_the_wal(app_tree)
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+             patch("ops.backup_engine.tarfile.TarFile.extractall", side_effect=OSError("disk gone")):
+            assert backup_engine.restore_backup(path.name)["status"] == "error"
+        assert (app_tree / "data" / "analysis.db-wal").exists()
+        assert _live_marker(app_tree) == "only-in-wal"
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="Connection.setconfig needs Python 3.12")
+    def test_a_kept_wal_is_not_applied_to_the_restored_database(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100005.tar.gz")
+        self._leave_rows_only_in_the_wal(app_tree)
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
+            assert backup_engine.restore_backup(path.name)["status"] == "success"
+        assert _live_marker(app_tree) == "from-archive"
+
+    def test_restore_is_refused_while_another_process_holds_the_wal(self, app_tree, live_wal_db):
+        path = self._archive(app_tree, "backup_20200102_100006.tar.gz")
+        live_wal_db.execute("BEGIN")
+        live_wal_db.execute("SELECT * FROM marker").fetchall()
+        real_connect = sqlite3.connect
+
+        def connect(database, *args, **kwargs):
+            if "timeout" in kwargs:
+                kwargs["timeout"] = 0.1
+            return real_connect(database, *args, **kwargs)
+
+        other = real_connect(app_tree / "data" / "analysis.db")
+        try:
+            other.execute("INSERT INTO marker VALUES ('later')")
+            other.commit()
+        finally:
+            other.close()
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine.sqlite3.connect", side_effect=connect):
+            with pytest.raises(backup_engine.RestoreBusy):
+                backup_engine.restore_backup(path.name)
+        assert _live_marker(app_tree) == "original"
+
+    def test_a_corrupt_live_database_can_still_be_restored(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100007.tar.gz")
+        (app_tree / "data" / "analysis.db").write_bytes(b"not a sqlite file" * 50)
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
+             patch("ops.backup_engine._read_backup_history", return_value=[]), \
+             patch("ops.backup_engine._recorded_sha256", return_value=None):
+            assert backup_engine.restore_backup(path.name, trust_unhashed=True)["status"] == "success"
+        assert _live_marker(app_tree) == "from-archive"
+
     def test_trusted_archive_without_a_database_is_recorded_in_the_live_history(self, app_tree):
         path = _craft_archive(
             app_tree, "backup_20200101_000006.tar.gz", [("data/restored.txt", "file", "x")], register_hash=False,
@@ -989,6 +1070,19 @@ class TestRestoreRevokesRemoteAccess:
     def test_no_work_file_is_left_beside_the_restored_database(self, app_tree):
         self._restore(app_tree, "backup_20200201_000007.tar.gz", _oauth_db_bytes(app_tree))
         assert sorted(p.name for p in (app_tree / "data").iterdir() if p.is_file()) == ["analysis.db"]
+
+    def test_revocations_reach_the_live_database_from_a_wal_mode_archive(self, app_tree):
+        crafted = app_tree / "oauth_wal.db"
+        crafted.write_bytes(_oauth_db_bytes(app_tree))
+        conn = sqlite3.connect(crafted)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL").close()
+        finally:
+            conn.close()
+        result, _ = self._restore(app_tree, "backup_20200201_000009.tar.gz", crafted.read_bytes())
+        assert result["status"] == "success"
+        grants, _client, requests = _live_oauth_rows(app_tree)
+        assert grants and all(grant[2] for grant in grants) and requests == 0
 
 
 @pytest.mark.api

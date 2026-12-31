@@ -12,8 +12,9 @@ from typing import Callable, Optional
 
 from constants import (
     DB_DEFERRED_WRITE_QUEUE_MAX, DB_DEFERRED_WRITE_RETRY_SECONDS, DB_SWAP_DRAIN_TIMEOUT_SECONDS,
-    DB_SWAP_GATE_WAIT_SECONDS, DB_WRITE_HOLD_WARN_SECONDS,
+    DB_SWAP_GATE_WAIT_SECONDS, DB_WAL_SIZE_LIMIT_BYTES, DB_WRITE_HOLD_WARN_SECONDS,
 )
+from db import io_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,13 @@ def database_swap_gate(drain_timeout: float = DB_SWAP_DRAIN_TIMEOUT_SECONDS):
             _swap_gate.notify_all()
 
 
+def configure_live_connection(conn: sqlite3.Connection) -> None:
+    """For every connection to the live database, before its first statement: closing the last one leaves -wal and -shm in place (Python 3.12+), so they are never recreated under another process, and a grown -wal is cut back to the size limit."""
+    if hasattr(conn, "setconfig"):
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    conn.execute(f"PRAGMA journal_size_limit={DB_WAL_SIZE_LIMIT_BYTES}").close()
+
+
 def is_lock_error(error: BaseException) -> bool:
     return isinstance(error, sqlite3.OperationalError) and "database is locked" in str(error)
 
@@ -131,6 +139,8 @@ def _retry_on_locked(call, *args, **kwargs):
         except sqlite3.OperationalError as e:
             if is_io_error(e):
                 logger.warning("SQLite disk I/O error (%s) in %s for %s", getattr(e, "sqlite_errorname", "no extended code"), call.__name__, _caller())
+                if getattr(e, "sqlite_errorname", None) == "SQLITE_IOERR_SHORT_READ":
+                    io_diagnostics.dump_short_read(args[0] if args else call.__name__, _describe_open_writes, _live_connections)
             if not is_lock_error(e):
                 raise
             final = attempt == _LOCK_RETRY_ATTEMPTS
@@ -148,16 +158,20 @@ def open_with_retry(open_connection: Callable[[], sqlite3.Connection]) -> sqlite
     """Opens a connection, trying again with a new one after a disk I/O error, which can be a short-lived state of the shared WAL files. Only the opening is repeated, because nothing has been read or written by then."""
     for delay in _OPEN_RETRY_DELAYS:
         try:
-            return open_connection()
+            conn = open_connection()
+            break
         except sqlite3.OperationalError as e:
             if not is_io_error(e):
                 raise
         time.sleep(delay)
-    try:
-        return open_connection()
-    except sqlite3.OperationalError as e:
-        e.opening_was_retried = True
-        raise
+    else:
+        try:
+            conn = open_connection()
+        except sqlite3.OperationalError as e:
+            e.opening_was_retried = True
+            raise
+    io_diagnostics.after_successful_open()
+    return conn
 
 
 class _RetryingCursor(sqlite3.Cursor):
