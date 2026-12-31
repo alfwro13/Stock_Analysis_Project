@@ -22,13 +22,16 @@ TIER_RED = "RED"
 
 SCOPE_ALL = "all"
 COOLER_SCANS = 3
+RISK_SHARE_YELLOW_TIMES = 1.5   # a ticker's share of the portfolio's risk against the equal share of all measured holdings
+RISK_SHARE_RED_TIMES = 3.0
+MAX_EQUAL_SHARE_PCT = 10.0      # with few holdings, multiples of the equal share put Red at or above 100%
 
 
 def _sub_score(value: Optional[float], yellow: float, red: float) -> float:
-    """Normalize a raw metric to 0-100: 0-50 below `yellow`, 50-100 between `yellow` and `red`, clamped at 100 beyond."""
+    """Normalize a raw metric to 0-100: 0-50 below `yellow`, 50-100 between `yellow` and `red`, clamped at 100 beyond and at 0 for a negative value."""
     if value is None:
         return 0.0
-    value = abs(value)
+    value = max(value, 0.0)
     if red <= yellow:
         return 100.0 if value >= yellow else 0.0
     if value <= yellow:
@@ -200,7 +203,7 @@ def compute_portfolio_heat(scope: str, scope_label: str, config: Optional[dict] 
 
 
 def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[dict] = None) -> list:
-    """Per-ticker risk tier: marginal VaR contribution, own max correlation, ATR stop distance."""
+    """Per-ticker risk tier: share of the portfolio's risk (negative when the holding offsets others), own max correlation, ATR stop distance."""
     config = config or load_config()
     thresholds = _thresholds(config)
     holdings = all_scope_result.get("holdings", [])
@@ -226,15 +229,15 @@ def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[d
         if conn:
             conn.close()
 
-    total_var_contribution = sum(
-        abs(h.get("marginal_risk_contribution") or 0.0) for h in holdings
-    ) or None
+    contributions = [h["marginal_risk_contribution"] for h in holdings if h.get("marginal_risk_contribution") is not None]
+    total_contribution = sum(contributions)
+    equal_share = min(100.0 / len(contributions), MAX_EQUAL_SHARE_PCT) if contributions else MAX_EQUAL_SHARE_PCT
 
     out = []
     for h in holdings:
         ticker = h["symbol"]
         mrc = h.get("marginal_risk_contribution")
-        mrc_pct = round(abs(mrc) / total_var_contribution * 100, 3) if mrc is not None and total_var_contribution else None
+        mrc_pct = round(mrc / total_contribution * 100, 3) if mrc is not None and total_contribution > 0 else None
         max_corr = h.get("max_pairwise_correlation")
 
         current_price = price_map.get(ticker)
@@ -243,7 +246,7 @@ def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[d
         if current_price and atr_stop and current_price > 0:
             stop_distance_pct = round((current_price - atr_stop) / current_price * 100, 3)
 
-        mrc_sub = _sub_score(mrc_pct, thresholds["VAR_PCT_YELLOW"], thresholds["VAR_PCT_RED"])
+        mrc_sub = _sub_score(mrc_pct, RISK_SHARE_YELLOW_TIMES * equal_share, RISK_SHARE_RED_TIMES * equal_share)
         corr_sub = _sub_score(max_corr, thresholds["MAX_CORR_YELLOW"], thresholds["MAX_CORR_RED"])
         # A smaller (or negative) stop distance is riskier — invert so "closer to/through stop" scores hotter.
         stop_sub = _sub_score(

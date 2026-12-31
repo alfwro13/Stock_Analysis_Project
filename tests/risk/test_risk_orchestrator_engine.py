@@ -96,8 +96,9 @@ class TestSubScore:
     def test_beyond_red_is_clamped_at_100(self):
         assert _sub_score(10.0, 2.0, 4.0) == 100.0
 
-    def test_uses_absolute_value(self):
-        assert _sub_score(-3.0, 2.0, 4.0) == 75.0
+    def test_a_negative_value_scores_zero(self):
+        assert _sub_score(-3.0, 2.0, 4.0) == 0.0
+        assert _sub_score(-30.0, 2.0, 4.0) == 0.0
 
 
 class TestTierFor:
@@ -561,10 +562,11 @@ class TestComputePortfolioHeat:
 
 @pytest.mark.db
 class TestComputeTickerRiskContributions:
-    def _contributions(self, holdings, stock_signals):
+    def _contributions(self, holdings, stock_signals, config=None):
+        symbols = [(h["symbol"],) for h in holdings]
         conn = get_connection()
         try:
-            conn.execute("DELETE FROM stock_signals WHERE ticker IN ('ZRO1', 'ZRO2')")
+            conn.executemany("DELETE FROM stock_signals WHERE ticker = ?", symbols)
             for ticker, price, stop in stock_signals:
                 conn.execute(
                     "INSERT INTO stock_signals (ticker, current_price, atr_stop_loss) VALUES (?, ?, ?)", (ticker, price, stop)
@@ -573,11 +575,11 @@ class TestComputeTickerRiskContributions:
         finally:
             conn.close()
         try:
-            return {r["ticker"]: r for r in compute_ticker_risk_contributions({"holdings": holdings}, _ro_config())}
+            return {r["ticker"]: r for r in compute_ticker_risk_contributions({"holdings": holdings}, config or _ro_config())}
         finally:
             conn = get_connection()
             try:
-                conn.execute("DELETE FROM stock_signals WHERE ticker IN ('ZRO1', 'ZRO2')")
+                conn.executemany("DELETE FROM stock_signals WHERE ticker = ?", symbols)
                 conn.commit()
             finally:
                 conn.close()
@@ -595,6 +597,89 @@ class TestComputeTickerRiskContributions:
     def test_ticker_without_a_correlation_has_no_score(self):
         holdings = [{"symbol": "ZRO1", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": None}]
         assert self._contributions(holdings, [("ZRO1", 100.0, 90.0)])["ZRO1"]["risk_tier"] is None
+
+    def _by_share(self, contributions, config=None):
+        """Rows in input order, with correlation and stop parts at zero: risk_score is 0.4 x the share part."""
+        holdings = [
+            {"symbol": f"ZRO{i}", "marginal_risk_contribution": c, "max_pairwise_correlation": 0.0}
+            for i, c in enumerate(contributions)
+        ]
+        rows = self._contributions(holdings, [(h["symbol"], 100.0, 90.0) for h in holdings], config)
+        return [rows[h["symbol"]] for h in holdings]
+
+    def _by_stop(self, stops):
+        """Rows for a price of 100 against each stop, with share and correlation parts at zero: risk_score is 0.3 x the stop part."""
+        holdings = [
+            {"symbol": f"ZRO{i}", "marginal_risk_contribution": 0.0, "max_pairwise_correlation": 0.0}
+            for i in range(len(stops))
+        ]
+        holdings.append({"symbol": "ZROX", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": 0.0})
+        rows = self._contributions(holdings, [(f"ZRO{i}", 100.0, stop) for i, stop in enumerate(stops)])
+        return [rows[f"ZRO{i}"] for i in range(len(stops))]
+
+    @pytest.mark.parametrize("stop, distance, score", [
+        (80.0, 20.0, 0.0),
+        (90.0, 10.0, 0.0),
+        (95.0, 5.0, 15.0),
+        (100.0, 0.0, 30.0),
+        (105.0, -5.0, 30.0),
+    ])
+    def test_stop_part_by_distance_above_the_stop(self, stop, distance, score):
+        row = self._by_stop([stop])[0]
+        assert (row["stop_distance_pct"], row["risk_score"]) == (distance, score)
+
+    def test_score_never_rises_as_the_price_moves_further_above_the_stop(self):
+        rows = self._by_stop([100.0 - distance for distance in range(-5, 31)])
+        scores = [r["risk_score"] for r in rows]
+        assert scores == sorted(scores, reverse=True)
+        assert (scores[0], scores[-1]) == (30.0, 0.0)
+
+    def test_an_offsetting_holding_has_a_negative_share_that_scores_zero(self):
+        rows = self._by_share([0.5057, 0.5103, -0.0160])
+        shares = [r["marginal_var_contribution_pct"] for r in rows]
+        assert shares == pytest.approx([50.57, 51.03, -1.60], abs=0.001)
+        assert sum(shares) == pytest.approx(100.0, abs=0.01)
+        assert rows[2]["risk_score"] == 0.0
+        assert rows[0]["risk_score"] == 40.0
+
+    @pytest.mark.parametrize("contributions", [[1.0, -1.0], [-1.0, -0.5]])
+    def test_no_share_or_score_when_the_contributions_do_not_sum_above_zero(self, contributions):
+        for row in self._by_share(contributions):
+            assert row["marginal_var_contribution_pct"] is None
+            assert row["risk_score"] is None and row["risk_tier"] is None
+
+    def test_a_negative_highest_correlation_scores_zero(self):
+        holdings = [
+            {"symbol": "ZRO1", "marginal_risk_contribution": 0.0, "max_pairwise_correlation": -0.6},
+            {"symbol": "ZRO2", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": -0.6},
+        ]
+        assert self._contributions(holdings, [("ZRO1", 100.0, 90.0)])["ZRO1"]["risk_score"] == 0.0
+
+    def test_an_equal_share_of_25_holdings_is_below_the_yellow_limit(self):
+        for row in self._by_share([1.0] * 25):
+            assert row["marginal_var_contribution_pct"] == 4.0
+            assert row["risk_score"] == 13.33  # 0.4 x a share part of 33.33
+
+    @pytest.mark.parametrize("share, score", [(6.0, 20.0), (12.0, 40.0)])
+    def test_limits_with_25_holdings_are_one_and_a_half_and_three_equal_shares(self, share, score):
+        row = self._by_share([share] + [(100.0 - share) / 24] * 24)[0]
+        assert (row["marginal_var_contribution_pct"], row["risk_score"]) == (share, score)
+
+    @pytest.mark.parametrize("share, score", [(15.0, 20.0), (30.0, 40.0)])
+    def test_limits_with_two_holdings_are_capped_at_15_and_30(self, share, score):
+        row = self._by_share([share, 100.0 - share])[0]
+        assert (row["marginal_var_contribution_pct"], row["risk_score"]) == (share, score)
+
+    def test_holdings_without_a_contribution_do_not_count_towards_the_equal_share(self):
+        rows = self._by_share([1.0] * 20 + [None] * 5)
+        assert [r["risk_score"] for r in rows[:20]] == [13.33] * 20  # limits 7.5 / 15 for a 5% share
+        assert all(r["marginal_var_contribution_pct"] is None and r["risk_score"] is None for r in rows[20:])
+
+    @pytest.mark.parametrize("yellow, red", [(0.5, 1.0), (50.0, 90.0)])
+    def test_portfolio_var_limits_do_not_change_a_ticker_score(self, yellow, red):
+        config = _ro_config()
+        config["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"].update(VAR_PCT_YELLOW=yellow, VAR_PCT_RED=red)
+        assert self._by_share([1.0] * 25, config)[0]["risk_score"] == 13.33
 
 
 @pytest.mark.db
