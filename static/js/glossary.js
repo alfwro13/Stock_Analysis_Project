@@ -99,6 +99,16 @@ document.addEventListener('DOMContentLoaded', () => {
         noResults.style.display = (sectionsFound === 0 && query !== '') ? 'block' : 'none';
     }
 
+    function openLinkedSection() {
+        const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+        const section = target && target.closest('.glossary-section');
+        if (!section) return;
+        expandSection(section);
+        target.scrollIntoView();
+    }
+    window.addEventListener('hashchange', openLinkedSection);
+    openLinkedSection();
+
     searchInput.addEventListener('input', function () {
         runSearch(this.value.toLowerCase().trim());
     });

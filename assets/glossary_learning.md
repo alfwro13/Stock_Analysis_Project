@@ -16,17 +16,18 @@ strong ones, without any scores or gamification beyond visible progress.
 
 | Concern | File |
 |---|---|
-| Card content (git-tracked, one entry per glossary term-box) | `learn/learn_cards_seed.py` |
+| Quiz fields (git-tracked, one entry per glossary term-box) | `learn/learn_cards_seed.py` |
+| Card explanation and candle drawing, from the glossary partials | `learn/glossary_card_text.py` |
 | DB tables + idempotent seeding | `db/schema.py` (`learn_cards`, `learn_term_state`, `_seed_learn_cards()`) |
 | Leitner-box math, session builder, overview | `learn/glossary_learn_engine.py` |
 | API endpoints | `api/routes.py` (`/api/learn/overview`, `/api/learn/session`, `/api/learn/answer`, `/api/learn/preference`) |
 | Page route | `pages/page_routes.py` (`GET /glossary/learn`) |
 | Study UI | `templates/learn.html` + `static/js/learn.js` |
 
-Card content lives in a git-tracked Python module (not `data/`, which is gitignored) so it
-survives deployments and is upserted into `learn_cards` on every `init_db()` run — editing a
-card's question/answer/distractors in `learn/learn_cards_seed.py` and restarting the app is enough to
-update it. `learn_term_state` (per-term progress) is never touched by re-seeding.
+The quiz fields live in a git-tracked Python module (not `data/`, which is gitignored) and the
+explanations in the glossary partials. Both are upserted into `learn_cards` on every `init_db()`
+run, so editing a card's question/answer/distractors or a term-box and restarting the app is
+enough to update the card. `learn_term_state` (per-term progress) is never touched by re-seeding.
 
 ## Leitner-box spec
 
@@ -56,7 +57,7 @@ All timestamps are UTC (`datetime.now(timezone.utc)`), matching the app-wide tim
 
 ## Course structure
 
-Terms are grouped into 32 levels matching the glossary's own accordion sections
+Terms are grouped into 30 levels matching the glossary's own accordion sections
 (`learn.learn_cards_seed.LEVELS`), ordered from foundational to advanced: Market Fundamentals →
 Candlestick Anatomy → Technical Analysis → Company Valuation → Trading Strategies →
 Investor Psychology → AI & Risk Metrics → … → System Methodology. A level unlocks once at least
@@ -103,24 +104,31 @@ lock-boundary condition, it does not reorder or randomize across levels. Persist
 it's picked (so SRS state updates immediately even if the tab is closed), but the UI holds on
 the same card — highlighting the correct option and waiting for an explicit "Next" click —
 rather than auto-advancing, so a wrong answer doesn't flash past before it can be read. Both
-modes then show the card's `explanation` — the source glossary term-box's own prose, reused
-verbatim — not just the bare answer string, so a wrong guess (or a "Fuzzy"/"Didn't know" recall)
+modes then show the card's `explanation` — the body of the source glossary term-box — not just the bare answer string, so a wrong guess (or a "Fuzzy"/"Didn't know" recall)
 surfaces the actual material rather than a one-line fact to memorise by rote. Cards for
-candlestick patterns also carry `candle_html` (the term-box's rendered `.candle-display` markup,
-extracted at seed-build time), which `static/js/learn.js` renders as part of the question itself
+candlestick patterns also carry `candle_html` (the term-box's `.candle-display` markup), which `static/js/learn.js` renders as part of the question itself
 so the pattern being asked about is visible while answering, not only afterward.
 
 ## `explanation` / `candle_html` fields
 
-Both are populated once, in `learn/learn_cards_seed.py`, by copying the source-of-truth content
-straight out of the matching `templates/glossary/_*.html` term-box (its `<p>` paragraphs for
-`explanation`; its `<div class="candle-display">…</div>` block for `candle_html`, on the handful
-of candlestick cards that have one) — there is no runtime HTML scraping or templating, and no
-separate prose is authored for the Learn feature. This keeps the glossary term-box as the single
-source of truth: editing a term-box's explanation and re-running the (one-off, not scheduled)
-extraction is how `explanation` stays in sync, exactly like `question`/`answer`/`distractors`
-are hand-maintained today. `learn_cards.explanation` is `NOT NULL DEFAULT ''`; `candle_html` is
-nullable and only set for cards with a matching candle visual.
+The term-box is the only source of both. `learn.glossary_card_text.derive_card_texts()` renders
+every `templates/glossary/_*.html` partial when the cards are seeded, matches term-boxes to cards
+by title, and returns for each:
+
+- `explanation` — the whole body of the term-box after its title: paragraphs, lists,
+  code blocks and `.rule` boxes, without the candlestick drawing. A link to `#anchor` points to
+  `/glossary#anchor` and opens in a new tab, so the study session keeps running; the glossary page
+  opens the section that holds the anchor. `id` attributes are dropped.
+- `candle_html` — the term-box's `.candle-display` block, on the candlestick cards that have one.
+
+The partials take their variables from `glossary_context()`, which the glossary page uses too, so
+a card and the page show the same numbers. Rendering is strict: an undefined variable raises
+instead of rendering as empty text. A partial that cannot be read is logged as an error and the
+cards of its term-boxes keep their stored `explanation` and `candle_html` (a card with no stored row
+gets an empty explanation); the quiz fields are still updated and the app starts. The same applies
+to a card with no matching term-box or a term-box with no text.
+
+`learn_cards.explanation` is `NOT NULL DEFAULT ''`; `candle_html` is nullable.
 
 ## Adding a new glossary term — checklist
 
@@ -130,11 +138,10 @@ When a new `<div class="term-box">` is added to any `templates/glossary/_*.html`
    (an existing `LEVELS` entry, or a new one added to `LEVELS` if it's a new section),
    `term_title` (must exactly match the term-box's `<span class="term-title">` text, including
    punctuation — entity-decoded and whitespace-normalized for comparison), `question`, `answer`,
-   exactly 3 `distractors` (common misunderstandings as long and detailed as the answer, so its length
+   and exactly 3 `distractors` (common misunderstandings as long and detailed as the answer, so its length
    does not give it away: the tests refuse an answer more than 1.4 times the longest wrong option, and
-   a right answer that is the longest option on more than a third of the cards), and `explanation` (the term-box's own `<p>` prose, copied verbatim —
-   see "`explanation` / `candle_html` fields" above). Add `candle_html` too if the term-box has a
-   `.candle-display` block.
+   a right answer that is the longest option on more than a third of the cards). The card has no
+   explanation or drawing of its own — see "`explanation` / `candle_html` fields" above.
 2. Restart the app — `_seed_learn_cards()` upserts the new card on the next `init_db()` run.
 3. `tests/learn/test_glossary_learn_seed.py`'s coverage tests enforce this 1:1 — a term-box with no
    seed card (or a seed card with no matching term-box) fails the suite, so forgetting this step

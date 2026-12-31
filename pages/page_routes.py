@@ -43,6 +43,7 @@ from constants import (
     GFETCHER_MAX_REQUESTS_PER_DAY, GFETCHER_MAX_TICKERS_PER_CALL, GFETCHER_MAX_TICKERS_PER_RUN, GFETCHER_MIN_DELAY_SECONDS, INVESTMENT_POLICY_MAX_CHARS,
     MCP_ACTIVITY_ROWS, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_ROWS, MCP_PUBLIC_HOST_MAX_CHARS,
 )
+from learn.glossary_card_text import glossary_context
 from pages.page_helpers import get_unread_count
 from pages.page_data_portfolio import portfolio_account_options
 from pages.page_routes_etf import page_router_etf
@@ -224,10 +225,7 @@ def glossary(request: Request):
         name="glossary.html",
         context={
             "unread_count": get_unread_count(),
-            "prediction_horizon": PREDICTION_HORIZON_DAYS,
-            "ml_confidence_base_rate": int(ML_CONFIDENCE_BASE_RATE),
-            "ml_confidence_high": int(ML_CONFIDENCE_HIGH),
-            "ml_confidence_low": int(ML_CONFIDENCE_LOW),
+            **glossary_context(),
             "asset_docs": _render_asset_docs(),
         }
     )
