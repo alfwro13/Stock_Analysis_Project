@@ -378,7 +378,7 @@ class LivePriceStream:
             if time.monotonic() - started > 60:
                 host.retry = _RETRY_SECONDS[0]
             self._block(host, host.retry)
-            logger.info("Live price stream (%s) lost its connection (%s); next try in %ds", host.name, type(e).__name__, host.retry)
+            logger.info("Live price stream (%s) lost its connection while %s (%s); next try in %ds", host.name, socket.stage, type(e).__name__, host.retry)
             host.retry = min(host.retry * 2, _RETRY_SECONDS[1])
         finally:
             with self._warmed:

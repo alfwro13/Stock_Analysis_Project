@@ -58,6 +58,7 @@ class Provider:
 
 ADAPTER_PROVIDERS = {
     "yahoo": Provider("Yahoo Finance", "Prices, fundamentals, news and earnings", "all day", 3, failures_to_alert=YAHOO_FAILURES_TO_ALERT),
+    "yahooaccount": Provider("Yahoo Finance (signed in)", "What Yahoo gives only to a signed-in visitor, such as futures charts", "on demand", failures_to_alert=YAHOO_FAILURES_TO_ALERT),
     "lsedata": Provider("LSE Data (London Strategic Edge)", "UK prices, statements and calendars", "daily", 5),
     "finviz": Provider("Finviz", "US fundamentals, news, insider and analyst data", "daily", 5),
 }

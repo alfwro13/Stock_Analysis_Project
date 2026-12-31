@@ -6,7 +6,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -528,6 +528,20 @@ class TestConnections:
         monkeypatch.setattr(lsedata, "refuse_key", refused.append)
         self._run(stream, FakeSocket({}, refuse="INVALID_KEY"), monkeypatch)
         assert refused == ["INVALID_KEY"] and KEY not in caplog.text
+
+    @pytest.mark.parametrize("fails_in, stage", [("_open", "connecting"), ("_log_in", "logging in")])
+    def test_the_log_names_what_a_failed_connection_was_doing(self, stream, monkeypatch, caplog, fails_in, stage):
+        async def fail(*args):
+            raise TimeoutError
+        _companies(stream, "AA")
+        with caplog.at_level("INFO"):
+            if fails_in == "_open":
+                monkeypatch.setattr(lsedata_stream, "_open", MagicMock(side_effect=TimeoutError))
+                asyncio.run(stream._host_step(stream._hosts["us"]))
+            else:
+                monkeypatch.setattr(lsedata_stream.StreamSocket, fails_in, fail)
+                self._run(stream, FakeSocket({}), monkeypatch)
+        assert f"lost its connection while {stage} (TimeoutError)" in caplog.text
 
     def test_a_lost_connection_is_retried_later_and_later(self, stream, monkeypatch):
         _companies(stream, "AA")

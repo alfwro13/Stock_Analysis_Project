@@ -17,7 +17,7 @@ pytestmark = [
 
 SENTINEL_KEY = "sentinel-key-b2d94e71"
 ROW_KEYS = {"source", "label", "settings", "limit_ranges", "needs_key", "key_set", "state", "cooldown_until", "cooldown_reason",
-            "last_success", "key_refused_at", "last_24h", "rows_today", "warnings"}
+            "last_success", "key_refused_at", "last_24h", "rows_today", "requests_today", "warnings"}
 
 
 @pytest.fixture(autouse=True)

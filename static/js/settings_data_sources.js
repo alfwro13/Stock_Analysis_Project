@@ -1,5 +1,6 @@
 const DS_LIMIT_LABELS = {
     calls_per_minute: ['Calls per minute', 'Most requests the app sends to this source in one minute.'],
+    requests_per_day: ['Requests per day', 'Most requests the app sends with your Yahoo sign-in in one day (UTC). Futures, holdings and the Watchlist come first; other tickers may use half of it.'],
     rows_per_day: ['Rows per day', 'Most rows the app downloads from this source in one day.'],
     concurrent_downloads: ['Concurrent downloads', 'Most downloads that may run at the same time.'],
 };
@@ -103,14 +104,16 @@ function _dsRenderPanel(row) {
         stats.appendChild(_dsStat('Rows (24 h)', t.rows || 0));
         stats.appendChild(_dsStat('Rows today (UTC)', row.rows_today || 0));
     }
+    if (row.requests_today !== null && row.requests_today !== undefined) stats.appendChild(_dsStat('Requests today (UTC)', row.requests_today));
     panel.appendChild(stats);
 
     const notices = [];
     if (row.state === 'cooling down') {
         notices.push('Cooling down until ' + (row.cooldown_until || '--') + (row.cooldown_reason ? ' (' + row.cooldown_reason + ')' : ''));
     }
-    if (row.key_refused_at) notices.push('API key refused at: ' + row.key_refused_at);
-    (row.warnings || []).forEach(kind => notices.push('⚠️ ' + (DS_WARNING_TEXT[kind] || kind)));
+    const signIn = row.source === 'yahooaccount';
+    if (row.key_refused_at) notices.push((signIn ? 'Sign-in stopped working at: ' : 'API key refused at: ') + row.key_refused_at);
+    (row.warnings || []).filter(kind => !(signIn && (kind === 'key_refused' || kind.startsWith('moved:')))).forEach(kind => notices.push('⚠️ ' + (DS_WARNING_TEXT[kind] || kind)));
     notices.forEach(text => panel.appendChild(_dsEl('p', text, 'settings-desc-sm text-warning mb-10')));
 
     if (row.settings) {
@@ -341,6 +344,41 @@ async function saveDataSourceKeys() {
     return failed.length ? { ok: false, message: failed.join('; ') } : { ok: true };
 }
 
+async function saveYahooSignIn() {
+    const ids = ['yahoo-cookie-t', 'yahoo-cookie-y'];
+    const clear = ids.some(secretClear);
+    if (!clear && ids.every(id => secretValue(id) === '')) return { ok: true };
+    _dsShowMessage('yahoo-sign-in-msg', 'info', 'Saving...');
+    try {
+        const res = await stepUpFetch('/api/data-sources/yahoo-sign-in', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cookie_t: clear ? '' : secretValue(ids[0]), cookie_y: clear ? '' : secretValue(ids[1]), clear }),
+        });
+        const text = await _dsReadMessage(res);
+        _dsShowMessage('yahoo-sign-in-msg', res.ok ? 'success' : 'error', text);
+        if (!res.ok) return { ok: false, message: text };
+        ids.forEach(markSecretSaved);
+    } catch (e) {
+        _dsShowMessage('yahoo-sign-in-msg', 'error', 'Request failed.');
+        return { ok: false, message: 'Yahoo sign-in: request failed.' };
+    }
+    await loadDataSources();
+    return { ok: true };
+}
+
+async function testYahooSignIn() {
+    _dsShowMessage('yahoo-sign-in-msg', 'info', 'Testing...');
+    try {
+        const res = await stepUpFetch('/api/data-sources/yahoo-sign-in/test', { method: 'POST' });
+        _dsShowMessage('yahoo-sign-in-msg', res.ok ? 'success' : 'error', await _dsReadMessage(res));
+        await loadDataSources();
+    } catch (e) {
+        _dsShowMessage('yahoo-sign-in-msg', 'error', 'Request failed.');
+    }
+}
+
+registerSaveGroup('yahoo-sign-in', 'Yahoo sign-in', saveYahooSignIn);
 registerSaveGroup('data-source-keys', 'Data Sources API keys', saveDataSourceKeys);
 
 async function runDataSourceCollector() {
@@ -374,6 +412,8 @@ document.addEventListener('DOMContentLoaded', () => {
             window.open('/data-sources/usage?source=' + encodeURIComponent(tr.dataset.dsSource) + '&date=' + encodeURIComponent(tr.dataset.dsDate), '_blank');
         });
     }
+    const signInTest = document.getElementById('yahoo-sign-in-test');
+    if (signInTest) signInTest.addEventListener('click', testYahooSignIn);
     document.querySelectorAll('[data-ds-test-key]').forEach(btn => {
         btn.addEventListener('click', () => testDataSourceKey(btn.dataset.dsTestKey));
     });

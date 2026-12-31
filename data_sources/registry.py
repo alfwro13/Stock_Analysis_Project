@@ -2,11 +2,12 @@ from data_sources.finviz import ADAPTER as FINVIZ_ADAPTER
 from data_sources.lsedata import ADAPTER as LSEDATA_ADAPTER
 from data_sources.types import UNROUTED, Dataset, Market
 from data_sources.yahoo import YahooAdapter
+from data_sources.yahoo_account import YahooAccountAdapter
 from daily_history_writer import history_exchange
 
 US_EXCHANGES = frozenset({"NYSE"})
 
-ADAPTERS: dict = {"yahoo": YahooAdapter(), "lsedata": LSEDATA_ADAPTER, "finviz": FINVIZ_ADAPTER}
+ADAPTERS: dict = {"yahoo": YahooAdapter(), "yahooaccount": YahooAccountAdapter(), "lsedata": LSEDATA_ADAPTER, "finviz": FINVIZ_ADAPTER}
 
 ROUTES: dict[tuple[Dataset, Market], tuple[str, ...]] = {(dataset, market): ("yahoo",) for dataset in Dataset if dataset not in UNROUTED for market in Market}
 ROUTES.update({(Dataset.CORPORATE_ACTIONS, market): ("yahoo", "lsedata") for market in (Market.US, Market.UK)})

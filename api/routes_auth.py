@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field, StrictInt
 from ai_prompts.ai_dash_menu_engine import generate_prompt as dash_menu_ai_prompt
 from api.deps import FiniteModel, enforce_login_lockout, limiter, record_password_attempt, refuse_writes_during_restore, require_step_up, _error_500
 from config import BASE_DIR, load_config, update_config_atomic, validate_mcp_reports_per_hour, validate_mcp_research_limits, validate_mcp_talk_messages_per_hour, validate_mcp_write_limits
-from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_API_KEY_MAX_CHARS, INVESTMENT_POLICY_MAX_CHARS, MCP_DASH_MENU_TEXT_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS
-from data_sources import lsedata
+from constants import DATA_SOURCE_API_KEY_ENV, DATA_SOURCE_API_KEY_MAX_CHARS, INVESTMENT_POLICY_MAX_CHARS, MCP_DASH_MENU_TEXT_MAX_CHARS, MCP_KEYS_MAX, MCP_KEY_NAME_MAX_CHARS, MCP_PROBLEM_RESOLUTION_MAX_CHARS, MCP_PROBLEM_ROWS, YAHOO_COOKIE_ENV, YAHOO_COOKIE_MAX_CHARS
+from data_sources import lsedata, yahoo_account
 from data_sources.gate import BreakerOpenError, GateBusyError
 from db import mcp_write_log
 from db.database import get_connection
@@ -818,6 +818,47 @@ def test_data_source_api_key(request: Request, source: DataSourceId):
         logger.warning("Data source key test for %s failed: %s", source, e)
         raise HTTPException(status_code=400, detail="The key could not be confirmed. See the server log for details.")
     return {"status": "ok", "message": "The key works."}
+
+
+class YahooSignInRequest(BaseModel):
+    cookie_t: str = Field(default="", max_length=YAHOO_COOKIE_MAX_CHARS, pattern=r"^[\x21-\x3a\x3c-\x7e]*$")
+    cookie_y: str = Field(default="", max_length=YAHOO_COOKIE_MAX_CHARS, pattern=r"^[\x21-\x3a\x3c-\x7e]*$")
+    clear: bool = False
+
+
+@auth_router.post("/data-sources/yahoo-sign-in", dependencies=[Depends(require_step_up)])
+@limiter.limit("10/minute")
+def save_yahoo_sign_in(request: Request, body: YahooSignInRequest):
+    """Both cookies belong to one sign-in, so one alone is refused."""
+    from dotenv import set_key
+    if bool(body.cookie_t) != bool(body.cookie_y):
+        raise HTTPException(status_code=400, detail="Enter both cookies, T and Y, from the same sign-in.")
+    if not body.clear and not body.cookie_t:
+        return {"status": "ok", "message": "Sign-in unchanged."}
+    for name, value in (("T", body.cookie_t), ("Y", body.cookie_y)):
+        value = "" if body.clear else value
+        set_key(str(BASE_DIR / ".env"), YAHOO_COOKIE_ENV[name], value)
+        os.environ[YAHOO_COOKIE_ENV[name]] = value
+    yahoo_account.cookies_changed()
+    return {"status": "ok", "message": "Sign-in cleared." if body.clear else "Sign-in saved."}
+
+
+@auth_router.post("/data-sources/yahoo-sign-in/test", dependencies=[Depends(require_step_up)])
+@limiter.limit("5/minute")
+def test_yahoo_sign_in(request: Request):
+    problem = yahoo_account.unavailable(even_when_off=True)
+    if problem not in (None, "sign-in expired"):
+        raise HTTPException(status_code=400, detail=f"The sign-in cannot be tested: {problem}.")
+    try:
+        works = yahoo_account.signed_in_chart_has_bars()
+    except Exception as e:
+        logger.warning("The Yahoo sign-in test failed: %s", type(e).__name__)
+        raise HTTPException(status_code=400, detail="Yahoo could not be asked. Try again in a few minutes; see the server log for details.")
+    if not works:
+        raise HTTPException(status_code=400, detail="Yahoo answers as if signed out. Copy both cookies again from a browser that is signed in to Yahoo.")
+    if problem == "sign-in expired":
+        yahoo_account.cookies_changed()
+    return {"status": "ok", "message": "The sign-in works." + (" Switch it on above to use it." if yahoo_account.unavailable() == "disabled" else "")}
 
 
 class SaveHFTokenRequest(BaseModel):

@@ -97,6 +97,35 @@ class _RateLimitedError(Exception):
     """Raised on HTTP 429; bypasses IPv6-fault handling and transient-retry logic."""
 
 
+YF_STATE = ("_session", "_crumb", "_cookie", "_cookie_strategy", "_logged_in")
+
+
+def yfinance_state():
+    """yfinance's process-wide object, which holds the session, cookie and crumb of every Yahoo call."""
+    from yfinance.data import YfData
+    return YfData()
+
+
+@contextmanager
+def yfinance_switched_to(session: cffi_requests.Session, crumb_state: dict):
+    """Lets yfinance use a signed-in session and puts the signed-out state back whatever happens; `crumb_state` keeps the sign-in's own crumb between calls. The caller holds the Yahoo lock."""
+    data = yfinance_state()
+    before = {name: getattr(data, name) for name in YF_STATE}
+    data.cache_get.cache_clear()
+    for name, value in {"_session": session, "_crumb": None, "_cookie": True, "_cookie_strategy": "basic", "_logged_in": True, **crumb_state}.items():
+        setattr(data, name, value)
+    # yfinance keeps one cookie on disk for every session: the account's must neither be written there nor replaced by it.
+    data._save_cookie_curlCffi = data._load_cookie_curlCffi = lambda: False
+    try:
+        yield
+    finally:
+        del data._save_cookie_curlCffi, data._load_cookie_curlCffi
+        crumb_state.update({name: getattr(data, name) for name in ("_crumb", "_cookie_strategy")})
+        for name, value in before.items():
+            setattr(data, name, value)
+        data.cache_get.cache_clear()
+
+
 def _clear_yfinance_crumb() -> None:
     # YfData singleton binds crumb to old session cookies; clear it so the next fetch re-authenticates.
     # A 429 on the crumb request itself lands here on the thread that already holds _cookie_lock, a
@@ -300,6 +329,14 @@ def _is_symbol_fault(error: Exception) -> bool:
     return isinstance(error, YFDataException) and any(text in str(error) for text in _NO_DATA_FOR_SYMBOL)
 
 
+_last_call = threading.local()
+
+
+def last_call_interrupted() -> bool:
+    """Whether this thread's last Yahoo call met a network error or a rate limit, also one yfinance swallowed: its empty answer says nothing about what Yahoo has."""
+    return getattr(_last_call, "interrupted", False)
+
+
 @contextmanager
 def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = False, dataset: Optional[str] = None):
     _maybe_restore_latch()
@@ -326,6 +363,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         _patch_session_with_retries(session, action_context)
         is_cached_session = True
 
+    _last_call.interrupted = True  # until the call has ended
     stat_status = "success"
     uncounted = False
     trips_before = yahoo_rate_limit_trips()
@@ -361,6 +399,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         # yfinance also swallows the network error of the last attempt, which must not end the failure streak.
         if stat_status == "success" and not raise_on_transient and getattr(session, "_transient_failures", 0) != failures_before:
             stat_status = "error"
+        _last_call.interrupted = stat_status == "429" or getattr(session, "_transient_failures", 0) != failures_before
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None
         GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors, counts=not uncounted)

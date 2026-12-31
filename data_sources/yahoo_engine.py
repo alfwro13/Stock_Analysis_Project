@@ -21,9 +21,10 @@ from curl_cffi import requests as cffi_requests
 import numpy as np
 import pandas as pd
 
+from data_sources import yahoo_account
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
-    _RateLimitedError, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    _RateLimitedError, last_call_interrupted, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
     yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
@@ -162,7 +163,89 @@ _yf_singleton_lock = _RateLimitAwareLock()
 RATE_LIMIT_RETRIES = 2
 
 
-def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False):
+def _has_content(answer) -> bool:
+    if answer is None:
+        return False
+    if isinstance(answer, tuple):
+        return any(_has_content(part) for part in answer)
+    if isinstance(answer, (pd.DataFrame, pd.Series)):
+        return not answer.empty
+    return bool(answer) if isinstance(answer, (dict, list, set)) else True
+
+
+def _bars_are_full(ticker: str, df: Optional[pd.DataFrame]) -> bool:
+    """False for no bars, and for a future whose newest bar has a close alone (0 for the rest, or the close after yfinance's repair), which is what Yahoo gives a signed-out visitor."""
+    if df is None or df.empty or "Close" not in df.columns:
+        return False
+    bars = df.dropna(subset=["Close"])
+    if bars.empty or yahoo_account.ticker_class(ticker) != yahoo_account.FUTURES or "High" not in bars.columns:
+        return not bars.empty
+    return bool(bars["High"].iloc[-1] > bars["Low"].iloc[-1])
+
+
+def _quote_is_current(ticker: str, info: Optional[dict]) -> bool:
+    """Yahoo gives a signed-out visitor one price of a future about every hour."""
+    if not info or info.get("regularMarketPrice") is None:
+        return False
+    traded_at = _epoch_or_none(info.get("regularMarketTime"))
+    if traded_at is None or yahoo_account.ticker_class(ticker) != yahoo_account.FUTURES:
+        return True
+    from markets.market_session_helpers import quote_session_floor
+    session_open, last_close = quote_session_floor(ticker)
+    return time.time() - traded_at <= _FUTURE_QUOTE_MAX_AGE_SECONDS if session_open else traded_at >= last_close - _FUTURE_QUOTE_MAX_AGE_SECONDS
+
+
+def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False,
+                ticker: Optional[str] = None, complete=_has_content):
+    """Runs _yahoo_call_signed_out(). With `ticker` an answer that is not `complete` is asked for again with the user's Yahoo sign-in, and a kind of data only the sign-in answers is asked there first (data_sources/yahoo_account.py)."""
+    signed_out = lambda: _yahoo_call_signed_out(action_context, fetch, locked=locked, dataset=dataset, retry_rate_limit=retry_rate_limit)
+    if ticker is None or dataset is None:
+        return signed_out()
+    if yahoo_account.goes_first(dataset, [ticker]):
+        answer = yahoo_account.ask(action_context, fetch, dataset)
+        if answer is yahoo_account.FAILED:
+            return signed_out()
+        done = complete(answer)
+        yahoo_account.learn(dataset, {ticker: done})
+        return answer if done else signed_out()
+    failure = None
+    try:
+        answer = signed_out()
+    except _RateLimitedError:
+        raise
+    except Exception as e:
+        answer, failure = None, e
+    if not last_call_interrupted() and yahoo_account.worth_asking(dataset, {ticker: complete(answer)}):
+        better = yahoo_account.ask(action_context, fetch, dataset)
+        if better is not yahoo_account.FAILED:
+            done = complete(better)
+            yahoo_account.learn(dataset, {ticker: done})
+            if done:
+                return better
+    if failure is not None:
+        raise failure
+    return answer
+
+
+def _yahoo_bulk_call(action_context: str, fetch, tickers: list[str], complete, *, dataset: str) -> None:
+    """The bulk form of _yahoo_call(): fetch(session, tickers) keeps its answers itself, never replacing one with nothing, and complete(ticker) judges what it kept."""
+    first = yahoo_account.goes_first(dataset, tickers)
+    signed_out = [t for t in tickers if t not in first]
+    wanted = list(first)
+    if signed_out:
+        _yahoo_call_signed_out(action_context, lambda session: fetch(session, signed_out), dataset=dataset)
+        if not last_call_interrupted():
+            wanted += yahoo_account.worth_asking(dataset, {t: complete(t) for t in signed_out})
+    if not wanted:
+        return
+    if yahoo_account.ask(action_context, lambda session: fetch(session, wanted), dataset) is not yahoo_account.FAILED:
+        yahoo_account.learn(dataset, {t: complete(t) for t in wanted})
+    left = [t for t in first if not complete(t)]
+    if left:
+        _yahoo_call_signed_out(action_context, lambda session: fetch(session, left), dataset=dataset)
+
+
+def _yahoo_call_signed_out(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False):
     """Runs _yahoo_attempts(). With retry_rate_limit a call that raises _RateLimitedError waits out the cooldown and runs again, up to RATE_LIMIT_RETRIES times and only until that many cooldowns in a row have brought no successful call: for slow background loops only, never a web request, an alert scan or a job that counts trips itself."""
     for _ in range(RATE_LIMIT_RETRIES if retry_rate_limit else 0):
         try:
@@ -223,6 +306,7 @@ _TTLS: dict[str, int] = {
 
 REPAIRED_DAYS_ATTR = "repaired_days"  # frame.attrs key: the YYYY-MM-DD days yfinance's repair marked (see _fix_zeroes_marking_new_closes()), only on repair=True frames
 _INTRADAY_GAP_ALERT_MINUTES = 30  # how long a ticker must be empty before it's "persistent", not a blip
+_FUTURE_QUOTE_MAX_AGE_SECONDS = 1800  # a signed-in future quote is 10 minutes old, a signed-out one up to about an hour
 _HISTORY_GAP_ALERT_MINUTES = 1800  # 30h — daily bars only refresh ~once/night, so this is "missed a nightly run", not a blip
 
 
@@ -477,17 +561,21 @@ class YahooEngine:
 
         if missing:
             try:
-                df_bulk = _yahoo_call(
-                    f"Price History {period}/{interval}",
-                    lambda session: yf.download(
-                        missing, period=period, interval=interval,
+                frames: dict[str, Optional[pd.DataFrame]] = {}
+
+                def download(session, wanted: list[str]) -> None:
+                    df_bulk = yf.download(
+                        wanted, period=period, interval=interval,
                         group_by="ticker", auto_adjust=True, actions=repair or dividends, progress=False,
                         session=session, repair=repair,
-                    ),
-                    dataset=Dataset.DAILY_BARS.value,
-                )
-                if not df_bulk.empty:
-                    frames = self._frames_by_ticker(df_bulk, missing)
+                    )
+                    if not df_bulk.empty:
+                        frames.update({t: df for t, df in self._frames_by_ticker(df_bulk, wanted).items() if df is not None or t not in frames})
+
+                try:
+                    _yahoo_bulk_call(f"Price History {period}/{interval}", download, missing, lambda t: _bars_are_full(t, frames.get(t)), dataset=Dataset.DAILY_BARS.value)
+                finally:
+                    # What came in before a failure is kept.
                     if repair:
                         without_answer = self._replace_broken_repairs(frames, period, interval)
                         if rejected is not None:
@@ -586,15 +674,18 @@ class YahooEngine:
                 # demoted to DEBUG here; _track_intraday_gap_misses/_hits below is the actual
                 # tracking + escalation mechanism (see class docstring-level comment there).
                 suppress_yf_delisted_noise(True)
-                def fetch_missing(session):
+                asked: set[str] = set()
+
+                def fetch_missing(session, wanted: list[str]) -> None:
                     # The cache write stays under the lock so a waiting caller's re-check sees it.
-                    for t in missing:
+                    for t in wanted:
                         cached = self._get(key_fn(t))
                         if cached is not None:
                             result[t] = cached
-                    still_missing = [t for t in missing if result[t] is None]
+                    still_missing = [t for t in wanted if result[t] is None or (t in asked and result[t].empty)]
                     if not still_missing:
-                        return still_missing
+                        return
+                    asked.update(still_missing)
                     df_bulk = yf.download(
                         still_missing, period=period, interval=interval, prepost=prepost,
                         group_by="ticker", auto_adjust=True, progress=False,
@@ -612,11 +703,13 @@ class YahooEngine:
                                 df = df.dropna(subset=["Close"])
                             if df is not None and not df.empty:
                                 df.attrs["yahoo_fetched_at"] = time.time()
+                            if df is None and result[t] is not None:
+                                continue
                             self._set(key_fn(t), df, ttl)
                             result[t] = df
-                    return still_missing
 
-                missing = _yahoo_call(f"Intraday {period}/{interval}", fetch_missing, dataset=Dataset.INTRADAY_BARS.value)
+                _yahoo_bulk_call(f"Intraday {period}/{interval}", fetch_missing, missing, lambda t: result[t] is not None and not result[t].empty, dataset=Dataset.INTRADAY_BARS.value)
+                missing = [t for t in missing if t in asked]
                 if not missing:
                     return {t: df for t, df in result.items() if df is not None}
             except Exception:
@@ -624,7 +717,7 @@ class YahooEngine:
             finally:
                 suppress_yf_delisted_noise(False)
 
-            gap_tickers = [t for t in missing if result.get(t) is None]
+            gap_tickers = [t for t in missing if result.get(t) is None and not yahoo_account.never_signed_out(t)]
             hit_tickers = [t for t in missing if result.get(t) is not None]
             if gap_tickers:
                 self._track_intraday_gap_misses(gap_tickers)
@@ -700,7 +793,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.INFO.value, retry_rate_limit=retry_rate_limit)
+            info = _yahoo_call(f"Ticker Info: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.INFO.value, retry_rate_limit=retry_rate_limit, ticker=ticker)
             if info:
                 self._set(key, info, _TTLS["info"])
                 return info
@@ -717,7 +810,8 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            info = _yahoo_call(f"Quote Snapshot: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.QUOTE_SNAPSHOT.value)
+            info = _yahoo_call(f"Quote Snapshot: {ticker}", lambda session: yf.Ticker(ticker, session=session).info, dataset=Dataset.QUOTE_SNAPSHOT.value,
+                               ticker=ticker, complete=lambda answer: _quote_is_current(ticker, answer))
             if not info or info.get("regularMarketPrice") is None:
                 return None
             snapshot = {
@@ -828,7 +922,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            chain = _yahoo_call(f"Options Chain: {ticker} {expiry}", lambda session: yf.Ticker(ticker, session=session).option_chain(expiry), dataset=Dataset.OPTIONS_CHAIN.value)
+            chain = _yahoo_call(f"Options Chain: {ticker} {expiry}", lambda session: yf.Ticker(ticker, session=session).option_chain(expiry), dataset=Dataset.OPTIONS_CHAIN.value, ticker=ticker)
             result = (chain.calls, chain.puts)
             self._set(key, result, _TTLS["options_chain"])
             return result
@@ -849,7 +943,7 @@ class YahooEngine:
                     news = self._fetch_search_news(session, ticker)
                 return news
 
-            news = _yahoo_call(f"News: {ticker}", fetch_news, dataset=Dataset.NEWS.value)
+            news = _yahoo_call(f"News: {ticker}", fetch_news, dataset=Dataset.NEWS.value, ticker=ticker)
         except (_TransientHTTPError, _RateLimitedError, cffi_requests.RequestsError) as e:
             logger.warning("get_news failed for %s: %s", ticker, e)
             return None
@@ -894,7 +988,7 @@ class YahooEngine:
                 except Exception:
                     return tk.get_insider_transactions()
 
-            df = _yahoo_call(f"Insider Transactions: {ticker}", fetch_insider, dataset=Dataset.INSIDER_TX.value)
+            df = _yahoo_call(f"Insider Transactions: {ticker}", fetch_insider, dataset=Dataset.INSIDER_TX.value, ticker=ticker)
             if df is not None and not df.empty:
                 self._set(key, df, _TTLS["insider_transactions"])
                 return df
@@ -911,7 +1005,7 @@ class YahooEngine:
         try:
             with suppress_yf_no_fundamentals_noise():
                 df = _yahoo_call(f"Upgrades Downgrades: {ticker}", lambda session: yf.Ticker(ticker, session=session).upgrades_downgrades,
-                                 dataset=Dataset.ANALYST_ACTIONS.value)
+                                 dataset=Dataset.ANALYST_ACTIONS.value, ticker=ticker)
         except Exception:
             logger.debug("get_upgrades_downgrades failed for %s", ticker, exc_info=True)
             return None
@@ -929,7 +1023,7 @@ class YahooEngine:
         try:
             # yfinance's public frames leave out the date each estimate's quarter ends on and need a request per module.
             answer = _yahoo_call(f"Analyst Estimates: {ticker}", lambda session: yf.Ticker(ticker, session=session)._analysis._fetch(_ESTIMATE_MODULES),
-                                 dataset=Dataset.ANALYST_ESTIMATES.value, retry_rate_limit=retry_rate_limit)
+                                 dataset=Dataset.ANALYST_ESTIMATES.value, retry_rate_limit=retry_rate_limit, ticker=ticker)
             modules = answer["quoteSummary"]["result"][0] if answer else None
         except Exception:
             logger.warning("get_analyst_estimates failed for %s", ticker, exc_info=True)
@@ -945,7 +1039,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            df = _yahoo_call(f"Earnings Dates: {ticker}", lambda session: yf.Ticker(ticker, session=session).get_earnings_dates(limit=limit), dataset=Dataset.EARNINGS_DATES.value)
+            df = _yahoo_call(f"Earnings Dates: {ticker}", lambda session: yf.Ticker(ticker, session=session).get_earnings_dates(limit=limit), dataset=Dataset.EARNINGS_DATES.value, ticker=ticker)
             if df is not None and not df.empty:
                 self._set(key, df, _TTLS["earnings_dates"])
                 return df
@@ -1024,7 +1118,7 @@ class YahooEngine:
             return bars
 
         try:
-            df = _yahoo_call(f"Unadjusted History: {ticker}", fetch, dataset=Dataset.DAILY_BARS.value)
+            df = _yahoo_call(f"Unadjusted History: {ticker}", fetch, dataset=Dataset.DAILY_BARS.value, ticker=ticker)
             if df is not None and not df.empty:
                 if df.index.tz is not None:
                     df.index = df.index.tz_localize(None)
@@ -1052,7 +1146,7 @@ class YahooEngine:
                 return tk.balance_sheet, tk.income_stmt, tk.cash_flow
 
             trips = yahoo_rate_limit_trips()
-            bs, fin, cf = _yahoo_call(f"Annual Financials: {ticker}", fetch_financials, dataset=Dataset.STATEMENTS.value)
+            bs, fin, cf = _yahoo_call(f"Annual Financials: {ticker}", fetch_financials, dataset=Dataset.STATEMENTS.value, ticker=ticker)
             result = (
                 bs  if bs  is not None and not bs.empty  else None,
                 fin if fin is not None and not fin.empty else None,
@@ -1124,7 +1218,7 @@ class YahooEngine:
     def fetch_fx_rate(self, pair: str) -> Optional[float]:
         """Yahoo's own answer, neither stored nor cached; callers use get_fx_rate()."""
         try:
-            df = _yahoo_call(f"FX Rate: {pair}", lambda session: yf.Ticker(pair, session=session).history(period="1d"), dataset=Dataset.FX_RATE.value)
+            df = _yahoo_call(f"FX Rate: {pair}", lambda session: yf.Ticker(pair, session=session).history(period="1d"), dataset=Dataset.FX_RATE.value, ticker=pair)
             if not df.empty:
                 rate = float(df["Close"].iloc[-1])
                 if math.isfinite(rate) and rate > 0:
@@ -1141,7 +1235,7 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            df = _yahoo_call(f"Single History: {ticker}", lambda session: yf.Ticker(ticker, session=session).history(period=period), dataset=Dataset.DAILY_BARS.value)
+            df = _yahoo_call(f"Single History: {ticker}", lambda session: yf.Ticker(ticker, session=session).history(period=period), dataset=Dataset.DAILY_BARS.value, ticker=ticker, complete=lambda answer: _bars_are_full(ticker, answer))
             if df is not None and not df.empty:
                 if df.index.tz is not None:
                     df.index = df.index.tz_convert(None)

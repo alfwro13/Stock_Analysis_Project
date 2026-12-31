@@ -681,6 +681,34 @@ def _stored_quote(ticker: str) -> Optional[futures.StoredQuote]:
     return futures.StoredQuote(row["price"], row["price"] - row["change_pts"], row["last_updated"], source)
 
 
+def _last_daily_close(ticker: str) -> Optional[tuple]:
+    from helpers.price_history_helpers import load_daily_close  # imports data_engine, which imports the market modules
+
+    closes = load_daily_close(ticker, read_only=True, tail=1)
+    return None if closes is None or closes.empty else (closes.index[-1].date(), float(closes.iloc[-1]))
+
+
+def _store_hourly_future(ticker: str) -> bool:
+    """The last stand-in for a future: the one price Yahoo gives a signed-out visitor about every hour, stored with its own time, so its age shows and a better source is still asked. Yahoo's change beside it belongs to another moment, so there is none."""
+    snapshot = yahoo_engine.get_quote_snapshot(ticker)
+    price, traded_at = (snapshot or {}).get("regular_price"), (snapshot or {}).get("regular_market_time")
+    if not price or traded_at is None:
+        return False
+    conn = None
+    try:
+        conn = get_connection()
+        stored = conn.execute(
+            "UPDATE market_pulse_cache SET price = ?, change_pts = NULL, change_pct = NULL, is_positive = NULL, last_updated = ?, regular_quote_time = ?, market_state = NULL "
+            "WHERE ticker = ? AND COALESCE(regular_quote_time, last_updated) < ?", (float(price), traded_at, traded_at, ticker, traded_at)).rowcount > 0
+        if stored:
+            _record_quote_source(conn, ticker, provenance.YAHOO, float(price), ("price",), time.time())
+        conn.commit()
+        return stored
+    finally:
+        if conn:
+            conn.close()
+
+
 def _run_fallback_round() -> bool:
     global _fallback_round_at
     with _FALLBACK_LOCK:
@@ -697,7 +725,7 @@ def _run_fallback_round() -> bool:
         snapshot = fetched.value
         price, previous_close = snapshot["regular_price"], snapshot["regular_previous_close"]
         if ticker.endswith("=F"):
-            converted = futures.on_yahoo_contract(ticker, price, previous_close, _stored_quote(ticker))
+            converted = futures.on_yahoo_contract(ticker, price, previous_close, _stored_quote(ticker), _last_daily_close(ticker))
             if converted is None:
                 continue
             price, previous_close = converted
@@ -707,6 +735,9 @@ def _run_fallback_round() -> bool:
             continue
         upsert_live_price(ticker, ticker, quote.price, quote.regular_previous_close, source=fetched.source, quote_time=snapshot["regular_market_time"])
         written += 1
+    for ticker in due:
+        if ticker.endswith("=F") and _fallback_due([ticker]):
+            _store_hourly_future(ticker)
     logger.info("[MARKET PULSE] Background source quotes: %d of %d ticker(s) Yahoo did not answer were priced", written, len(due))
     return True
 
@@ -798,6 +829,9 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
                 if t_daily.empty:
                     # No daily data at all — transient outage or genuinely invalid ticker.
                     _seed_unfetched_ticker(cursor, ticker, index_tickers)
+                    if ticker.endswith("=F") and not router.background_tickers(Dataset.QUOTE_SNAPSHOT, [ticker]):
+                        conn.commit()
+                        _store_hourly_future(ticker)
                     continue
                 with_bars.add(ticker)
 

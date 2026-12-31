@@ -657,6 +657,8 @@ _GATED_ROUTES = [
     "/api/data-sources/lsedata/api-key",
     "/api/data-sources/lsedata/test-key",
     "/api/save-hf-token",
+    "/api/data-sources/yahoo-sign-in",
+    "/api/data-sources/yahoo-sign-in/test",
     "/api/test-hf-token",
     "/api/change-username",
     "/api/rotate-app-secret",
