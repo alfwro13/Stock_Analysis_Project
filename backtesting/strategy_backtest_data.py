@@ -19,6 +19,7 @@ from backtesting.fx_conversion_helpers import BaseCurrencyConverter
 from backtesting.portfolio_optimizer_engine import list_candidates
 from helpers.portfolio_service import fx_pair
 from helpers.price_history_helpers import normalized_close
+from backtesting.strategy_backtest_costs import DEFAULT_BENCHMARKS, stamp_duty_status
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, safe_ticker_filename
 from risk.xray_engine import resolve_scope_holdings
@@ -30,12 +31,6 @@ MAX_TICKERS = 40
 MIN_TICKERS = 2
 EXTENDED_PERIOD = "5y"
 EXTENDED_MAX_LAG_DAYS = 5
-DEFAULT_BENCHMARKS = {"GBP": "SWDA.L", "USD": "SPY"}
-COST_PRESETS = {
-    "none": {"label": "None", "commission_bps": 0.0, "spread_bps": 0.0, "slippage_bps": 0.0},
-    "low": {"label": "Low (10 bps per side)", "commission_bps": 5.0, "spread_bps": 3.0, "slippage_bps": 2.0},
-    "typical": {"label": "Typical (25 bps per side)", "commission_bps": 10.0, "spread_bps": 10.0, "slippage_bps": 5.0},
-}
 BENCHMARK_COLUMN = "__benchmark__"
 
 _prepare_state: Dict[str, str] = {}
@@ -51,7 +46,7 @@ def currency_buckets(tickers: List[str]) -> Dict[str, Optional[str]]:
     return {t: normalize_currency_bucket(native.get(t)) for t in tickers}
 
 
-def _benchmark_bucket(symbol: str) -> Optional[str]:
+def benchmark_bucket(symbol: str) -> Optional[str]:
     bucket = currency_buckets([symbol])[symbol]
     if bucket:
         return bucket
@@ -150,9 +145,11 @@ def list_backtest_candidates(account_id: str) -> Dict:
     symbols = [c["symbol"] for c in result["candidates"]]
     buckets = currency_buckets(symbols)
     coverage = history_status(symbols)
+    duty = stamp_duty_status(symbols)
     for c in result["candidates"]:
         c["currency"] = buckets.get(c["symbol"])
         c["history"] = coverage.get(c["symbol"])
+        c["stamp_duty"] = duty[c["symbol"]]
         c.pop("history_days", None)
     counts: Dict[Optional[str], Dict] = {}
     for c in result["candidates"]:
@@ -224,7 +221,7 @@ def resolve_benchmark(requested: str, currency: str, convert_currency: bool = Fa
         return None
     if safe_ticker_filename(symbol) is None:
         raise BasketError(f"{symbol} is not a valid benchmark symbol.")
-    bucket = _benchmark_bucket(symbol)
+    bucket = benchmark_bucket(symbol)
     if convert_currency:
         if not bucket:
             raise BasketError(f"The quote currency of benchmark {symbol} is unknown, so it cannot be converted to {currency}.")
@@ -309,7 +306,7 @@ def convert_inputs_to_base(config: dict, basket: dict, benchmark: Optional[str],
         return {}, []
     buckets = currency_buckets(basket["tickers"])
     if benchmark:
-        buckets[benchmark] = _benchmark_bucket(benchmark)
+        buckets[benchmark] = benchmark_bucket(benchmark)
     notes: List[str] = []
 
     def load_fx(pair: str) -> Optional[pd.Series]:

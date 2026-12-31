@@ -11,13 +11,14 @@
 <p class="text-muted mb-3">
     Replays how a set of tickers would have fared under different ways of splitting the money, using only the past prices this app has stored.
     Every decision is made from information available on the day, and every trade happens at the <abbr title="A decision made after one day's closing price is acted on at the next eligible day's closing price, never at the price you already knew.">next close</abbr>, with
-    <abbr title="Commission, bid-ask spread and slippage are charged on every buy and sell, and the cost of the trades comes out of the money being invested.">trading costs</abbr> and weight drift included.
+    <abbr title="Commission, bid-ask spread and slippage are charged on every buy and sell, UK stamp duty on purchases of UK shares and an FX fee on foreign ones. The costs come out of the money being invested.">trading costs</abbr> and weight drift included.
     This is a <abbr title="It tests the tickers you hold or follow today over the past. Companies that failed or were dropped along the way are not in it, so results look better than they honestly would have been.">fixed-current-basket test</abbr>:
     a way to compare rules against each other, not a promise of what will happen. Nothing here is a buy/sell instruction and this app cannot place trades.
 </p>
 
 <a href="/tools" class="btn btn-outline-secondary btn-sm mb-3">&#8592; Back to Tools</a>
 
+{% set trade_costs_modelled = true %}
 {% include "partials/_backtest_caveats.html" %}
 
 <div class="row g-3">
@@ -105,6 +106,26 @@
                     </div>
                 </div>
 
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="sb-stamp-duty" checked>
+                    <label class="form-check-label small" for="sb-stamp-duty"><abbr title="A 0.5% UK tax on buying shares of UK companies. Selling is free of it, and so are funds, foreign companies and most AIM shares.">UK Stamp Duty</abbr> (0.5% on purchases)</label>
+                </div>
+                <details id="sb-duty-box" class="mb-2 d-none">
+                    <summary class="small"><span id="sb-duty-summary"></span></summary>
+                    <p class="text-muted small my-1">AIM shares are normally exempt, and so are shares newly listed since 27 November 2025, for three years. The app cannot see either, so answer here once per share. Your answer is kept for later runs.</p>
+                    <div id="sb-duty-list"></div>
+                </details>
+                <div class="row g-2 mb-2">
+                    <div class="col-8">
+                        <label for="sb-fx-plan" class="form-label small mb-1"><abbr title="What your broker charges to exchange money when you buy or sell something not quoted in your base currency. One rate is used for the whole run; pick the plan you expect to be on.">FX Fee</abbr></label>
+                        <select class="form-select form-select-sm" id="sb-fx-plan"></select>
+                    </div>
+                    <div class="col-4">
+                        <label for="sb-fx-fee" class="form-label small mb-1">FX fee (bps)</label>
+                        <input type="number" class="form-control form-control-sm" id="sb-fx-fee" min="0" max="500" step="1">
+                    </div>
+                </div>
+
                 <label for="sb-benchmark" class="form-label small mb-1"><abbr title="A single buy-and-hold of this ticker, paying the same costs, drawn alongside the strategies. Leave on auto for the default of the basket's currency, or type none for no benchmark. Unless converting to your base currency, it must be quoted in the basket's currency.">Benchmark</abbr></label>
                 <input type="text" class="form-control form-control-sm mb-3" id="sb-benchmark" maxlength="20" value="auto">
 
@@ -157,7 +178,7 @@
                             <th class="text-end"><abbr title="The deepest peak-to-trough fall.">Max Drawdown</abbr></th>
                             <th class="text-end"><abbr title="Like Sharpe, but the divisor counts only days below the risk-free rate, averaged over all days.">Sortino</abbr></th>
                             <th class="text-end"><abbr title="CAGR divided by the size of the maximum drawdown. The Calmar ratio is the same sum over 36 months.">Return / Worst Fall</abbr></th>
-                            <th class="text-end"><abbr title="Commission, spread and slippage paid in total.">Costs Paid</abbr></th>
+                            <th class="text-end"><abbr title="Commission, spread, slippage, stamp duty and FX fees paid in total. The line below shows the stamp duty and FX fee part.">Costs Paid</abbr></th>
                             <th class="text-end">Trades</th>
                             <th class="text-end"><abbr title="Share of the portfolio traded per year, one way, not counting the first purchase.">Turnover / yr</abbr></th>
                             <th class="text-end"><abbr title="Average share of the portfolio invested rather than held as cash.">Exposure</abbr></th>

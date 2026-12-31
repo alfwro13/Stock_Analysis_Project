@@ -47,6 +47,50 @@ function sbRenderAccountCandidates() {
         + " The figures on the right are days of price history (standard / extended).";
     sbApplyPrefillTickers();
     sbRenderExplanations();
+    sbRenderDuty();
+}
+
+var SB_DUTY_ANSWERS = [["", "Not answered"], ["yes", "Pays stamp duty"], ["no", "Exempt"]];
+
+function sbRenderDuty() {
+    var selected = new Set(sbSelectedTickers());
+    var rows = sbState.candidates.filter(function (c) {
+        return selected.has(c.symbol) && (c.stamp_duty.charged || c.stamp_duty.answer !== null);
+    });
+    var on = sbEl("sb-stamp-duty").checked && sbEl("sb-cost-preset").value !== "none";
+    sbShow("sb-duty-box", on && rows.length > 0);
+    var charged = rows.filter(function (c) { return c.stamp_duty.charged; }).length;
+    var assumed = rows.filter(function (c) { return c.stamp_duty.assumed; }).length;
+    sbEl("sb-duty-summary").textContent = "Stamp Duty per Share: " + charged + " charged" + (assumed ? ", " + assumed + " of them assumed" : "");
+    var list = sbEl("sb-duty-list");
+    list.textContent = "";
+    rows.forEach(function (c) {
+        var row = document.createElement("div");
+        row.className = "d-flex justify-content-between align-items-center gap-2 mb-1 small";
+        var text = document.createElement("span");
+        text.textContent = c.symbol + ": " + (c.stamp_duty.charged ? (c.stamp_duty.assumed ? "assumed" : "charged") : "exempt") + " (" + c.stamp_duty.reason + ")";
+        var select = document.createElement("select");
+        select.className = "form-select form-select-sm w-auto";
+        select.dataset.ticker = c.symbol;
+        select.setAttribute("aria-label", "Stamp duty for " + c.symbol);
+        SB_DUTY_ANSWERS.forEach(function (o) { select.add(new Option(o[1], o[0])); });
+        select.value = c.stamp_duty.answer === null ? "" : (c.stamp_duty.answer ? "yes" : "no");
+        row.append(text, select);
+        list.append(row);
+    });
+}
+
+function sbSaveDutyAnswer(select) {
+    var ticker = select.dataset.ticker;
+    sbShowError("");
+    sbFetchJson("/api/strategy-backtester/stamp-duty", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: ticker, charged: select.value === "" ? null : select.value === "yes" }),
+    }).then(function (data) {
+        if (data.status !== "success") throw new Error(data.message || "The answer could not be saved.");
+        sbState.candidates.forEach(function (c) { if (c.symbol === ticker) c.stamp_duty = data.stamp_duty; });
+        sbRenderDuty();
+    }).catch(function (err) { sbShowError(err.message); sbRenderDuty(); });
 }
 
 function sbRefreshCurrencyOptions(options) {

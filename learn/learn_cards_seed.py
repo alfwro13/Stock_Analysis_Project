@@ -2367,12 +2367,24 @@ CARDS = [
         "term_key": "trading-costs-commission-spread-slippage",
         "section_id": "strategy-backtester",
         "term_title": "Trading Costs: Commission, Spread and Slippage",
-        "question": "How are trading costs charged in a backtest?",
+        "question": "How are commission, spread and slippage charged in a backtest?",
         "answer": "As a share of the amount traded, on both buys and sells",
         "distractors": [
             "As a share of any profit made, charged only when selling",
             "As a flat fee for each order, whatever the amount traded",
             "As a yearly share of portfolio value, whether it trades or not",
+        ],
+    },
+    {
+        "term_key": "stamp-duty-and-fx-fee",
+        "section_id": "strategy-backtester",
+        "term_title": "Stamp Duty and FX Fee",
+        "question": "When does a backtest charge UK stamp duty and the FX fee?",
+        "answer": "Duty when buying UK shares; FX fee on both sides of foreign trades",
+        "distractors": [
+            "Duty when selling UK shares; FX fee only when buying foreign ones",
+            "Duty on buying and selling any London ticker; FX fee on every trade",
+            "Duty on profits from UK shares; FX fee once a year on foreign holdings",
         ],
     },
     {

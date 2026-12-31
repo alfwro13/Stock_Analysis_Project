@@ -30,8 +30,23 @@ class InsufficientHistory(ValueError):
     pass
 
 
-def cost_rate(config: dict) -> float:
-    return (config["commission_bps"] + config["spread_bps"] + config["slippage_bps"]) / 10000.0
+FLAT_COSTS = ("commission", "spread", "slippage")
+COSTS = (*FLAT_COSTS, "stamp_duty", "fx_fee")
+
+
+def cost_rates(config: dict, tickers: List[str]) -> tuple[np.ndarray, np.ndarray]:
+    """(cost of buying, cost of selling) per ticker as a fraction of the traded amount; stamp duty is paid by the buyer only."""
+    flat = sum(config[f"{name}_bps"] for name in FLAT_COSTS)
+    selling = np.array([flat + config["fx_fee_bps"].get(t, 0.0) for t in tickers])
+    duty = np.array([config["stamp_duty_bps"].get(t, 0.0) for t in tickers])
+    return (selling + duty) / 10000.0, selling / 10000.0
+
+
+def _trade_costs(ticker: str, side: str, notional: float, config: dict) -> Dict[str, float]:
+    bps = {name: config[f"{name}_bps"] for name in FLAT_COSTS}
+    bps["stamp_duty"] = config["stamp_duty_bps"].get(ticker, 0.0) if side == "buy" else 0.0
+    bps["fx_fee"] = config["fx_fee_bps"].get(ticker, 0.0)
+    return {name: notional * value / 10000.0 for name, value in bps.items()}
 
 
 def cadence_indices(dates: pd.DatetimeIndex, start: int, cadence: str) -> List[int]:
@@ -50,28 +65,31 @@ def next_eligible(eligible: np.ndarray, after: int) -> Optional[int]:
     return int(after + 1 + later[0]) if later.size else None
 
 
-def post_trade_equity(holdings: np.ndarray, equity: float, weights: np.ndarray, rate: float) -> float:
-    """Solves V + rate·Σ|wV − h| = E: the equity left after paying costs on the trades needed to reach the target weights."""
-    if rate == 0:
+def _cost_of(trade_value: np.ndarray, buying: np.ndarray, selling: np.ndarray) -> float:
+    return float(np.where(trade_value > 0, buying * trade_value, -selling * trade_value).sum())
+
+
+def post_trade_equity(holdings: np.ndarray, equity: float, weights: np.ndarray, buying: np.ndarray, selling: np.ndarray) -> float:
+    """Solves V + cost(wV − h) = E: the equity left after paying costs on the trades needed to reach the target weights."""
+    if not np.any(buying) and not np.any(selling):
         return equity
     lo, hi = 0.0, equity
     for _ in range(200):
         mid = (lo + hi) / 2.0
-        if mid + rate * float(np.abs(weights * mid - holdings).sum()) < equity:
+        if mid + _cost_of(weights * mid - holdings, buying, selling) < equity:
             lo = mid
         else:
             hi = mid
     return (lo + hi) / 2.0
 
 
-def _execute(units: np.ndarray, cash: float, prices: np.ndarray, weights: np.ndarray, rate: float):
+def _execute(units: np.ndarray, cash: float, prices: np.ndarray, weights: np.ndarray, buying: np.ndarray, selling: np.ndarray):
     holdings = units * prices
     equity = float(holdings.sum()) + cash
-    value = post_trade_equity(holdings, equity, weights, rate)
+    value = post_trade_equity(holdings, equity, weights, buying, selling)
     trade_value = weights * value - holdings
     traded = float(np.abs(trade_value).sum())
-    cost = rate * traded
-    new_cash = cash - float(trade_value.sum()) - cost
+    new_cash = cash - float(trade_value.sum()) - _cost_of(trade_value, buying, selling)
     if new_cash < -CASH_TOLERANCE * equity:
         raise ArithmeticError(f"Execution left negative cash ({new_cash:.6f}).")
     return units + trade_value / prices, max(new_cash, 0.0), trade_value, traded, equity
@@ -79,7 +97,7 @@ def _execute(units: np.ndarray, cash: float, prices: np.ndarray, weights: np.nda
 
 def _simulate(
     strategy: Strategy, prices: pd.DataFrame, eligible: np.ndarray, start: int, decisions_at: set,
-    config: dict, rate: float, close_utc: Optional[Callable[[pd.Timestamp], datetime]],
+    config: dict, rates: tuple[np.ndarray, np.ndarray], close_utc: Optional[Callable[[pd.Timestamp], datetime]],
 ) -> Dict:
     dates = prices.index
     px = prices.to_numpy(dtype=float)
@@ -104,18 +122,16 @@ def _simulate(
         if t > start:
             cash *= growth
         if pending is not None and pending["exec_idx"] == t:
-            units, cash, trade_value, traded, pre_equity = _execute(units, cash, px[t], pending["weights"], rate)
+            units, cash, trade_value, traded, pre_equity = _execute(units, cash, px[t], pending["weights"], *rates)
             executions.append({"idx": t, "traded": traded, "pre_equity": pre_equity})
             for i in np.flatnonzero(np.abs(trade_value) > 1e-6):
                 notional = abs(float(trade_value[i]))
+                side = "buy" if trade_value[i] > 0 else "sell"
                 transactions.append({
                     "date": dates[t].strftime("%Y-%m-%d"), "executed_at_utc": stamp(t),
-                    "ticker": prices.columns[i], "side": "buy" if trade_value[i] > 0 else "sell",
+                    "ticker": prices.columns[i], "side": side,
                     "units": abs(float(trade_value[i])) / px[t][i], "price": float(px[t][i]),
-                    "notional": notional,
-                    "commission": notional * config["commission_bps"] / 10000.0,
-                    "spread": notional * config["spread_bps"] / 10000.0,
-                    "slippage": notional * config["slippage_bps"] / 10000.0,
+                    "notional": notional, **_trade_costs(prices.columns[i], side, notional, config),
                 })
             pending["record"]["status"] = "executed"
             pending["record"]["executed_date"] = dates[t].strftime("%Y-%m-%d")
@@ -202,7 +218,8 @@ def run_backtest(
         )
     dates = prices.index
     eligible = real.to_numpy(dtype=bool).all(axis=1)
-    net_rate = cost_rate(config)
+    net_rates = cost_rates(config, list(prices.columns))
+    no_costs = (np.zeros(prices.shape[1]), np.zeros(prices.shape[1]))
     rf = config["risk_free_rate"]
     results: Dict[str, Dict] = {}
 
@@ -213,18 +230,17 @@ def run_backtest(
             decisions_at = {start, *cadence_indices(dates, start, config["cadence"])}
         else:
             decisions_at = {start}
-        net = _simulate(strategy, prices, eligible, start, decisions_at, config, net_rate, close_utc)
+        net = _simulate(strategy, prices, eligible, start, decisions_at, config, net_rates, close_utc)
         if not net["available"]:
             results[strategy.id] = {"available": False, "reason": net["reason"]}
             continue
-        gross = _simulate(strategy, prices, eligible, start, decisions_at, config, 0.0, close_utc)
+        gross = _simulate(strategy, prices, eligible, start, decisions_at, config, no_costs, close_utc)
         summary = series_metrics(net["equity"], rf)
         summary["gross_total_return"] = float(gross["equity"].iloc[-1] / gross["equity"].iloc[0] - 1.0)
         summary["gross_final_value"] = float(gross["equity"].iloc[-1])
-        summary["costs_total"] = sum(t["commission"] + t["spread"] + t["slippage"] for t in net["transactions"])
-        summary["cost_commission"] = sum(t["commission"] for t in net["transactions"])
-        summary["cost_spread"] = sum(t["spread"] for t in net["transactions"])
-        summary["cost_slippage"] = sum(t["slippage"] for t in net["transactions"])
+        for name in COSTS:
+            summary[f"cost_{name}"] = sum(t[name] for t in net["transactions"])
+        summary["costs_total"] = sum(summary[f"cost_{name}"] for name in COSTS)
         summary["trade_count"] = len(net["transactions"])
         summary["turnover_per_year"] = _turnover_per_year(net["executions"], summary["years"])
         summary["average_exposure"] = float(1.0 - net["cash_fraction"].mean())
@@ -241,7 +257,7 @@ def run_backtest(
         bench_frame = bench_prices.to_frame("benchmark")
         sim = _simulate(
             STRATEGIES["buy_hold_ew"], bench_frame, bench_real.to_numpy(dtype=bool), start, {start},
-            config, net_rate, close_utc,
+            config, cost_rates(config, [config["benchmark"]]), close_utc,
         )
         if sim["available"]:
             benchmark = {"equity": sim["equity"], "summary": series_metrics(sim["equity"], rf)}

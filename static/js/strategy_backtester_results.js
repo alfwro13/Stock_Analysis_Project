@@ -17,12 +17,26 @@ function sbSummaryRow(label, s, extras, className) {
         '<td class="text-end">' + sbPct(dd) + "</td>",
         '<td class="text-end">' + sbNum(m ? m.risk_adjusted_ratios.sortino_ratio : null) + "</td>",
         '<td class="text-end">' + sbNum(m ? m.risk_adjusted_ratios.calmar_ratio : null) + "</td>",
-        '<td class="text-end">' + (extras.costs === null ? "—" : sbMoney(extras.costs)) + "</td>",
+        '<td class="text-end">' + (extras.costs === null ? "—" : sbMoney(extras.costs)) + (extras.costsNote ? '<div class="text-muted small">' + extras.costsNote + "</div>" : "") + "</td>",
         '<td class="text-end">' + (extras.trades === null ? "—" : extras.trades) + "</td>",
         '<td class="text-end">' + sbPct(extras.turnover, 1) + "</td>",
         '<td class="text-end">' + sbPct(extras.exposure, 1) + "</td>",
     ];
     return '<tr class="' + (className || "") + '">' + cells.join("") + "</tr>";
+}
+
+function sbCostsNote(s) {
+    var parts = [];
+    if (s.cost_stamp_duty) parts.push("stamp duty " + sbMoney(s.cost_stamp_duty));
+    if (s.cost_fx_fee) parts.push("FX " + sbMoney(s.cost_fx_fee));
+    return parts.join(", ");
+}
+
+function sbTickerCostsText(config) {
+    if (config.stamp_duty_bps === undefined) return " UK stamp duty and FX fees are not charged.";
+    var duty = Object.keys(config.stamp_duty_bps);
+    var text = duty.length ? " UK stamp duty on purchases of " + duty.join(", ") + "." : " No UK stamp duty.";
+    return text + (Object.keys(config.fx_fee_bps).length ? " FX fee " + (config.fx_fee_rate_bps / 100).toFixed(2) + "% on buys and sells of foreign tickers." : " No FX fee.");
 }
 
 function sbRenderSummary(result) {
@@ -33,7 +47,7 @@ function sbRenderSummary(result) {
         }
         var s = item.summary;
         return sbSummaryRow(label, s, {
-            gross: s.gross_total_return, costs: s.costs_total, trades: s.trade_count,
+            gross: s.gross_total_return, costs: s.costs_total, costsNote: sbCostsNote(s), trades: s.trade_count,
             turnover: s.turnover_per_year, exposure: s.average_exposure,
         });
     });
@@ -137,7 +151,7 @@ function sbRenderStrategyDetail() {
         ? "Showing the first " + item.transactions.length + " of " + item.transactions_total + " trades."
         : item.transactions_total + " trades.";
     sbEl("sb-trades-tbody").innerHTML = item.transactions.map(function (t) {
-        var cost = t.commission + t.spread + t.slippage;
+        var cost = t.commission + t.spread + t.slippage + (t.stamp_duty || 0) + (t.fx_fee || 0);
         return "<tr><td>" + sbDateCell(t.date, t.executed_at_utc) + "</td><td>" + escapeHtml(t.ticker) + "</td>"
             + '<td class="' + (t.side === "buy" ? "text-success" : "text-danger") + '">' + t.side + "</td>"
             + '<td class="text-end">' + sbNum(t.units, 3) + '</td><td class="text-end">' + sbNum(t.price) + '</td>'
@@ -167,8 +181,8 @@ function sbRenderRun(detail) {
     sbShow("sb-placeholder", false);
     sbShow("sb-results", true);
     sbEl("sb-results-meta").textContent = "Fixed-current-basket test of " + run.basket.tickers.length + " tickers in " + run.basket.currency + " (" + run.basket.label + "). "
-        + "Decisions use only completed closes and trade at the next eligible close. Costs: " + (config.commission_bps + config.spread_bps + config.slippage_bps) + " bps per side. "
-        + "Cash earns " + sbPct(config.cash_rate, 1) + " per year; the benchmark pays the same costs on its one purchase. Run " + run.id + ", " + run.created_at + ".";
+        + "Decisions use only completed closes and trade at the next eligible close. Costs: " + (config.commission_bps + config.spread_bps + config.slippage_bps) + " bps per side." + sbTickerCostsText(config) + " "
+        + "Cash earns " + sbPct(config.cash_rate, 1) + " per year; the benchmark pays its costs by the same rules on its one purchase. Run " + run.id + ", " + run.created_at + ".";
     var warnings = result.warnings.slice();
     sbShow("sb-warning", warnings.length > 0);
     sbEl("sb-warning").textContent = warnings.join(" ");

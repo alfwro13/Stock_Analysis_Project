@@ -66,15 +66,23 @@
 
             <div class="term-box">
                 <span class="term-title">Trading Costs: Commission, Spread and Slippage</span>
-                <p>Every buy and sell costs something. <strong>Commission</strong> is the broker's fee, <strong>spread</strong> is the gap between the buying and selling price you cross, and <strong>slippage</strong> is the price moving a little against you before the order fills. The Backtester charges all three as a share of the amount traded, on both buys and sells.</p>
-                <div class="rule">Cost = traded amount × (commission + spread + slippage) in basis points (1 bp = 0.01%). The cost is paid out of the money being invested, so the portfolio after trading is worth what was invested minus the cost. Presets (None, Low 10 bps, Typical 25 bps per side) are editable modelling assumptions, not broker quotes.</div>
-                <p>Cash is explicit: money is never created to pay costs, and the portfolio can never go negative on cash. UK stamp duty is not modelled.</p>
+                <p>Every buy and sell costs something. <strong>Commission</strong> is the broker's charge for the order, <strong>spread</strong> is the gap between the buying and selling price you cross, and <strong>slippage</strong> is the price moving a little against you before the order fills. The Backtester charges all three as a share of the amount traded, on both buys and sells.</p>
+                <div class="rule">Cost = traded amount × (commission + spread + slippage) in basis points (1 bp = 0.01%). The cost is paid out of the money being invested, so the portfolio after trading is worth what was invested minus the cost. Presets (None, Low 10 bps, Typical 25 bps per side) are modelling assumptions, not broker quotes; choose Custom to set your own. None also switches off stamp duty and the FX fee.</div>
+                <p>Cash is explicit: money is never created to pay costs, and the portfolio can never go negative on cash. UK stamp duty and FX fees come on top: see <strong>Stamp Duty and FX Fee</strong>.</p>
+            </div>
+
+            <div class="term-box">
+                <span class="term-title">Stamp Duty and FX Fee</span>
+                <p>Two more costs depend on <em>what</em> you buy. <strong>Stamp duty</strong> is a UK tax of 0.5% paid when you buy shares of a UK company listed in London; selling is free of it, and so are funds and foreign companies. The <strong>FX fee</strong> is what your broker charges to exchange money, paid when you buy <em>and</em> when you sell something not priced in your base currency.</p>
+                <div class="rule">Stamp duty: 0.5% of each purchase. FX fee: the chosen rate on each buy and sell (Freetrade Standard 0.59%, Freetrade Basic 0.99%, None or your own). One FX rate is used for the whole run, and today's rates are applied to the whole past.</div>
+                <p>Some London shares pay no stamp duty: those on AIM (a market for smaller companies) normally, and those newly listed since 27 November 2025, for three years. The app cannot tell which these are, so it may <em>assume</em> that a share pays and say so. Answer once for that share under <strong>Stamp Duty per Share</strong> and run again.</p>
+                <p>Not included: the 1.50 GBP Takeover Panel levy on UK trades above 10,000 GBP, and share taxes of other countries.</p>
             </div>
 
             <div class="term-box">
                 <span class="term-title">Net vs Gross Return and Turnover</span>
                 <p><strong>Net return</strong> is what the strategy earned after trading costs. <strong>Gross return</strong> is what the same rules would have earned with zero costs. The gap between them is the price of the strategy's trading. <strong>Turnover</strong> says how much trading that was: the share of the portfolio traded in a year.</p>
-                <div class="rule">Turnover per year = Σ (traded amount ÷ 2 ÷ portfolio value at that rebalance) ÷ years tested, one way, not counting the first purchase. The benchmark pays the same costs on its single purchase.</div>
+                <div class="rule">Turnover per year = Σ (traded amount ÷ 2 ÷ portfolio value at that rebalance) ÷ years tested, one way, not counting the first purchase. The benchmark pays its costs by the same rules on its single purchase.</div>
                 <p>A strategy that beats the others gross but not net is trading too much for its own good.</p>
             </div>
 

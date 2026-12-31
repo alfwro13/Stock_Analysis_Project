@@ -23,6 +23,7 @@ from db import database as db
 from backtesting import strategy_backtest_data as sbd
 from backtesting import strategy_backtest_reads as sbq
 from backtesting import strategy_backtest_runs as sbr
+from backtesting.strategy_backtest_costs import cost_settings
 from db.database import add_transaction, create_account
 from backtesting.strategy_backtest_engine import InsufficientHistory
 from risk.xray_engine import resolve_scope_holdings
@@ -101,7 +102,7 @@ def _request(account_id, tickers, **overrides):
         "strategies": ["buy_hold_ew", "rebalanced_ew"], "cadence": "quarterly", "lookback": 60,
         "initial_capital": 10000.0, "cost_preset": "low", "commission_bps": 0.0, "spread_bps": 0.0,
         "slippage_bps": 0.0, "cash_rate": 0.0, "band_pp": 5.0, "max_weight": 0.5, "cash_reserve": 0.0,
-        "benchmark": SBT_BENCH, "history": "standard",
+        "benchmark": SBT_BENCH, "history": "standard", "stamp_duty": True, "fx_fee_plan": "none", "fx_fee_bps": 0.0,
     }
     req.update(overrides)
     return req
@@ -239,11 +240,11 @@ class TestCurrencyConversion:
         assert loaded[SBT_USD]["close"].index[-1] <= index[99] + pd.Timedelta(days=3)
 
     def test_benchmark_in_another_currency_is_allowed_only_when_converting(self):
-        with patch.object(sbd, "_benchmark_bucket", return_value="USD"):
+        with patch.object(sbd, "benchmark_bucket", return_value="USD"):
             assert sbd.resolve_benchmark("SPY", "GBP", True) == "SPY"
             with pytest.raises(sbd.BasketError, match="basket's currency"):
                 sbd.resolve_benchmark("SPY", "GBP")
-        with patch.object(sbd, "_benchmark_bucket", return_value=None):
+        with patch.object(sbd, "benchmark_bucket", return_value=None):
             with pytest.raises(sbd.BasketError, match="unknown"):
                 sbd.resolve_benchmark("SPY", "GBP", True)
 
@@ -300,9 +301,9 @@ class TestBasketRules:
         assert out["status"] == "error" and "currency" in out["message"]
 
     def test_auto_benchmark_defaults_by_currency(self):
-        with patch.object(sbd, "_benchmark_bucket", return_value="GBP"):
+        with patch.object(sbd, "benchmark_bucket", return_value="GBP"):
             assert sbd.resolve_benchmark("auto", "GBP") == "SWDA.L"
-        with patch.object(sbd, "_benchmark_bucket", return_value="USD"):
+        with patch.object(sbd, "benchmark_bucket", return_value="USD"):
             assert sbd.resolve_benchmark("auto", "USD") == "SPY"
         assert sbd.resolve_benchmark("none", "GBP") is None
         assert sbd.resolve_benchmark("auto", "EUR") is None
@@ -553,6 +554,57 @@ class TestRunLifecycle:
             assert target[ticker] == pytest.approx(weight / sum(held.values()), rel=1e-6)
 
 
+class TestTickerCosts:
+    def test_a_run_charges_the_fx_fee_on_the_foreign_ticker_only(self, account, usd_gbp):
+        run_id = _run(account, [SBT_A, SBT_USD], convert_currency=True, fx_fee_plan="basic")
+        out = sbq.get_run(run_id)
+        assert out["run"]["config"]["fx_fee_bps"] == {SBT_USD: 99.0}
+        trades = out["result"]["strategies"][0]["transactions"]
+        assert {t["ticker"] for t in trades if t["fx_fee"] > 0} == {SBT_USD}
+
+    def test_a_usd_only_run_still_charges_the_fx_fee(self, histories):
+        config = cost_settings(_request("all", [], cost_preset="low", fx_fee_plan="custom", fx_fee_bps=30.0), [SBT_USD], SBT_BENCH)
+        assert config["fx_fee_bps"] == {SBT_USD: 30.0}
+
+    def test_a_benchmark_currency_known_only_from_outside_the_stored_rows_pays_the_fx_fee(self, histories):
+        config = cost_settings(_request("all", [], cost_preset="low", fx_fee_plan="basic"), [SBT_A], "SBT_FOREIGN", "USD")
+        assert config["fx_fee_bps"] == {"SBT_FOREIGN": 99.0}
+
+    def test_preset_none_switches_off_duty_and_fx_fee(self, histories):
+        config = cost_settings(_request("all", [], cost_preset="none", fx_fee_plan="basic"), [SBT_USD, "SBT_UK.L"], None)
+        assert config["stamp_duty_bps"] == {} and config["fx_fee_bps"] == {} and config["commission_bps"] == 0.0
+
+    def test_a_run_saved_before_ticker_costs_existed_says_so(self, account, histories):
+        run_id = _run(account, [SBT_A, SBT_B])
+        conn = db.get_connection()
+        config = json.loads(conn.execute("SELECT config_json FROM strategy_backtest_runs WHERE id = ?", (run_id,)).fetchone()[0])
+        new_keys = ("stamp_duty_bps", "stamp_duty_assumed", "fx_fee_bps", "fx_fee_rate_bps")
+        old = {k: v for k, v in config.items() if k not in new_keys}
+        summary = json.loads(conn.execute("SELECT summary_json FROM strategy_backtest_runs WHERE id = ?", (run_id,)).fetchone()[0])
+        for item in summary["strategies"].values():
+            item["summary"].pop("cost_stamp_duty")
+            item["summary"].pop("cost_fx_fee")
+        conn.execute(
+            "UPDATE strategy_backtest_runs SET config_json = ?, summary_json = ? WHERE id = ?",
+            (json.dumps({**old, "version": 1}), json.dumps(summary), run_id),
+        )
+        path = sbr.run_dir(run_id) / "transactions.parquet"
+        pd.read_parquet(path).drop(columns=["stamp_duty", "fx_fee"]).to_parquet(path)
+        conn.commit()
+        conn.close()
+        assert any("no UK stamp duty" in w for w in sbq.get_run(run_id)["result"]["warnings"])
+
+    def test_an_assumed_share_is_named_in_the_run_warnings(self, account, histories):
+        assumed = {"charged": True, "assumed": True, "reason": "", "answer": None}
+        with patch("backtesting.strategy_backtest_costs.stamp_duty_status", side_effect=lambda ts: {t: assumed for t in ts}):
+            run_id = _run(account, [SBT_A, SBT_B])
+        out = sbq.get_run(run_id)
+        assert out["run"]["config"]["stamp_duty_assumed"] == [SBT_A, SBT_B]
+        assert out["run"]["config"]["stamp_duty_bps"][SBT_BENCH] == 50.0
+        assert any(SBT_A in w and "AIM" in w for w in out["result"]["warnings"])
+        assert out["result"]["strategies"][0]["summary"]["cost_stamp_duty"] > 0
+
+
 class TestRetentionAndCleanup:
     def test_oldest_runs_beyond_the_limit_are_pruned_with_their_files(self, account, histories):
         ids = [_run(account, [SBT_A, SBT_B], strategies=["buy_hold_ew"]) for _ in range(3)]
@@ -626,6 +678,8 @@ class TestApi:
         {"strategies": ["buy_hold_ew"], "cash_reserve": 1},
         {"strategies": ["buy_hold_ew"], "commission_bps": -1},
         {"strategies": ["buy_hold_ew"], "initial_capital": 0},
+        {"strategies": ["buy_hold_ew"], "fx_fee_plan": "platinum"},
+        {"strategies": ["buy_hold_ew"], "fx_fee_bps": -1},
     ])
     def test_run_rejects_invalid_requests(self, client, body):
         assert client.post("/api/strategy-backtester/run", json=body).status_code == 422

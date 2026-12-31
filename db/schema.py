@@ -1662,6 +1662,14 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS stamp_duty_answers (
+                ticker      TEXT PRIMARY KEY,
+                charged     INTEGER NOT NULL,
+                answered_at TEXT NOT NULL
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS price_hmm_states (
                 date      TEXT PRIMARY KEY,
                 state     INTEGER NOT NULL,

@@ -4,6 +4,7 @@ var sbState = {
 };
 
 var SB_EXPLAIN_KEY = "sb-show-explanations";
+var SB_FX_KEY = "sb-fx-fee";
 var SB_PERIOD_WORD = { monthly: "month", quarterly: "quarter", annual: "year" };
 
 var SB_COLORS = ["#00ffcc", "#ffaa00", "#4da6ff", "#b366ff", "#ff6b6b", "#7bd88f", "#ff9ff3"];
@@ -70,6 +71,13 @@ function sbApplyDefaults(defaults) {
     sbEl("sb-cash-reserve").value = defaults.cash_reserve * 100;
     sbEl("sb-cash-rate").value = defaults.cash_rate * 100;
     sbEl("sb-cost-preset").value = defaults.cost_preset;
+    sbEl("sb-stamp-duty").checked = defaults.stamp_duty;
+    sbEl("sb-fx-plan").value = defaults.fx_fee_plan;
+    try {
+        var saved = JSON.parse(localStorage.getItem(SB_FX_KEY)) || {};
+        if (saved.plan === "custom" || sbState.meta.fx_fee_plans[saved.plan]) sbEl("sb-fx-plan").value = saved.plan;
+        if (Number.isFinite(saved.bps)) sbEl("sb-fx-fee").value = saved.bps;
+    } catch (e) {}
     sbSyncCostInputs();
 }
 
@@ -81,6 +89,19 @@ function sbSyncCostInputs() {
         input.disabled = presetKey !== "custom";
         if (preset) input.value = preset[name + "_bps"];
     });
+    var free = presetKey === "none";
+    var plan = sbState.meta.fx_fee_plans[sbEl("sb-fx-plan").value];
+    sbEl("sb-stamp-duty").disabled = free;
+    sbEl("sb-fx-plan").disabled = free;
+    sbEl("sb-fx-fee").disabled = free || Boolean(plan);
+    if (plan) sbEl("sb-fx-fee").value = plan.bps;
+    sbRenderDuty();
+}
+
+function sbRememberFxFee() {
+    try {
+        localStorage.setItem(SB_FX_KEY, JSON.stringify({ plan: sbEl("sb-fx-plan").value, bps: parseFloat(sbEl("sb-fx-fee").value) }));
+    } catch (e) {}
 }
 
 function sbRenderMeta(meta) {
@@ -100,6 +121,10 @@ function sbRenderMeta(meta) {
     });
     presets.push('<option value="custom">Custom</option>');
     sbEl("sb-cost-preset").innerHTML = presets.join("");
+    Object.keys(meta.fx_fee_plans).forEach(function (key) {
+        sbEl("sb-fx-plan").add(new Option(meta.fx_fee_plans[key].label, key));
+    });
+    sbEl("sb-fx-plan").add(new Option("Custom", "custom"));
     sbApplyDefaults(meta.defaults);
     sbApplyPrefillRules();
     sbRenderExplanations();
@@ -189,6 +214,8 @@ function sbBuildPayload() {
         commission_bps: sbReadNumber("sb-commission", 0, 500, "Commission must be between 0 and 500 bps."),
         spread_bps: sbReadNumber("sb-spread", 0, 500, "Spread must be between 0 and 500 bps."),
         slippage_bps: sbReadNumber("sb-slippage", 0, 500, "Slippage must be between 0 and 500 bps."),
+        stamp_duty: sbEl("sb-stamp-duty").checked, fx_fee_plan: sbEl("sb-fx-plan").value,
+        fx_fee_bps: sbReadNumber("sb-fx-fee", 0, 500, "FX fee must be between 0 and 500 bps."),
         benchmark: sbEl("sb-benchmark").value.trim() || "auto", history: sbHistoryMode(),
     };
     return payload;
@@ -276,6 +303,7 @@ function sbInit() {
     sbEl("sb-candidates-list").addEventListener("change", function () {
         sbRefreshHistoryStatus();
         sbRenderExplanations();
+        sbRenderDuty();
     });
     sbEl("sb-show-explanations").addEventListener("change", function () {
         try { localStorage.setItem(SB_EXPLAIN_KEY, sbEl("sb-show-explanations").checked ? "1" : "0"); } catch (e) {}
@@ -286,6 +314,10 @@ function sbInit() {
     });
     sbEl("sb-benchmark").addEventListener("change", sbRefreshHistoryStatus);
     sbEl("sb-cost-preset").addEventListener("change", sbSyncCostInputs);
+    sbEl("sb-stamp-duty").addEventListener("change", sbRenderDuty);
+    sbEl("sb-fx-plan").addEventListener("change", function () { sbSyncCostInputs(); sbRememberFxFee(); });
+    sbEl("sb-fx-fee").addEventListener("change", sbRememberFxFee);
+    sbEl("sb-duty-list").addEventListener("change", function (event) { sbSaveDutyAnswer(event.target); });
     sbEl("sb-detail-strategy").addEventListener("change", sbRenderStrategyDetail);
     sbEl("sb-prepare-btn").addEventListener("click", sbPrepareHistory);
     sbEl("sb-run-btn").addEventListener("click", sbRun);
