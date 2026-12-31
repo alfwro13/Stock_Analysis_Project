@@ -56,7 +56,7 @@ def record_success(source: str, at: str) -> None:
 
 def record_call(call_time: str, source: str, interface: str, status: str, job_id: Optional[str],
                 action_context: str, dataset: Optional[str], lib_logged_errors: int, rows: int = 0, problem: Optional[str] = None, format_changed: bool = False) -> Tuple[int, int]:
-    """Counts the call in the per-day stats, the call log and the source's failure streak in one transaction; `status` is ok, rate_limited or failed. A call adds to the streak only with a `problem` that is not a changed format (that has its own warning), and only an ok call ends it. Returns the streak before and after the call."""
+    """Counts the call in the per-day stats, the call log and the source's failure streak in one transaction; `status` is ok, empty (counted in `calls` alone), rate_limited or failed. A call adds to the streak only with a `problem` that is not a changed format (that has its own warning), and only an ok call ends it. Returns the streak before and after the call."""
     date_str = call_time[:10]
     ok, limited, failed = (int(status == "ok"), int(status == "rate_limited"), int(status == "failed"))
     conn = None
@@ -215,6 +215,7 @@ def call_stats(source: str, days: int = 8) -> list:
                    SUM(calls) AS total_calls,
                    SUM(CASE WHEN interface = 'ipv4' THEN calls ELSE 0 END) AS ipv4_calls,
                    SUM(CASE WHEN interface = 'ipv6' THEN calls ELSE 0 END) AS ipv6_calls,
+                   SUM(ok) AS ok,
                    SUM(rate_limited) AS rate_limited,
                    SUM(failed) AS failed,
                    SUM(lib_logged_errors) AS lib_logged_errors,
@@ -235,7 +236,7 @@ def call_stats(source: str, days: int = 8) -> list:
 
 
 def call_log(source: str, date_str: str) -> list:
-    """One UTC date's call log for one source, counted per minute, job and outcome (ok, rate_limited, failed)."""
+    """One UTC date's call log for one source, counted per minute, job and outcome (ok, empty, rate_limited, failed)."""
     conn = None
     try:
         conn = get_connection()

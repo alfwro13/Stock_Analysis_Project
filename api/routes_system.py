@@ -1318,7 +1318,7 @@ def get_data_source_stats_detail(source: str, date_str: str):
             label = job_label(r["job_id"]) if r["job_id"] else "Manual / On-Demand"
             entry = bucket_jobs[bucket_label][label]
             entry["count"] += r["call_count"]
-            if r["status"] != "ok":
+            if r["status"] not in ("ok", "empty"):
                 entry["errors"] += r["call_count"]
             entry["lib_errors"] += r["lib_logged_errors"] or 0
 
@@ -1333,8 +1333,8 @@ def get_data_source_stats_detail(source: str, date_str: str):
             for b in all_buckets
         ]
         # Tracked separately from errors_by_bucket: the source's library logged these internally (yfinance:
-        # "possibly delisted", a 404 on an unsupported quoteSummary module) without raising, so the request
-        # still counted as ok — a real request outcome, just not a request failure.
+        # "possibly delisted", a 404 on an unsupported quoteSummary module) without raising, and most
+        # say nothing about the source; a refusal among them is in errors_by_bucket too.
         lib_logged_errors_by_bucket = [
             sum(job_counts["lib_errors"] for job_counts in bucket_jobs.get(b, {}).values())
             for b in all_buckets
@@ -1561,15 +1561,15 @@ def get_system_checks(request: Request):
 def _yahoo_ok() -> bool:
     # yahoo_engine.get_stats()'s hit_rate_pct is an in-process cache stat that reads 0% right after
     # a restart even when Yahoo itself is perfectly healthy — call_stats() is real call history,
-    # so the most recent day's row is used to check for at least one non-error call.
+    # so the most recent day decides whether a call brought data. A day with only empty answers
+    # (the first calls after midnight UTC) says nothing, so the day before decides.
     from db.data_sources import call_stats
-    rows = call_stats("yahoo", days=1)
-    if not rows:
-        return False
-    row = rows[0]
-    total = row.get("total_calls") or 0
-    errors = (row.get("rate_limited") or 0) + (row.get("failed") or 0)
-    return total > errors
+    for row in call_stats("yahoo", days=2):
+        if row.get("ok"):
+            return True
+        if row.get("failed") or row.get("rate_limited"):
+            return False
+    return False
 
 
 @system_router.get("/system/market-status")

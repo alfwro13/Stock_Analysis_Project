@@ -113,8 +113,29 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
             conn.close()
 
 
+def _all_too_short(tickers: List[str]) -> bool:
+    return all(short_history_tickers([ticker], ML_MIN_BARS) for ticker in sorted(set(tickers)))
+
+
+def scored_nothing(tickers: List[str], unscored: Optional[List[str]]) -> bool:
+    """Whether a run of update_daily_ml_predictions() gave none of the tickers a score although one of them has the history for it."""
+    if unscored is None:
+        return True
+    return set(tickers) <= set(unscored) and not _all_too_short(tickers)
+
+
+def _clear_lapsed_scores(conn: Any, unscored: List[str]) -> None:
+    conn.executemany("""
+        UPDATE stock_signals SET ml_confidence = NULL
+        WHERE ticker = ? AND ml_confidence IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM quant_signals q
+                          WHERE q.ticker = stock_signals.ticker AND q.ml_scored_at >= ?)
+    """, [(ticker, ml_fresh_since()) for ticker in unscored])
+    conn.commit()
+
+
 def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
-    """Scores `tickers` from each one's newest quant row in the freshness window, z-scored per date over the whole cross-section as in training; returns the requested tickers left unscored (None when inference did not run)."""
+    """Scores `tickers` from each one's newest quant row in the freshness window, z-scored per date over the whole cross-section as in training; returns the requested tickers left unscored, all of them when no date holds usable features (None when inference did not run: no ticker, no model or an error)."""
     if not tickers:
         logger.warning("Empty ticker list. Skipping inference.")
         return None
@@ -133,7 +154,8 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
 
         if df.empty:
             logger.warning("No data with complete feature set found. Re-run backfill first.")
-            return None
+            _clear_lapsed_scores(conn, tickers)
+            return sorted(set(tickers))
 
         saved_stats: Optional[Dict[str, Any]] = load_feature_stats(FEATURE_STATS_PATH)
         threshold, train_universe_size = _coverage_threshold(saved_stats)
@@ -149,7 +171,8 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             )
             logger.error(msg)
             log_notification("Error", msg)
-            return None
+            _clear_lapsed_scores(conn, tickers)
+            return sorted(set(tickers))
 
         df = build_model_features(df)
         complete = df[FEATURE_COLS].notna().all(axis=1)
@@ -219,7 +242,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             """, [(score, ticker) for score, _raw_score, _scored_at, ticker, _date in update_payloads])
             conn.commit()
             logger.info('✅ Executed ML predictions for %s assets.', len(update_payloads))
-        elif all(short_history_tickers([ticker], ML_MIN_BARS) for ticker in sorted(target_set)):
+        elif _all_too_short(target_set):
             logger.info("ML inference scored none of the %s requested tickers: each has fewer than %s daily bars.", len(target_set), ML_MIN_BARS)
         else:
             msg = (
@@ -230,14 +253,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
             log_notification("Error", msg)
 
         if unscored:
-            cursor = conn.cursor()
-            cursor.executemany("""
-                UPDATE stock_signals SET ml_confidence = NULL
-                WHERE ticker = ? AND ml_confidence IS NOT NULL
-                  AND NOT EXISTS (SELECT 1 FROM quant_signals q
-                                  WHERE q.ticker = stock_signals.ticker AND q.ml_scored_at >= ?)
-            """, [(ticker, ml_fresh_since()) for ticker in unscored])
-            conn.commit()
+            _clear_lapsed_scores(conn, unscored)
         return unscored
 
     except Exception as e:

@@ -45,6 +45,13 @@
                 <p>The report says how many of those peers are also down and their median move, and it only calls the event isolated when the peers are not selling off too. With fewer than two peers that have a live move, or no industry or sector on record, the alert says peer context is unavailable instead of claiming the crash is isolated. The volume line of the same report quotes today's volume so far and its full-session pace against the 20-day average, not a stored daily bar.</p>
             </div>
 
+            <div class="term-box">
+                <span class="term-title">Price Alerts Off</span>
+                <p>Crash, Moonshot, Anomaly, Position Target and stop alerts all need a current price. When the price source stops answering, they fall silent, and silence looks the same as a calm market. This notice tells the two apart.</p>
+                <p>It is sent once, after {{ price_alert_blind_scans }} scans in a row found no current price for any ticker whose market is open, and it names the alerts that are off. A second notice says when prices are back. While every market is shut nothing is counted, so nights and weekends send no notice. The same holds while fewer than {{ price_alert_min_tickers }} of your tickers have an open market: one thinly traded share can go hours without a trade.</p>
+                <div class="rule"><strong>What to do:</strong> until the second notice arrives, check your holdings and Position Targets with your broker. No alert does not mean no fall.</div>
+            </div>
+
         </div>
     </div>
 </div>

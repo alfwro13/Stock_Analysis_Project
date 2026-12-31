@@ -41,7 +41,7 @@ class TestRunMlInferenceWiresPredictedMovers:
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
              patch("scheduling.scheduler_jobs.datetime", Clock), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: call_order.append("predict")), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: call_order.append("predict") or []), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("ml.ml_score_log.log_liquid_scores", side_effect=lambda: call_order.append("scores") or 0) as mock_scores, \
              patch("ml.ml_score_log.warn_about_missing_scores", side_effect=lambda: call_order.append("warn")) as mock_warn, \
@@ -65,7 +65,7 @@ class TestRunMlInferenceWiresPredictedMovers:
     def test_logs_predicted_movers_and_reports_success(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", return_value=[]), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
@@ -76,6 +76,25 @@ class TestRunMlInferenceWiresPredictedMovers:
             scheduler_jobs.run_ml_inference()
         log_predictions.assert_called_once_with()
         assert notify.call_args_list[-1].args[0] == "Success"
+
+    @pytest.mark.parametrize("unscored, short, status", [
+        (None, set(), "Error"), (["AAPL", "MSFT"], set(), "Error"), (["AAPL"], set(), "Success"), (["AAPL", "MSFT"], {"AAPL", "MSFT"}, "Success"),
+    ], ids=["inference did not run", "none scored", "one scored", "none has enough bars"])
+    def test_a_run_that_scored_nothing_is_not_reported_as_a_success(self, unscored, short, status):
+        with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL", "MSFT"]), \
+             patch("scheduling.scheduler_jobs.run_daily_quant_scan", return_value=True), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", return_value=unscored), \
+             patch("ml.ml_inference_engine.short_history_tickers", side_effect=lambda tickers, min_bars: short & set(tickers)), \
+             patch("scheduling.scheduler_jobs.alert_unscored_holdings") as alert, \
+             patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
+             patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
+             patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
+             patch("ml.ml_score_log.log_liquid_scores", return_value=0), \
+             patch("ml.ml_score_log.warn_about_missing_scores"), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            scheduler_jobs.run_ml_inference()
+        assert [c.args[0] for c in notify.call_args_list] == ["Scheduler", status]
+        alert.assert_called_once_with(unscored)
 
     def test_skips_predicted_movers_when_no_tickers(self):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=[]), \
@@ -218,7 +237,7 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
     def test_daily_ml_inference(self, scan_finished):
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan", return_value=scan_finished), \
-             patch("scheduling.scheduler_jobs.update_daily_ml_predictions") as score, \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", return_value=[]) as score, \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \

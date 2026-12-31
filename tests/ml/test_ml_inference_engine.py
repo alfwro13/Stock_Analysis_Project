@@ -25,7 +25,7 @@ from db import database as _db_module
 import time_engine
 from ml.ml_features import INFERENCE_WINDOW_QUERY
 
-pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals")
+pytestmark = pytest.mark.restore_tables("alert_state", "quant_signals", "stock_signals")
 
 
 def _fake_model(prob=0.8):
@@ -281,6 +281,33 @@ class TestInferenceUsesOnlyFreshWellCoveredRows:
             unscored = update_daily_ml_predictions(["MLU30", "MLU31"])
         assert unscored == ["MLU30", "MLU31"]
         assert notify.called is notified
+
+    def test_no_usable_date_leaves_every_ticker_unscored_and_warns_about_lost_scores(self):
+        TestUpdateDailyMlPredictionsSyncsStockSignals._seed_universe(5)
+        from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions
+        conn = _db_module.get_connection()
+        try:
+            conn.execute("UPDATE quant_signals SET ml_scored_at = '2020-01-01 00:00:00' WHERE ticker = 'MLU00'")
+            conn.execute("UPDATE stock_signals SET ml_confidence = 60 WHERE ticker = 'MLU00'")
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("ml.ml_inference_engine.MODEL_PATH") as mock_path, \
+             patch("ml.ml_inference_engine.load_feature_stats", return_value=None), \
+             patch("ml.ml_inference_engine.log_notification"), \
+             patch("ml.ml_inference_engine.get_portfolio_watchlist_tickers", return_value=["MLU00", "MLU01"]), \
+             patch("ml.ml_inference_engine.notify") as notify, \
+             patch("ml.model_compatibility_engine.joblib.load", return_value=_fake_model()):
+            mock_path.exists.return_value = True
+            unscored = update_daily_ml_predictions(["MLU01", "MLU00"])
+            alert_unscored_holdings(unscored)
+        assert unscored == ["MLU00", "MLU01"]
+        assert "MLU00" in notify.call_args.args[2] and "MLU01" not in notify.call_args.args[2]
+        conn = _db_module.get_connection()
+        try:
+            assert conn.execute("SELECT ml_confidence FROM stock_signals WHERE ticker = 'MLU00'").fetchone()[0] is None
+        finally:
+            conn.close()
 
     def test_returns_none_when_inference_does_not_run(self):
         from ml.ml_inference_engine import update_daily_ml_predictions

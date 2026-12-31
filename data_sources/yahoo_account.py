@@ -7,6 +7,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
+from urllib.parse import urlsplit
 
 from curl_cffi import requests as cffi_requests
 
@@ -15,7 +16,7 @@ from constants import YAHOO_COOKIE_ENV
 from data_sources import health
 from data_sources.gate import ProviderGate
 from data_sources.types import Dataset
-from data_sources.yahoo_transport import yfinance_switched_to
+from data_sources.yahoo_transport import ABOUT_THE_REQUEST, call_brought_data, start_call, yfinance_switched_to
 from db import data_sources as store
 from tools.network_engine import single_route
 from utils import utc_today_iso
@@ -50,6 +51,7 @@ _lapsed: Optional[bool] = None  # None: not read from the store yet
 _failed_checks = 0
 _checked_at: Optional[float] = None
 _failures = 0  # network errors and refusals of signed-in requests, also those yfinance swallows
+_refused_paths: set = set()  # addresses of the running call refused with HTTP 401 or 403 and not answered since: judged for the call accounting only, they do not make the answer FAILED
 
 FAILED = object()  # ask()'s answer when the request itself failed, which says nothing about what Yahoo has
 
@@ -302,6 +304,10 @@ def _count_and_guard(session: cffi_requests.Session) -> None:
             raise
         if response.status_code == 429 or response.status_code >= 500:
             _failures += 1
+        elif response.status_code >= 400 and response.status_code not in ABOUT_THE_REQUEST:
+            _refused_paths.add(urlsplit(url).path)
+        else:
+            _refused_paths.discard(urlsplit(url).path)
         if response.status_code == 429:
             GATE.trip("HTTP 429")
         return response
@@ -313,8 +319,10 @@ def _count_and_guard(session: cffi_requests.Session) -> None:
 def signed_in(action_context: str, dataset: Optional[str]):
     """Yields the signed-in session with yfinance switched to it. The caller holds the Yahoo lock. The call's request count is stored as its rows."""
     session, interface = _signed_session()
-    trips, sent = GATE.trips, sum(_requests.values())
+    trips, sent, faults = GATE.trips, sum(_requests.values()), _failures
+    _refused_paths.clear()
     status = "ok"
+    start_call()
     try:
         with yfinance_switched_to(session, _crumb_state):
             yield session
@@ -325,6 +333,11 @@ def signed_in(action_context: str, dataset: Optional[str]):
         if GATE.trips != trips:
             status = "rate_limited"
             _crumb_state.clear()
+        elif status == "ok" and not call_brought_data():
+            if _failures != faults or _refused_paths:
+                status = "failed"
+            elif call_brought_data() is False:
+                status = "empty"
         GATE.record_call(interface, status, dataset=dataset, action_context=action_context, rows=max(0, sum(_requests.values()) - sent))
 
 
