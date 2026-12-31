@@ -11,6 +11,7 @@ from config import HISTORICAL_DIR, INTRADAY_DIR, FUNDAMENTALS_DIR, load_config
 from constants import (
     CACHE_REFRESH_AWAIT_TIMEOUT_SECONDS, SINGLE_TICKER_REFRESH_BUDGET_SECONDS, SINGLE_TICKER_REFRESH_WAITS,
     UNIVERSE_HISTORY_MAX_GAP_REPAIRS, UNIVERSE_HISTORY_MIN_BATCH_SECONDS, UNIVERSE_HISTORY_MIN_WRITTEN,
+    UNIVERSE_REPAIR_MAX_LOST_BARS,
     UNIVERSE_HISTORY_REJECTED_SESSIONS, UNIVERSE_HISTORY_SETTLE_SECONDS,
 )
 from db.database import (
@@ -170,6 +171,7 @@ class DataEngine:
         unreplaced: Set[str] = set()
         gapped: Dict[str, pd.DataFrame] = {}
         displaced: Set[str] = set()
+        jumping: Set[str] = set()
         session_tally = SessionTally()
         mutual_funds = get_mutual_fund_tickers(tickers)
         try:
@@ -205,7 +207,8 @@ class DataEngine:
                                 first = gapped[ticker]
                                 if unusable_price_rows(ticker, df).any() and not unusable_price_rows(ticker, first).any():
                                     continue
-                                if len(df) > len(first) or (len(df) == len(first) and len(lasting_price_jumps(df["Close"])) < len(lasting_price_jumps(first["Close"]))):
+                                jumps, first_jumps = (len(lasting_price_jumps(frame["Close"], window=None)) for frame in (df, first))
+                                if (jumps < first_jumps and len(df) >= len(first) - UNIVERSE_REPAIR_MAX_LOST_BARS) or (jumps == first_jumps and len(df) > len(first)):
                                     gapped[ticker] = df
                                 continue
                             if ticker not in mutual_funds:
@@ -213,11 +216,14 @@ class DataEngine:
                                     session_tally.add(ticker, df)
                                 except Exception as e:
                                     logger.error('Counting the missing sessions of %s failed: %s', ticker, e)
-                            if not repair and (self._lacks_us_sessions(ticker, df) or self._jumps_up(ticker, df)):
+                            jumps = not repair and self._jumps_up(ticker, df)
+                            if jumps or (not repair and self._lacks_us_sessions(ticker, df)):
+                                if jumps:
+                                    jumping.add(ticker)
                                 gapped[ticker] = df
                                 if len(gapped) <= UNIVERSE_HISTORY_MAX_GAP_REPAIRS:
                                     continue
-                                ticker = min(gapped, key=lambda t: value_traded.get(t, 0.0))
+                                ticker = min(gapped, key=lambda t: (t in jumping, value_traded.get(t, 0.0)))
                                 df = gapped.pop(ticker)
                                 displaced.add(ticker)
                             if persist_daily_history(ticker, df, None):
@@ -247,7 +253,7 @@ class DataEngine:
                 logger.info('Asking again with repair for %s universe assets whose history lacks sessions or jumps in price...', len(gapped))
                 not_repaired = displaced - gapped.keys()
                 if not_repaired:
-                    logger.warning('%s more US assets lack sessions or jump in price; only the %s most traded are asked for again.', len(not_repaired), len(gapped))
+                    logger.warning('%s more US assets lack sessions or jump in price; only %s are asked for again, those with a price jump first and then the most traded.', len(not_repaired), len(gapped))
         for ticker, df in gapped.items():
             try:
                 if persist_daily_history(ticker, df, None):
@@ -293,7 +299,7 @@ class DataEngine:
     @staticmethod
     def _jumps_up(ticker: str, df: pd.DataFrame) -> bool:
         """True for a lasting price jump, which without repair is often a reverse split whose older bars Yahoo did not adjust."""
-        return not (ticker.startswith('^') or '=' in ticker) and bool(lasting_price_jumps(df["Close"]))
+        return not (ticker.startswith('^') or '=' in ticker) and bool(lasting_price_jumps(df["Close"], window=None))
 
     @staticmethod
     def _universe_batches(tickers: List[str]) -> List[Tuple[List[str], bool]]:

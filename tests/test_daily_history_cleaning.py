@@ -1129,3 +1129,53 @@ def test_a_close_only_bar_of_a_future_does_not_replace_a_stored_full_bar(ticker,
     answer = pd.DataFrame({"Open": [1.1, 3.1], "High": [3.1, 3.1], "Low": [0.6, 3.1], "Close": [2.1, 3.1], "Volume": [11, 0]}, index=days)
     got = _keep_full_future_bars(ticker, answer, stored)
     assert got["High"].tolist() == ([3.1, 4.0] if kept else [3.1, 3.1]) and got["Close"].tolist() == [2.1, 3.0 if kept else 3.1]
+
+
+class TestHoldBackUnadjustedSplit:
+    """Yahoo can answer with older bars on the pre-split scale after the stored file already has them adjusted."""
+
+    @staticmethod
+    def _raw(n, at=20):
+        return _bars([1.0] * at + [10.0] * (n - at), 1000)
+
+    @pytest.mark.parametrize("newer, held", [(0, True), (5, True), (6, False)])
+    def test_held_until_the_answer_has_more_than_five_newer_bars(self, tmp_path, newer, held):
+        path = tmp_path / "ZZSPLIT.parquet"
+        _bars([10.0] * 40, 1000).to_parquet(path)
+        before = path.stat().st_mtime_ns
+        with patch.object(writer.recent_bars, "save") as recent, patch.object(writer, "_mark_replaced_fills") as marked, \
+             patch.object(writer, "_open_fills", return_value={"2000-01-03": 1.0}):
+            returned = writer.write_daily_history(self._raw(40 + newer), path)
+        saved = pd.read_parquet(path)
+        assert saved["Close"].min() == (10.0 if held else 1.0)
+        if held:
+            assert len(saved) == len(returned) == 40 and path.stat().st_mtime_ns == before
+            recent.assert_not_called()
+            marked.assert_not_called()
+
+    def test_fallback_fills_do_not_postpone_the_release(self, tmp_path):
+        path = tmp_path / "ZZSPLIT.parquet"
+        stored = _bars([10.0] * 46, 1000)
+        stored.to_parquet(path)
+        fills = {str(day.date()): 1.0 for day in stored.index[40:]}
+        with patch.object(writer, "_open_fills", return_value=fills):
+            writer.write_daily_history(self._raw(46), path)
+        assert pd.read_parquet(path)["Close"].min() == 1.0
+
+    @pytest.mark.parametrize("stored, answer", [
+        ([10.0] * 10, [10.0] * 10 + [50.0]),                                    # the move is on a day not stored yet
+        ([10.0] * 4 + [6.0, 20.0], [10.0] * 4 + [6.0, 20.0, 30.0]),             # stored as the newest bar, before it was lasting
+        ([1.0] * 5 + [10.0] * 5, [1.0] * 5 + [10.0] * 6),                       # the stored file has the jump too
+    ])
+    def test_a_move_the_stored_file_does_not_contradict_is_written(self, tmp_path, stored, answer):
+        path = tmp_path / "ZZMOVE.parquet"
+        _bars(stored, 1000).to_parquet(path)
+        writer.write_daily_history(_bars(answer, 1000), path)
+        assert pd.read_parquet(path)["Close"].tolist() == answer
+
+    @pytest.mark.parametrize("name", ["^ZZI", "ZZFX=X", "SP500_BASELINE"])
+    def test_indices_and_currencies_are_never_held(self, tmp_path, name):
+        path = tmp_path / f"{name}.parquet"
+        _bars([10.0] * 40, 1000).to_parquet(path)
+        writer.write_daily_history(self._raw(40), path)
+        assert pd.read_parquet(path)["Close"].min() == 1.0

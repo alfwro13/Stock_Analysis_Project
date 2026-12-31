@@ -529,3 +529,72 @@ def test_the_default_list_samples_every_listing_but_gilts():
     with patch("ml.ml_backfill_engine.DataEngine") as engine:
         engine.return_value.get_all_tickers.return_value = ["ZZHELD"]
         assert get_target_tickers() == ["ZZGILTETF.L", "ZZHELD", "ZZSHARE"]
+
+
+@pytest.mark.restore_tables("system_notifications", "quant_signals", "score_history", "quant_scan_states")
+class TestUnadjustedSplitRows:
+    """Rows whose 252-bar lookback crosses an unadjusted reverse split are neither written nor kept."""
+
+    @staticmethod
+    def _split(n, at):
+        df = _fake_ohlcv(n=n)
+        df["Close"] = df["Close"] + np.sin(np.arange(n))
+        df.iloc[:at, :4] /= 10.0
+        df.iloc[at:, df.columns.get_loc("Volume")] /= 10.0
+        df["High"], df["Low"] = df["Close"] * 1.01, df["Close"] * 0.98
+        return df, [d.strftime("%Y-%m-%d") for d in df.index]
+
+    @staticmethod
+    def _seed(ticker, rows):
+        conn = _db_module.get_connection()
+        try:
+            conn.executemany("INSERT INTO quant_signals (ticker, date, close_price, split_suspect) VALUES (?, ?, ?, ?)",
+                             [(ticker, *row) for row in rows])
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _dates(ticker):
+        conn = _db_module.get_connection()
+        try:
+            return {r["date"] for r in conn.execute("SELECT date FROM quant_signals WHERE ticker = ?", (ticker,))}
+        finally:
+            conn.close()
+
+    def test_records_leave_out_the_252_bars_from_the_jump(self):
+        from ml.ml_backfill_engine import quant_history_records
+
+        df, dates = self._split(700, 300)
+        days = [r[1] for r in quant_history_records("ZZSPLITREC", df, self._spy(df))]
+        assert days == dates[252:300] + dates[552:]
+
+    @staticmethod
+    def _spy(df):
+        return TestRebuildQuantHistory._spy(df)
+
+    @pytest.mark.parametrize("job", ["backfill", "rebuild"])
+    def test_stored_rows_are_deleted_even_when_no_row_can_be_written(self, job):
+        from ml.ml_backfill_engine import rebuild_quant_history, run_historical_backfill
+
+        df, dates = self._split(500, 250)
+        ticker = "ZZSPLITDEL"
+        self._seed(ticker, [(dates[249], 1.0, None), (dates[250], 1.0, None), (dates[260], 1.0, 0),
+                            (dates[270], 1.0, 1), (dates[280], None, None), (dates[499], 1.0, None)])
+        if job == "rebuild":
+            assert rebuild_quant_history(ticker, df, dates[0], spy_df=self._spy(df)) == 0
+        else:
+            with patch("ml.ml_backfill_engine.download_spy_benchmark", return_value=self._spy(df)), \
+                 patch("ml.ml_backfill_engine.load_or_fetch_daily_history", return_value=df), \
+                 patch("ml.ml_backfill_engine.time"):
+                run_historical_backfill([ticker])
+        assert self._dates(ticker) == {dates[249], dates[270], dates[280]}
+
+    def test_nothing_is_deleted_without_a_recognised_jump(self):
+        from ml.ml_backfill_engine import rebuild_quant_history
+
+        df = _fake_ohlcv(n=100)
+        day = df.index[50].strftime("%Y-%m-%d")
+        self._seed("ZZNOSPLIT", [(day, 1.0, None)])
+        rebuild_quant_history("ZZNOSPLIT", df, day, spy_df=self._spy(df))
+        assert self._dates("ZZNOSPLIT") == {day}

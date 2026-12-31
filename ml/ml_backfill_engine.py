@@ -8,7 +8,8 @@ import pandas as pd
 
 from data_sources import bar_fills
 from data_engine import DataEngine, load_or_fetch_daily_history
-from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
+from quant.indicators import (MOMENTUM_LOOKBACK_BARS, NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels,
+                              compute_quant_indicator_frame, dead_quote_start, unadjusted_split_positions)
 from db.database import get_connection, log_notification, stamp_scores_from_history
 from db.helpers import get_universe_tickers
 from ml.anomaly_engine import forget_newest_days
@@ -131,11 +132,33 @@ _QUANT_HISTORY_UPSERT = f"""
 _QUANT_FLAG_COLUMNS = frozenset({'volume_surge', 'bullish_cross'})
 
 
-def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> List[Tuple]:
+def _usable_bars(df: pd.DataFrame) -> pd.DataFrame:
     df = df.dropna(subset=['Close', 'Volume', 'High', 'Low'])
     dead_from = dead_quote_start(df)
-    if dead_from is not None:
-        df = df.iloc[:dead_from + 1]
+    return df if dead_from is None else df.iloc[:dead_from + 1]
+
+
+def _split_spans(df: pd.DataFrame) -> List[Tuple[int, int]]:
+    """First and last position of the bars whose momentum lookback crosses an unadjusted reverse split, anywhere in the history."""
+    return [(i, min(i + MOMENTUM_LOOKBACK_BARS, len(df)) - 1) for i in unadjusted_split_positions(df, window=None)]
+
+
+def _delete_split_rows(cursor, ticker: str, df: pd.DataFrame) -> None:
+    """Removes rows stored before the split was recognised. A flagged scan row carries the ranking exclusion, and a row without a close holds only sentiment: both stay."""
+    bars = _usable_bars(df)
+    deleted = 0
+    for first, last in _split_spans(bars):
+        cursor.execute(
+            "DELETE FROM quant_signals WHERE ticker = ? AND date BETWEEN ? AND ? AND split_suspect IS NOT 1 AND close_price IS NOT NULL",
+            (ticker, bars.index[first].strftime('%Y-%m-%d'), bars.index[last].strftime('%Y-%m-%d')),
+        )
+        deleted += cursor.rowcount
+    if deleted:
+        logger.info("Deleted %d indicator row(s) of %s that span an unadjusted reverse split.", deleted, ticker)
+
+
+def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> List[Tuple]:
+    df = _usable_bars(df)
 
     if len(df) < 252:
         logger.debug("Skipping %s: insufficient data (%d rows < 252).", ticker, len(df))
@@ -143,6 +166,8 @@ def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.Dat
 
     frame = compute_quant_indicator_frame(df, spy_df)
     indicators = frame[list(QUANT_HISTORY_COLUMNS)].dropna()
+    for first, last in _split_spans(df):
+        indicators = indicators[(indicators.index < df.index[first]) | (indicators.index > df.index[last])]
     newest = df.index[-1]
     records = []
     for index, row in indicators.iterrows():
@@ -162,11 +187,13 @@ def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.Dat
 def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df: Optional[pd.DataFrame] = None) -> int:
     forget_newest_days(ticker)
     records = [r for r in quant_history_records(ticker, df, download_spy_benchmark() if spy_df is None else spy_df) if r[1] >= from_date]
-    if not records:
-        return 0
     conn = None
     try:
         conn = get_connection()
+        _delete_split_rows(conn.cursor(), ticker, df)
+        if not records:
+            conn.commit()
+            return 0
         conn.executemany(_QUANT_HISTORY_UPSERT, records)
         # The nightly anomaly run fills only empty scores, so clearing them makes it rank the corrected bars again.
         conn.execute("UPDATE quant_signals SET anomaly_score = NULL WHERE ticker = ? AND date >= ?", (ticker, records[0][1]))
@@ -317,6 +344,8 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
                     continue
 
                 records = quant_history_records(ticker, df, spy_df)
+                _delete_split_rows(cursor, ticker, df)
+                conn.commit()
                 if not records:
                     short_history.append(ticker)
                     continue
@@ -345,7 +374,7 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
                 log_notification("Info", f"{job_label('ml_backfill_job')} Progress: {pct}% ({processed}/{total_tickers} tickers processed).")
 
         if short_history:
-            logger.info("ML Backfill wrote no rows for %d ticker(s) (fewer than 252 usable daily bars, or no complete indicator row): %s",
+            logger.info("ML Backfill wrote no rows for %d ticker(s) (fewer than 252 usable daily bars, or no complete indicator row clear of a reverse split): %s",
                         len(short_history), ", ".join(short_history))
 
         cursor.execute(
