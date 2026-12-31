@@ -24,7 +24,7 @@ import pandas as pd
 from data_sources import yahoo_account
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
-    _RateLimitedError, last_call_interrupted, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    _RateLimitedError, last_call_interrupted, note_answer, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
     yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
@@ -173,6 +173,30 @@ def _has_content(answer) -> bool:
     return bool(answer) if isinstance(answer, (dict, list, set)) else True
 
 
+def _brought_data(answer) -> bool:
+    """_has_content() for the call accounting: yfinance answers an unknown or refused symbol with a dict of None values, and asks another Yahoo address for the one trailingPegRatio."""
+    if isinstance(answer, dict):
+        return any(value is not None for name, value in answer.items() if name != "trailingPegRatio")
+    return _has_content(answer)
+
+
+def _noting(fetch, brought_data=_brought_data):
+    """fetch() that also tells the running call whether data came, which only the caller of yfinance can judge."""
+    def fetch_and_note(session):
+        answer = fetch(session)
+        note_answer(brought_data(answer))
+        return answer
+    return fetch_and_note
+
+
+def _chart_metadata(ticker: str):
+    """fetch() for the chart metadata as a plain dict of what Yahoo sent: yfinance's own lazy mapping holds a repair flag also after a refused request, and reading its tradingPeriods asks Yahoo again."""
+    def fetch(session):
+        meta = yf.Ticker(ticker, session=session).get_history_metadata() or {}
+        return {name: meta[name] for name in meta if name not in ("tradingPeriods", "YF repair?")}
+    return fetch
+
+
 def _bars_are_full(ticker: str, df: Optional[pd.DataFrame]) -> bool:
     """False for no bars, and for a future whose newest bar has a close alone (0 for the rest, or the close after yfinance's repair), which is what Yahoo gives a signed-out visitor."""
     if df is None or df.empty or "Close" not in df.columns:
@@ -198,6 +222,7 @@ def _quote_is_current(ticker: str, info: Optional[dict]) -> bool:
 def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False,
                 ticker: Optional[str] = None, complete=_has_content):
     """Runs _yahoo_call_signed_out(). With `ticker` an answer that is not `complete` is asked for again with the user's Yahoo sign-in, and a kind of data only the sign-in answers is asked there first (data_sources/yahoo_account.py)."""
+    fetch = _noting(fetch)
     signed_out = lambda: _yahoo_call_signed_out(action_context, fetch, locked=locked, dataset=dataset, retry_rate_limit=retry_rate_limit)
     if ticker is None or dataset is None:
         return signed_out()
@@ -229,20 +254,23 @@ def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Opt
 
 def _yahoo_bulk_call(action_context: str, fetch, tickers: list[str], complete, *, dataset: str) -> None:
     """The bulk form of _yahoo_call(): fetch(session, tickers) keeps its answers itself, never replacing one with nothing, and complete(ticker) judges what it kept."""
+    def fetch_only(asked: list[str]):
+        return _noting(lambda session: fetch(session, asked), lambda _: any(complete(t) for t in asked))
+
     first = yahoo_account.goes_first(dataset, tickers)
     signed_out = [t for t in tickers if t not in first]
     wanted = list(first)
     if signed_out:
-        _yahoo_call_signed_out(action_context, lambda session: fetch(session, signed_out), dataset=dataset)
+        _yahoo_call_signed_out(action_context, fetch_only(signed_out), dataset=dataset)
         if not last_call_interrupted():
             wanted += yahoo_account.worth_asking(dataset, {t: complete(t) for t in signed_out})
     if not wanted:
         return
-    if yahoo_account.ask(action_context, lambda session: fetch(session, wanted), dataset) is not yahoo_account.FAILED:
+    if yahoo_account.ask(action_context, fetch_only(wanted), dataset) is not yahoo_account.FAILED:
         yahoo_account.learn(dataset, {t: complete(t) for t in wanted})
     left = [t for t in first if not complete(t)]
     if left:
-        _yahoo_call_signed_out(action_context, lambda session: fetch(session, left), dataset=dataset)
+        _yahoo_call_signed_out(action_context, fetch_only(left), dataset=dataset)
 
 
 def _yahoo_call_signed_out(action_context: str, fetch, *, locked: bool = True, dataset: Optional[str] = None, retry_rate_limit: bool = False):
@@ -850,7 +878,7 @@ class YahooEngine:
     def _quote_snapshot_from_chart_meta(self, ticker: str, key: str, info_error: str) -> Optional[dict]:
         """Price-only snapshot from chart metadata for symbols whose .info fails (yfinance's own trailing-PEG request 404s on indices); the session state and pre/post ticks are unknown, so they stay None."""
         try:
-            meta = _yahoo_call(f"Quote Snapshot (chart): {ticker}", lambda session: yf.Ticker(ticker, session=session).get_history_metadata(), dataset=Dataset.QUOTE_SNAPSHOT.value) or {}
+            meta = _yahoo_call(f"Quote Snapshot (chart): {ticker}", _chart_metadata(ticker), dataset=Dataset.QUOTE_SNAPSHOT.value)
             price = meta.get("regularMarketPrice")
             # chartPreviousClose is the close before the chart range, not yesterday's, so only previousClose is used. Without it
             # the caller would measure the change against a daily bar that may be today's, so no snapshot is better.
@@ -885,9 +913,9 @@ class YahooEngine:
         if cached is not None:
             return cached
         try:
-            meta = _yahoo_call(f"Session Shape: {ticker}", lambda session: yf.Ticker(ticker, session=session).get_history_metadata())
-            tz = (meta or {}).get("exchangeTimezoneName")
-            end = ((meta or {}).get("currentTradingPeriod") or {}).get("regular", {}).get("end")
+            meta = _yahoo_call(f"Session Shape: {ticker}", _chart_metadata(ticker))
+            tz = meta.get("exchangeTimezoneName")
+            end = (meta.get("currentTradingPeriod") or {}).get("regular", {}).get("end")
             if not tz or not end:
                 return None
             shape = {"tz": tz, "regular_end": int(end.timestamp())}
@@ -1252,11 +1280,16 @@ class YahooEngine:
         if cached is not None:
             return cached
         url = f"https://query2.finance.yahoo.com/v1/finance/search?q={isin}&quotesCount=20&newsCount=0"
-        resp = _yahoo_call(f"ISIN listings: {isin}", lambda session: session.get(url, timeout=10), locked=False)
-        resp.raise_for_status()
+
+        def fetch(session):
+            resp = session.get(url, timeout=10)
+            resp.raise_for_status()
+            return resp.json().get("quotes", [])
+
+        quotes = _yahoo_call(f"ISIN listings: {isin}", fetch, locked=False)
         listings = [
             {"symbol": q["symbol"], "exchange": q.get("exchange"), "quote_type": q.get("quoteType")}
-            for q in resp.json().get("quotes", []) if q.get("symbol")
+            for q in quotes if q.get("symbol")
         ]
         self._set(key, listings, _TTLS["isin_search"])
         return listings

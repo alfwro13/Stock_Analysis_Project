@@ -8,7 +8,7 @@ import pytest
 from data_sources import health, yahoo_account, yahoo_engine as engine_module
 from data_sources.types import Dataset
 from data_sources.yahoo_engine import YahooEngine, _bars_are_full, _quote_is_current, _yahoo_call
-from data_sources.yahoo_transport import YF_STATE, yfinance_state
+from data_sources.yahoo_transport import YF_STATE, note_answer, yfinance_state
 
 pytestmark = pytest.mark.restore_tables("data_source_state", "data_source_call_log", "data_source_call_stats", "alert_state", "system_notifications")
 BARS = Dataset.INTRADAY_BARS.value
@@ -332,6 +332,21 @@ class TestSession:
     def test_a_request_error_yfinance_swallows_is_a_failure(self, network):
         network.return_value = _Response(503)
         assert yahoo_account.ask("x", lambda session: session.get("u") and None, NEWS) is yahoo_account.FAILED
+
+    @pytest.mark.parametrize("statuses, answer, stored", [
+        ((403,), None, "failed"), ((401, 200), None, "empty"), ((401, 200), [1], "ok"), ((404,), None, "empty"), ((503,), None, "failed"),
+    ], ids=["refused", "refused then answered empty", "refused then answered", "unknown symbol", "server error"])
+    def test_what_a_signed_in_call_is_stored_as(self, network, statuses, answer, stored):
+        network.side_effect = [_Response(status) for status in statuses]
+
+        def fetch(session):
+            for _ in statuses:
+                session.get("https://q.example/quote/A?crumb=x")
+            note_answer(answer is not None)
+            return answer
+
+        yahoo_account.ask("x", fetch, NEWS)
+        assert yahoo_account.GATE.record_call.call_args.args[1] == stored
 
     def test_new_cookies_open_a_new_session(self, network, monkeypatch):
         first = yahoo_account._signed_session()[0]

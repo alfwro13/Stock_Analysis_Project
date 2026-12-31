@@ -409,7 +409,7 @@ def test_get_market_status_self_triggers_refresh_for_stale_registry_tickers(clie
 def test_get_market_status_yahoo_ok_true_when_recent_success(client):
     with patch(
         "db.data_sources.call_stats",
-        return_value=[{"date": "2026-07-01", "total_calls": 10, "ipv4_calls": 10, "ipv6_calls": 0, "rate_limited": 0, "failed": 0}],
+        return_value=[{"date": "2026-07-01", "total_calls": 10, "ipv4_calls": 10, "ipv6_calls": 0, "ok": 1, "rate_limited": 0, "failed": 0}],
     ):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["yahoo_ok"] is True
@@ -423,10 +423,20 @@ def test_get_market_status_yahoo_ok_false_when_no_recent_calls(client):
 
 
 @pytest.mark.api
-def test_get_market_status_yahoo_ok_false_when_all_calls_errored(client):
+@pytest.mark.parametrize("yesterday_ok, expected", [(500, True), (0, False)])
+def test_get_market_status_yahoo_ok_looks_at_yesterday_when_today_has_only_empty_answers(client, yesterday_ok, expected):
+    rows = [{"date": "2026-07-02", "total_calls": 2, "ok": 0, "rate_limited": 0, "failed": 0},
+            {"date": "2026-07-01", "total_calls": 501, "ok": yesterday_ok, "rate_limited": 0, "failed": 1}]
+    with patch("db.data_sources.call_stats", return_value=rows):
+        resp = client.get("/api/system/market-status")
+    assert _json(resp)["yahoo_ok"] is expected
+
+
+@pytest.mark.api
+def test_get_market_status_yahoo_ok_false_when_no_call_brought_data(client):
     with patch(
         "db.data_sources.call_stats",
-        return_value=[{"date": "2026-07-01", "total_calls": 5, "ipv4_calls": 5, "ipv6_calls": 0, "rate_limited": 5, "failed": 0}],
+        return_value=[{"date": "2026-07-01", "total_calls": 9, "ipv4_calls": 9, "ipv6_calls": 0, "ok": 0, "rate_limited": 5, "failed": 0}],
     ):
         resp = client.get("/api/system/market-status")
     assert _json(resp)["yahoo_ok"] is False

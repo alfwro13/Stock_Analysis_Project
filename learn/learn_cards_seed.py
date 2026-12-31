@@ -3384,6 +3384,18 @@ CARDS = [
         ],
     },
     {
+        "term_key": "price-alerts-off",
+        "section_id": "notification-routing",
+        "term_title": "Price Alerts Off",
+        "question": "What does a Price Alerts Off notice tell you?",
+        "answer": "Recent scans found no current price, so a fall would send no alert",
+        "distractors": [
+            "Every market is shut, so the alerts wait for the next trading day",
+            "Your holdings barely moved today, so there was nothing to alert on",
+            "Too many alerts fired in one day, so the rest are being held back",
+        ],
+    },
+    {
         "term_key": "quantamental-dual-lens",
         "section_id": "methodology",
         "term_title": "Quantamental \"Dual-Lens\" Architecture",

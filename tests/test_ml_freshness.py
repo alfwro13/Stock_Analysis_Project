@@ -440,3 +440,14 @@ class TestInferenceRunnersRefreshTheUniverseFirst:
              patch("api.routes_triggers.score_quantile_predictions", side_effect=lambda t: calls.append("bands")):
             api.routes_triggers.bg_execute_ml_inference()
         assert calls == ["scan", "score", "alert", "bands"]
+
+    def test_manual_run_that_scored_nothing_says_so(self):
+        import api.routes_triggers
+        with patch("api.routes_triggers.get_ml_inference_tickers", return_value=["AAPL"]), \
+             patch("api.routes_triggers.run_daily_quant_scan"), \
+             patch("api.routes_triggers.update_daily_ml_predictions", return_value=None), \
+             patch("api.routes_triggers.alert_unscored_holdings"), \
+             patch("api.routes_triggers.score_quantile_predictions"), \
+             patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
+            api.routes_triggers.bg_execute_ml_inference()
+        assert notify.call_args.args[0] == "Error"

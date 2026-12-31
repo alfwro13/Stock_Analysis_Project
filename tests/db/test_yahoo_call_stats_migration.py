@@ -44,6 +44,7 @@ def _renamed_stats(row):
     row["failed"] = row.pop("other_errors")
     row["lib_logged_errors"] = row.pop("yfinance_logged_errors")
     row["rows"] = 0
+    row["ok"] = row["total_calls"] - row["rate_limited"] - row["failed"]
     return row
 
 
@@ -80,6 +81,7 @@ def test_migration_moves_rows_drops_old_tables_and_readers_match():
         expected_stats = [_renamed_stats(r) for r in conn.execute(_STATS_SQL).fetchall()]
         by_date = {r["date"]: r for r in expected_stats}
         by_date["2099-03-02"]["total_calls"] += 1
+        by_date["2099-03-02"]["ok"] += 1
         by_date["2099-03-02"]["ipv6_calls"] += 1
         expected_logs = {d: sorted((_renamed_log(r) for r in conn.execute(_LOG_SQL, (d,)).fetchall()), key=_log_key)
                          for d in ("2099-03-01", "2099-03-02", "2099-03-09")}
@@ -90,7 +92,7 @@ def test_migration_moves_rows_drops_old_tables_and_readers_match():
 
         stats = [r for r in _ds.call_stats("yahoo", days=100) if r["date"].startswith("2099-")]
         assert stats == expected_stats
-        assert all(set(r) == {"date", "total_calls", "ipv4_calls", "ipv6_calls", "rate_limited", "failed",
+        assert all(set(r) == {"date", "total_calls", "ipv4_calls", "ipv6_calls", "ok", "rate_limited", "failed",
                               "lib_logged_errors", "rows"} for r in stats)
         for date, expected in expected_logs.items():
             assert sorted(_ds.call_log("yahoo", date), key=_log_key) == expected
@@ -133,7 +135,7 @@ def test_migration_with_a_day_missing_its_interface_split_puts_the_remainder_on_
         conn.commit()
         _db_schema.migrate_db(conn, conn.cursor())
         row = [r for r in _ds.call_stats("yahoo", days=100) if r["date"] == "2099-04-01"]
-        assert row == [{"date": "2099-04-01", "total_calls": 5, "ipv4_calls": 5, "ipv6_calls": 0,
+        assert row == [{"date": "2099-04-01", "total_calls": 5, "ipv4_calls": 5, "ipv6_calls": 0, "ok": 4,
                         "rate_limited": 1, "failed": 0, "lib_logged_errors": 0, "rows": 0}]
     finally:
         conn.execute("DROP TABLE IF EXISTS yahoo_api_stats")

@@ -21,10 +21,11 @@ from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores
 from constants import ANOMALY_ALERT_MIN_PAST_DAYS, ANOMALY_ALERT_REARM_GAP, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
+from alerts import price_alert_status
 from alerts.crash_engine import CRASH_TRIGGER_KINDS, CrashEngine
 from alerts.moonshot_engine import MOONSHOT_TRIGGER_KINDS, MoonshotEngine
 from ml.anomaly_engine import AnomalyEngine
-from notifications.notification_engine import notify
+from notifications.notification_engine import NOTIFICATION_SOURCES, notify
 from markets import market_session_helpers
 from markets.market_pulse_write import upsert_live_price
 from helpers.percentile_helpers import whole_percent
@@ -517,6 +518,26 @@ class IntradayOrchestrator:
             return (now_utc - ts.tz_convert(timezone.utc)).total_seconds()
         return (now_utc - ts.tz_localize(timezone.utc)).total_seconds()
 
+    def _enabled_price_alerts(self, has_targets: bool) -> List[str]:
+        scheduling, notifications = self.config.get("SCHEDULING", {}), self.config.get("NOTIFICATIONS", {})
+        enabled = {
+            "Crash": scheduling.get("CRASH_ALERTS", {}).get("ENABLED", False),
+            "Moonshot": scheduling.get("MOONSHOT_ALERTS", {}).get("ENABLED", False),
+            "Anomaly": notifications.get("ANOMALY_ALERTS", {}).get("ENABLED", False),
+            "HoldingLimit": has_targets,
+            "AtrStopBreach": notifications.get("RISK_ORCHESTRATOR_ALERTS", {}).get("ENABLED", False),
+        }
+        return [NOTIFICATION_SOURCES[_ALERT_SOURCES[engine]]["label"] for engine, on in enabled.items() if on]
+
+    def _record_price_coverage(self, tickers: List[str], frames: Dict[str, pd.DataFrame], metadata: Dict[str, Dict[str, Any]], has_targets: bool, conn: sqlite3.Connection) -> None:
+        """Regular sessions only: the scan's bars hold no pre-market trades, so a US ticker is rightly without a current price before the open."""
+        due = [t for t in tickers if market_session_helpers.is_quote_settled(time_engine.ticker_exchange(t, metadata.get(t, {}).get("currency", "USD")))]
+        priced = 0
+        for ticker in due:
+            close = frames[ticker]["Close"].dropna() if ticker in frames and "Close" in frames[ticker].columns else ()
+            priced += len(close) > 0 and self._seconds_since(close.index[-1]) <= _STALE_SECONDS
+        price_alert_status.record_scan(len(due), priced, self._enabled_price_alerts(has_targets), conn)
+
     def _volume_coverage(self, tickers: List[str], metadata: Dict[str, Dict[str, Any]]) -> Dict[str, Optional[float]]:
         """Each ticker's 5m-bar to daily-bar volume ratio, relearned from one bulk 1-month 5m fetch once per settled session of its exchange; a failed fetch keeps the stored ratios."""
         stored = get_intraday_volume_coverage(tickers)
@@ -864,6 +885,7 @@ class IntradayOrchestrator:
         
         logger.info("Performing bulk YF 5m fetch for %d assets & macro benchmarks.", len(download_list))
         ticker_dfs = yahoo_engine.get_intraday(download_list, period="1d", interval="5m")
+        self._record_price_coverage(tickers + target_only_tickers, ticker_dfs, metadata, bool(holding_limits_by_ticker), conn)
         if not ticker_dfs:
             logger.warning("Bulk intraday download returned no data.")
             return

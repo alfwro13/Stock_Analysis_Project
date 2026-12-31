@@ -164,7 +164,7 @@ def test_stats_route_includes_rows_for_lsedata(client):
     body = client.get("/api/data-sources/lsedata/stats").json()
     row = next(r for r in body["rows"] if r["date"] == "2099-05-01")
     assert row["rows"] == 1200 and row["total_calls"] == 3
-    assert set(row) == {"date", "total_calls", "ipv4_calls", "ipv6_calls", "rate_limited", "failed", "lib_logged_errors", "rows"}
+    assert set(row) == {"date", "total_calls", "ipv4_calls", "ipv6_calls", "ok", "rate_limited", "failed", "lib_logged_errors", "rows"}
 
 
 def test_call_stats_and_call_log_helpers_on_an_empty_source():

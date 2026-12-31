@@ -68,13 +68,13 @@ function _yauRenderChart(data) {
         if (data.lib_logged_errors_by_bucket && data.lib_logged_errors_by_bucket[i] > 0) {
             libX.push(b);
             libY.push(totals[i]);
-            libText.push(data.lib_logged_errors_by_bucket[i] + ' ' + libName + ' issue(s) (no HTTP failure)');
+            libText.push(data.lib_logged_errors_by_bucket[i] + ' ' + libName + ' issue(s) logged');
         }
     });
     if (libX.length) {
         traces.push({
             x: libX, y: libY, text: libText,
-            type: 'scatter', mode: 'markers', name: libName + ' (no HTTP failure)',
+            type: 'scatter', mode: 'markers', name: libName + ' logged',
             marker: { color: _YAU_YF_LOGGED_COLOR, size: 9, symbol: 'circle' },
             hovertemplate: '%{text}<extra></extra>',
         });

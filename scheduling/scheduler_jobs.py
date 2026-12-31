@@ -34,7 +34,7 @@ from ops.maintenance_engine import MaintenanceEngine
 from notifications.notification_engine import clear_job_source, current_job_source, notify, set_job_source
 from accounts.portfolio_metrics_engine import queue_portfolio_totals_refresh
 from ml.ml_backfill_engine import ROUTINE_BACKFILL_SCAN_TYPE, run_historical_backfill
-from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
+from ml.ml_inference_engine import alert_unscored_holdings, scored_nothing, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_child_job, run_ml_training_children
 from quant.quant_engine import run_daily_quant_scan
 from quant.quant_signals import QuantEngine
@@ -643,6 +643,14 @@ def _notify_scan_job_done(job_id: str, scan_finished: bool) -> None:
         log_sched_notification("Warning", f"{job_label(job_id)} finished, but its Quant Scan step failed.")
 
 
+def notify_nothing_scored(tickers: list) -> None:
+    log_sched_notification(
+        "Error",
+        f"{job_label('ml_inference_job')} finished without a score for any of its {len(tickers)} tickers. "
+        f"Either no model is trained yet ({job_label('ml_training_job')}), the newest prices and quant features are too old or too few, or scoring failed (see the log).",
+    )
+
+
 def run_overnight_quant_scan():
     """Portfolio + watchlist resumable quant scan followed by tail-risk computation."""
     _mark_job_started(job_label("overnight_quant_scan_job"))
@@ -872,9 +880,12 @@ def run_ml_inference():
             engine = DataEngine()
             tickers = engine.get_all_tickers()
         scan_finished = True
+        nothing_scored = False
         if tickers:
             scan_finished = run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
-            alert_unscored_holdings(update_daily_ml_predictions(tickers))
+            unscored = update_daily_ml_predictions(tickers)
+            alert_unscored_holdings(unscored)
+            nothing_scored = scored_nothing(tickers, unscored)
             from ml.ml_score_log import log_liquid_scores, warn_about_missing_scores
             logger.info("ML Confidence Score test: copied %d new scores of liquid shares.", log_liquid_scores())
             warn_about_missing_scores()
@@ -886,7 +897,10 @@ def run_ml_inference():
             liquid = log_liquid_ranges(scoring_started)
             logger.info("10-Day Price Range: logged %d new ranges and %d ranges of liquid tickers, resolved %d outcomes.", logged, liquid, resolved)
         logger.info("Daily ML Inference complete.")
-        _notify_scan_job_done("ml_inference_job", scan_finished)
+        if nothing_scored:
+            notify_nothing_scored(tickers)
+        else:
+            _notify_scan_job_done("ml_inference_job", scan_finished)
     except Exception as e:
         logger.error("Daily ML Inference Failed: %s", e)
         log_sched_notification("Error", f"Daily ML Inference failed: {e}")

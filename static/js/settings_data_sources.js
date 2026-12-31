@@ -63,9 +63,10 @@ function _dsLimitInput(row, key) {
     return wrap;
 }
 
-function _dsStat(label, value, className) {
+function _dsStat(label, value, className, title) {
     const stat = _dsEl('div');
-    stat.appendChild(_dsEl('span', label, 'ds-stat-label'));
+    const name = stat.appendChild(_dsEl('span', title ? null : label, 'ds-stat-label'));
+    if (title) name.appendChild(_dsEl('abbr', label)).title = title;
     stat.appendChild(_dsEl('span', typeof value === 'number' ? value.toLocaleString() : value, 'ds-stat-value ' + (className || '')));
     return stat;
 }
@@ -98,6 +99,8 @@ function _dsRenderPanel(row) {
     stats.appendChild(_dsStat('Last success', row.last_success || '--'));
     stats.appendChild(_dsStat('Calls (24 h)', t.calls || 0));
     stats.appendChild(_dsStat('OK (24 h)', t.ok || 0));
+    stats.appendChild(_dsStat('Empty (24 h)', Math.max(0, (t.calls || 0) - (t.ok || 0) - (t.failed || 0) - (t.rate_limited || 0)), '',
+        'Calls the source answered without data, as it does for a ticker it has nothing on. They count neither as OK nor as failed.'));
     stats.appendChild(_dsStat('Failed (24 h)', t.failed || 0));
     stats.appendChild(_dsStat('Rate-limited (24 h)', t.rate_limited || 0, t.rate_limited ? 'text-warning' : ''));
     if (_dsHasRows(row)) {
@@ -249,7 +252,7 @@ function loadDataSourceUsage() {
             if (isYahoo) {
                 const th = document.createElement('th');
                 const abbr = _dsEl('abbr', 'yfinance-logged');
-                abbr.title = 'ERROR-level lines yfinance itself logged (e.g. a ticker with no data for the requested range, a 404 on a module Yahoo does not support for that instrument) without raising an exception — so the request did not count as a failure above.';
+                abbr.title = 'ERROR-level lines yfinance itself logged (e.g. a ticker with no data for the requested range, a 404 on a module Yahoo does not support for that instrument) without raising an exception. Most are about one ticker and are no failure; a refusal by Yahoo is also counted under Failed.';
                 th.appendChild(abbr);
                 trh.appendChild(th);
             }

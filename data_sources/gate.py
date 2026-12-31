@@ -16,7 +16,7 @@ from time_engine import parse_stored_utc
 
 logger = logging.getLogger(__name__)
 
-STATUSES = ("ok", "rate_limited", "failed")
+STATUSES = ("ok", "empty", "rate_limited", "failed")
 QUEUE_MAX = 10000
 CALL_LOG_RETENTION_DAYS = 8
 PRUNE_INTERVAL_SECS = 3600.0
@@ -275,7 +275,7 @@ class ProviderGate:
     def record_call(self, interface: str, status: str, *, dataset: Optional[str] = None, job_id: Optional[str] = None,
                     action_context: str = "", lib_logged_errors: int = 0, rows: int = 0,
                     problem: Optional[str] = None, format_changed: bool = False, counts: bool = True) -> None:
-        """A failed call adds to the source's failure streak unless `counts` is False (a fault of one symbol, or one health.py already warns about as a layout change); a rate-limited one only when a `problem` is given, since a source with a cooldown reports its refusals itself."""
+        """A failed call adds to the source's failure streak unless `counts` is False (a fault of one symbol, or one health.py already warns about as a layout change); a rate-limited one only when a `problem` is given, since a source with a cooldown reports its refusals itself. An empty one (answered without data) is neither a success nor a failure: it leaves the streak, the last success and open warnings alone."""
         if status not in STATUSES:
             raise ValueError("status must be one of %s" % (STATUSES,))
         if job_id is None:

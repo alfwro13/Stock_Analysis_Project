@@ -3,6 +3,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from typing import Optional
+from urllib.parse import urlsplit
 from curl_cffi import requests as cffi_requests
 from yfinance.exceptions import YFDataException, YFTickerMissingError
 
@@ -16,7 +17,9 @@ from tools.network_engine import (
 logger = logging.getLogger(__name__)
 
 GATE = ProviderGate("yahoo", cooldown_seconds=60.0, persist_cooldown=True)
-_GATE_STATUS = {"success": "ok", "429": "rate_limited", "error": "failed"}
+_GATE_STATUS = {"success": "ok", "empty": "empty", "429": "rate_limited", "error": "failed"}
+# Yahoo answers these about the one symbol or date range asked for; every other 4xx is a refusal of the app.
+ABOUT_THE_REQUEST = (400, 404, 422)
 
 
 # Reused across calls instead of building a fresh curl_cffi Session (TLS/Chrome-impersonation
@@ -184,6 +187,33 @@ def _record_transient_failure(session: cffi_requests.Session, detail: str) -> No
     session._transient_failures += 1
 
 
+class _Faults:
+    """The requests of one session that Yahoo refused or never answered: yfinance swallows both and returns an empty result, which would pass for an answer. A later answer to the same address clears its fault, because yfinance asks again with a new crumb after a refusal. Used from yfinance's worker threads."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._open: dict = {}
+        self.count = 0
+
+    def add(self, url: str, problem: str, network: bool = False) -> None:
+        """`problem` is an HTTP status or an exception class, never exception text."""
+        with self._lock:
+            self.count += 1
+            self._open[urlsplit(url).path] = (self.count, problem, network)
+
+    def answered(self, url: str, status_code: int) -> None:
+        if status_code >= 400 and status_code not in ABOUT_THE_REQUEST:
+            self.add(url, "HTTP %d" % status_code)
+        else:
+            with self._lock:
+                self._open.pop(urlsplit(url).path, None)
+
+    def since(self, count: int) -> list:
+        """(problem, network) of the faults after `count` that no later answer cleared, oldest first."""
+        with self._lock:
+            return [(problem, network) for at, problem, network in sorted(self._open.values()) if at > count]
+
+
 def _patch_session_with_retries(session: cffi_requests.Session, action_context: str, timeout: int = 30) -> None:
     # Retries are not done here: this wrapper runs on yfinance's own worker threads, which cannot
     # release the lock their caller holds (AGENTS.md rule 10). It only records a retryable failure on
@@ -195,6 +225,7 @@ def _patch_session_with_retries(session: cffi_requests.Session, action_context: 
 
     original_request = session.request
     session._transient_failures = 0
+    session._faults = _Faults()
 
     def wrapped_request(method, url, **kwargs):
         action_context = session._retry_action_context
@@ -205,12 +236,14 @@ def _patch_session_with_retries(session: cffi_requests.Session, action_context: 
         except Exception as e:
             if isinstance(e, _RateLimitedError):
                 raise
+            session._faults.add(url, type(e).__name__, network=True)
             if _is_transient_error(e):
                 _record_transient_failure(session, str(e))
             raise
         if response.status_code == 429:
             _enter_yahoo_rate_limit(action_context)
             raise _RateLimitedError("HTTP 429. URL: %s" % url)
+        session._faults.answered(url, response.status_code)
         if response.status_code >= 500:
             _record_transient_failure(session, "HTTP %d from Yahoo Finance" % response.status_code)
             raise _TransientHTTPError(
@@ -230,6 +263,7 @@ def create_failover_session(ipv6_address: str, action_context: str, config: dict
     session = cffi_requests.Session(impersonate="chrome", interface=ipv6_address)
     session.fallback_triggered = False
     session._transient_failures = 0
+    session._faults = _Faults()
     owner = session
     original_request = session.request
 
@@ -247,6 +281,7 @@ def create_failover_session(ipv6_address: str, action_context: str, config: dict
                 if response.status_code == 429:
                     _enter_yahoo_rate_limit(action_context)
                     raise _RateLimitedError("HTTP 429 on IPv6 interface. URL: %s" % url)
+                owner._faults.answered(url, response.status_code)
 
                 if response.status_code >= 500:
                     _record_transient_failure(owner, "HTTP %d from Yahoo Finance" % response.status_code)
@@ -272,6 +307,7 @@ def create_failover_session(ipv6_address: str, action_context: str, config: dict
                     original_request = session.request
                     continue
 
+                owner._faults.add(url, type(e).__name__, network=True)
                 # If we already fell back to standard routing and it STILL failed, we are completely offline or hard-banned.
                 if getattr(session, 'fallback_triggered', False):
                     raise e
@@ -297,8 +333,11 @@ def create_failover_session(ipv6_address: str, action_context: str, config: dict
                 _clear_yfinance_crumb()
                 fallback_session = cffi_requests.Session(impersonate="chrome")
                 try:
-                    return fallback_session.request(method, url, **kwargs)
+                    response = fallback_session.request(method, url, **kwargs)
+                    owner._faults.answered(url, response.status_code)
+                    return response
                 except Exception as fallback_exc:
+                    owner._faults.add(url, type(fallback_exc).__name__, network=True)
                     logger.error("[TOTAL FAILURE] IPv4 fallback also failed for '%s': %s", action_context, fallback_exc)
                     raise fallback_exc
                 finally:
@@ -323,8 +362,8 @@ _NO_DATA_FOR_SYMBOL = ("No Fund data found", "No upgrade/downgrade history")
 
 
 def _is_symbol_fault(error: Exception) -> bool:
-    """A 404 or yfinance's "no data" answers are about the one symbol asked for, not about Yahoo."""
-    if isinstance(error, YFTickerMissingError) or getattr(getattr(error, "response", None), "status_code", None) == 404:
+    """A 400, 404 or 422 and yfinance's "no data" answers are about the one symbol asked for, not about Yahoo."""
+    if isinstance(error, YFTickerMissingError) or getattr(getattr(error, "response", None), "status_code", None) in ABOUT_THE_REQUEST:
         return True
     return isinstance(error, YFDataException) and any(text in str(error) for text in _NO_DATA_FOR_SYMBOL)
 
@@ -335,6 +374,19 @@ _last_call = threading.local()
 def last_call_interrupted() -> bool:
     """Whether this thread's last Yahoo call met a network error or a rate limit, also one yfinance swallowed: its empty answer says nothing about what Yahoo has."""
     return getattr(_last_call, "interrupted", False)
+
+
+def start_call() -> None:
+    _last_call.brought_data = None
+
+
+def note_answer(brought_data: bool) -> None:
+    """Tells the running call whether its answer holds data; without it a call is judged by its faults alone."""
+    _last_call.brought_data = brought_data
+
+
+def call_brought_data() -> Optional[bool]:
+    return _last_call.brought_data
 
 
 @contextmanager
@@ -364,11 +416,14 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         is_cached_session = True
 
     _last_call.interrupted = True  # until the call has ended
+    start_call()
     stat_status = "success"
     uncounted = False
     trips_before = yahoo_rate_limit_trips()
     _yf_logged_error_local.count = 0
     failures_before = getattr(session, "_transient_failures", 0)
+    faults = session.__dict__.get("_faults") or _Faults()
+    faults_before = faults.count
 
     def transient_failure():
         if raise_on_transient and getattr(session, "_transient_failures", 0) > failures_before:
@@ -396,10 +451,16 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         # yfinance swallows the rate-limit error of a bulk download or a history request, so a limited or refused call can leave the block without raising; an "ok" would reset GATE.trips_since_ok.
         if stat_status == "success" and (yahoo_rate_limit_trips() != trips_before or GATE.cooling):
             stat_status = "429"
-        # yfinance also swallows the network error of the last attempt, which must not end the failure streak.
-        if stat_status == "success" and not raise_on_transient and getattr(session, "_transient_failures", 0) != failures_before:
-            stat_status = "error"
-        _last_call.interrupted = stat_status == "429" or getattr(session, "_transient_failures", 0) != failures_before
+        # yfinance also swallows a refused or failed request, so a call without data is a failure when one was seen, and says nothing about Yahoo when none was (a thin ticker is rightly empty). Data that did arrive counts whatever failed beside it.
+        unanswered = faults.since(faults_before)
+        network_failed = getattr(session, "_transient_failures", 0) != failures_before or any(network for _, network in unanswered)
+        if stat_status == "success" and not call_brought_data():
+            if unanswered:
+                stat_status = "error"
+            elif call_brought_data() is False:
+                stat_status = "empty"
+        _last_call.interrupted = stat_status == "429" or network_failed
+        problem = unanswered[-1][0] if stat_status == "error" and unanswered else None
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None
-        GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors, counts=not uncounted)
+        GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors, problem=problem, counts=not uncounted)

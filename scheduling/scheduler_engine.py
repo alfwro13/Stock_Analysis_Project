@@ -1522,7 +1522,7 @@ from scheduling.scheduler_jobs import (
     register_account_topup_job, unregister_account_topup_job, _run_account_topup_job,
     register_account_reminder_job, unregister_account_reminder_job, _run_account_reminder_job,
     run_backup_job, run_treasury_bill_maturity_sweep, run_account_performance_refresh_job, run_mcp_pairing_window_check,
-    run_memory_telemetry_job, run_extended_hours_quote_refresh, run_scheduled_dependency_update,
+    notify_nothing_scored, run_memory_telemetry_job, run_extended_hours_quote_refresh, run_scheduled_dependency_update,
 )
 
 

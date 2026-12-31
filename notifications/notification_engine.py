@@ -39,6 +39,7 @@ NOTIFICATION_SOURCES: dict[str, dict] = {
     "anomaly_alert":         {"label": "Anomaly Alert",                "job_id": "intraday_orchestrator_job", "alert_type": "Anomaly", "default": dict(_ON)},
     "macro_yield_alert":     {"label": "Macro Yield Surge Alert",      "job_id": "intraday_orchestrator_job", "alert_type": "Macro", "default": dict(_ON)},
     "holding_limit_alert":   {"label": "Position Target Reached",      "job_id": "intraday_orchestrator_job", "alert_type": "HoldingLimit", "default": dict(_ON)},
+    "price_alerts_off":      {"label": "Price Alerts Off",             "job_id": "intraday_orchestrator_job", "default": dict(_ON)},
     "risk_orchestrator_stop_breach": {"label": "Risk Orchestrator — Stop Breach",   "job_id": "intraday_orchestrator_job", "alert_type": "AtrStopBreach", "default": dict(_ON)},
     "risk_orchestrator_phi_critical": {"label": "Risk Orchestrator — PHI Critical", "job_id": "risk_orchestrator_job",     "alert_type": "PhiCritical", "default": dict(_ON)},
     "risk_orchestrator_correlation_spike": {"label": "Risk Orchestrator — Correlation Spike", "job_id": "risk_orchestrator_job", "alert_type": "CorrelationSpike", "default": dict(_ON)},

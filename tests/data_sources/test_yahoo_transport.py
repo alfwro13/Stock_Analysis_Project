@@ -2,11 +2,14 @@
 
 No real network calls; curl_cffi Session is mocked throughout.
 """
+import contextlib
+import json
 import logging
 import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 import requests
 
@@ -157,7 +160,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_incremented_as_error_on_exception(self):
         mock_session = MagicMock()
@@ -169,7 +172,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(RuntimeError):
                 with yt.yahoo_connection_boundary("test"):
                     raise RuntimeError("boom")
-        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_incremented_as_429_on_rate_limit(self):
         mock_session = MagicMock()
@@ -181,7 +184,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(yt._RateLimitedError):
                 with yt.yahoo_connection_boundary("test"):
                     raise yt._RateLimitedError("rate limited")
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_incremented_as_429_when_breaker_trips_without_raising(self):
         mock_session = MagicMock()
@@ -193,7 +196,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_is_429_when_a_refused_call_is_swallowed_during_a_cooldown(self):
         yt.GATE._ready.clear()
@@ -205,7 +208,7 @@ class TestYahooConnectionBoundary:
             with yt.yahoo_connection_boundary("test"):
                 pass
         yt.GATE._ready.set()
-        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "rate_limited", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_stays_success_when_no_trip_happened(self):
         mock_session = MagicMock()
@@ -217,7 +220,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 pass
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_stat_stays_error_when_a_trip_overlaps_a_raised_failure(self):
         mock_session = MagicMock()
@@ -230,7 +233,7 @@ class TestYahooConnectionBoundary:
             with pytest.raises(RuntimeError):
                 with yt.yahoo_connection_boundary("test"):
                     raise RuntimeError("boom")
-        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "failed", dataset=None, action_context="test", lib_logged_errors=0, problem=None, counts=True)
 
     def test_yfinance_logged_errors_counted_without_being_raised(self):
         import logging as _logging
@@ -242,7 +245,7 @@ class TestYahooConnectionBoundary:
              patch("data_sources.yahoo_transport.GATE.record_call") as mock_inc:
             with yt.yahoo_connection_boundary("test"):
                 _logging.getLogger("yfinance").error("$FAKE.L: possibly delisted; no price data found")
-        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=1, counts=True)
+        mock_inc.assert_called_once_with("ipv4", "ok", dataset=None, action_context="test", lib_logged_errors=1, problem=None, counts=True)
 
 
 class TestPatchSessionWithRetries:
@@ -743,11 +746,13 @@ class TestGateAccounting:
     @pytest.mark.parametrize("swallowed", [True, False])
     def test_a_call_that_keeps_hitting_network_errors_adds_one_to_the_failure_streak(self, empty_stat_tables, offline_session, swallowed):
         def fetch(session):
+            session._faults.add("https://q.example/quote/AAA", "Timeout", network=True)
             session._transient_failures += 1
             if not swallowed:
                 raise RuntimeError("timed out")
 
         session = MagicMock(_transient_failures=0)
+        session.__dict__["_faults"] = yt._Faults()
         with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
              patch("data_sources.yahoo_engine.time.sleep"), \
              patch("data_sources.yahoo_transport._cached_plain_session", return_value=session):
@@ -865,3 +870,159 @@ class TestRateLimitAwareLock:
         assert not entered.wait(0.3)
         yt.GATE._ready.set()
         assert entered.wait(5)
+
+
+class _Yahoo(yt.cffi_requests.Session):
+    """A real session with scripted answers, so yfinance's own error handling runs: it swallows a refused or failed request and returns an empty result."""
+
+    def __init__(self, answer):
+        super().__init__(impersonate="chrome")
+        self.answer = answer
+
+    def request(self, method, url, **kwargs):
+        status, body = self.answer(url)
+        response = yt.cffi_requests.Response()
+        response.status_code, response.url, response.content = status, url, body.encode()
+        response.reason, response.ok = "scripted", status < 400
+        return response
+
+
+def _chart(stamps):
+    prices = {k: [10.0] * len(stamps) for k in ("open", "high", "low", "close")}
+    return json.dumps({"chart": {"error": None, "result": [{
+        "meta": {"currency": "USD", "symbol": "AAA", "exchangeTimezoneName": "America/New_York", "instrumentType": "EQUITY", "priceHint": 2,
+                 "regularMarketPrice": 10.0, "validRanges": ["1d", "5d", "1mo"], "dataGranularity": "1d", "range": "5d", "gmtoffset": -18000,
+                 "currentTradingPeriod": {k: {"timezone": "EST", "start": stamps[0], "end": stamps[-1] + 23400, "gmtoffset": -18000} for k in ("pre", "regular", "post")}},
+        "timestamp": stamps, "indicators": {"quote": [{**prices, "volume": [100] * len(stamps)}], "adjclose": [{"adjclose": [10.0] * len(stamps)}]},
+    }]}})
+
+
+_GOOD = _chart([1767364200, 1767623400, 1767709800])
+_EMPTY = '{"chart": {"result": [], "error": null}}'
+
+
+def _refused_first():
+    seen = []
+
+    def answer(url):
+        if "/chart/" not in url:
+            return 200, "crumb"
+        seen.append(url)
+        return (401, "{}") if len(seen) == 1 else (200, _GOOD)
+    return answer
+
+
+def _refused_then_empty():
+    seen = []
+
+    def answer(url):
+        if "/chart/" not in url:
+            return 200, "crumb"
+        seen.append(url)
+        return (401, "{}") if len(seen) == 1 else (200, _EMPTY)
+    return answer
+
+
+def _unreachable(url):
+    raise ConnectionRefusedError("curl: (7) Failed to connect")
+
+
+class TestWhatCountsAsASuccess:
+    @pytest.fixture(autouse=True)
+    def _fresh_yfinance(self, empty_stat_tables):
+        data = yt.yfinance_state()
+        before = {name: getattr(data, name) for name in yt.YF_STATE}
+        yield
+        for name, value in before.items():
+            setattr(data, name, value)
+        data.cache_get.cache_clear()
+
+    @pytest.mark.parametrize("call", ["download", "history"])
+    @pytest.mark.parametrize("answer, status, problem", [
+        (lambda url: (403, "Forbidden"), "failed", "HTTP 403"),
+        (_unreachable, "failed", "ConnectionRefusedError"),
+        (lambda url: (200, _EMPTY if "/chart/" in url else "crumb"), "empty", None),
+        (lambda url: (404, _EMPTY) if "/chart/" in url else (200, "crumb"), "empty", None),
+        (_refused_first(), "ok", None),
+        (lambda url: (200, _GOOD if "/chart/" in url else "crumb"), "ok", None),
+    ], ids=["refused", "unreachable", "empty", "unknown symbol", "refused then answered", "answered"])
+    def test_real_yfinance_calls(self, call, answer, status, problem):
+        engine = yahoo_engine.YahooEngine()
+        if getattr(answer, "__closure__", None):
+            answer = _refused_first()
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(answer)), \
+             patch("data_sources.yahoo_transport.GATE.persist_cooldown", True):
+            frame = engine.get_price_history(["AAA"], period="5d").get("AAA") if call == "download" else engine.get_single_ticker_history("AAA", period="5d")
+        gate_module.flush()
+
+        assert (frame is not None and not frame.empty) is (status == "ok")
+        assert [r["status"] for r in _rows("SELECT status FROM data_source_call_log")] == [status]
+        state = _rows("SELECT consecutive_failures, last_failure, last_success_at FROM data_source_state WHERE source = 'yahoo'")
+        if status == "empty":
+            assert state == []
+        elif status == "ok":
+            assert state[0]["last_success_at"]
+        else:
+            assert (state[0]["consecutive_failures"], state[0]["last_failure"], state[0]["last_success_at"]) == (1, problem, None)
+
+    @pytest.mark.parametrize("answer, status", [
+        (lambda url: (403, "Forbidden"), "failed"), (_unreachable, "failed"),
+        (lambda url: (404, _EMPTY) if "/chart/" in url else (200, "crumb"), "empty"),
+        (lambda url: (200, _GOOD if "/chart/" in url else "crumb"), "ok"),
+    ], ids=["refused", "unreachable", "unknown symbol", "answered"])
+    def test_chart_metadata_calls(self, answer, status):
+        """yfinance hands back a mapping that is never empty, whatever Yahoo answered."""
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(answer)):
+            yahoo_engine.YahooEngine()._quote_snapshot_from_chart_meta("AAA", "k", "RuntimeError")
+        gate_module.flush()
+        assert [r["status"] for r in _rows("SELECT status FROM data_source_call_log")] == [status]
+
+    @pytest.mark.parametrize("answer, status", [
+        ((403, "Forbidden"), "failed"), ((200, '{"quotes": []}'), "empty"), ((200, '{"quotes": [{"symbol": "A.PA"}]}'), "ok"),
+    ], ids=["refused", "no listing", "answered"])
+    def test_isin_listing_calls(self, answer, status):
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(lambda url: answer)), \
+             contextlib.suppress(yt.cffi_requests.exceptions.HTTPError):
+            yahoo_engine.YahooEngine().isin_listings(f"XX{status}")
+        gate_module.flush()
+        assert [r["status"] for r in _rows("SELECT status FROM data_source_call_log")] == [status]
+
+    def test_a_refusal_answered_on_the_next_try_is_no_failure(self):
+        answer = _refused_then_empty()
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(answer)):
+            yahoo_engine.YahooEngine().get_single_ticker_history("AAA", period="5d")
+        gate_module.flush()
+        assert [r["status"] for r in _rows("SELECT status FROM data_source_call_log")] == ["empty"]
+
+    def test_faults_are_kept_per_address_until_answered(self):
+        faults = yt._Faults()
+        faults.add("https://q1.example/chart/A?crumb=x", "HTTP 401")
+        before = faults.count
+        faults.add("https://q1.example/chart/B", "DNSError", network=True)
+        faults.answered("https://q1.example/chart/C", 403)
+        assert faults.since(0) == [("HTTP 401", False), ("DNSError", True), ("HTTP 403", False)]
+        assert faults.since(before) == [("DNSError", True), ("HTTP 403", False)]
+        faults.answered("https://q2.example/chart/B?crumb=y", 200)
+        faults.answered("https://q1.example/chart/C", 404)
+        assert faults.since(before) == []
+
+    def test_an_empty_answer_neither_ends_nor_extends_a_failure_streak(self):
+        for status in ("failed", "failed", "empty"):
+            yt.GATE.record_call("ipv4", status)
+        gate_module.flush()
+        assert _rows("SELECT consecutive_failures FROM data_source_state WHERE source = 'yahoo'") == [{"consecutive_failures": 2}]
+        yt.GATE.record_call("ipv4", "ok")
+        gate_module.flush()
+        assert _rows("SELECT consecutive_failures FROM data_source_state WHERE source = 'yahoo'") == [{"consecutive_failures": 0}]
+        assert _rows("SELECT calls, ok, failed FROM data_source_call_stats") == [{"calls": 4, "ok": 1, "failed": 2}]
+
+    @pytest.mark.parametrize("answer, brought", [
+        ({"trailingPegRatio": None}, False), ({"trailingPegRatio": 1.2}, False), ({"regularMarketPrice": 1.0}, True), ({}, False), (None, False), ([], False), ([1], True),
+        (pd.DataFrame(), False), ((None, pd.DataFrame({"a": [1]})), True),
+    ])
+    def test_what_an_answer_brought(self, answer, brought):
+        assert yahoo_engine._brought_data(answer) is brought

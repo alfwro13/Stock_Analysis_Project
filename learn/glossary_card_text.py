@@ -11,6 +11,8 @@ import lxml.html
 from constants import (
     ML_CONFIDENCE_BASE_RATE,
     PREDICTION_HORIZON_DAYS,
+    PRICE_ALERT_BLIND_SCANS,
+    PRICE_ALERT_MIN_TICKERS,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,6 +25,8 @@ def glossary_context() -> dict:
     return {
         "prediction_horizon": PREDICTION_HORIZON_DAYS,
         "ml_confidence_base_rate": int(ML_CONFIDENCE_BASE_RATE),
+        "price_alert_blind_scans": PRICE_ALERT_BLIND_SCANS,
+        "price_alert_min_tickers": PRICE_ALERT_MIN_TICKERS,
     }
 
 

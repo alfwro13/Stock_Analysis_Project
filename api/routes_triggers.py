@@ -21,7 +21,7 @@ from scheduling.scheduler_engine import (
     run_fundamentals_profiler, run_universe_deep_sync_job,
     run_anomaly_training_job, run_universe_quant_scan, record_job_run,
     run_maintenance_engine, run_manual_job, get_all_job_last_runs,
-    scheduler_quiesced, run_universe_csv_import_scan, log_sched_notification, run_tail_risk_scan, _mark_job_started, _mark_job_done,
+    scheduler_quiesced, run_universe_csv_import_scan, log_sched_notification, notify_nothing_scored, run_tail_risk_scan, _mark_job_started, _mark_job_done,
 )
 from scheduling.scheduler_manifest import job_label
 from ops.maintenance_engine import MaintenanceEngine
@@ -33,7 +33,7 @@ from risk.earnings_vol_engine import run_earnings_vol_scan
 from universe.universe_engine import update_market_universe
 from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 from ml.ml_backfill_engine import run_historical_backfill
-from ml.ml_inference_engine import alert_unscored_holdings, update_daily_ml_predictions, score_quantile_predictions
+from ml.ml_inference_engine import alert_unscored_holdings, scored_nothing, update_daily_ml_predictions, score_quantile_predictions
 from job_process import ChildJobFailed, run_ml_training_children
 from accounts.freetrade_engine import enrichment_breakdown
 from accounts.freetrade_eu import MAPPING_MESSAGES, MappingError, YahooCheckFailed, eu_listings_for_review, is_fund_entry, set_manual_mapping
@@ -100,8 +100,11 @@ def bg_execute_ml_inference():
 
     if tickers:
         run_daily_quant_scan(tickers, scan_type='universe_refresh', read_only=True)
-        alert_unscored_holdings(update_daily_ml_predictions(tickers))
+        unscored = update_daily_ml_predictions(tickers)
+        alert_unscored_holdings(unscored)
         score_quantile_predictions(tickers)
+        if scored_nothing(tickers, unscored):
+            notify_nothing_scored(tickers)
 
 def bg_init_macro_pipeline():
     try:

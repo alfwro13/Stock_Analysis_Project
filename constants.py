@@ -77,6 +77,10 @@ VIX_ELEVATED_PERCENTILE = 0.80
 VIX_ALERT_PERCENTILE = 0.95
 VIX_ALERT_SESSIONS = 2                # sessions in a row at the alert percentile, over which the S&P 500 must also have fallen
 
+# ── Price Alerts Off ─────────────────────────────────────────────────────────
+PRICE_ALERT_BLIND_SCANS = 3       # scans in a row without any current price, while a market is open, before one notice says the price alerts are off
+PRICE_ALERT_MIN_TICKERS = 3       # tickers with an open market such a scan needs: one or two thin tickers can go hours without a trade while the source is fine
+
 # ── Position Target alerts (HoldingLimit) ─────────────────────────────────────
 HOLDING_LIMIT_REARM_PCT  = 0.01   # a fired target re-arms once price is back inside it by this fraction (oscillation at the target stays quiet)
 HOLDING_LIMIT_REFIRE_PCT = 0.05   # while breached, fires again each time price is this fraction beyond the last alert price
