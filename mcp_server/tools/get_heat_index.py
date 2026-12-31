@@ -2,6 +2,7 @@ from typing import Any
 
 from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from db.helpers import parse_utc_epoch
+from markets.price_age import held_risk_note
 from pages.page_helpers import get_portfolio_heat_row
 from risk.risk_orchestrator_engine import get_ticker_risk_contributions, method_change_note
 from scheduling.scheduler_engine import next_run_epoch
@@ -63,6 +64,7 @@ def get_heat_index() -> dict[str, Any]:
         elif any(c["risk_score"] is None and parse_tbill_buy_txn_id(c["ticker"]) is None for c in contributors):
             missing.append("Some positions have no Risk Contribution score because an input (Risk Share, correlation or stop distance) is not available")
     method_note = method_change_note()
+    price_note = held_risk_note() if row else None
     next_scan = next_run_epoch("risk_orchestrator_job")
     epochs = [e for e in (parse_utc_epoch(r["last_updated"]) for r in [*([row] if row else []), *contributors]) if e]
     return envelope(
@@ -75,5 +77,5 @@ def get_heat_index() -> dict[str, Any]:
             ],
         },
         as_of=max(epochs) if epochs else None, freshness_as_of=min(epochs) if epochs else None, units=_INLINE_UNITS, missing=missing,
-        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, job_id="risk_orchestrator_job", features=("heat_index_method",),
+        stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, job_id="risk_orchestrator_job", behind=True if price_note else None, behind_reason=price_note, features=("heat_index_method",),
     )

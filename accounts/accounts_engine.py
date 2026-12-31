@@ -790,7 +790,7 @@ def exchange_quote_times(tickers: list) -> dict:
 
 
 def _price_map_with_quote_epochs(tickers: list) -> dict:
-    """current_price_map()'s implementation: ticker -> (price, currency, epoch the price was fetched or None, epoch the exchange made it or None when unknown)."""
+    """current_price_map()'s implementation: ticker -> (price, currency, epoch the price was fetched or None, epoch the exchange made it or None when unknown). A stock_signals price counts as fetched when it was made (price_time): the scan that wrote it may have had only an old bar."""
     if not tickers:
         return {}
     from accounts.account_scraper_engine import latest_price, parse_pension_account_id
@@ -839,7 +839,7 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
         cursor = conn.cursor()
         placeholders = ",".join("?" * len(market_tickers))
         cursor.execute(
-            f"SELECT ticker, current_price, currency, last_updated FROM stock_signals WHERE ticker IN ({placeholders})",
+            f"SELECT ticker, current_price, currency, last_updated, price_time FROM stock_signals WHERE ticker IN ({placeholders})",
             market_tickers
         )
         rows = cursor.fetchall()
@@ -856,12 +856,15 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
                 r["last_updated"],
                 _STOCK_SIGNALS_OVERRIDE_MIN_GAP_SECONDS,
                 shut_since_epoch=None if market_open else last_close,
+                live_quote_epoch=live[2] if live else None,
+                fallback_price_time_utc=r["price_time"],
             )
+            stored_at = parse_utc_epoch(r["price_time"]) or None
             if used_fallback:
-                quote_epoch = parse_utc_epoch(r["last_updated"]) or None
+                quote_epoch = stored_at or parse_utc_epoch(r["last_updated"]) or None
             else:
                 quote_epoch = live[1] if live else None
-            result[r["ticker"]] = (price, r["currency"] or quoted_in.get(r["ticker"]), quote_epoch, live[2] if live and not used_fallback else None)
+            result[r["ticker"]] = (price, r["currency"] or quoted_in.get(r["ticker"]), quote_epoch, stored_at if used_fallback else live[2] if live else None)
     except Exception as e:
         logger.error("Failed to load current prices: %s", e)
         note_read_failure("stock_signals prices")

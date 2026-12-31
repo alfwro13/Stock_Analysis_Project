@@ -18,6 +18,7 @@ from db.helpers import (
     get_index_tickers_added_after_refresh, get_latest_fundamentals_refresh_run, get_portfolio_watchlist_tickers, record_fundamentals_refresh_run,
 )
 from helpers.fundamentals_helpers import log_price_to_book_replacements
+from markets.price_age import quote_price_time
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
@@ -446,7 +447,9 @@ def _get_pending_tickers(batch_size: int, freetrade_firewall: bool = False) -> l
 def _upsert_fundamentals(ticker: str, info: dict) -> None:
     quote_type, currency = listing_identity(info, ticker)
     company_name = listing_name(info, ticker)
-    current_price = info.get('regularMarketPrice') or info.get('previousClose')
+    quoted = info.get('regularMarketPrice')
+    current_price = quoted or info.get('previousClose')
+    price_time = quote_price_time(info.get('regularMarketTime')) if quoted else None
 
     # At module level these are circular: data_sources.registry imports daily_history_writer, whose imports reach this module.
     from data_sources.earnings import next_earnings as resolve_next_earnings, next_earnings_is_estimate
@@ -477,7 +480,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
         # `.info` quote can be days old.
         cursor.execute("""
             INSERT INTO stock_signals (
-                ticker, last_updated, company_name, sector, country, currency, quote_type,
+                ticker, last_updated, price_time, company_name, sector, country, currency, quote_type,
                 current_price,
                 fifty_two_week_low, fifty_two_week_high,
                 trailing_pe, forward_pe, peter_lynch_peg, price_to_book,
@@ -489,7 +492,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 composite_score, overall_signal, educational_notes,
                 score_method
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?,
                 ?,
                 ?, ?,
                 ?, ?, ?, ?,
@@ -502,7 +505,9 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 ?
             )
             ON CONFLICT(ticker) DO UPDATE SET
-                last_updated=excluded.last_updated, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
+                last_updated=excluded.last_updated,
+                price_time=CASE WHEN stock_signals.current_price IS NULL THEN excluded.price_time ELSE stock_signals.price_time END,
+                company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
                 country=excluded.country, currency=COALESCE(excluded.currency, stock_signals.currency), quote_type=COALESCE(excluded.quote_type, stock_signals.quote_type),
                 current_price=COALESCE(stock_signals.current_price, excluded.current_price),
                 fifty_two_week_low=excluded.fifty_two_week_low, fifty_two_week_high=excluded.fifty_two_week_high,
@@ -522,7 +527,7 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
                 educational_notes=excluded.educational_notes,
                 score_method=excluded.score_method
         """, (
-            ticker, timestamp, company_name, sector, country, currency, quote_type,
+            ticker, timestamp, price_time, company_name, sector, country, currency, quote_type,
             _clean(current_price),
             figure("fifty_two_week_low"), figure("fifty_two_week_high"),
             figure("trailing_pe"), figure("forward_pe"), figure("peter_lynch_peg"), figure("price_to_book"),

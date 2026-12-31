@@ -718,6 +718,7 @@
                     reasons.push("could not compute " + check.unavailable_inputs.join(", "));
                 }
                 (check.data_warnings || []).forEach(function (w) { reasons.push(w); });
+                if (check.price_note) reasons.push(check.price_note);
                 detailEl.textContent = reasons.join(" — ") || "Risk inputs unavailable.";
                 detailRow.classList.remove("d-none");
             }
@@ -728,7 +729,7 @@
         verdictEl.textContent = _pretradeVerdictLabel[check.verdict] || check.verdict;
         verdictEl.className = "ps-value " + cls;
 
-        if (check.verdict === "approve" || !detailRow || !detailEl) {
+        if ((check.verdict === "approve" && !check.price_note) || !detailRow || !detailEl) {
             if (detailRow) detailRow.classList.add("d-none");
             return;
         }
@@ -745,6 +746,7 @@
         if (check.suggested_reduced_value != null) {
             parts.push("try up to " + formatCurrency(check.suggested_reduced_value, window.BASE_CURRENCY));
         }
+        if (check.price_note) parts.push(check.price_note);
         detailEl.textContent = parts.length ? parts.join(" — ") : "Elevated portfolio risk tier.";
         detailRow.classList.remove("d-none");
     }

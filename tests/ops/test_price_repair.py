@@ -178,7 +178,7 @@ def test_remove_latest_bar_is_supported_and_updates_current_price(tmp_path):
         assert list(reapplied.index.strftime("%Y-%m-%d")) == ["2026-10-02"]
     conn = get_connection()
     try:
-        assert conn.execute("SELECT current_price FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()[0] == 20
+        assert tuple(conn.execute("SELECT current_price, price_time FROM stock_signals WHERE ticker=?", (ticker,)).fetchone()) == (20, "2026-10-02 20:00:00")
         conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
         conn.commit()
     finally:

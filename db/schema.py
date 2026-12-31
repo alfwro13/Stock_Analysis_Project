@@ -383,6 +383,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS stock_signals (
                 ticker TEXT PRIMARY KEY,
                 last_updated TIMESTAMP,
+                price_time TEXT,
                 company_name TEXT,
                 sector TEXT,
                 currency TEXT,
@@ -3090,7 +3091,7 @@ def migrate_db(conn, cursor) -> None:
         'expense_ratio': 'REAL', 'top_holdings': 'TEXT', 'sector_weightings': 'TEXT',
         'holdings_updated_at': 'TEXT',
         'dividend_yield': 'REAL', 'ex_dividend_date': 'TEXT', 'target_price': 'REAL',
-        'analyst_rating': 'TEXT', 'next_earnings_date': 'TEXT', 'next_earnings_is_estimate': 'INTEGER',
+        'analyst_rating': 'TEXT', 'next_earnings_date': 'TEXT', 'next_earnings_is_estimate': 'INTEGER', 'price_time': 'TEXT',
         'short_interest': 'REAL', 'institutional_ownership': 'REAL', 'beta': 'REAL',
         'yield_correlation': 'REAL', 'setup_tags': 'TEXT',
         'ml_confidence': 'REAL', 'score_method': 'TEXT DEFAULT "HARDCODED"',

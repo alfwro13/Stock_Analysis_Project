@@ -7,6 +7,7 @@ from constants import GILT_EXCHANGE, GILT_TICKER, QUOTE_CLOSE_GRACE_SECONDS
 from data_sources.types import Dataset
 from db.database import get_connection, get_ticker_registry
 from db.helpers import get_latest_sentiment_scores, get_mutual_fund_tickers, parse_utc_epoch, resolve_live_price
+from markets import price_age
 from markets.market_session_helpers import (
     MARKET_STATUS_PROXY,
     build_registry_exchange_map,
@@ -14,7 +15,9 @@ from markets.market_session_helpers import (
     cached_registry_exchange_map,
     is_ticker_quote_settled,
     quote_session_floor,
+    reported_session,
     reset_registry_exchange_cache,
+    resolve_ticker_exchange,
 )
 from utils import normalize_ticker, ignored_tickers_set
 from time_engine import is_trading_session, last_session_open_utc
@@ -116,6 +119,7 @@ class QuoteSessionJudge:
         self._exchange_map = cached_registry_exchange_map() if registry_exchange_map is None else registry_exchange_map
         self._unjudged = set(get_index_tickers()) | get_mutual_fund_tickers(list(tickers))
         self._memo: Dict[Any, tuple] = {}
+        self._opened: Dict[str, float] = {}
 
     def session(self, ticker: str, currency: Optional[str]) -> tuple:
         market_open, floor = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
@@ -128,6 +132,13 @@ class QuoteSessionJudge:
         """resolve_live_price()'s shut_since_epoch: the last close, registry tiles and funds included, or None during a session."""
         market_open, close = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
         return None if market_open else close
+
+    def change_is_old(self, ticker: str, currency: Optional[str], fetched: Optional[float]) -> bool:
+        """price_age.change_is_old() on the ticker's own exchange; False for registry tiles, funds and Yahoo-reported sessions (FX, futures, rates)."""
+        if ticker in self._unjudged or reported_session(ticker) is not None:
+            return False
+        _, close = quote_session_floor(ticker, currency or '', self._exchange_map, self._memo)
+        return price_age.change_is_old(fetched, resolve_ticker_exchange(ticker, currency or '', self._exchange_map), close, self._opened)
 
 
 def tickers_needing_refresh(tickers: List[str], max_age_seconds: int = 300) -> List[str]:
@@ -263,7 +274,7 @@ def get_all_cached_pulse(now: Optional[float] = None) -> Dict[str, Dict[str, Any
             "SELECT c.ticker, c.name, c.price, c.change_pts, c.change_pct, c.is_positive, c.last_updated, "
             "c.extended_price, c.extended_change_pts, c.extended_change_pct, c.extended_session, c.extended_quote_time, "
             "c.regular_quote_time, c.market_state, "
-            "s.current_price AS fallback_price, s.last_updated AS fallback_last_updated, s.currency AS currency "
+            "s.current_price AS fallback_price, s.last_updated AS fallback_last_updated, s.price_time AS fallback_price_time, s.currency AS currency "
             "FROM market_pulse_cache c LEFT JOIN stock_signals s ON s.ticker = c.ticker"
         )
         rows = cursor.fetchall()
@@ -285,19 +296,22 @@ def get_all_cached_pulse(now: Optional[float] = None) -> Dict[str, Dict[str, Any
         price, used_fallback = resolve_live_price(
             row['price'], row['last_updated'], row['fallback_price'], row['fallback_last_updated'], live_floor_epoch=floor,
             shut_since_epoch=judge.shut_since(row['ticker'], row['currency']),
+            live_quote_epoch=row['regular_quote_time'], fallback_price_time_utc=row['fallback_price_time'],
         )
-        price_as_of = (parse_utc_epoch(row['fallback_last_updated']) or None) if used_fallback else row['last_updated']
+        stored_at = parse_utc_epoch(row['fallback_price_time']) or None
+        price_as_of = (stored_at or parse_utc_epoch(row['fallback_last_updated']) or None) if used_fallback else row['last_updated']
+        no_change = used_fallback or judge.change_is_old(row['ticker'], row['currency'], row['last_updated'])
         source, source_label = (None, None) if used_fallback else sources.get(row['ticker'], (None, None))
         cache[row['ticker']] = {
             "ticker": row['ticker'],
             "name": row['name'],
             "price": price,
-            "change_pts": None if used_fallback else row['change_pts'],
-            "change_pct": None if used_fallback else row['change_pct'],
+            "change_pts": None if no_change else row['change_pts'],
+            "change_pct": None if no_change else row['change_pct'],
             "is_positive": None if row['is_positive'] is None else bool(row['is_positive']),
             "is_stale": not is_price_fresh(price_as_of or 0, price, refresh_rate, market_open, floor, now=now),
             "price_as_of": price_as_of,
-            "quote_time": None if used_fallback else row['regular_quote_time'],
+            "quote_time": stored_at if used_fallback else row['regular_quote_time'],
             "market_state": row['market_state'],
             "used_fallback": used_fallback,
             "quote_source": source,
@@ -396,12 +410,12 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
         if requested_assets:
             placeholders = ','.join('?' for _ in requested_assets)
             cursor.execute(
-                f"SELECT ticker, currency, current_price, last_updated FROM stock_signals WHERE ticker IN ({placeholders})",
+                f"SELECT ticker, currency, current_price, last_updated, price_time FROM stock_signals WHERE ticker IN ({placeholders})",
                 requested_assets
             )
             signals_rows = cursor.fetchall()
             equity_currency_map = {r['ticker']: r['currency'] for r in signals_rows}
-            fallback_price_map = {r['ticker']: (r['current_price'], r['last_updated']) for r in signals_rows}
+            fallback_price_map = {r['ticker']: (r['current_price'], r['last_updated'], r['price_time']) for r in signals_rows}
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to read pulse from DB: %s", e)
         return {"indexes": [], "assets": []}
@@ -438,17 +452,20 @@ def get_cached_pulse_from_db(asset_tickers: List[str], refresh_rate: int) -> Dic
             price, used_fallback = resolve_live_price(
                 row['price'], row['last_updated'], fallback[0] if fallback else None, fallback[1] if fallback else None, live_floor_epoch=floor,
                 shut_since_epoch=judge.shut_since(t, equity_currency_map.get(t)),
+                live_quote_epoch=row['regular_quote_time'], fallback_price_time_utc=fallback[2] if fallback else None,
             )
-            price_epoch = (parse_utc_epoch(fallback[1]) or 0) if used_fallback else row['last_updated']
+            stored_at = (parse_utc_epoch(fallback[2]) or None) if fallback else None
+            price_epoch = (stored_at or parse_utc_epoch(fallback[1]) or 0) if used_fallback else row['last_updated']
+            no_change = used_fallback or judge.change_is_old(t, equity_currency_map.get(t), row['last_updated'])
             is_stale: bool = not is_price_fresh(price_epoch, price, refresh_rate, market_open, floor)
             data_obj: Dict[str, Any] = {
                 "ticker": t,
                 "name": row['name'],
                 "price": price,
-                "change_pts": None if used_fallback else row['change_pts'],
-                "change_pct": None if used_fallback else row['change_pct'],
+                "change_pts": None if no_change else row['change_pts'],
+                "change_pct": None if no_change else row['change_pct'],
                 "is_positive": None if row['is_positive'] is None else bool(row['is_positive']),
-                "quote_time": None if used_fallback else row['regular_quote_time'],
+                "quote_time": stored_at if used_fallback else row['regular_quote_time'],
                 "is_stale": is_stale,
                 "needs_refresh": needs_refresh,
                 "sentiment_score": sentiment_scores.get(t, None),

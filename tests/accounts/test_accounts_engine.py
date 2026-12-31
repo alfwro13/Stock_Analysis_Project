@@ -322,6 +322,18 @@ def test_run_account_value_snapshot_job_runner_is_wired():
 
 
 @pytest.mark.db
+@pytest.mark.parametrize("note, level", [(None, "info"), ("Old prices: 3 of 4 holdings.", "warning")])
+def test_account_value_snapshot_message_says_when_its_prices_are_old(monkeypatch, note, level):
+    from scheduling import scheduler_jobs
+    sent = []
+    monkeypatch.setattr(scheduler_jobs, "held_price_note", lambda: note)
+    monkeypatch.setattr(scheduler_jobs, "snapshot_all_accounts", lambda scheduled: 2)
+    monkeypatch.setattr(scheduler_jobs, "notify", lambda source, kind, text, level: sent.append((kind, text, level)))
+    scheduler_jobs.run_account_value_snapshot()
+    assert sent == [("Success", "Account Value Snapshot completed: 2 account(s) updated." + (f" {note}" if note else ""), level)]
+
+
+@pytest.mark.db
 def test_run_account_value_snapshot_also_refreshes_performance_cache():
     """The nightly snapshot job must also refresh account_performance_cache in the same run —
     otherwise period-return baselines stay frozen at the last cron tick (~21:59 UTC) until the

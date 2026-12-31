@@ -15,6 +15,7 @@ from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
 from helpers.fundamentals_helpers import log_price_to_book_replacements
+from markets.price_age import bar_price_time, quote_price_time
 from quant.indicators import dead_quote_start
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
@@ -399,7 +400,7 @@ class QuantEngine:
                 except Exception as ex:
                     logger.debug("Failed rolling yield correlation for %s: %s", ticker, ex)
 
-            current_price = None
+            current_price = price_time = None
             ma5 = ma10 = ma21 = ma50 = ma200 = None
             trend_50d = trend_200d = None
             rsi_val = stop_loss = None
@@ -410,6 +411,7 @@ class QuantEngine:
 
             if df is not None and len(df) >= 21:
                 current_price = df['Close'].iloc[-1]
+                price_time = bar_price_time(ticker, currency, df.index[-1].date())
                 
                 df['MA_5'] = df['Close'].rolling(window=5).mean()
                 df['MA_10'] = df['Close'].rolling(window=10).mean()
@@ -509,10 +511,13 @@ class QuantEngine:
                                 is_market_leader = True
             else:
                 _log_partial_skip(ticker)
+                quoted = info.get('regularMarketPrice')
                 if dead_quote_close is not None:
-                    current_price = info.get('regularMarketPrice') or dead_quote_close
+                    current_price = quoted or dead_quote_close
                 else:
-                    current_price = info.get('navPrice') or info.get('regularMarketPrice') or info.get('previousClose')
+                    current_price = info.get('navPrice') or quoted or info.get('previousClose')
+                if quoted and current_price == quoted:
+                    price_time = quote_price_time(info.get('regularMarketTime'))
 
             is_fund = bool(quote_type in ['ETF', 'MUTUALFUND'])
 
@@ -702,7 +707,7 @@ class QuantEngine:
                 ticker, company_name, sector, country, currency, quote_type,
                 current_price, ma5, ma10, ma21, ma50, ma200, trend_50d, trend_200d, rsi_val, stop_loss,
                 fundamentals, ytd_return, total_assets, nav_price, next_earnings, earnings_estimate, yield_correlation,
-                score, signal, notes_html, tags_json, bar_date=event_date
+                score, signal, notes_html, tags_json, bar_date=event_date, price_time=price_time
             )
 
             if event_date is not None:
@@ -717,7 +722,7 @@ class QuantEngine:
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
                    fundamentals: Dict[str, Fetched], ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
                    next_earnings: Fetched, earnings_estimate: Optional[int], yield_correlation: Optional[float],
-                   score: int, signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None) -> None:
+                   score: int, signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None, price_time: Optional[str] = None) -> None:
         
         def _clean(v: Any) -> Any:
             if v is None: 
@@ -751,7 +756,7 @@ class QuantEngine:
                 # (scheduling/scheduler_jobs.py's monthly Forensic job) on every single quant scan run.
                 query = '''
                     INSERT INTO stock_signals (
-                        ticker, last_updated, company_name, sector, country, currency, quote_type,
+                        ticker, last_updated, price_time, company_name, sector, country, currency, quote_type,
                         current_price, ma_5_day, ma_10_day, ma_21_day, ma_50_day, ma_200_day, trend_50d, trend_200d, rsi_14, atr_stop_loss,
                         fifty_two_week_low, fifty_two_week_high,
                         trailing_pe, forward_pe, peter_lynch_peg, price_to_book,
@@ -762,7 +767,7 @@ class QuantEngine:
                         short_interest, institutional_ownership, beta, yield_correlation,
                         composite_score, overall_signal, educational_notes, setup_tags
                     ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         ?, ?,
                         ?, ?, ?, ?,
@@ -774,7 +779,7 @@ class QuantEngine:
                         ?, ?, ?, ?
                     )
                     ON CONFLICT(ticker) DO UPDATE SET
-                        last_updated=excluded.last_updated, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
+                        last_updated=excluded.last_updated, price_time=excluded.price_time, company_name=COALESCE(excluded.company_name, stock_signals.company_name), sector=excluded.sector,
                         country=excluded.country, currency=COALESCE(excluded.currency, stock_signals.currency), quote_type=COALESCE(excluded.quote_type, stock_signals.quote_type),
                         current_price=excluded.current_price, ma_5_day=excluded.ma_5_day, ma_10_day=excluded.ma_10_day,
                         ma_21_day=excluded.ma_21_day, ma_50_day=excluded.ma_50_day, ma_200_day=excluded.ma_200_day,
@@ -802,7 +807,7 @@ class QuantEngine:
 
                 timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
                 values = (
-                    ticker, timestamp, company_name, sector, country, currency, quote_type,
+                    ticker, timestamp, price_time, company_name, sector, country, currency, quote_type,
                     _clean(price), _clean(ma5), _clean(ma10), _clean(ma21), _clean(ma50), _clean(ma200), trend_50d, trend_200d, _clean(rsi), _clean(stop_loss),
                     figure("fifty_two_week_low"), figure("fifty_two_week_high"),
                     figure("trailing_pe"), figure("forward_pe"), figure("peter_lynch_peg"), figure("price_to_book"),

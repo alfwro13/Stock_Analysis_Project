@@ -53,7 +53,7 @@ def _fake_report(**overrides):
                 for i in range(5)
             ],
         },
-        "data_warnings": ["one warning"],
+        "data_warnings": ["one warning"], "price_note": None,
         "income": {"weighted_dividend_yield": 0.018, "projected_annual_income": 180.0, "dividend_covered_weight": 1.0},
     }
     report.update(overrides)

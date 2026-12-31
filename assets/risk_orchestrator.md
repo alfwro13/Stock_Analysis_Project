@@ -284,3 +284,16 @@ compared with.
 cooldown minutes, retrigger %, rearm %), covers all three conditions — split into per-condition
 blocks only if real usage shows they need to diverge. Configured in the same "Risk Orchestrator"
 settings card as the PHI thresholds/weights above.
+
+## 9. Old prices note
+
+The risk figures are built on stored closing prices. `markets.price_age` judges `stock_signals.price_time` of each ticker on its own exchange. A ticker is behind when its price lacks the close of its market's last session, from `PRICE_BEHIND_GRACE_HOURS` (18) after that close. Mutual funds, synthetic tickers, FX, futures, rates and unknown price times are not judged. The volatility, VaR, correlation, beta and drawdown figures come from stored daily returns (`xray_returns_cache`), so these are judged too: returns written on a day must hold the last session that closed before that day. After an outage the prices recover first, and the note stays until the next X-ray Risk Cache run. The Account Value Snapshot judges the prices only. The note appears when at least half of the judged tickers are behind, so one thinly traded holding does not mark a whole portfolio. It is one sentence that starts "Old prices:", with the count and the oldest date.
+
+| Where | Holdings judged |
+|---|---|
+| Banner on the Portfolio Heat Index page (`price_note` of `GET /api/risk-orchestrator/status`) | All held tickers |
+| X-ray `data_warnings` and `price_note` | The scope's holdings |
+| Pre-Trade Check `price_note` and its line on Stock Detail | The scope's holdings |
+| Account Value Snapshot notification (level `warning`, still "Success") | All held tickers |
+
+The MCP tools carry the same sentence as the reason of a `behind` freshness (`assets/mcp_integration.md`).

@@ -587,4 +587,5 @@ def evaluate_pretrade_check(
         "risk_cache_date": baseline_report.get("risk_metrics", {}).get("cache_date"),
         "unavailable_inputs": after["unavailable"],
         "data_warnings": what_if.warnings,
+        "price_note": baseline_report.get("price_note"),
     }

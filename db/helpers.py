@@ -8,7 +8,7 @@ from statistics import median
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, ticker_exchange_or_none, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
@@ -317,6 +317,8 @@ def resolve_live_price(
     max_gap_seconds: int = LIVE_PRICE_OVERRIDE_MAX_GAP_SECONDS,
     live_floor_epoch: Optional[float] = None,
     shut_since_epoch: Optional[float] = None,
+    live_quote_epoch: Optional[float] = None,
+    fallback_price_time_utc: Optional[str] = None,
 ) -> "tuple[Optional[float], bool]":
     """Picks between a live-cache price (e.g. `market_pulse_cache`) and a slower-cadence fallback
     (e.g. `stock_signals.current_price`), trusting the live price only while it isn't stuck more
@@ -340,11 +342,17 @@ def resolve_live_price(
     post-close price available, is not the session's final price, however small the gap between the two.
     The floor carries no close grace, so even the intraday scan's last pre-close quote yields to the nightly close.
     `shut_since_epoch` (the ticker's last close, given only while its market is shut) keeps a live price taken since that
-    close whatever the gap, when both prices agree: a scan on a holiday stamps the same close again, which has no day change."""
+    close whatever the gap, when both prices agree: a scan on a holiday stamps the same close again, which has no day change.
+    `live_quote_epoch` (when the exchange made the live quote) and `fallback_price_time_utc` (stock_signals.price_time) keep a live
+    quote of a later session than the stored price itself, whatever the write times say: a scan writes the newest bar it has, however old.
+    Without both the write times decide alone."""
     if fallback_price is None:
         return live_price, False
     if live_price is None or not live_last_updated_epoch:
         return fallback_price, True
+    price_epoch = parse_utc_epoch(fallback_price_time_utc)
+    if live_quote_epoch and price_epoch and live_quote_epoch > price_epoch + NEXT_SESSION_QUOTE_GAP_SECONDS:
+        return live_price, False
     fallback_epoch = parse_utc_epoch(fallback_last_updated_utc)
     if live_floor_epoch is not None and live_last_updated_epoch < live_floor_epoch < fallback_epoch:
         return fallback_price, True

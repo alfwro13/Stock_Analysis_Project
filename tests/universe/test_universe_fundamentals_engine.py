@@ -1,4 +1,5 @@
 """Tests for universe_fundamentals_engine pure functions."""
+import time
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -1286,3 +1287,39 @@ class TestRefreshUniverseMarketCaps:
     def test_it_stops_after_the_failure_limit(self):
         with patch.object(ufe, "MARKET_CAP_MAX_FAILED_BATCHES", 2):
             assert len(self._run(MagicMock(side_effect=RuntimeError("HTTP 429")), batch=1)) == 2
+
+
+class TestPriceTime:
+    TICKER = "TST_UF_PRICE_TIME"
+
+    def teardown_method(self):
+        self._run("DELETE FROM stock_signals WHERE ticker=?", self.TICKER)
+
+    def _run(self, sql, *args):
+        conn = _db.get_connection()
+        try:
+            row = conn.execute(sql, args).fetchone()
+            conn.commit()
+            return row
+        finally:
+            conn.close()
+
+    def _stored(self):
+        return tuple(self._run("SELECT current_price, price_time FROM stock_signals WHERE ticker=?", self.TICKER))
+
+    def test_a_kept_price_keeps_its_own_time(self):
+        self._run("INSERT INTO stock_signals (ticker, current_price, price_time) VALUES (?, 10, '2026-12-01 21:00:00')", self.TICKER)
+        _upsert_fundamentals(self.TICKER, {"shortName": "Test Co", "regularMarketPrice": 12.0, "regularMarketTime": 1796677200})
+        assert self._stored() == (10, "2026-12-01 21:00:00")
+
+    def test_a_kept_price_of_unknown_time_stays_unknown(self):
+        self._run("INSERT INTO stock_signals (ticker, current_price) VALUES (?, 10)", self.TICKER)
+        _upsert_fundamentals(self.TICKER, {"shortName": "Test Co", "regularMarketPrice": 12.0, "regularMarketTime": 1796677200})
+        assert self._stored() == (10, None)
+
+    def test_a_first_price_brings_its_time_and_a_previous_close_none(self):
+        _upsert_fundamentals(self.TICKER, {"shortName": "Test Co", "regularMarketPrice": 12.0, "regularMarketTime": 1796677200})
+        assert self._stored() == (12.0, time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(1796677200)))
+        self.teardown_method()
+        _upsert_fundamentals(self.TICKER, {"shortName": "Test Co", "previousClose": 11.0, "regularMarketTime": 1796677200})
+        assert self._stored() == (11.0, None)
