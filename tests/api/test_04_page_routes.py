@@ -522,6 +522,29 @@ def test_market_sentiment_page_loads(client):
     _assert_page_ok(client, "/market-sentiment", label="Market Sentiment")
 
 
+@pytest.mark.pages
+@pytest.mark.parametrize("url", ["/portfolio", "/watchlist", "/market-screener", "/garp-tenbaggers", "/dividend-harvest"])
+def test_the_ml_confidence_column_header_says_not_proven(client, url):
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert re.search(r'<abbr title="[^"]*base rate 50%[^"]*Not proven[^"]*">ML(?: Conf)?</abbr>', resp.text)
+
+
+@pytest.mark.pages
+@pytest.mark.restore_tables("stock_signals")
+@pytest.mark.parametrize("quote_type", ["EQUITY", "ETF"])
+def test_the_stock_detail_ml_confidence_label_says_not_proven(client, quote_type):
+    from db import database as _db
+    conn = _db.get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type) VALUES ('ZZMLTIP', 10.0, 'USD', ?)", (quote_type,))
+        conn.commit()
+    finally:
+        conn.close()
+    html = client.get("/stock/ZZMLTIP").text
+    assert re.search(r'<abbr title="[^"]*base rate 50%[^"]*Not proven[^"]*">ML Confidence:</abbr>', html)
+
+
 def _days_ago(days):
     from datetime import timedelta
     import time_engine
@@ -2534,6 +2557,7 @@ def test_no_page_route_returns_500(client):
         r = client.get(url, follow_redirects=True)
         if r.status_code >= 500:
             failures.append(f"  {label} ({url}) → HTTP {r.status_code}")
+        assert "highly actionable" not in r.text.lower(), url
 
     assert not failures, (
         "The following pages crashed with a server error (500+):\n"

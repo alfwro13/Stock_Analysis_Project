@@ -10,8 +10,6 @@ import lxml.html
 
 from constants import (
     ML_CONFIDENCE_BASE_RATE,
-    ML_CONFIDENCE_HIGH,
-    ML_CONFIDENCE_LOW,
     PREDICTION_HORIZON_DAYS,
 )
 
@@ -25,8 +23,6 @@ def glossary_context() -> dict:
     return {
         "prediction_horizon": PREDICTION_HORIZON_DAYS,
         "ml_confidence_base_rate": int(ML_CONFIDENCE_BASE_RATE),
-        "ml_confidence_high": int(ML_CONFIDENCE_HIGH),
-        "ml_confidence_low": int(ML_CONFIDENCE_LOW),
     }
 
 

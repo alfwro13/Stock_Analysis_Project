@@ -227,7 +227,7 @@ Price: {formatted_price}
 Anomaly Score: An unusual day for this ticker: more unusual than 99% of its 450 past days (price -4.2% today). Unusual does not mean bad.
 
 📊 Context:
-• AI Confidence: {ml_confidence}
+• ML Confidence (not proven): {ml_confidence}
 • Downside Log-Return VaR: {var_95}
 • NLP Sentiment: {sentiment}
 

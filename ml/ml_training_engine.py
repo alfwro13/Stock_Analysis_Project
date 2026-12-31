@@ -452,7 +452,7 @@ def train_global_ml_model() -> bool:
         log_notification(
             "Success",
             f"ML Model trained — True OOS PR-AUC: {true_oos_pr_auc:.2%}  "
-            f"(baseline: {true_oos_baseline:.2%}).{_peak_rss_text()}"
+            f"(baseline: {true_oos_baseline:.2%}). Not proven in liquid shares: the score is context only.{_peak_rss_text()}"
         )
         return True
 

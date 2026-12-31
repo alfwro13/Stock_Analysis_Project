@@ -7,8 +7,8 @@ ML_LABEL                    = "beats_exchange_median_10d_rank_beta"  # positive 
 ML_FEATURES                 = "exchange_zscore_mom_12_1_signal_close"  # features z-scored within each date's exchange cross-section, 12-1 momentum, band return measured from the signal date's close; stored on the Q10/Q50/Q90 models so a change of feature or target basis forces a retrain
 ML_EXCHANGE_MIN_TICKERS     = 100   # an exchange with fewer tickers on a date is labelled, z-scored and ranked against that date's whole cross-section (a 1-4 ticker exchange has no median or rank of its own)
 ML_CONFIDENCE_BASE_RATE     = 50.0  # share (%) of positive labels by construction
-ML_CONFIDENCE_HIGH          = 55.0  # shared colour cut-off, passed by roughly the top 5-10% of out-of-sample scores
-ML_CONFIDENCE_LOW           = 45.0  # shared colour cut-off, roughly the bottom 5-10% of out-of-sample scores
+ML_CONFIDENCE_HIGH          = 55.0  # logged score spread, passed by roughly the top 5-10% of out-of-sample scores
+ML_CONFIDENCE_LOW           = 45.0  # logged score spread, roughly the bottom 5-10% of out-of-sample scores
 
 # ── Earnings Volatility drift prediction ───────────────────────────────────────
 EARNINGS_DRIFT_HORIZONS = (1, 5, 20)  # trading days after earnings for signed drift stats + predictions
@@ -459,7 +459,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.340" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.341" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

@@ -26,7 +26,7 @@
 
 The ML ensemble is a binary classification model that predicts whether a given stock's return over the next 10 trading days (entry at the following day's close, T+1, exit at the close of T+10) beats the **median return of the tickers on the same exchange, measured over the same dates**. The exchange comes from the ticker suffix: `.L` is LSE, no suffix is NYSE/US.
 
-The confidence score (0–100) is the calibrated probability of that outcome. The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50 and each exchange's mean score is about 50 every day. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is a relative ranking signal, not an expected return; it is a smooth function of the ticker's rank among its exchange's tickers on that date (§5.3).
+The confidence score (0–100) is the model's estimate of the chance of that outcome. It is not proven to rank returns in liquid shares, so it is context only (see [Use of the Score](#use-of-the-score)). The label is relative, so half of all training examples are positive by construction and the base rate is `ML_CONFIDENCE_BASE_RATE` = 50 and each exchange's mean score is about 50 every day. A fixed return threshold labels volatility rather than outperformance (volatile stocks clear it more often whatever their expected return), which is why the label is measured against a median. The median is per exchange because a pooled median would make the label, and so the score, partly a bet on one market beating the other. The score is relative, not an expected return; it is a smooth function of the ticker's rank among its exchange's tickers on that date (§5.3).
 
 The model is an ensemble of a Random Forest and an XGBoost classifier, trained using Anchored Walk-Forward Validation with 5 temporal folds. A training row is used only if its label's exit date is before the first test date, to prevent target leakage (§5.5).
 
@@ -231,7 +231,7 @@ The data is split 60/20/20 by date into Train, Calib and Test (`_temporal_split(
 
 **The output is smooth.** A rank is a continuous input and the Beta map is a smooth monotone curve, so scores spread without a plateau of tickers sharing one value. Because a score is a function of the rank within the exchange, each exchange's mean score is about 50 every day, and the LSE-versus-US gap in mean score does not arise.
 
-**What the value measures.** It is the probability that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the tickers on the same exchange. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. The shared cut-offs (45 and 55) keep that meaning. It is a relative ranking, not an expected return.
+**What the value measures.** It estimates the chance that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats that date's median return across the tickers on the same exchange. The base rate is 50 by construction, so a score above 50 means the model expects outperformance more often than not and a score below 50 the reverse. It is relative, not an expected return.
 
 ### 5.4 Production Ensemble
 
@@ -376,7 +376,7 @@ The distribution of `ml_confidence_score` across the inference universe is monit
 
 ### Interpretation of Confidence Scores
 
-A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and the shared cut-offs below mark the tails.
+A score is the estimated chance, in percent, that the ticker's `PREDICTION_HORIZON_DAYS`-trading-day return beats the median of its own exchange. Compare it with the base rate of 50: above it the model expects outperformance more often than not, below it underperformance. It is not an expected return (§5.3), and it is context only (see Use of the Score).
 
 ### 10-Day Price Range Accuracy
 
@@ -441,17 +441,13 @@ The shared `ml/model_compatibility_engine.py` loader checks the sidecar before u
 | `quant_signals` | `mom_1m` through `mom_12m_skip1m`, `atr_pct` | Momentum/volatility features, written by the daily quant scan (`quant/quant_engine.py`) and re-derived over the full 2-year window by the weekly backfill |
 | `quant_signals` | `hist_vol_20`, `rel_strength_5d`, `rel_strength_20d` | Written by the daily quant scan (`quant/quant_engine.py`) as well as the weekly backfill, so `score_quantile_predictions()`'s same-date "all features non-null" query succeeds every day (`ml.ml_backfill_engine.download_spy_benchmark()` aligns the cached SPY history to the ticker's dates with a `method='ffill'` reindex). `rel_strength_5d`/`20d` still require SPY data (`None` on failure — `ml.ml_backfill_engine.download_spy_benchmark()`, shared by both the daily scan and the weekly backfill); `hist_vol_20` has no SPY dependency and always populates |
 
-### UI Colour Thresholds
+### Use of the Score
 
-The confidence score is displayed in the Watchlist, Portfolio, Market Screener, and Stock Detail pages with colour coding:
+The score is shown as a plain percentage, without colours, on the Portfolio, Watchlist, Stock Detail, Market Screener, Dividend Harvest and GARP pages. It casts no vote, sets no tag, and is not a filter, sort field or tie-break in `screen_universe`, `find_candidates` or the GARP report, which is ordered by PEG and then ticker.
 
-```
-Green (metric-excellent): score >= ML_CONFIDENCE_HIGH (55)
-Neutral:                  between the two cut-offs
-Red   (metric-poor):      score <= ML_CONFIDENCE_LOW (45)
-```
+The reason: among shares trading at least 1 million a day, the score has not been shown to rank returns better than chance once calm shares are allowed for, and part of it is a ranking of calm shares. That is "not shown", not "without value". Models with a one-month horizon also earn close to nothing after costs since 2004 in a published test: D. Blitz and others (2023), [doi:10.2139/ssrn.4474637](https://doi.org/10.2139/ssrn.4474637). The same paper finds better results for longer horizons. Stock Detail shows the 10-Day Price Range as a low and a high.
 
-`constants.ML_CONFIDENCE_BASE_RATE` (50), `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) are shared by Portfolio, Watchlist, Stock Detail, the Market Screener and GARP pages and the glossary for colours. The score is context: it casts no vote, sets no tag and breaks no tie in `screen_universe` or `find_candidates`. The reason: in liquid shares it has not been shown to rank later returns once each share's volatility is taken out, and part of it is a ranking of calm shares. That is "not shown", not "without value". Models with a one-month horizon also earn close to nothing after costs since 2004 in a published test: D. Blitz and others (2023), [doi:10.2139/ssrn.4474637](https://doi.org/10.2139/ssrn.4474637). The same paper finds better results for longer horizons. Stock Detail shows the 10-Day Price Range as a low and a high.
+`constants.ML_CONFIDENCE_BASE_RATE` (50) is the base rate quoted by the pages, the glossary and the AI prompt. `ML_CONFIDENCE_HIGH` (55) and `ML_CONFIDENCE_LOW` (45) only describe the score spread in the training log.
 
 ### Re-running from Scratch
 

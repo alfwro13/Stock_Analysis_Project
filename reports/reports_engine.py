@@ -465,7 +465,7 @@ def get_quality_on_sale() -> List[Dict[str, Any]]:
 
 
 def get_garp_tenbaggers() -> List[Dict[str, Any]]:
-    """GARP/Peter Lynch screener: PEG<=1.0, growth>15%, ROE>10%, fwd_PE 10-40, mktcap>$500M; ML confidence returned nullable for client-side filtering."""
+    """GARP/Peter Lynch screener: PEG<=1.0, growth>15%, ROE>10%, fwd_PE 10-40, mktcap>$500M; ML confidence is returned as context and may be null."""
     logger.info("Generating GARP Tenbaggers Report...")
     conn = None
     try:
@@ -507,7 +507,7 @@ def get_garp_tenbaggers() -> List[Dict[str, Any]]:
           AND s.forward_pe BETWEEN ? AND ?
           AND s.market_cap > ?
           AND s.last_updated >= ?
-        ORDER BY s.peter_lynch_peg ASC, lq.ml_confidence_score DESC
+        ORDER BY s.peter_lynch_peg ASC, s.ticker ASC
         LIMIT 500
         """
         cursor.execute(query, (

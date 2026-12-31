@@ -113,6 +113,21 @@ class TestGarpMarketCapFloor:
 
         assert tickers == {"TSTGARP_BIG": 5e9}
 
+    def test_equal_peg_values_are_ordered_by_ticker_and_never_by_ml_confidence(self):
+        conn = database.get_connection()
+        try:
+            for ticker, confidence in (("TSTGARP_B", 50.0), ("TSTGARP_C", 90.0), ("TSTGARP_A", 10.0)):
+                self._seed(conn, ticker, 5e9)
+                _seed_quant_signal(conn, ticker)
+                conn.execute("UPDATE quant_signals SET ml_confidence_score = ?, ml_scored_at = datetime('now') WHERE ticker = ?", (confidence, ticker))
+            conn.commit()
+        finally:
+            conn.close()
+
+        rows = [(r["ticker"], r["ml_confidence_score"]) for r in get_garp_tenbaggers() if r["ticker"].startswith("TSTGARP_")]
+
+        assert rows == [("TSTGARP_A", 10.0), ("TSTGARP_B", 50.0), ("TSTGARP_C", 90.0)]
+
 
 class TestDividendHarvestDateParsing:
     """Unit tests for the ex-dividend date filter."""

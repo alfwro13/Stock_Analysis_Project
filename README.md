@@ -20,7 +20,7 @@ Holding detailed view:
 An overview only: the links lead to the full documentation, and the in-app Glossary explains every term in plain English.
 
 **Prediction & Signals**
-* **[Ensemble ML Prediction Engine](assets/ML_MODEL_DOCUMENTATION.md)** — XGBoost + Random Forest probability that a stock beats the median of its exchange over the next 10 trading days.
+* **[Ensemble ML Prediction Engine](assets/ML_MODEL_DOCUMENTATION.md)** — XGBoost + Random Forest probability that a stock beats the median of its exchange over the next 10 trading days; not proven, shown as context.
 * **Proprietary Scoring (−100 to +100)** — composite technical grade from moving averages, RSI, volatility contraction, MACD and OBV.
 * **[Hierarchical Candlestick Recognition](assets/candlestick_pattern_engine.md)** and **[Pattern Detection](assets/pattern_detection.md)** — scored candlesticks plus a daily scan for swing patterns such as Head & Shoulders, flags, triangles and wedges.
 * **Entry & Exit Zone Analysis** — Volume Profile and Keltner Channel, with **Position Targets** for your own buy/sell alerts.

@@ -32,7 +32,7 @@ def deploy_cash(
         "7. Call screen_universe(scope=\"watchlist\", min_quality_grade=\"B\", sort_by=\"expectation_gap\") for the good-quality companies I already watch, those priced for modest growth first, "
         "and find_candidates(goal=\"add_to_watchlist\", scope=\"watchlist\", asset_type=\"ETF\", min_composite_score=-100) for the funds I watch. Leave out a ticker marked split_suspect.\n"
         f'8. Call find_candidates(goal="diversify", account="{scope}") for tickers I neither hold nor watch that would spread the portfolio. {POLICY_FLOORS_TEXT}\n'
-        f"9. No dashboard field is a buy verdict: scores, grades, report matches and ML Confidence only narrow the search. Pick the two or three best options across steps 3, 7 and 8, or none. Call research_tickers(tickers=[...]) for the ones whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"
+        f"9. No dashboard field is a buy verdict: scores, grades and report matches only narrow the search, and ML Confidence is not proven, so it neither adds nor drops a name. Pick the two or three best options across steps 3, 7 and 8, or none. Call research_tickers(tickers=[...]) for the ones whose data is missing or behind, {RESEARCH_STEP_TEXT}\n"
         f'10. Call pretrade_check(ticker=<option>, side="buy", account="{scope}", amount=<the part of {amount:.2f} meant for it>) for each option, '
         "and get_news(ticker=<option>) for headlines and sentiment. Treat a verdict as one input, not the answer, and say why when it is null. "
         "Mark an option whose price is still falling \"watch first\" instead of buying it today.\n\n"

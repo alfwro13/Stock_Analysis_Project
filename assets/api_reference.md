@@ -3417,7 +3417,7 @@ A ticker with too little price history reads `INSUFFICIENT DATA`. A stock scored
 
 ### ML confidence score
 
-The ML model outputs the calibrated probability (0–100) that the ticker's return over the next 10 trading days beats the median return of the stocks on the same exchange. The base rate is 50 by construction and each exchange's mean score is about 50. At or above 55 (`constants.ML_CONFIDENCE_HIGH`) the page cells show green; at or below 45 (`constants.ML_CONFIDENCE_LOW`) they show red. The screener does not veto on the score.
+The ML model outputs its estimate (0–100) of the chance that the ticker's return over the next 10 trading days beats the median return of the stocks on the same exchange. The base rate is 50 by construction and each exchange's mean score is about 50. The score is not proven to rank returns in liquid shares, so it is context only: the pages show it without colours and the screener does not veto on it (see [Use of the Score](ML_MODEL_DOCUMENTATION.md#use-of-the-score)).
 
 ### VaR / CVaR
 
