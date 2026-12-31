@@ -29,6 +29,10 @@ _swap_gate = threading.Condition()
 _swap_gate_closed = False
 _live_connections = 0
 
+_wal_holder: Optional[sqlite3.Connection] = None
+_wal_holder_files: Optional[tuple] = None
+_wal_holder_lock = threading.Lock()
+
 
 class DatabaseSwapInProgress(sqlite3.OperationalError):
     pass
@@ -72,6 +76,7 @@ def database_swap_gate(drain_timeout: float = DB_SWAP_DRAIN_TIMEOUT_SECONDS):
                 if remaining <= 0:
                     raise DatabaseInUse(f"{_live_connections} database connection(s) are still open.")
                 _swap_gate.wait(remaining)
+        release_wal_holder()
         yield
     finally:
         with _swap_gate:
@@ -84,6 +89,63 @@ def configure_live_connection(conn: sqlite3.Connection) -> None:
     if hasattr(conn, "setconfig"):
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
     conn.execute(f"PRAGMA journal_size_limit={DB_WAL_SIZE_LIMIT_BYTES}").close()
+
+
+def _database_files(path) -> tuple:
+    """Path and identity of the database, -wal and -shm files; it never opens them, because closing a descriptor would drop this process's SQLite locks."""
+    files = [str(path)]
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            stat = os.stat(files[0] + suffix)
+            files.append((stat.st_dev, stat.st_ino))
+        except FileNotFoundError:
+            files.append(None)
+    return tuple(files)
+
+
+def release_stale_wal_holder(path) -> None:
+    """A held connection whose files were deleted or replaced shares its old -shm with every new connection of this process, which then fails until the holder is closed."""
+    if _wal_holder is not None and _wal_holder_files != _database_files(path):
+        release_wal_holder()
+
+
+def hold_wal_open(path) -> None:
+    """Keeps one idle connection to the live database for the life of the process: with none open, the next connection replays the whole -wal file, which stays on disk, before its first read. The caller holds a connection slot, so the swap gate cannot be past its drain. A failure is logged only, since the caller's own connection works."""
+    global _wal_holder, _wal_holder_files
+    with _wal_holder_lock:
+        if _wal_holder is not None:
+            return
+        holder = None
+        try:
+            holder = sqlite3.connect(path, timeout=20.0, check_same_thread=False)
+            configure_live_connection(holder)
+            # The read opens the -wal; the cursor is closed at once, so the idle connection keeps no snapshot that would block a checkpoint.
+            holder.execute("SELECT 1 FROM sqlite_master LIMIT 1").close()
+            files = _database_files(path)
+        except (sqlite3.Error, OSError) as e:
+            logger.warning("Could not keep a connection to the database open: %s", e)
+            _dump_if_short_read(e, "hold_wal_open")
+            if holder is not None:
+                holder.close()
+            return
+        # Files first: release_stale_wal_holder() reads both without the lock.
+        _wal_holder_files, _wal_holder = files, holder
+
+
+def release_wal_holder() -> bool:
+    """True when a held connection was closed."""
+    global _wal_holder, _wal_holder_files
+    with _wal_holder_lock:
+        holder, _wal_holder, _wal_holder_files = _wal_holder, None, None
+    if holder is None:
+        return False
+    holder.close()
+    return True
+
+
+def _dump_if_short_read(error: BaseException, statement: str) -> None:
+    if getattr(error, "sqlite_errorname", None) == "SQLITE_IOERR_SHORT_READ":
+        io_diagnostics.dump_short_read(statement, _describe_open_writes, _live_connections, _wal_holder is not None)
 
 
 def is_lock_error(error: BaseException) -> bool:
@@ -139,8 +201,7 @@ def _retry_on_locked(call, *args, **kwargs):
         except sqlite3.OperationalError as e:
             if is_io_error(e):
                 logger.warning("SQLite disk I/O error (%s) in %s for %s", getattr(e, "sqlite_errorname", "no extended code"), call.__name__, _caller())
-                if getattr(e, "sqlite_errorname", None) == "SQLITE_IOERR_SHORT_READ":
-                    io_diagnostics.dump_short_read(args[0] if args else call.__name__, _describe_open_writes, _live_connections)
+                _dump_if_short_read(e, args[0] if args else call.__name__)
             if not is_lock_error(e):
                 raise
             final = attempt == _LOCK_RETRY_ATTEMPTS
@@ -155,13 +216,16 @@ def _retry_on_locked(call, *args, **kwargs):
 
 
 def open_with_retry(open_connection: Callable[[], sqlite3.Connection]) -> sqlite3.Connection:
-    """Opens a connection, trying again with a new one after a disk I/O error, which can be a short-lived state of the shared WAL files. Only the opening is repeated, because nothing has been read or written by then."""
+    """Opens a connection, trying again with a new one after a disk I/O error, or after "file is not a database" while a connection was held, which can be short-lived states of the shared WAL files. The held connection is closed first, because it can keep that state alive. Only the opening is repeated, because nothing has been read or written by then."""
     for delay in _OPEN_RETRY_DELAYS:
+        held = _wal_holder is not None
         try:
             conn = open_connection()
             break
-        except sqlite3.OperationalError as e:
-            if not is_io_error(e):
+        except sqlite3.DatabaseError as e:
+            # Another thread that failed on the same held connection may have closed it first.
+            held = release_wal_holder() or held
+            if not is_io_error(e) and not (held and getattr(e, "sqlite_errorname", None) == "SQLITE_NOTADB"):
                 raise
         time.sleep(delay)
     else:

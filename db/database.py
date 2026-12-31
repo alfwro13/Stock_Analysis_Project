@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from config import DB_PATH
 from db.connection import (  # noqa: F401
     DatabaseInUse, DatabaseSwapInProgress, _RetryingConnection, _claim_connection_slot, _release_connection_slot,
-    can_replay_write, configure_live_connection, database_swap_gate, defer_write, is_lock_error, open_with_retry, replaying_deferred_write, write_or_defer,
+    can_replay_write, configure_live_connection, database_swap_gate, defer_write, hold_wal_open, is_lock_error, open_with_retry,
+    release_stale_wal_holder, replaying_deferred_write, write_or_defer,
 )
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ def _open_connection() -> sqlite3.Connection:
     # adds a few extra jittered retries on top for the rarer case where even that 20s is exceeded.
     _claim_connection_slot()
     try:
+        release_stale_wal_holder(DB_PATH)
         conn = sqlite3.connect(DB_PATH, timeout=20.0, factory=_RetryingConnection)
     except BaseException:
         _release_connection_slot()
@@ -35,6 +37,7 @@ def _open_connection() -> sqlite3.Connection:
         conn.execute('PRAGMA synchronous=NORMAL;').close()  # significant write-perf gain in WAL mode
         conn.execute('PRAGMA temp_store=MEMORY;').close()   # keeps temp tables in RAM; avoids disk I/O under heavy scans
         conn.execute('PRAGMA mmap_size=134217728;').close() # 128 MB memory-map; cuts read latency for warm pages
+        hold_wal_open(DB_PATH)
     except BaseException:
         conn.close()
         raise

@@ -17,7 +17,7 @@ _last_dump = None
 _report_next_open = False
 
 
-def dump_short_read(statement: str, describe_open_writes: Callable[[], str], live_connections: int) -> None:
+def dump_short_read(statement: str, describe_open_writes: Callable[[], str], live_connections: int, wal_held: bool = False) -> None:
     """Logs the state of the WAL files and of the processes holding them, at most once per interval; never raises."""
     global _last_dump, _report_next_open
     try:
@@ -26,8 +26,8 @@ def dump_short_read(statement: str, describe_open_writes: Callable[[], str], liv
             if _last_dump is not None and now - _last_dump < DB_IO_DIAGNOSTIC_INTERVAL_SECONDS:
                 return
             _last_dump = now
-        _log("pid=%d thread=%s live_connections=%d statement: %s", os.getpid(), threading.current_thread().name,
-             live_connections, " ".join(statement.split())[:200])
+        _log("pid=%d thread=%s live_connections=%d wal_held=%s statement: %s", os.getpid(), threading.current_thread().name,
+             live_connections, wal_held, " ".join(statement.split())[:200])
         _section(lambda: _log("open write transactions: %s", describe_open_writes()))
         paths = _database_paths()
         inodes = _log_files(paths)
