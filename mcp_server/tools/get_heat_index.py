@@ -19,7 +19,7 @@ _HEAT_UNITS = {
     "max_drawdown.pct": "percent, absolute value of the worst peak-to-trough fall of the current mix over the last 252 trading days",
     "method_note": "set for a while after the method changed: earlier scores are not comparable",
     "top_risk_contributors.risk_score": "0-100 per position: risk share, highest correlation and stop distance, own limits; null when an input is unavailable",
-    "top_risk_contributors.marginal_var_contribution_pct": "percent of the portfolio's past-year volatility from this position",
+    "top_risk_contributors.marginal_var_contribution_pct": "percent of the portfolio's past-year volatility from this position; negative = it offsets others",
     "top_risk_contributors.stop_distance_pct": "percent of price above the ATR stop-loss; negative = through the stop",
     "computed_at": "UTC time of the Risk Orchestrator Scan behind the figures (weekdays)",
     "next_scan_at": "UTC time of the next Risk Orchestrator Scan (null when unscheduled); until then the figures are the previous scan's",

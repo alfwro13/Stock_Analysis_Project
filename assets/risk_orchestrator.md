@@ -46,7 +46,7 @@ another currency includes its exchange-rate move; `assets/portfolio_xray.md`, se
 A saved `THRESHOLDS` block is merged over the defaults, so a key it does not hold takes its default.
 
 **Sub-score and score.** Each input becomes a 0-100 sub-score by linear interpolation against its
-limits (0-50 up to Yellow, 50-100 from Yellow to Red, 100 beyond: `_sub_score()`). The PHI is the
+limits (0-50 up to Yellow, 50-100 from Yellow to Red, 100 beyond, 0 for a negative value: `_sub_score()`). The PHI is the
 weighted sum of the three (default 40% VaR / 30% correlation / 30% drawdown), clamped to 0-100 and
 coloured GREEN / YELLOW / RED against the PHI limits (`PHI_YELLOW` 40, `PHI_RED` 75).
 
@@ -136,16 +136,21 @@ own limits:
 
 - **Marginal VaR contribution** — this ticker's `marginal_risk_contribution` (the Euler/
   marginal risk decomposition `assemble_xray_report()` already computes per holding) as a
-  percentage of the sum of all holdings' marginal contributions. It decomposes the X-ray's
-  portfolio volatility (daily returns of the last 252 days), not the recent-volatility VaR, and is
-  scored against `VAR_PCT_YELLOW` / `VAR_PCT_RED`.
+  percentage of the sum of all holdings' marginal contributions, so the shares add up to 100%. It
+  decomposes the X-ray's portfolio volatility (daily returns of the last 252 days), not the
+  recent-volatility VaR. A holding that offsets others has a negative share, which scores 0. The limits
+  follow the number of holdings: Yellow at 1.5 and Red at 3 times the equal share (100% / measured
+  holdings, taken as 10% at most), because a fixed limit would call every average holding hot in a small
+  portfolio or none in a large one. The multiples (`RISK_SHARE_YELLOW_TIMES`, `RISK_SHARE_RED_TIMES`) are
+  a judgement, not a standard.
 - **Max pairwise correlation** — this ticker's own highest correlation (5-day returns) with any
   other current holding, scored against `MAX_CORR_YELLOW` / `MAX_CORR_RED` (0.5 / 0.75). Only measured
   pairs count; a holding with no measured pair has a `NULL` max pairwise correlation, so its Risk
   Contribution score is unavailable.
 - **Stop distance** — `(current_price - stock_signals.atr_stop_loss) / current_price`, a
   cheap calculation; a smaller (or negative) distance is riskier, so it's inverted before
-  normalizing against `DRAWDOWN_PCT_YELLOW` / `DRAWDOWN_PCT_RED` (5 / 10).
+  normalizing against `DRAWDOWN_PCT_YELLOW` / `DRAWDOWN_PCT_RED` (5 / 10). A price at least
+  `DRAWDOWN_PCT_RED` above its stop scores 0.
 
 A ticker whose marginal VaR share, correlation or stop distance is missing (no ATR stop, or too
 little history for a correlation) gets `risk_score` and `risk_tier` `NULL`, shown as N/A on the
@@ -172,7 +177,7 @@ execution to block, and nothing is gated on Risk-Based Position Sizing.
 Settings → Risk-Based Position Sizing / X-Ray Allocation Targets column → "Risk Orchestrator"
 card: enable/schedule time, the three weights (must sum to 100%), the Heat Index limits (PHI, VaR %,
 VaR % Index Red, Risk-Weighted Correlation, Drawdown %) and, apart from them, the per-ticker Risk Contribution
-limits (Max Corr, Stop %). All default to the values above.
+limits (Max Corr, Stop %; those of the risk share are fixed multiples, §3). All default to the values above.
 
 ## 6. Pre-Trade Gatekeeper (Pillar A)
 

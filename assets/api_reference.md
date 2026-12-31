@@ -1459,7 +1459,7 @@ Requires a password step-up (see `POST /api/step-up`).
 
 A non-finite number (`Infinity`, `-Infinity`, `NaN`, `1e999`) anywhere in the body is rejected with a 422, so it can never be written to `config.json`. Every nested settings model inherits `api.deps.FiniteModel`, and the untyped blocks (`XRAY_TARGETS`, `NOTIFICATION_ROUTING`, `FREETRADE_MAPPINGS.EXCHANGES`, `GHOSTFOLIO_ACCOUNTS.discovered`, `UI_PREFERENCES.*_VIEWS`) are walked by `api.deps.reject_non_finite`.
 
-**Heat Index limits.** `SCHEDULING.RISK_ORCHESTRATOR.THRESHOLDS` takes optional numbers: `PHI_YELLOW` (default 40), `PHI_RED` (75), `VAR_PCT_YELLOW` (2.0), `VAR_PCT_RED` (4.0), `VAR_PCT_INDEX_RED` (3.0), `WEIGHTED_CORR_YELLOW` (0.5), `WEIGHTED_CORR_RED` (0.75), `PORTFOLIO_DRAWDOWN_PCT_YELLOW` (10.0) and `PORTFOLIO_DRAWDOWN_PCT_RED` (20.0) for the Portfolio Heat Index, and `MAX_CORR_YELLOW` (0.5), `MAX_CORR_RED` (0.75), `DRAWDOWN_PCT_YELLOW` (5.0) and `DRAWDOWN_PCT_RED` (10.0) for the per-ticker Risk Contribution tier (`assets/risk_orchestrator.md`, sections 2 and 3).
+**Heat Index limits.** `SCHEDULING.RISK_ORCHESTRATOR.THRESHOLDS` takes optional numbers: `PHI_YELLOW` (default 40), `PHI_RED` (75), `VAR_PCT_YELLOW` (2.0), `VAR_PCT_RED` (4.0), `VAR_PCT_INDEX_RED` (3.0), `WEIGHTED_CORR_YELLOW` (0.5), `WEIGHTED_CORR_RED` (0.75), `PORTFOLIO_DRAWDOWN_PCT_YELLOW` (10.0) and `PORTFOLIO_DRAWDOWN_PCT_RED` (20.0) for the Portfolio Heat Index, and `MAX_CORR_YELLOW` (0.5), `MAX_CORR_RED` (0.75), `DRAWDOWN_PCT_YELLOW` (5.0) and `DRAWDOWN_PCT_RED` (10.0) for the per-ticker Risk Contribution tier, whose limits for the share of risk follow the number of holdings and are not settings (`assets/risk_orchestrator.md`, sections 2 and 3).
 
 **Schedule times.** Every time field (`TIME` and `*_TIME`) of a `SCHEDULING` or `NOTIFICATIONS` block in the settings schema takes `HH:MM` (00:00 to 23:59) or an empty string; anything else is a `422` with the validation `detail`. An empty time is stored as the default of that schedule, and a stored empty or `null` time reads as that default. A `null` in the request body counts as an absent field.
 
@@ -6234,7 +6234,8 @@ scores are not comparable for 30 days after the method's first scan, else `null`
 `phi_score` and `tier` are `null` when the scope's VaR, correlation or drawdown input could not be
 computed (the matching `*_tier` and value are `null` too, and `breakdown` starts with a "Score
 unavailable" line); `risk_score` and `risk_tier` are `null` when a ticker's VaR share, correlation or
-stop distance is missing. Rows with a `null` score sort last.
+stop distance is missing. Rows with a `null` score sort last. `marginal_var_contribution_pct` is the ticker's
+share of the portfolio's risk; it is negative when the holding offsets others.
 
 **Response**
 

@@ -29,7 +29,7 @@
                 <th>Ticker</th>
                 <th>Risk Tier</th>
                 <th>Risk Score</th>
-                <th><abbr title="This ticker's share of the portfolio's risk (its swings over the past year), from the Euler/marginal risk decomposition.">Marginal VaR Contribution</abbr></th>
+                <th><abbr title="This ticker's share of the portfolio's risk (its swings over the past year). All shares add up to 100%; a negative share means the holding offsets others.">Marginal VaR Contribution</abbr></th>
                 <th><abbr title="This ticker's highest pairwise correlation with any other current holding.">Max Correlation</abbr></th>
                 <th><abbr title="Distance between current price and the dynamic ATR stop-loss, as a percentage of current price.">Stop Distance</abbr></th>
             </tr>
@@ -62,7 +62,9 @@
                     </p>
                     <p class="small mb-0 text-muted">
                         Shown in the table as <strong>Marginal VaR Contribution</strong> — the higher the percentage,
-                        the more of your portfolio's overall risk this one ticker alone is responsible for.
+                        the more of your portfolio's overall risk this one ticker alone is responsible for. It counts as
+                        high from 1.5 times an equal share, and as very high from 3 times: with 25 holdings an equal share is
+                        4%, so that is 6% and 12%. With 10 holdings or fewer the limits are 15% and 30%.
                     </p>
                 </div>
             </div>
@@ -120,10 +122,10 @@
     <table class="table table-sm small mb-4">
         <thead><tr><th>Tier</th><th>What it means in plain terms</th></tr></thead>
         <tbody>
-            <tr class="text-success"><td><strong>Green</strong></td><td>This holding (or your whole portfolio) is behaving normally on all three fronts — no single thing stands out as a risk concentration right now.</td></tr>
-            <tr class="text-warning"><td><strong>Yellow</strong></td><td>At least one of the three things above is elevated. Not an emergency, but worth a glance before adding more to this position or a similar one.</td></tr>
+            <tr class="text-success"><td><strong>Green</strong></td><td>Taken together, the three things above are not high for this holding (or your whole portfolio). One of them alone can still be elevated.</td></tr>
+            <tr class="text-warning"><td><strong>Yellow</strong></td><td>Taken together, the three things above are elevated. Not an emergency, but worth a glance before adding more to this position or a similar one.</td></tr>
             <tr class="text-muted"><td><strong>Unavailable</strong></td><td>One of the three inputs could not be calculated (for example a price history is missing or too short), so no score is shown rather than a reading that would silently treat the missing input as zero risk.</td></tr>
-            <tr class="text-danger"><td><strong>Red</strong></td><td>One or more of the three things above is stretched. This is the holding (or the portfolio-wide combination of holdings) doing the most to drive your overall risk reading right now.</td></tr>
+            <tr class="text-danger"><td><strong>Red</strong></td><td>The three things above are high together, or, for a whole portfolio, its VaR alone is above the limit described above. Check this first before adding to it.</td></tr>
         </tbody>
     </table>
 
