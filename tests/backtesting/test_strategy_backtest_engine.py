@@ -39,6 +39,9 @@ CONFIG = {
     "commission_bps": 0.0,
     "spread_bps": 0.0,
     "slippage_bps": 0.0,
+    "stamp_duty_bps": {},
+    "fx_fee_bps": {},
+    "benchmark": "BENCH",
     "cash_rate": 0.0,
     "band_pp": 5.0,
     "max_weight": 1.0,
@@ -115,24 +118,49 @@ class TestCostsAndBudget:
         assert out["summary"]["cost_commission"] == pytest.approx(out["summary"]["costs_total"])
 
     def test_partial_rebalance_charges_both_sides(self):
-        value = post_trade_equity(np.array([600.0, 400.0]), 1000.0, np.array([0.5, 0.5]), 0.01)
+        value = post_trade_equity(np.array([600.0, 400.0]), 1000.0, np.array([0.5, 0.5]), np.full(2, 0.01), np.full(2, 0.01))
         assert value == pytest.approx(998.0)
 
     def test_liquidation_charges_the_sale(self):
-        value = post_trade_equity(np.array([600.0, 400.0]), 1000.0, np.array([0.0, 0.0]), 0.01)
+        value = post_trade_equity(np.array([600.0, 400.0]), 1000.0, np.array([0.0, 0.0]), np.full(2, 0.01), np.full(2, 0.01))
         assert value == pytest.approx(990.0)
 
     @pytest.mark.parametrize("rate", [0.0, 0.002, 0.01, 0.05])
-    def test_execution_conserves_money_and_never_goes_negative(self, rate):
+    @pytest.mark.parametrize("duty", [0.0, 0.005])
+    def test_execution_conserves_money_and_never_goes_negative(self, rate, duty):
         rng = np.random.default_rng(7)
         units = rng.uniform(1, 10, 4)
         prices = rng.uniform(50, 150, 4)
         weights = np.array([0.4, 0.3, 0.2, 0.0])
         cash = 25.0
-        new_units, new_cash, trade_value, traded, equity = _execute(units, cash, prices, weights, rate)
+        new_units, new_cash, trade_value, traded, equity = _execute(units, cash, prices, weights, np.full(4, rate + duty), np.full(4, rate))
+        cost = rate * traded + duty * float(trade_value[trade_value > 0].sum())
         assert new_cash >= 0
-        assert float((new_units * prices).sum()) + new_cash + rate * traded == pytest.approx(equity)
-        assert float((new_units * prices).sum()) == pytest.approx(weights.sum() * (equity - rate * traded))
+        assert float((new_units * prices).sum()) + new_cash + cost == pytest.approx(equity)
+        assert float((new_units * prices).sum()) == pytest.approx(weights.sum() * (equity - cost))
+
+    def test_stamp_duty_is_paid_on_the_uk_share_only_and_never_on_a_sale(self):
+        prices, real = _frames(["UK", "FUND"], n=70)
+        prices.iloc[10:, 0] = 200.0
+        out = _strategy(_run(prices, real, ["rebalanced_ew"], stamp_duty_bps={"UK": 50.0}), "rebalanced_ew")
+        first = {t["ticker"]: t for t in out["transactions"][:2]}
+        assert first["UK"]["stamp_duty"] == pytest.approx(first["UK"]["notional"] * 0.005)
+        assert first["FUND"]["stamp_duty"] == 0.0
+        sales = [t for t in out["transactions"] if t["ticker"] == "UK" and t["side"] == "sell"]
+        assert sales and all(t["stamp_duty"] == 0.0 for t in sales)
+        assert out["summary"]["costs_total"] == pytest.approx(out["summary"]["cost_stamp_duty"])
+        # 1000 buys V/2 of each: V + 0.005 x V/2 = 1000
+        assert out["equity"].iloc[1] == pytest.approx(1000.0 / 1.0025)
+        assert out["summary"]["gross_final_value"] == pytest.approx(1500.0)
+
+    def test_fx_fee_is_paid_on_both_sides_of_the_foreign_ticker(self):
+        prices, real = _frames(["HOME", "US"], n=70)
+        prices.iloc[10:, 1] = 200.0
+        out = _strategy(_run(prices, real, ["rebalanced_ew"], fx_fee_bps={"US": 59.0}), "rebalanced_ew")
+        sides = {t["side"] for t in out["transactions"] if t["ticker"] == "US"}
+        assert sides == {"buy", "sell"}
+        for t in out["transactions"]:
+            assert t["fx_fee"] == pytest.approx(t["notional"] * 0.0059 if t["ticker"] == "US" else 0.0)
 
     def test_cash_weight_is_preserved_not_normalised_away(self):
         prices, real = _frames(["A", "B", "C", "D"], n=80)
@@ -295,6 +323,15 @@ class TestBenchmark:
         strategy = result["strategies"]["buy_hold_ew"]["equity"]
         assert strategy.index.equals(result["benchmark"]["equity"].index)
         assert result["benchmark"]["equity"].iloc[1] == pytest.approx(strategy.iloc[1], rel=1e-9)
+
+    def test_benchmark_pays_its_own_fees_not_those_of_the_basket(self):
+        prices, real = _frames(["A", "B"])
+        bench = pd.Series(100.0, index=prices.index)
+        bench_real = pd.Series(True, index=prices.index)
+        config = {**CONFIG, "stamp_duty_bps": {"A": 50.0, "B": 50.0}, "fx_fee_bps": {"BENCH": 100.0}}
+        result = run_backtest(prices, real, bench, bench_real, ["buy_hold_ew"], config)
+        assert result["benchmark"]["equity"].iloc[1] == pytest.approx(1000.0 / 1.01)
+        assert result["strategies"]["buy_hold_ew"]["equity"].iloc[1] == pytest.approx(1000.0 / 1.005)
 
     def test_benchmark_tracks_its_own_price_after_entry(self):
         prices, real = _frames(["A", "B"])
