@@ -438,6 +438,19 @@ class TestSessionCloseUtc:
         assert saturday == datetime(2026, 1, 3, 21, 0, tzinfo=timezone.utc)
 
 
+class TestSessionOpenUtc:
+    def test_regular_nyse_open(self):
+        assert time_engine.session_open_utc("NYSE", datetime(2026, 1, 6).date()) == datetime(2026, 1, 6, 14, 30, tzinfo=timezone.utc)
+
+    def test_the_first_session_after_a_clock_change(self):
+        assert time_engine.session_open_utc("NYSE", datetime(2026, 3, 9).date()) == datetime(2026, 3, 9, 13, 30, tzinfo=timezone.utc)
+        assert time_engine.session_open_utc("LSE", datetime(2026, 3, 30).date()) == datetime(2026, 3, 30, 7, 0, tzinfo=timezone.utc)
+
+    def test_non_session_date_falls_back_to_static_hours(self):
+        saturday = time_engine.session_open_utc("NYSE", datetime(2026, 1, 3).date())
+        assert saturday == datetime(2026, 1, 3, 14, 30, tzinfo=timezone.utc)
+
+
 class TestIsMarketOpenHolidayVeto:
     def test_holiday_overrides_otherwise_open_hours(self):
         # 15:00 UTC on 2026-01-01 (Thursday) = 10:00 EST, mid NYSE session hours were it a

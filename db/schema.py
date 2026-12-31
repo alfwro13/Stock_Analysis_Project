@@ -1542,6 +1542,41 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS ml_score_log_runs (
+                id                INTEGER PRIMARY KEY,
+                date              TEXT NOT NULL,
+                exchange          TEXT NOT NULL,
+                scored_at         TEXT NOT NULL,
+                on_time           INTEGER NOT NULL,
+                model_trained_at  TEXT,
+                code_version      TEXT,
+                label             TEXT NOT NULL,
+                features          TEXT NOT NULL,
+                rows              INTEGER NOT NULL
+            )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS ml_score_log (
+                date                 TEXT NOT NULL,
+                ticker               TEXT NOT NULL,
+                run_id               INTEGER NOT NULL,
+                currency             TEXT NOT NULL,
+                close_price          REAL NOT NULL,
+                raw_score            REAL NOT NULL,
+                ml_confidence_score  REAL NOT NULL,
+                split_suspect        INTEGER,
+                max_move_370         REAL,
+                mom_12m_skip1m       REAL,
+                mom_1m               REAL,
+                hist_vol_20          REAL,
+                atr_pct              REAL,
+                volatility_120       REAL,
+                beta_120             REAL,
+                median_value_traded  REAL NOT NULL,
+                PRIMARY KEY (date, ticker)
+            ) WITHOUT ROWID
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS price_band_accuracy (
                 trained_at    TEXT NOT NULL,
                 exchange      TEXT NOT NULL,
@@ -3070,6 +3105,7 @@ def migrate_db(conn, cursor) -> None:
     required_quant_columns = {
         'ml_confidence_score': 'REAL',
         'ml_scored_at': 'TEXT',
+        'ml_raw_score': 'REAL',
         'sentiment_score': 'REAL',
         'sentiment_scored_at': 'TEXT',
         'sentiment_checked_at': 'TEXT',

@@ -424,6 +424,8 @@ class TestInferenceRunnersRefreshTheUniverseFirst:
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
+             patch("ml.ml_score_log.log_liquid_scores", return_value=0), \
+             patch("ml.ml_score_log.warn_about_missing_scores"), \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             scheduler_jobs.run_ml_inference()
         assert calls == [("scan", (["AAPL"],), {"scan_type": "universe_refresh", "read_only": True}), "score", ("alert", ["AAPL"])]

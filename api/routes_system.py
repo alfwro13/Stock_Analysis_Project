@@ -57,7 +57,7 @@ from alerts.earnings_engine import run_earnings_alert
 from alerts.insider_engine import run_insider_alert
 from alerts.analyst_engine import run_analyst_alert
 from tools.network_engine import GLOBAL_IPV6_STATUS, network_routing
-from utils import INVALID_TICKER_MESSAGE, TICKER_FORMAT_RULE, check_requirements_drift, is_valid_ticker, normalize_ticker, pip_install_command, requirements_lock_path
+from utils import INVALID_TICKER_MESSAGE, TICKER_FORMAT_RULE, check_requirements_drift, git_head, is_valid_ticker, normalize_ticker, pip_install_command, requirements_lock_path, running_commit
 from data_sources.yahoo_engine import yahoo_engine
 from curl_cffi import requests as cffi_requests
 
@@ -637,17 +637,7 @@ _restart_deadline_lock = threading.Lock()
 _BOOT_ID = secrets.token_hex(8)
 
 
-def _git_head() -> str | None:
-    try:
-        result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5, cwd=str(BASE_DIR))
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
-
-
-_RUNNING_HEAD = _git_head()
+_RUNNING_HEAD = running_commit()
 
 
 def _reinstall_needed() -> bool:
@@ -1697,7 +1687,7 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
             held = _held_back_for_models(old_lock)
             if held is not None:
                 return held
-        old_head = _git_head() or ""
+        old_head = git_head() or ""
         result = subprocess.run(["git", "pull"], capture_output=True, text=True, timeout=15, cwd=str(BASE_DIR))
         if result.returncode != 0:
             logger.error("git pull failed (exit %s): %s", result.returncode, result.stderr.strip())
@@ -1713,7 +1703,7 @@ def git_pull_update(background_tasks: BackgroundTasks, apply_now: bool = False):
             model_library_changes = {c["package"]: c for c in _model_library_changes_pending if c["package"] in model_library_changes}
         if changed_files:
             message = _pull_summary(old_head, changed_files)
-        elif old_head and _git_head() == old_head:
+        elif old_head and git_head() == old_head:
             message = "Already up to date."
         else:
             message = "Update successful. Please restart the service if required."
@@ -1770,7 +1760,7 @@ def _scheduled_update_status() -> dict | None:
 def get_active_jobs_status():
     from scheduling.scheduler_engine import get_active_job_average_durations, get_active_jobs, jobs_blocking_restart, restore_in_progress
     jobs = get_active_jobs()
-    current_head = _git_head()
+    current_head = git_head()
     return JSONResponse(content={
         "status": "success",
         "active_jobs": jobs,

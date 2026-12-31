@@ -475,6 +475,15 @@ def session_before(exchange: str, day, sessions: int):
     return day
 
 
+def session_open_utc(exchange: str, session_date) -> datetime:
+    """Tz-aware UTC open of *exchange*'s session on *session_date*; static hours when the calendar has no such session."""
+    override = _session_window_override(exchange, session_date)
+    if override is not None:
+        return override[0].to_pydatetime()
+    info = EXCHANGE_HOURS.get(exchange, EXCHANGE_HOURS[_FALLBACK_EXCHANGE])
+    return localize_naive_to_utc(datetime.combine(session_date, _parse_hm(info["open"])), exchange)
+
+
 def session_close_utc(exchange: str, session_date) -> datetime:
     """Tz-aware UTC close of *exchange*'s session on *session_date*, honouring early closes; static hours when the calendar has no such session."""
     override = _session_window_override(exchange, session_date)

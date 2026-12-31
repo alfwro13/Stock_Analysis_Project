@@ -154,8 +154,11 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
         df = build_model_features(df)
         complete = df[FEATURE_COLS].notna().all(axis=1)
         df['ml_prob'] = np.nan
+        df['ml_raw'] = np.nan
         scored = df[complete]
-        df.loc[complete, 'ml_prob'] = model.probabilities(scored[FEATURE_COLS], scored['date'], scored['exchange_group'])
+        raw = model.raw_scores(scored[FEATURE_COLS])
+        df.loc[complete, 'ml_raw'] = raw
+        df.loc[complete, 'ml_prob'] = model.probabilities(scored[FEATURE_COLS], scored['date'], scored['exchange_group'], raw=raw)
         df = newest_row_per_ticker(df)
 
         try:
@@ -191,19 +194,19 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
         scored_at       = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         update_payloads = []
 
-        for ticker, date, prob in df[['ticker', 'date', 'ml_prob']].itertuples(index=False):
+        for ticker, date, prob, raw_score in df[['ticker', 'date', 'ml_prob', 'ml_raw']].itertuples(index=False):
             if ticker not in target_set or pd.isna(prob):
                 continue
-            update_payloads.append((float(round(prob * 100.0, 2)), scored_at, ticker, date))
+            update_payloads.append((float(round(prob * 100.0, 2)), float(raw_score), scored_at, ticker, date))
 
-        scored_tickers = {payload[2] for payload in update_payloads}
+        scored_tickers = {payload[3] for payload in update_payloads}
         unscored = sorted(target_set - scored_tickers)
 
         if update_payloads:
             cursor = conn.cursor()
             cursor.executemany("""
                 UPDATE quant_signals
-                SET ml_confidence_score = ?, ml_scored_at = ?
+                SET ml_confidence_score = ?, ml_raw_score = ?, ml_scored_at = ?
                 WHERE ticker = ? AND date = ?
             """, update_payloads)
             # stock_signals.ml_confidence mirrors the same value onto the one-row-per-ticker
@@ -213,7 +216,7 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
                 UPDATE stock_signals
                 SET ml_confidence = ?
                 WHERE ticker = ?
-            """, [(score, ticker) for score, _scored_at, ticker, _date in update_payloads])
+            """, [(score, ticker) for score, _raw_score, _scored_at, ticker, _date in update_payloads])
             conn.commit()
             logger.info('✅ Executed ML predictions for %s assets.', len(update_payloads))
         elif all(short_history_tickers([ticker], ML_MIN_BARS) for ticker in sorted(target_set)):

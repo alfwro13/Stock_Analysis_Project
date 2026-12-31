@@ -192,6 +192,12 @@
                     </div>
                 </div>
 
+                <div class="settings-panel border-left-magenta">
+                    <h4 class="settings-panel-header text-magenta">🔬 ML Confidence Score Test</h4>
+                    <p class="settings-desc-sm"><strong>Not proven.</strong> Among shares that trade at least 1 million a day, the ML Confidence Score has not been shown to rank returns better than chance once calm shares are allowed for. Use it as context only.</p>
+                    <p class="settings-desc-sm">Daily ML Inference keeps an unchanged copy of each night's scores for one new test per market, made once {{ ml_score_test.needed }} trading days are collected and their results are known. Collected so far: New York {{ ml_score_test.dates.NYSE }}, London {{ ml_score_test.dates.LSE }}. Results stay closed until then, because looking early makes a lucky result more likely.</p>
+                </div>
+
                 {% set ml_inference = config.SCHEDULING.ML_INFERENCE if config.SCHEDULING.ML_INFERENCE else {} %}
                 {% set ml_infer_days = ml_inference.DAYS if ml_inference.DAYS else ['mon', 'tue', 'wed', 'thu', 'fri'] %}
 

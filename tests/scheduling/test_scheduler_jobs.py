@@ -41,8 +41,10 @@ class TestRunMlInferenceWiresPredictedMovers:
         with patch("scheduling.scheduler_jobs.get_ml_inference_tickers", return_value=["AAPL"]), \
              patch("scheduling.scheduler_jobs.datetime", Clock), \
              patch("scheduling.scheduler_jobs.run_daily_quant_scan"), \
-             patch("scheduling.scheduler_jobs.update_daily_ml_predictions"), \
+             patch("scheduling.scheduler_jobs.update_daily_ml_predictions", side_effect=lambda t: call_order.append("predict")), \
              patch("scheduling.scheduler_jobs.alert_unscored_holdings"), \
+             patch("ml.ml_score_log.log_liquid_scores", side_effect=lambda: call_order.append("scores") or 0) as mock_scores, \
+             patch("ml.ml_score_log.warn_about_missing_scores", side_effect=lambda: call_order.append("warn")) as mock_warn, \
              patch("scheduling.scheduler_jobs.score_quantile_predictions", side_effect=score), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes",
                    side_effect=lambda: call_order.append("backfill") or 0) as mock_backfill, \
@@ -55,7 +57,9 @@ class TestRunMlInferenceWiresPredictedMovers:
 
         mock_backfill.assert_called_once_with()
         mock_log.assert_called_once_with()
-        assert call_order == ["backfill", "log", "liquid"]
+        assert call_order == ["predict", "scores", "warn", "backfill", "log", "liquid"]
+        mock_scores.assert_called_once_with()
+        mock_warn.assert_called_once_with()
         mock_liquid.assert_called_once_with("2024-02-09 23:59:50")
 
     def test_logs_predicted_movers_and_reports_success(self):
@@ -66,6 +70,8 @@ class TestRunMlInferenceWiresPredictedMovers:
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("ml.predicted_movers_engine.log_predictions", return_value=0) as log_predictions, \
+             patch("ml.ml_score_log.log_liquid_scores", return_value=0), \
+             patch("ml.ml_score_log.warn_about_missing_scores"), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         log_predictions.assert_called_once_with()
@@ -76,12 +82,16 @@ class TestRunMlInferenceWiresPredictedMovers:
              patch("scheduling.scheduler_jobs.DataEngine") as mock_engine_cls, \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes") as mock_backfill, \
              patch("ml.predicted_movers_engine.log_predictions") as mock_log, \
+             patch("ml.ml_score_log.log_liquid_scores") as mock_scores, \
+             patch("ml.ml_score_log.warn_about_missing_scores") as mock_warn, \
              patch("scheduling.scheduler_jobs.log_sched_notification"):
             mock_engine_cls.return_value.get_all_tickers.return_value = []
             scheduler_jobs.run_ml_inference()
 
         mock_backfill.assert_not_called()
         mock_log.assert_not_called()
+        mock_scores.assert_not_called()
+        mock_warn.assert_not_called()
 
 
 class TestRunTailRiskScan:
@@ -213,6 +223,8 @@ class TestAFailedQuantScanStepReplacesTheSuccessLine:
              patch("scheduling.scheduler_jobs.score_quantile_predictions"), \
              patch("ml.predicted_movers_engine.backfill_actual_outcomes", return_value=0), \
              patch("ml.predicted_movers_engine.log_predictions", return_value=0), \
+             patch("ml.ml_score_log.log_liquid_scores", return_value=0), \
+             patch("ml.ml_score_log.warn_about_missing_scores"), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify:
             scheduler_jobs.run_ml_inference()
         score.assert_called_once_with(["AAPL"])

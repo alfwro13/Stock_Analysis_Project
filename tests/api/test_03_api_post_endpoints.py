@@ -2105,7 +2105,7 @@ def test_active_jobs_restart_pending_compares_running_and_disk_commit(client, mo
     import api.routes_system
 
     monkeypatch.setattr(api.routes_system, "_RUNNING_HEAD", running_head)
-    monkeypatch.setattr(api.routes_system, "_git_head", lambda: current_head)
+    monkeypatch.setattr(api.routes_system, "git_head", lambda: current_head)
     resp = client.get("/api/system/active-jobs")
     assert resp.status_code == 200
     assert _json(resp)["restart_pending"] is expected
@@ -2141,11 +2141,23 @@ def test_restart_pending_survives_second_pull_that_is_already_up_to_date(client,
     ],
 )
 def test_git_head_returns_none_when_git_unavailable(outcome):
-    import api.routes_system
+    import utils
 
     kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
-    with patch("api.routes_system.subprocess.run", **kwargs):
-        assert api.routes_system._git_head() is None
+    with patch("utils.subprocess.run", **kwargs):
+        assert utils.git_head() is None
+
+
+def test_running_commit_is_read_from_git_only_once(monkeypatch):
+    import utils
+
+    answers = iter(["first", "second"])
+    monkeypatch.setattr(utils, "git_head", lambda: next(answers))
+    utils.running_commit.cache_clear()
+    try:
+        assert (utils.running_commit(), utils.running_commit()) == ("first", "first")
+    finally:
+        utils.running_commit.cache_clear()
 
 
 @pytest.mark.api

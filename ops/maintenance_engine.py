@@ -99,6 +99,8 @@ class MaintenanceEngine:
             'xray_risk_cache',
             'market_pulse_cache',
             'alert_state',
+            'ml_score_log',
+            'price_range_log',
         ]
         conn = None
         try:

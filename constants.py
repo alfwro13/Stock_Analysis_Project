@@ -488,6 +488,11 @@ REPORT_MIN_DISTINCT_CLOSES = 10  # distinct closes in that window; a near-consta
 REPORT_MIN_PRICE = 0.10  # latest close in the major unit; sub-10-cent prices make RSI and percentage moves tick-size noise
 RANGE_LOG_MIN_MEDIAN_VALUE_TRADED = 1_000_000  # median close*volume over RANGE_LOG_LIQUIDITY_SESSIONS in the major unit; below it a ticker's range is not logged for the plain volatility range test
 RANGE_LOG_LIQUIDITY_SESSIONS = 20
+ML_SCORE_LOG_LONG_WINDOW = 120  # daily returns behind the long-run volatility and beta stored with each logged ML Confidence Score
+ML_SCORE_LOG_MOVE_WINDOW = 370  # daily returns searched for the largest one-day price move stored with each logged score; covers the whole look-back of the 12-1 momentum input
+ML_SCORE_LOG_LOOKBACK_DAYS = 4  # scores this recent and not copied yet are copied by the next run, so a failed night is caught up, also over a weekend
+ML_SCORE_LOG_MIN_SHARES = {"NYSE": 1000, "LSE": 100}  # logged shares a market needs on a date before the date counts for the ML Confidence Score test; about a third of its liquid shares
+ML_SCORE_TEST_DATES = 200  # dates per market, 20 independent 10-session periods, before that test is made
 
 # ── Sentiment chart rendering ─────────────────────────────────────────────────
 SENTIMENT_CHART_FIGSIZE    = (12, 6)  # matplotlib figure size for Nextcloud alert chart

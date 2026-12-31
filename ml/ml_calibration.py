@@ -1,4 +1,4 @@
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -82,6 +82,6 @@ class ExchangeRankBetaEnsemble:
     def raw_scores(self, X: pd.DataFrame) -> np.ndarray:
         return np.mean([estimator.predict_proba(X)[:, 1] for estimator in self.estimators_], axis=0)
 
-    def probabilities(self, X: pd.DataFrame, dates: pd.Series, groups: pd.Series) -> np.ndarray:
-        """Rows must be whole cross-sections (every scored ticker of each date), since a score is a rank among them."""
-        return calibrate(self.calibrators_, rank_quantile(self.raw_scores(X), dates, groups), groups)
+    def probabilities(self, X: pd.DataFrame, dates: pd.Series, groups: pd.Series, raw: Optional[np.ndarray] = None) -> np.ndarray:
+        """Rows must be whole cross-sections (every scored ticker of each date), since a score is a rank among them. `raw` takes the raw_scores() of the same rows when the caller already has them."""
+        return calibrate(self.calibrators_, rank_quantile(self.raw_scores(X) if raw is None else raw, dates, groups), groups)

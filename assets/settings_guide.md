@@ -9,6 +9,7 @@ What the options in **⚙️ Settings** do and how the main pages behave. Instal
 * [File logging and the Log Viewer](#file-logging-and-the-log-viewer)
 * [System Updates & Power](#system-updates--power)
 * [System Diagnostics](#system-diagnostics)
+* [Machine Learning & AI Engine](#machine-learning--ai-engine)
 * [Jobs and schedules](#jobs-and-schedules)
 * [Using the pages](#using-the-pages)
 
@@ -135,6 +136,10 @@ How the lock file and automated dependency pull requests work is in the [Depende
 * **Fundamentals Freshness** shows how old the stored Yahoo fundamentals are for Portfolio, Watchlist and the index universe, which tickers need attention, and how the last refresh went. A warning fires when ten or more are overdue, expired or missing.
 * **Process Memory Telemetry** logs the dashboard's memory use every 15 minutes and around any slow or memory-hungry job. See [Process memory telemetry](system_architecture.md#process-memory-telemetry).
 * **Request timing:** the main pages expose stage durations in the `Server-Timing` header, and slow requests are logged without tickers or financial values. See [Request latency diagnostics](system_architecture.md#request-latency-diagnostics).
+
+## Machine Learning & AI Engine
+
+* **ML Confidence Score Test** says that the ML Confidence Score is not proven and is for context only, and shows how many trading days are collected for New York and for London. Daily ML Inference keeps a copy of the scores of liquid shares, never changed afterwards, for one new test per market, made once 200 trading days are collected and their results are known. A date counts when at least 1,000 New York or 100 London shares were scored between that session's close and the next open; a score made before the close is not copied. A warning is sent when the newest session has too few: scores made but not copied are copied by the next run within 4 days, and a day without scores is lost for the test. The results stay closed until then. See [ML Model Documentation](ML_MODEL_DOCUMENTATION.md).
 
 ## Jobs and schedules
 
