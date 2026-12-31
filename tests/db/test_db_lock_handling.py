@@ -880,6 +880,7 @@ class TestWalKeptOnClose:
             assert conn.getconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE)
             conn.execute("INSERT INTO t VALUES (5)")
             conn.commit()
+            _conn.release_wal_holder()
         finally:
             conn.close()
         assert wal.stat().st_size > 0
@@ -896,6 +897,128 @@ class TestWalKeptOnClose:
             assert conn.execute("PRAGMA journal_size_limit").fetchone()[0] == 64 * 1024 * 1024
         finally:
             conn.close()
+
+
+_OTHER_PROCESS_WRITES = "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('INSERT INTO t VALUES (7)'); c.commit(); c.close()"
+
+
+@pytest.mark.db
+class TestWalHolder:
+    """Without a connection that stays open, every open after an idle moment replays the -wal file that the last close left behind."""
+
+    @staticmethod
+    def _values():
+        conn = _db.get_connection()
+        try:
+            return [r[0] for r in conn.execute("SELECT a FROM t ORDER BY a")]
+        finally:
+            conn.close()
+
+    def test_one_connection_outlives_the_callers_and_is_reused(self, file_db):
+        _db.get_connection().close()
+        holder = _conn._wal_holder
+        assert holder.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
+        _db.get_connection().close()
+        assert _conn._wal_holder is holder
+
+    def test_it_follows_a_changed_database_path(self, file_db, monkeypatch, tmp_path):
+        _db.get_connection().close()
+        monkeypatch.setattr(_db, "DB_PATH", tmp_path / "other.db")
+        _db.get_connection().close()
+        assert _conn._wal_holder_files[0] == str(tmp_path / "other.db")
+
+    def test_it_does_not_block_a_checkpoint(self, file_db):
+        conn = _db.get_connection()
+        try:
+            conn.execute("INSERT INTO t VALUES (1)")
+            conn.commit()
+        finally:
+            conn.close()
+        other = sqlite3.connect(file_db, timeout=0.1)
+        try:
+            assert other.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        finally:
+            other.close()
+
+    def test_the_swap_gate_closes_it_and_the_next_open_brings_it_back(self, file_db):
+        _db.get_connection().close()
+        with _db.database_swap_gate(5):
+            assert _conn._wal_holder is None
+        _db.get_connection().close()
+        assert _conn._wal_holder is not None
+
+    def test_deleted_wal_files_never_break_later_opens(self, file_db):
+        _db.get_connection().close()
+        holder = _conn._wal_holder
+        for suffix in ("-wal", "-shm"):
+            os.unlink(str(file_db) + suffix)
+        subprocess.run([sys.executable, "-c", _OTHER_PROCESS_WRITES, str(file_db)], check=True, timeout=30)
+        assert self._values() == [7]
+        assert _conn._wal_holder is not holder
+
+    def test_a_replaced_database_file_is_followed(self, file_db, tmp_path):
+        _db.get_connection().close()
+        replacement = tmp_path / "replacement.db"
+        conn = sqlite3.connect(replacement)
+        try:
+            conn.execute("CREATE TABLE t (a INTEGER)")
+            conn.execute("INSERT INTO t VALUES (42)")
+            conn.commit()
+        finally:
+            conn.close()
+        for suffix in ("-wal", "-shm"):
+            os.unlink(str(file_db) + suffix)
+        os.replace(replacement, file_db)
+        assert self._values() == [42]
+
+    def test_its_failure_leaves_the_callers_connection_working(self, file_db, monkeypatch, caplog):
+        _conn.release_wal_holder()
+        real = sqlite3.connect
+
+        def connect(*args, **kwargs):
+            if "factory" not in kwargs:
+                raise sqlite3.OperationalError("disk I/O error")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(_conn.sqlite3, "connect", connect)
+        with caplog.at_level(logging.WARNING):
+            assert self._values() == []
+        assert _conn._wal_holder is None
+        assert "Could not keep a connection to the database open" in caplog.text
+
+    @pytest.mark.parametrize("held, opens", [(True, 2), (False, 1)])
+    def test_not_a_database_is_retried_only_after_closing_the_held_connection(self, file_db, monkeypatch, held, opens):
+        monkeypatch.setattr(_conn.time, "sleep", lambda seconds: None)
+        _db.get_connection().close()
+        if not held:
+            _conn.release_wal_holder()
+        calls = []
+
+        def open_connection():
+            calls.append(_conn._wal_holder)
+            error = sqlite3.DatabaseError("file is not a database")
+            error.sqlite_errorname = "SQLITE_NOTADB"
+            raise error
+
+        with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+            _conn.open_with_retry(open_connection)
+        assert len(calls) == opens and calls[-1] is None
+
+    def test_not_a_database_is_retried_when_another_thread_closed_the_held_connection(self, file_db, monkeypatch):
+        monkeypatch.setattr(_conn.time, "sleep", lambda seconds: None)
+        _db.get_connection().close()
+        failures = [1]
+
+        def open_connection():
+            if not failures:
+                return "opened"
+            failures.pop()
+            _conn.release_wal_holder()
+            error = sqlite3.DatabaseError("file is not a database")
+            error.sqlite_errorname = "SQLITE_NOTADB"
+            raise error
+
+        assert _conn.open_with_retry(open_connection) == "opened"
 
 
 def _short_read():
@@ -943,7 +1066,7 @@ class TestShortReadDiagnostics:
             lines = self._lines(caplog)
             assert all("\n" not in line for line in lines)
             header = [line for line in lines if "statement: INSERT INTO t VALUES (?)" in line]
-            assert len(header) == 1 and f"pid={os.getpid()}" in header[0] and "live_connections=" in header[0]
+            assert len(header) == 1 and f"pid={os.getpid()}" in header[0] and "live_connections=" in header[0] and "wal_held=True" in header[0]
             assert not any("123456" in line for line in lines)
             text = "\n".join(lines)
             for name in ("lock.db", "lock.db-wal", "lock.db-shm"):
