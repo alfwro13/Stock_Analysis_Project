@@ -2168,7 +2168,7 @@ class TestDataSourcesConfig:
         path.write_text(json.dumps({"DATA_SOURCES": {"lsedata": {"enabled": True, "calls_per_minute": 20}, "retired": {"enabled": True}}}))
         _config._clear_config_cache()
         saved = _config.load_config()["DATA_SOURCES"]
-        assert set(saved) == {"lsedata", "finviz"}
+        assert set(saved) == {"yahooaccount", "lsedata", "finviz"}
         assert saved["finviz"] == self._defaults()["finviz"]
         assert saved["lsedata"] == {**self._defaults()["lsedata"], "enabled": True, "calls_per_minute": 20}
 

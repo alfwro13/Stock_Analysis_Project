@@ -15,6 +15,7 @@ from constants import YAHOO_COOKIE_ENV
 from data_sources import health
 from data_sources.gate import ProviderGate
 from data_sources.types import Dataset
+from data_sources.yahoo_transport import yfinance_switched_to
 from db import data_sources as store
 from tools.network_engine import single_route
 from utils import utc_today_iso
@@ -308,35 +309,19 @@ def _count_and_guard(session: cffi_requests.Session) -> None:
     session.request = request
 
 
-_YF_STATE = ("_session", "_crumb", "_cookie", "_cookie_strategy", "_logged_in")
-
-
 @contextmanager
 def signed_in(action_context: str, dataset: Optional[str]):
-    """Yields the signed-in session with yfinance's process-wide state switched to it, and puts the signed-out state back whatever happens. The caller holds the Yahoo lock. The call's request count is stored as its rows."""
-    from yfinance.data import YfData
-
+    """Yields the signed-in session with yfinance switched to it. The caller holds the Yahoo lock. The call's request count is stored as its rows."""
     session, interface = _signed_session()
-    data = YfData()
-    before = {name: getattr(data, name) for name in _YF_STATE}
     trips, sent = GATE.trips, sum(_requests.values())
     status = "ok"
-    YfData.cache_get.cache_clear()
-    for name, value in {"_session": session, "_crumb": None, "_cookie": True, "_cookie_strategy": "basic", "_logged_in": True, **_crumb_state}.items():
-        setattr(data, name, value)
-    # yfinance keeps one cookie on disk for every session: these must neither be written there nor replaced by it.
-    data._save_cookie_curlCffi = data._load_cookie_curlCffi = lambda: False
     try:
-        yield session
+        with yfinance_switched_to(session, _crumb_state):
+            yield session
     except Exception:
         status = "failed"
         raise
     finally:
-        del data._save_cookie_curlCffi, data._load_cookie_curlCffi
-        _crumb_state.update({name: getattr(data, name) for name in ("_crumb", "_cookie_strategy")})
-        for name, value in before.items():
-            setattr(data, name, value)
-        YfData.cache_get.cache_clear()
         if GATE.trips != trips:
             status = "rate_limited"
             _crumb_state.clear()

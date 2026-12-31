@@ -97,6 +97,35 @@ class _RateLimitedError(Exception):
     """Raised on HTTP 429; bypasses IPv6-fault handling and transient-retry logic."""
 
 
+YF_STATE = ("_session", "_crumb", "_cookie", "_cookie_strategy", "_logged_in")
+
+
+def yfinance_state():
+    """yfinance's process-wide object, which holds the session, cookie and crumb of every Yahoo call."""
+    from yfinance.data import YfData
+    return YfData()
+
+
+@contextmanager
+def yfinance_switched_to(session: cffi_requests.Session, crumb_state: dict):
+    """Lets yfinance use a signed-in session and puts the signed-out state back whatever happens; `crumb_state` keeps the sign-in's own crumb between calls. The caller holds the Yahoo lock."""
+    data = yfinance_state()
+    before = {name: getattr(data, name) for name in YF_STATE}
+    data.cache_get.cache_clear()
+    for name, value in {"_session": session, "_crumb": None, "_cookie": True, "_cookie_strategy": "basic", "_logged_in": True, **crumb_state}.items():
+        setattr(data, name, value)
+    # yfinance keeps one cookie on disk for every session: the account's must neither be written there nor replaced by it.
+    data._save_cookie_curlCffi = data._load_cookie_curlCffi = lambda: False
+    try:
+        yield
+    finally:
+        del data._save_cookie_curlCffi, data._load_cookie_curlCffi
+        crumb_state.update({name: getattr(data, name) for name in ("_crumb", "_cookie_strategy")})
+        for name, value in before.items():
+            setattr(data, name, value)
+        data.cache_get.cache_clear()
+
+
 def _clear_yfinance_crumb() -> None:
     # YfData singleton binds crumb to old session cookies; clear it so the next fetch re-authenticates.
     # A 429 on the crumb request itself lands here on the thread that already holds _cookie_lock, a

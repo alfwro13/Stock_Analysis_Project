@@ -8,6 +8,7 @@ import pytest
 from data_sources import health, yahoo_account, yahoo_engine as engine_module
 from data_sources.types import Dataset
 from data_sources.yahoo_engine import YahooEngine, _bars_are_full, _quote_is_current, _yahoo_call
+from data_sources.yahoo_transport import YF_STATE, yfinance_state
 
 pytestmark = pytest.mark.restore_tables("data_source_state", "data_source_call_log", "data_source_call_stats", "alert_state", "system_notifications")
 BARS = Dataset.INTRADAY_BARS.value
@@ -284,15 +285,14 @@ class TestSession:
         return sent
 
     def test_yfinance_gets_its_signed_out_state_back_even_after_a_failure(self, network):
-        from yfinance.data import YfData
-        data = YfData()
-        before = {name: getattr(data, name) for name in yahoo_account._YF_STATE}
+        data = yfinance_state()
+        before = {name: getattr(data, name) for name in YF_STATE}
         with pytest.raises(KeyError):
             with yahoo_account.signed_in("x", NEWS) as session:
                 assert data._session is session and data._logged_in is True
                 data._crumb = "signed-in crumb"
                 raise KeyError
-        assert {name: getattr(data, name) for name in yahoo_account._YF_STATE} == before
+        assert {name: getattr(data, name) for name in YF_STATE} == before
         with yahoo_account.signed_in("x", NEWS):
             assert data._crumb == "signed-in crumb"
         assert data._crumb == before["_crumb"]
@@ -320,11 +320,9 @@ class TestSession:
         assert not signed_out_gate.cooling
 
     def test_the_account_cookies_never_meet_yfinances_cookie_file(self, network, monkeypatch):
-        from yfinance import cache
-        from yfinance.data import YfData
         files = MagicMock()
-        monkeypatch.setattr(cache, "get_cookie_cache", files)
-        data = YfData()
+        monkeypatch.setattr("yfinance.cache.get_cookie_cache", files)
+        data = yfinance_state()
         with yahoo_account.signed_in("x", NEWS):
             data._set_cookie_strategy("csrf")
             assert data._save_cookie_curlCffi() is False and data._load_cookie_curlCffi() is False
