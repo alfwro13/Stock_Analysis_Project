@@ -1,6 +1,7 @@
 # GUI name: "Market Pulse"; its scheduled job is "Extended-Hours Quote Refresh". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import logging
 import math
+import sqlite3
 import threading
 import time
 from datetime import date, datetime, timezone
@@ -20,7 +21,7 @@ from constants import (
     LIVE_STREAM_PRICE_TOLERANCE,
     MARKET_PULSE_FETCH_LIMIT_SECONDS,
 )
-from db.database import get_connection, get_mutual_fund_tickers
+from db.database import get_connection, get_mutual_fund_tickers, replaying_deferred_write, write_or_defer
 from db.helpers import upsert_fx_quote
 from helpers.cache_refresh_helpers import request_cache_refresh
 from markets.gilt_engine import GiltDataService
@@ -176,27 +177,63 @@ def store_stream_prices(ticks: dict) -> int:
 
 def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO,
                       quote_time: Optional[float] = None) -> None:
-    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. quote_time is the price's own time when the caller has it, else the row's quote time is cleared rather than left beside a newer price. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price."""
+    """Shares a price another engine already fetched for its own use instead of it being discarded; keeps an existing name if one is already on record. quote_time is the price's own time when the caller has it, else the row's quote time is cleared rather than left beside a newer price. A write made while the ticker's regular session is open ends any pre/post tick still on the row. It clears market_state (except on an exchange's session proxy, which only fetch_and_save_pulse sets): the caller has no Yahoo session state, and the label of an earlier fetch would contradict the new price. With no conn, a write that hits a lock or disk I/O error is retried later and never replaces a newer row."""
     if price is None or not prev_close:
         return
     if ticker.endswith("=X") and (not math.isfinite(float(price)) or price <= 0):
         return
-    owns_conn = conn is None
+    fetched_at = time.time()
+
+    def store(target: Any) -> None:
+        if _stream_price_that_stands(target, ticker, quote_time, fetched_at) is None:
+            _upsert_price(target, ticker, name, price, prev_close, source, quote_time, fetched_at, regular_session)
+            target.commit()
+
+    def write() -> None:
+        own = None
+        try:
+            own = get_connection()
+            if replaying_deferred_write():
+                own.execute("BEGIN IMMEDIATE")
+                if _row_is_newer(own, ticker, fetched_at, quote_time):
+                    return
+            store(own)
+        except sqlite3.OperationalError as e:
+            # A failed commit may have stored the row; the newer-wins guard makes a second run harmless.
+            e.commit_outcome_unknown = False
+            raise
+        finally:
+            if own:
+                own.close()
+
     try:
-        if owns_conn:
-            conn = get_connection()
-        if _stream_price_that_stands(conn, ticker, quote_time, time.time()) is None:
-            _upsert_price(conn, ticker, name, price, prev_close, source, quote_time, time.time())
-            conn.commit()
+        # Read once: a retry may run after the session has closed.
+        regular_session = _in_regular_session(ticker)
+        if conn is not None:
+            store(conn)
+            return
+        write_or_defer(f"live price {ticker}", write)
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to upsert live price for %s: %s", ticker, e)
-    finally:
-        if owns_conn and conn:
-            conn.close()
 
 
-def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any, source: str, quote_time: Optional[float], fetched_at: float) -> None:
-    regular_session = is_exchange_open(resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True))
+def _row_is_newer(conn: Any, ticker: str, fetched_at: float, quote_time: Optional[float]) -> bool:
+    row = conn.execute("SELECT last_updated, regular_quote_time FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
+    if row is None:
+        return False
+    if (row["last_updated"] or 0) > fetched_at:
+        return True
+    return quote_time is not None and (row["regular_quote_time"] or 0) > quote_time
+
+
+def _in_regular_session(ticker: str) -> bool:
+    return is_exchange_open(resolve_ticker_exchange(ticker, registry_exchange_map=cached_registry_exchange_map(), suffix_only=True))
+
+
+def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any, source: str, quote_time: Optional[float], fetched_at: float,
+                  regular_session: Optional[bool] = None) -> None:
+    if regular_session is None:
+        regular_session = _in_regular_session(ticker)
     change_pts = price - prev_close
     change_pct = (change_pts / prev_close) * 100.0
     conn.execute('''
@@ -221,7 +258,7 @@ def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any
     _rearm_stale_alert(conn, ticker)
     # The rate that values holdings has its own sources (YahooEngine.get_fx_rate()); a stand-in tile price never feeds it.
     if ticker.endswith("=X") and source == provenance.YAHOO:
-        upsert_fx_quote(ticker, float(price), time.time(), conn=conn)
+        upsert_fx_quote(ticker, float(price), fetched_at, conn=conn)
 
 
 def clear_stale_extended_quotes() -> int:

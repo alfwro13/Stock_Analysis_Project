@@ -25,6 +25,8 @@ These highly compressed files store raw time-series data:
 
 ## ⚠️ What Happens During a Database Reset?
 
+To delete it by hand, stop the service first and delete `analysis.db`, `analysis.db-wal` and `analysis.db-shm` together: the last two can stay on disk after shutdown.
+
 If you delete or reset `analysis.db` (e.g., using `clean_db.py` or manually deleting the file), you will observe the following UI behaviors:
 
 1. **Charts Still Work:** Because the `.parquet` files survive the DB wipe, your interactive charts will continue to render seamlessly.

@@ -11,7 +11,9 @@ outlives a test.
 
 import gc
 import logging
+import os
 import sqlite3
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -21,6 +23,8 @@ import pytest
 from db import database as _db
 from db import connection as _conn
 from db import helpers as db_helpers
+from db import io_diagnostics
+from markets import market_pulse_write
 from notifications import notification_engine
 from scheduling import scheduler_engine
 from patterns.pattern_detection_engine import PatternDetectionEngine
@@ -580,7 +584,7 @@ class TestLeakedWriteLock:
         finally:
             _conn._open_writes.pop(key, None)
 
-    @pytest.mark.parametrize("pragma", ["journal_mode", "synchronous", "temp_store", "mmap_size"])
+    @pytest.mark.parametrize("pragma", ["journal_size_limit", "journal_mode", "synchronous", "temp_store", "mmap_size"])
     def test_frames_held_during_a_connection_pragma_do_not_block_the_commit(self, file_db, monkeypatch, pragma):
         """A sys._current_frames() snapshot taken right after a PRAGMA executes keeps its cursor referenced."""
         held = []
@@ -863,3 +867,221 @@ class TestDiskIoErrors:
         monkeypatch.setattr(notification_engine, "effective_routing", lambda source, config: {"log_file": False, "in_app": True, "nextcloud_talk": False})
         notification_engine._route("scheduler_status", "Error", "disk error row", None, "error", Failing(), {})
         assert len(deferred_queue) == 1
+
+
+@pytest.mark.db
+class TestWalKeptOnClose:
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="Connection.setconfig needs Python 3.12")
+    def test_the_last_close_leaves_the_wal_and_its_rows(self, file_db):
+        wal = file_db.parent / (file_db.name + "-wal")
+        assert not wal.exists()
+        conn = _db.get_connection()
+        try:
+            assert conn.getconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE)
+            conn.execute("INSERT INTO t VALUES (5)")
+            conn.commit()
+        finally:
+            conn.close()
+        assert wal.stat().st_size > 0
+        assert (file_db.parent / (file_db.name + "-shm")).exists()
+        conn = _db.get_connection()
+        try:
+            assert conn.execute("SELECT a FROM t").fetchone()[0] == 5
+        finally:
+            conn.close()
+
+    def test_every_connection_limits_the_wal_size(self, file_db):
+        conn = _db.get_connection()
+        try:
+            assert conn.execute("PRAGMA journal_size_limit").fetchone()[0] == 64 * 1024 * 1024
+        finally:
+            conn.close()
+
+
+def _short_read():
+    error = _io_error()
+    error.sqlite_errorname = "SQLITE_IOERR_SHORT_READ"
+    return error
+
+
+@pytest.mark.db
+class TestShortReadDiagnostics:
+    @pytest.fixture(autouse=True)
+    def _fresh_state(self, monkeypatch):
+        monkeypatch.setattr(io_diagnostics, "_last_dump", None)
+        monkeypatch.setattr(io_diagnostics, "_report_next_open", False)
+        monkeypatch.setattr(_conn.time, "sleep", lambda seconds: None)
+
+    def _fail_insert(self, conn):
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            conn.execute("INSERT INTO t VALUES (?)", (123456,))
+
+    @staticmethod
+    def _lines(caplog):
+        return [r.getMessage() for r in caplog.records if r.name == "db.io_diagnostics"]
+
+    @pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc")
+    def test_one_dump_per_burst_then_one_report_on_the_next_open(self, file_db, monkeypatch, caplog):
+        holder = _db.get_connection()
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('SELECT * FROM t').fetchall(); "
+             "print(1, flush=True); sys.stdin.read()", str(file_db)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+        try:
+            assert child.stdout.readline().strip() == "1"
+            holder.execute("SELECT * FROM t").fetchall()
+            holder.execute("BEGIN IMMEDIATE")
+            conn = _db.get_connection()
+            try:
+                TestDiskIoErrors._fail_statements(self, monkeypatch, times=2, statement="INSERT", error=_short_read)
+                with caplog.at_level(logging.WARNING):
+                    self._fail_insert(conn)
+                    self._fail_insert(conn)
+            finally:
+                conn.close()
+            lines = self._lines(caplog)
+            assert all("\n" not in line for line in lines)
+            header = [line for line in lines if "statement: INSERT INTO t VALUES (?)" in line]
+            assert len(header) == 1 and f"pid={os.getpid()}" in header[0] and "live_connections=" in header[0]
+            assert not any("123456" in line for line in lines)
+            text = "\n".join(lines)
+            for name in ("lock.db", "lock.db-wal", "lock.db-shm"):
+                assert f"file {name}: inode=" in text
+            for pid in (os.getpid(), child.pid):
+                assert f"pid {pid} fd " in text and f"pid {pid} map " in text
+            assert "child processes: " in text
+            assert "open write transactions:" in text and "lock " in text
+
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                _db.get_connection().close()
+                _db.get_connection().close()
+            again = self._lines(caplog)
+            assert sum("first successful open" in line for line in again) == 1
+            assert sum("file lock.db-wal:" in line for line in again) == 1
+        finally:
+            child.communicate(timeout=30)
+            holder.close()
+
+    @pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc")
+    def test_a_deleted_file_still_held_is_marked(self, file_db, caplog):
+        conn = _db.get_connection()
+        try:
+            conn.execute("SELECT * FROM t").fetchall()
+            os.unlink(str(file_db) + "-wal")
+            with caplog.at_level(logging.WARNING):
+                io_diagnostics.dump_short_read("SELECT 1", lambda: "none", 1)
+        finally:
+            conn.close()
+        assert any("lock.db-wal (deleted): inode=" in line for line in self._lines(caplog))
+
+    def test_another_io_error_dumps_nothing(self, file_db, monkeypatch, caplog):
+        conn = _db.get_connection()
+        try:
+            TestDiskIoErrors._fail_statements(self, monkeypatch, times=1, statement="INSERT")
+            with caplog.at_level(logging.WARNING):
+                self._fail_insert(conn)
+        finally:
+            conn.close()
+        assert self._lines(caplog) == []
+
+    def test_without_proc_it_logs_what_it_can_and_never_raises(self, file_db, monkeypatch, caplog):
+        def missing(*args, **kwargs):
+            raise FileNotFoundError
+
+        monkeypatch.setattr(io_diagnostics.os, "listdir", missing)
+        monkeypatch.setattr(io_diagnostics.glob, "glob", missing)
+        monkeypatch.setattr(io_diagnostics, "open", missing, raising=False)
+        with caplog.at_level(logging.WARNING):
+            io_diagnostics.dump_short_read("SELECT 1", missing, 0)
+            io_diagnostics.after_successful_open()
+        assert any("section unavailable: FileNotFoundError" in line for line in self._lines(caplog))
+
+
+@pytest.mark.db
+@pytest.mark.restore_tables("market_pulse_cache", "data_provenance", "alert_state")
+class TestLivePriceDeferral:
+    TICKER = "ZZDEFER"
+    PAIR = "ZZDEFER=X"
+
+    @pytest.fixture(autouse=True)
+    def _closed_market(self, monkeypatch):
+        monkeypatch.setattr(market_pulse_write, "is_exchange_open", lambda exchange: False)
+
+    @staticmethod
+    def _row(ticker):
+        conn = _db.get_connection()
+        try:
+            return conn.execute("SELECT * FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
+        finally:
+            conn.close()
+
+    def _upsert_failing(self, ticker, price, at, error=_LOCKED, **kwargs):
+        with patch.object(market_pulse_write.time, "time", lambda: at), \
+                patch.object(market_pulse_write, "get_connection", side_effect=error):
+            market_pulse_write.upsert_live_price(ticker, ticker, price, 100.0, **kwargs)
+
+    def _upsert_at(self, ticker, price, at, **kwargs):
+        with patch.object(market_pulse_write.time, "time", lambda: at):
+            market_pulse_write.upsert_live_price(ticker, ticker, price, 100.0, **kwargs)
+
+    @pytest.mark.parametrize("error", [_LOCKED, sqlite3.OperationalError("disk I/O error")])
+    def test_a_failed_write_is_stored_later_with_its_own_time(self, deferred_queue, error):
+        self._upsert_failing(self.TICKER, 101.0, 1000.0, error=error)
+        assert self._row(self.TICKER) is None and len(deferred_queue) == 1
+        _conn._run_due_deferred(now=_FOREVER)
+        row = self._row(self.TICKER)
+        assert (row["price"], row["last_updated"]) == (101.0, 1000.0)
+        assert deferred_queue == []
+
+    def test_an_io_error_from_the_commit_is_queued_too(self, deferred_queue, monkeypatch):
+        real = _conn._RetryingConnection.commit
+        failures = [sqlite3.OperationalError("disk I/O error") for _ in range(2)]
+
+        def commit(conn):
+            if failures:
+                error = failures.pop()
+                error.commit_outcome_unknown = True
+                raise error
+            return real(conn)
+
+        monkeypatch.setattr(_conn._RetryingConnection, "commit", commit)
+        self._upsert_at(self.TICKER, 101.0, 1000.0)
+        assert len(deferred_queue) == 1
+        _conn._run_due_deferred(now=_FOREVER)
+        assert len(deferred_queue) == 1
+        _conn._run_due_deferred(now=_FOREVER)
+        assert self._row(self.TICKER)["price"] == 101.0
+
+    def test_a_retry_never_replaces_a_newer_row(self, deferred_queue):
+        self._upsert_failing(self.TICKER, 101.0, 1000.0)
+        self._upsert_at(self.TICKER, 105.0, 2000.0)
+        _conn._run_due_deferred(now=_FOREVER)
+        assert self._row(self.TICKER)["price"] == 105.0
+
+    def test_a_retry_never_replaces_a_newer_quote_time(self, deferred_queue):
+        self._upsert_failing(self.TICKER, 101.0, 1000.0, quote_time=900.0)
+        self._upsert_at(self.TICKER, 105.0, 999.0, quote_time=950.0)
+        _conn._run_due_deferred(now=_FOREVER)
+        assert self._row(self.TICKER)["price"] == 105.0
+
+    def test_a_retry_never_replaces_a_newer_exchange_rate(self, deferred_queue):
+        self._upsert_failing(self.PAIR, 1.1, 1000.0)
+        db_helpers.upsert_fx_quote(self.PAIR, 1.3, 2000.0)
+        conn = _db.get_connection()
+        try:
+            conn.execute("UPDATE market_pulse_cache SET last_updated = 500 WHERE ticker = ?", (self.PAIR,))
+            conn.commit()
+        finally:
+            conn.close()
+        _conn._run_due_deferred(now=_FOREVER)
+        row = self._row(self.PAIR)
+        assert (row["price"], row["fx_rate"], row["fx_updated_at"]) == (1.1, 1.3, 2000.0)
+
+    def test_a_caller_connection_is_not_deferred(self, deferred_queue, caplog):
+        conn = _db.get_connection()
+        conn.close()
+        market_pulse_write.upsert_live_price(self.TICKER, self.TICKER, 101.0, 100.0, conn=conn)
+        assert deferred_queue == []
+        assert "Failed to upsert live price" in caplog.text

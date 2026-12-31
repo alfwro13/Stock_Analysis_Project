@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from config import DB_PATH
 from db.connection import (  # noqa: F401
     DatabaseInUse, DatabaseSwapInProgress, _RetryingConnection, _claim_connection_slot, _release_connection_slot,
-    can_replay_write, database_swap_gate, defer_write, is_lock_error, open_with_retry, replaying_deferred_write, write_or_defer,
+    can_replay_write, configure_live_connection, database_swap_gate, defer_write, is_lock_error, open_with_retry, replaying_deferred_write, write_or_defer,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ def _open_connection() -> sqlite3.Connection:
     conn._slot = weakref.finalize(conn, _release_connection_slot)
     conn._slot.atexit = False
     try:
+        configure_live_connection(conn)
         # Each cursor is closed at once: a row-returning PRAGMA left unfinished blocks this connection's commit.
         conn.execute('PRAGMA journal_mode=WAL;').close()   # concurrent reads + writes
         conn.execute('PRAGMA synchronous=NORMAL;').close()  # significant write-perf gain in WAL mode

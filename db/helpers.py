@@ -2042,7 +2042,7 @@ def _write_fx_quote(conn, sql: str, pair: str, rate: float, updated_at: float, f
 def upsert_fx_quote(pair: str, rate: float, updated_at: float, conn=None, fetched=None):
     """With no `conn` the write commits itself and, if the database stays locked, is retried later; a retried quote never replaces a newer one, so `fx_rate` and `fx_updated_at` stay paired. `fetched` names the source of a rate that is not Yahoo's; every write records or clears it."""
     if conn is not None:
-        _write_fx_quote(conn, _FX_QUOTE_UPSERT, pair, rate, updated_at, fetched)
+        _write_fx_quote(conn, _FX_QUOTE_UPSERT + (_FX_QUOTE_NEWER_ONLY if replaying_deferred_write() else ""), pair, rate, updated_at, fetched)
         return
 
     def write():

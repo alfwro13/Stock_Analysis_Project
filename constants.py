@@ -438,6 +438,8 @@ TABLE_VIEW_NAME_MAX_CHARS   = 100
 TABLE_FILTER_CONDITIONS_MAX = 50
 TABLE_FILTER_VALUE_MAX_CHARS = 200
 
+DB_IO_DIAGNOSTIC_INTERVAL_SECONDS = 300        # at most one diagnostic dump of the database files per this long after SQLITE_IOERR_SHORT_READ
+DB_WAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024     # the -wal file stays on disk after the last close; a larger one is cut back to this after a checkpoint
 DB_WRITE_HOLD_WARN_SECONDS  = 5                # a SQLite write transaction held longer than this is logged at WARNING with its caller
 DB_DEFERRED_WRITE_RETRY_SECONDS = (30, 60, 120, 240, 480)  # waits before each retry of a write that hit "database is locked" or "disk I/O error"; after the last failed retry the write is abandoned
 DB_DEFERRED_WRITE_QUEUE_MAX = 200              # writes waiting for a retry; past it a new one is dropped and logged, never blocked on
