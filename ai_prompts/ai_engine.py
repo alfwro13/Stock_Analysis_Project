@@ -710,7 +710,7 @@ Quant Score Band: {overall_signal} (Score: {composite_score}/100)
 ATR Stop-Loss: {atr_stop_str} {stock_currency}
 
 --- AI, RISK & SENTIMENT ---
-ML Confidence (chance the {PREDICTION_HORIZON_DAYS}-day return beats the median of stocks on the same exchange; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%): {ml_conf_str}
+ML Confidence (the model's estimate of the chance that the {PREDICTION_HORIZON_DAYS}-day return beats the median of stocks on the same exchange; base rate {ML_CONFIDENCE_BASE_RATE:.0f}%; not proven to rank returns in liquid shares, so context only, not a buy or sell signal): {ml_conf_str}
 Historical-Simulation VaR (95%): {var_str}
 Conditional Log-Return CVaR (95% Tail Risk): {cvar_str}
 FinBERT News Sentiment: {sentiment_str}
@@ -784,7 +784,7 @@ Calculate the mathematical risk buffer between the current price, the user's ent
         elif mode == "Quantamental Deep-Dive":
             prompt_wrapper = f"""
 You are an elite-level Hedge Fund Strategist.
-Review the Quantamental context provided below. Synthesize the fundamental metrics (e.g., Peter Lynch PEG, Sector, Growth) with the technical trajectory (e.g., RSI/MACD paths, Volume Contraction, 52-Week Range, VCP Breakouts, MAs), the momentum factor stack, the sector relative-strength ranking, and the Machine Learning/Sentiment vectors.
+Review the Quantamental context provided below. Synthesize the fundamental metrics (e.g., Peter Lynch PEG, Sector, Growth) with the technical trajectory (e.g., RSI/MACD paths, Volume Contraction, 52-Week Range, VCP Breakouts, MAs), the momentum factor stack, the sector relative-strength ranking, and the news sentiment. Treat ML Confidence as context only.
 Determine if the fundamental "story" of the business validates the current mathematical price action on the chart, and whether the stock is leading or lagging its sector. Provide a comprehensive 12-month conviction rating.
 
 {context_payload}

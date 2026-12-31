@@ -49,8 +49,8 @@ def without_null_keys(row: dict, keys) -> dict:
 def rounded_fields(row: dict, places: dict) -> dict:
     return {key: rounded(value, places[key]) if key in places else value for key, value in row.items()}
 ML_CONFIDENCE_UNITS = (
-    f"0-100: calibrated probability that the {PREDICTION_HORIZON_DAYS}-trading-day return beats the median return of the tickers on the same exchange "
-    f"(.L = LSE, else NYSE/US); base rate is {ML_CONFIDENCE_BASE_RATE:.0f}, most scores sit near it. A relative ranking, not an expected return. "
+    f"0-100: the model's estimate of the chance that the {PREDICTION_HORIZON_DAYS}-trading-day return beats the median of the tickers on the same exchange "
+    f"(.L = LSE, else NYSE/US); base rate is {ML_CONFIDENCE_BASE_RATE:.0f}, most scores sit near it. Not proven: in liquid shares it has not been shown to rank returns beyond favouring calm shares. Context only, never a reason to buy, sell, rank or filter. "
     f"Null when scored over {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days ago"
 )
 ARTICLE_LIST_UNITS = "portfolio or watchlist: which list the ticker is on now (held wins over watched); null when on neither any more; index for a Markets index, market for Google's market-wide list"

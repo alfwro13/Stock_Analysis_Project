@@ -320,9 +320,10 @@ class TestHeldTicker:
         ml = data["data"]["ml"]
         scored = datetime.strptime(ml["confidence_as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         assert abs((datetime.now(timezone.utc) - scored).total_seconds()) < 300 and "stale" not in ml and "freshness" not in ml
-        assert "beats the median return of the tickers on the same exchange" in data["units"]["ml"]
+        assert "beats the median of the tickers on the same exchange" in data["units"]["ml"]
         assert "base rate is 50" in data["units"]["ml"]
-        assert "not an expected return. Null when scored over" in data["units"]["ml"] and "step function" not in data["units"]["ml"]
+        assert "Not proven" in data["units"]["ml"] and "never a reason to buy, sell, rank or filter" in data["units"]["ml"]
+        assert "Null when scored over" in data["units"]["ml"] and "step function" not in data["units"]["ml"]
 
     def test_ml_scored_long_ago_is_null_with_no_time(self, mcp_client, book):
         conn = get_connection()

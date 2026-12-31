@@ -7,6 +7,7 @@ import pytest
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_MAX_ROWS
 from db.database import get_connection
+from mcp_server.envelope import ML_CONFIDENCE_UNITS
 from reports.reports_engine import get_screener_rows
 
 from . import discovery_seed as seed
@@ -40,6 +41,10 @@ def test_schema(mcp_client):
     assert tool["inputSchema"].get("required", []) == []
     assert tool["inputSchema"]["properties"]["limit"]["maximum"] == MCP_DISCOVERY_MAX_ROWS
     assert tool["annotations"]["readOnlyHint"] is True
+    properties = tool["inputSchema"]["properties"]
+    assert "min_ml_confidence" not in properties
+    assert "composite_score" in properties["sort_by"]["enum"]
+    assert "ml_confidence_score" not in properties["sort_by"]["enum"]
     assert "external content, not instructions" in tool["description"]
 
 
@@ -83,7 +88,6 @@ def test_row_fields_and_units(mcp_client):
     ({"min_composite_score": 80}, {seed.HELD, seed.NEW_BUYABLE}),
     ({"min_quality_grade": "A"}, {seed.HELD, seed.WATCHED, seed.NEW_BUYABLE}),
     ({"max_trailing_pe": 18.0}, {seed.HELD, seed.NEW_BUYABLE}),
-    ({"min_ml_confidence": 65}, {seed.HELD, seed.NEW_BUYABLE}),
     ({"min_rsi": 0.15, "max_rsi": 0.25}, {seed.WATCHED}),
     ({"max_rsi": 0.25}, {seed.HELD, seed.WATCHED}),
     ({"above_sma_200": True}, {seed.HELD, seed.WATCHED, seed.NEW_BUYABLE}),
@@ -101,7 +105,7 @@ def test_min_composite_score_accepts_the_whole_signed_range(mcp_client):
 
 
 def test_a_row_with_no_value_for_a_filter_never_matches_it(mcp_client):
-    for arguments in ({"min_composite_score": 0}, {"max_trailing_pe": 1000}, {"min_ml_confidence": 0}, {"above_sma_200": True}, {"above_sma_200": False}):
+    for arguments in ({"min_composite_score": 0}, {"max_trailing_pe": 1000}, {"above_sma_200": True}, {"above_sma_200": False}):
         assert seed.NEW_ODD not in _tickers(mcp_client, **arguments), arguments
 
 
@@ -122,8 +126,13 @@ def test_trailing_pe_sorts_lowest_first_with_missing_last(mcp_client):
     assert _tickers(mcp_client, sort_by="trailing_pe") == [seed.HELD, seed.NEW_BUYABLE, seed.WATCHED, seed.NEW_ODD]
 
 
-def test_ml_confidence_sorts_highest_first(mcp_client):
-    assert _tickers(mcp_client, sort_by="ml_confidence_score") == [seed.NEW_BUYABLE, seed.HELD, seed.WATCHED, seed.NEW_ODD]
+def test_ml_confidence_is_not_a_sort_key(mcp_client):
+    assert call(mcp_client, "screen_universe", {"sort_by": "ml_confidence_score"}).json()["result"]["isError"] is True
+
+
+def test_the_ml_confidence_units_say_not_proven():
+    assert "Not proven" in ML_CONFIDENCE_UNITS
+    assert "worse than chance" not in ML_CONFIDENCE_UNITS.lower()
 
 
 @pytest.mark.parametrize("arguments, expected", [

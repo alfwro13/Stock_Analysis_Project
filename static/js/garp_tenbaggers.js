@@ -27,11 +27,7 @@ $(document).ready(function() {
                 if (d && d !== 'N/A') sectorSelect.append(new Option(d, d));
             });
 
-            var mlWrapper = $('<span class="rpt-ml-wrapper"></span>');
-            mlWrapper.append('<label for="garpMinMl" class="rpt-ml-label">Min ML %</label>');
-            mlWrapper.append('<input type="number" id="garpMinMl" class="form-control input-width-small" min="0" max="100" step="5" value="0">');
-
-            filterBar.append(sectorSelect).append(mlWrapper);
+            filterBar.append(sectorSelect);
             $('#garpTable_wrapper .dataTables_filter').prepend(filterBar);
         },
 
@@ -74,22 +70,11 @@ $(document).ready(function() {
             } },
             { data: 'ml_confidence_score', render: function(data) {
                 if (data == null) return '<span class="text-secondary">—</span>';
-                let cssClass = data >= window.ML_CONFIDENCE_HIGH ? 'positive-val' : (data <= window.ML_CONFIDENCE_LOW ? 'negative-val' : '');
-                return `<span class="${cssClass}">${data.toFixed(1)}%</span>`;
+                return `${data.toFixed(1)}%`;
             } }
         ]
     });
 
-    $.fn.dataTable.ext.search.push(function(settings, data, dataIndex, rowData) {
-        if (settings.nTable.id !== 'garpTable') return true;
-        var threshold = parseFloat($('#garpMinMl').val());
-        if (isNaN(threshold) || threshold <= 0) return true;
-        var ml = rowData.ml_confidence_score;
-        if (ml == null) return false;
-        return ml >= threshold;
-    });
-
-    $(document).on('input change', '#garpMinMl', function() { garpTable.draw(); });
     $(document).on('change', '#garpSectorFilter', function() {
         var val = $(this).val();
         if (val === 'ALL') {

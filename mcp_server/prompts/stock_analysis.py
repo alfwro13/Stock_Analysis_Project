@@ -15,7 +15,7 @@ from .shared import dashboard_analysis_message, valid_ticker
 STOCK_MODES = (
     ("devils_advocate", "The Devil's Advocate analysis", "Argues against the case for owning one ticker while acknowledging its sector, beta and macro tailwinds."),
     ("risk_reward_audit", "Risk/Reward Audit", "Audits one ticker's stop-loss buffer, unrealised P&L, VaR, macro yield threat and 52-week range, and suggests sizing or stop changes."),
-    ("quantamental_deep_dive", "Quantamental Deep-Dive", "Checks whether one ticker's fundamentals validate its price action, sector rank and ML/sentiment signals, ending in a 12-month conviction rating."),
+    ("quantamental_deep_dive", "Quantamental Deep-Dive", "Checks whether one ticker's fundamentals validate its price action, sector rank and news sentiment, ending in a 12-month conviction rating."),
     ("earnings_strategy", "Earnings Strategy", "Plays out holding, trimming or hedging one ticker through its approaching earnings, using the move the options price in beside its past earnings moves."),
 )
 

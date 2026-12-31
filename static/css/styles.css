@@ -1184,8 +1184,6 @@ table.table tr.insider-cluster-row > td { background-color: #2a2000; }
 .text-dim { color: #888; }
 /* market_reports — dynamic filter elements injected by DataTables initComplete */
 .rpt-filter-bar { margin-right: 12px; display: inline-flex; align-items: center; gap: 8px; }
-.rpt-ml-wrapper { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-secondary); color: #aaa; white-space: nowrap; }
-.rpt-ml-label { cursor: default; }
 .table-error-cell { text-align: center; padding: 20px; color: #ff6b6b; }
 
 /* ── Stress Test tool ────────────────────────────────────────────────────── */

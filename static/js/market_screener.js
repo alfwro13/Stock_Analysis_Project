@@ -212,11 +212,7 @@ $(document).ready(function() {
                 render: function(data, type, row) {
                     if (data === null || data === undefined) return 'N/A';
 
-                    if (type === 'display') {
-                        let cssClass = data >= window.ML_CONFIDENCE_HIGH ? 'metric-excellent' : (data <= window.ML_CONFIDENCE_LOW ? 'metric-poor' : 'metric-neutral');
-                        return `<span class="${cssClass}">${data.toFixed(1)}%</span>`;
-                    }
-                    return data;
+                    return type === 'display' ? `${data.toFixed(1)}%` : data;
                 }
             },
             {

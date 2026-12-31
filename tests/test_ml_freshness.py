@@ -268,8 +268,12 @@ class TestLatestRowReadersBoundMlScoreAge:
         fresh = engine.generate_prompt("MLFRESH_1", "Quantamental Deep-Dive")
         old = engine.generate_prompt("MLFRESH_2", "Quantamental Deep-Dive")
 
-        assert "ML Confidence (chance the 10-day return beats the median of stocks on the same exchange; base rate 50%): 61.0%" in fresh
-        assert "ML Confidence (chance the 10-day return beats the median of stocks on the same exchange; base rate 50%): N/A" in old
+        label = (
+            "ML Confidence (the model's estimate of the chance that the 10-day return beats the median of stocks on the same exchange; "
+            "base rate 50%; not proven to rank returns in liquid shares, so context only, not a buy or sell signal): "
+        )
+        assert label + "61.0%" in fresh
+        assert label + "N/A" in old
 
 
 class TestQuantileBandsBoundAge:
