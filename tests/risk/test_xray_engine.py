@@ -900,6 +900,13 @@ assert.ok(!plain.section.includes('Not measured'), plain.section);
 assert.equal(plain.plot.layout.xaxis.range[0], 0);
 
 assert.equal(render(measured.slice(0, 1)).section, null);
+
+// up to 768 px no chart asks for less than the 400 px that styles.css holds its box at
+for (const [width, short] of [[375, 400], [768, 400], [769, 260]]) {
+    context.window.innerWidth = width;
+    assert.equal(context._baseLayout({height: 260}).height, short, String(width));
+    assert.equal(context._baseLayout({height: 500}).height, 500, String(width));
+}
 """
 
 
