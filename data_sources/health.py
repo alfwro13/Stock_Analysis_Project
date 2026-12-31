@@ -63,8 +63,16 @@ def _send(message_type: str, text: str) -> None:
         _deliver(message_type, text, job_id)
 
 
+def _in_outage(source: str) -> bool:
+    """A declared Yahoo outage has its own two notices."""
+    from data_sources import outage
+    return source == outage.SOURCE and outage.current() is not None
+
+
 def report(source: str, kind: str, text: str) -> None:
     """Warns once per problem episode; the episode stays open until the source's next success (never closed by a day rollover)."""
+    if _in_outage(source):
+        return
     _load_open_episodes()
     with _lock:
         if _open is not None:
@@ -99,7 +107,7 @@ def recovered(source: str, kinds: Iterable[str] = SUCCESS_CLEARS, *, stored: boo
     except Exception as e:
         logger.warning("Could not clear the %s health warnings: %s", source, e)
         return
-    if closed and notice:
+    if closed and notice and not _in_outage(source):
         _send("Info", f"{subject or _label(source)} is answering normally again.")
 
 
@@ -186,7 +194,7 @@ def source_status() -> list:
             "limit_ranges": _limit_ranges(source, source_settings) if source_settings else None,
             "needs_key": env_name is not None,
             "key_set": bool(os.environ.get(env_name, "").strip()) if env_name else None,
-            "state": problem or "ok",
+            "state": problem or ("outage" if _in_outage(source) else "ok"),
             "cooldown_until": time_engine.fmt_stored_utc(state.get("cooldown_until")) if cooling else None,
             "cooldown_reason": state.get("reason") if cooling else None,
             "last_success": time_engine.fmt_stored_utc(state.get("last_success_at")),

@@ -360,6 +360,15 @@ class TestSaveToDbWritesAtrStopHistory:
         assert len(rows) == 1
         assert rows[0]["atr_stop_loss"] == 92.0
 
+    @pytest.mark.parametrize("bar_date, rows", [("2026-07-01", 0), (datetime.now(timezone.utc).date().isoformat(), 1)], ids=["old bar", "new bar"])
+    def test_a_stop_from_an_old_bar_is_not_written(self, bar_date, rows):
+        QuantEngine().save_to_db(self.TICKER, **dict(_SAVE_TO_DB_DEFAULTS, stop_loss=95.5, bar_date=bar_date))
+        conn = _db.get_connection()
+        try:
+            assert len(conn.execute("SELECT * FROM atr_stop_history WHERE ticker=?", (self.TICKER,)).fetchall()) == rows
+        finally:
+            conn.close()
+
     def test_none_stop_loss_does_not_write_a_row(self):
         QuantEngine().save_to_db(self.TICKER, **dict(_SAVE_TO_DB_DEFAULTS, stop_loss=None))
 

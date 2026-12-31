@@ -78,6 +78,11 @@ async function loadFreshnessBadge() {
         const resp = await fetch('/api/freshness');
         if (!resp.ok) { slot.style.display = 'none'; return; }
         const d = await resp.json();
+        const strip = document.getElementById('outage-strip');
+        if (strip) {
+            strip.textContent = d.outage ? d.outage.text : '';
+            strip.classList.toggle('d-none', !d.outage);
+        }
         const modelLabel = d.model_date
             ? `Model: ${d.model_date} (${d.model_days_ago}d ago)`
             : 'Model: not trained';

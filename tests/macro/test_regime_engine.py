@@ -171,6 +171,44 @@ class TestCalculateMarketRegime:
         from macro.regime_engine import latest_volatility_levels
         assert {market: level["as_of"] for market, level in latest_volatility_levels().items()} == {"us": us_date, "uk": uk_date}
 
+    @pytest.mark.parametrize("missing, stored, absent", [("^FTSE", "us", "uk"), ("SPY", "uk", "us")])
+    def test_one_market_does_not_wait_for_the_other(self, missing, stored, absent):
+        dfs = dict(zip(("SPY", "^VIX", "^FTSE"), _make_spy_vix_ftse(spy_daily_std=0.01)))
+        dfs[missing] = pd.DataFrame()
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs), \
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={"state": 1}), \
+             patch("macro.regime_engine.update_vix_percentile", return_value={"v": 1}):
+            assert calculate_market_regime() == {"hmm": {"state": 1}, "vix": {"v": 1}}
+        row = _newest_regime_row()
+        assert row[f"{stored}_regime_label"] and row[f"{absent}_regime_label"] is None
+
+    def test_a_newer_vix_bar_does_not_hide_that_days_own(self):
+        spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
+        newer = pd.DataFrame({"Close": [30.0]}, index=[vix_df.index[-1] + pd.Timedelta(days=1)])
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={"SPY": spy_df, "^VIX": pd.concat([vix_df, newer]), "^FTSE": ftse_df}), \
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
+            calculate_market_regime()
+        assert _newest_regime_row()["vix_close"] == 15.0
+
+    @pytest.mark.parametrize("vix", ["missing", "older"])
+    def test_a_vix_that_is_not_that_days_leaves_the_stored_one(self, vix):
+        spy_df, vix_df, ftse_df = _make_spy_vix_ftse(spy_daily_std=0.01)
+        dfs = {"SPY": spy_df, "^FTSE": ftse_df, **({"^VIX": vix_df.iloc[:-1]} if vix == "older" else {})}
+        latest = spy_df.index[-1].strftime("%Y-%m-%d")
+        conn = database.get_connection()
+        try:
+            conn.execute("INSERT INTO market_regimes (date, vix_close) VALUES (?, 33.0)", (latest,))
+            conn.commit()
+        finally:
+            conn.close()
+        with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value=dfs), \
+             patch("macro.regime_engine.run_price_regime_hmm", return_value={}), \
+             patch("macro.regime_engine.update_vix_percentile", return_value={}):
+            calculate_market_regime()
+        row = _newest_regime_row()
+        assert row["vix_close"] == 33.0 and row["us_regime_label"]
+
     def test_missing_tickers_does_not_raise(self):
         with patch("macro.regime_engine.yahoo_engine.get_price_history", return_value={}):
             calculate_market_regime()  # must not raise

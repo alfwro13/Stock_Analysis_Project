@@ -1391,6 +1391,16 @@ def _rebuild_history_when_due(account_id: int, snapshot_date: str, open_holdings
         backfill_value_history(account_id, before=snapshot_date)
 
 
+def rebuild_histories_since(day: str) -> int:
+    """Marks every account with a value stored on or after `day` for the rebuild of its past values by the next nightly snapshot; returns how many. A House account has no daily prices to rebuild from."""
+    marked = 0
+    for acc in get_accounts():
+        if acc["account_type"] != "House" and any(row["snapshot_date"] >= day for row in get_value_history(acc["id"])):
+            mark_history_rebuild_due(acc["id"], None)
+            marked += 1
+    return marked
+
+
 def _report_history_rebuild(acc: dict) -> None:
     """One message when an account's past values stay incomplete for HISTORY_REBUILD_ALERT_NIGHTS nights in a row, and one when they are complete again; a single failed night is repaired by the next one."""
     state = get_history_state(acc["id"])

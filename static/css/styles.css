@@ -111,6 +111,7 @@
 }
 .app-navbar .nav-link { font-weight: bold; font-size: var(--font-size-nav); }
 .app-navbar .nav-link.active { text-decoration: underline; }
+.outage-strip { background: #7f1d1d; color: #fff; font-size: var(--font-size-secondary); padding: 8px 16px; text-align: center; }
 .freshness-badge-nav { font-size: var(--font-size-secondary); line-height: 1.4; text-align: right; white-space: nowrap; display: flex; flex-direction: column; }
 /* Navbar Search: a fixed-width slot so the menu never reflows; on desktop the input and results float over the bar. */
 .nav-ticker-search { position: relative; padding: 4px 0; font-size: var(--font-size-form); }

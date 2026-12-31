@@ -224,83 +224,68 @@ def run_price_regime_hmm() -> dict:
     }
 
 
+def _ewma_volatility(closes: pd.Series) -> Optional[float]:
+    """Newest RiskMetrics EWMA volatility (λ=0.94: minimizes lag vs a simple rolling window), annualized, in percent; None below two closes."""
+    log_returns = np.log(closes / closes.shift(1)).dropna()
+    volatility = np.sqrt((log_returns ** 2).ewm(alpha=1 - 0.94, adjust=False).mean()) * np.sqrt(252) * 100.0
+    return None if volatility.empty or pd.isna(volatility.iloc[-1]) else float(volatility.iloc[-1])
+
+
+def _volatility_regime(volatility: float) -> str:
+    return 'Extreme' if volatility >= REGIME_EXTREME_VOL else 'Raised' if volatility >= REGIME_RAISED_VOL else 'Normal'
+
+
+def _store_us_regime(cursor, day: str, volatility: float, vix: pd.Series) -> None:
+    # The VIX is stored for display only, not blended in, and only when it is that day's.
+    vix_close = next((round(float(close), 2) for at, close in vix.items() if at.strftime('%Y-%m-%d') == day), None)
+    cursor.execute('''
+        INSERT INTO market_regimes
+        (date, vix_close, spy_volatility, us_turbulence, us_regime_label)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+            vix_close = COALESCE(excluded.vix_close, vix_close),
+            spy_volatility = excluded.spy_volatility,
+            us_turbulence = excluded.us_turbulence,
+            us_regime_label = excluded.us_regime_label
+    ''', (day, vix_close, round(volatility, 2), round(volatility, 2), _volatility_regime(volatility)))
+
+
+def _store_uk_regime(cursor, day: str, volatility: float) -> None:
+    # No robust UK implied volatility feed exists on Yahoo Finance.
+    cursor.execute('''
+        INSERT INTO market_regimes (date, ftse_volatility, uk_turbulence, uk_regime_label)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+            ftse_volatility = excluded.ftse_volatility,
+            uk_turbulence = excluded.uk_turbulence,
+            uk_regime_label = excluded.uk_regime_label
+    ''', (day, round(volatility, 2), round(volatility, 2), _volatility_regime(volatility)))
+
+
 def calculate_market_regime() -> Optional[dict]:
-    """Fetches 1y of SPY/VIX/FTSE, computes RiskMetrics EWMA vol, classifies regimes, and persists to market_regimes."""
+    """Fetches 1y of SPY/VIX/FTSE, computes the EWMA volatility and regime of each market and persists them to market_regimes. Each market needs only its own index."""
     logger.info("Initiating daily Dual-Region Market Regime calculation...")
 
     try:
-        ticker_dfs = yahoo_engine.get_price_history(["SPY", "^VIX", "^FTSE"], period="1y", interval="1d")
-
-        if not ticker_dfs or not all(t in ticker_dfs for t in ["SPY", "^VIX", "^FTSE"]):
-            logger.error("Critical market indices missing from Yahoo Finance response.")
-            return
-
-        spy_data = ticker_dfs["SPY"].dropna(subset=['Close'])
-        vix_data = ticker_dfs["^VIX"].dropna(subset=['Close'])
-        ftse_data = ticker_dfs["^FTSE"].dropna(subset=['Close'])
-
-        if spy_data.empty or vix_data.empty or ftse_data.empty:
-            logger.error("Incomplete data received for core regime tickers.")
-            return
-
-        # RiskMetrics EWMA (λ=0.94): minimizes lag vs simple rolling window
-        LAMBDA = 0.94
-
-        spy_log_returns = np.log(spy_data['Close'] / spy_data['Close'].shift(1)).dropna()
-        spy_var_ewma = (spy_log_returns ** 2).ewm(alpha=(1 - LAMBDA), adjust=False).mean()
-        spy_vol_ewma = np.sqrt(spy_var_ewma) * np.sqrt(252) * 100.0
-
-        ftse_log_returns = np.log(ftse_data['Close'] / ftse_data['Close'].shift(1)).dropna()
-        ftse_var_ewma = (ftse_log_returns ** 2).ewm(alpha=(1 - LAMBDA), adjust=False).mean()
-        ftse_vol_ewma = np.sqrt(ftse_var_ewma) * np.sqrt(252) * 100.0
-
-        # A holiday in one country leaves the two markets on different last days, and each reading belongs to its own.
-        us_date = spy_data.index[-1].strftime('%Y-%m-%d')
-        uk_date = ftse_data.index[-1].strftime('%Y-%m-%d')
-        latest_vix = float(vix_data['Close'].iloc[-1])
-        latest_spy_vol = float(spy_vol_ewma.iloc[-1])
-        latest_ftse_vol = float(ftse_vol_ewma.iloc[-1])
-
-        if pd.isna(latest_spy_vol) or pd.isna(latest_ftse_vol):
-            logger.warning("Not enough data to calculate EWMA volatilities.")
-            return
-
-        # US: 100% EWMA Realized (VIX is fetched for display purposes only, not blended in)
-        us_turbulence = latest_spy_vol
-        # UK: 100% EWMA Realized (no robust UK implied vol feed available on Yahoo Finance)
-        uk_turbulence = latest_ftse_vol
-
-        us_regime_label = 'Extreme' if us_turbulence >= REGIME_EXTREME_VOL else \
-                          'Raised' if us_turbulence >= REGIME_RAISED_VOL else 'Normal'
-
-        uk_regime_label = 'Extreme' if uk_turbulence >= REGIME_EXTREME_VOL else \
-                          'Raised' if uk_turbulence >= REGIME_RAISED_VOL else 'Normal'
-
+        ticker_dfs = yahoo_engine.get_price_history(["SPY", "^VIX", "^FTSE"], period="1y", interval="1d") or {}
+        spy, vix, ftse = (ticker_dfs[t]["Close"].dropna() if t in ticker_dfs and "Close" in ticker_dfs[t].columns else pd.Series(dtype=float) for t in ("SPY", "^VIX", "^FTSE"))
         conn = None
         try:
             conn = get_connection()
             cursor = conn.cursor()
-            cursor.execute('''
-                INSERT INTO market_regimes
-                (date, vix_close, spy_volatility, us_turbulence, us_regime_label)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(date) DO UPDATE SET
-                    vix_close = excluded.vix_close,
-                    spy_volatility = excluded.spy_volatility,
-                    us_turbulence = excluded.us_turbulence,
-                    us_regime_label = excluded.us_regime_label
-            ''', (us_date, round(latest_vix, 2), round(latest_spy_vol, 2), round(us_turbulence, 2), us_regime_label))
-            cursor.execute('''
-                INSERT INTO market_regimes (date, ftse_volatility, uk_turbulence, uk_regime_label)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(date) DO UPDATE SET
-                    ftse_volatility = excluded.ftse_volatility,
-                    uk_turbulence = excluded.uk_turbulence,
-                    uk_regime_label = excluded.uk_regime_label
-            ''', (uk_date, round(latest_ftse_vol, 2), round(uk_turbulence, 2), uk_regime_label))
+            for market, index, closes in (("US", "SPY", spy), ("UK", "^FTSE", ftse)):
+                volatility = _ewma_volatility(closes)
+                if volatility is None:
+                    logger.error("%s volatility regime not updated: Yahoo Finance gave no usable %s history.", market, index)
+                    continue
+                # A holiday in one country leaves the two markets on different last days, and each reading belongs to its own.
+                day = closes.index[-1].strftime('%Y-%m-%d')
+                if market == "US":
+                    _store_us_regime(cursor, day, volatility, vix)
+                else:
+                    _store_uk_regime(cursor, day, volatility)
+                logger.info("Regime recorded | %s %s: %s (%.2f)", market, day, _volatility_regime(volatility), volatility)
             conn.commit()
-            logger.info("Regimes recorded | US %s: %s (%.2f) | UK %s: %s (%.2f)",
-                        us_date, us_regime_label, us_turbulence, uk_date, uk_regime_label, uk_turbulence)
         except Exception as e:
             if conn:
                 conn.rollback()

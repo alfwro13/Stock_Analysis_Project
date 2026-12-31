@@ -132,6 +132,34 @@ class TestATickInTheCache:
         assert writer.store_stream_prices({UK: (102.0, now - 1)}) == 0
 
 
+    def test_while_yahoo_does_not_answer_it_is_stored_without_a_day_change(self, session, monkeypatch):
+        now = session(opened=-60, last_close=-60000)
+        monkeypatch.setattr(writer, "_failed_at", {})
+        monkeypatch.setattr(writer, "_daily_close_before", lambda *a: None)
+        _seed(UK, price=100.0, change=7.0, fetched_at=now - 70000, quote_time=now - 71000)
+        writer.hold_back([UK])
+        assert writer.store_stream_prices({UK: (102.0, now - 10)}) == 1
+        assert (_row(UK)["price"], _row(UK)["change_pts"], _row(UK)["change_pct"]) == (102.0, None, None)
+        writer._failed_at.clear()
+        assert writer.store_stream_prices({UK: (103.0, now - 1)}) == 1, "the day's next ticks go on without waiting"
+        assert _row(UK)["price"] == 103.0
+
+    def test_the_stored_daily_close_stands_in_for_a_missed_one(self, session, monkeypatch):
+        now = session(opened=-60, last_close=-60000)
+        monkeypatch.setattr(writer, "_daily_close_before", lambda *a: 101.0)
+        _seed(UK, price=100.0, change=7.0, fetched_at=now - 70000, quote_time=now - 71000)
+        assert writer.store_stream_prices({UK: (102.0, now - 1)}) == 1
+        assert _row(UK)["change_pts"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("bars, expected", [(["2026-12-22"], 50.0), (["2026-12-21"], None), (["2026-12-23"], None), (["2026-12-22", "2026-12-23"], 50.0)])
+def test_only_the_daily_bar_of_the_session_before_is_a_previous_close(monkeypatch, bars, expected):
+    monkeypatch.setattr(writer, "_closes_before", {})
+    monkeypatch.setattr(writer, "_daily_closes", lambda ticker, count: [(datetime.fromisoformat(bar).date(), 50.0 + i) for i, bar in enumerate(bars)])
+    opened = datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc).timestamp()
+    assert writer._daily_close_before("ZZBAR.L", "LSE", opened) == expected
+
+
 class TestTheFirstTickOfARealDay:
     """23 December 2026, a full session in New York and Paris after another one, with the operator's home exchange in London."""
 

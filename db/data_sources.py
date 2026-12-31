@@ -323,6 +323,58 @@ def clear_health_alerts(engine: str, source: str, kinds: Iterable[str]) -> int:
             conn.close()
 
 
+def open_outage(source: str) -> Optional[dict]:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT * FROM data_source_outages WHERE source = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", (source,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def declare_outage(source: str, started_at: str, declared_at: str) -> bool:
+    """True only for the call that opened it. `started_at` is the source's last success; an outage that ended without one opens again."""
+    conn = None
+    try:
+        conn = get_connection()
+        opened = conn.execute(
+            "INSERT INTO data_source_outages (source, started_at, declared_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(source, started_at) DO UPDATE SET ended_at = NULL, repaired_at = NULL, good_checks = 0 WHERE ended_at IS NOT NULL",
+            (source, started_at, declared_at)).rowcount
+        conn.commit()
+        return opened == 1
+    finally:
+        if conn:
+            conn.close()
+
+
+def update_outage(outage: dict, **fields) -> None:
+    """Sets good_checks, ended_at or repaired_at of one outage row."""
+    columns = [c for c in ("good_checks", "ended_at", "repaired_at") if c in fields]
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute(f"UPDATE data_source_outages SET {', '.join(f'{c} = ?' for c in columns)} WHERE source = ? AND started_at = ?",
+                     (*(fields[c] for c in columns), outage["source"], outage["started_at"]))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def unrepaired_outages(source: str) -> list:
+    """Ended outages whose stored account values still wait for their repair, oldest first."""
+    conn = None
+    try:
+        conn = get_connection()
+        return [dict(row) for row in conn.execute("SELECT * FROM data_source_outages WHERE source = ? AND ended_at IS NOT NULL AND repaired_at IS NULL ORDER BY started_at", (source,)).fetchall()]
+    finally:
+        if conn:
+            conn.close()
+
+
 def provenance_sources(dataset: str, key: str) -> Dict[str, str]:
     conn = None
     try:

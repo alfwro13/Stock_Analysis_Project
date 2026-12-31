@@ -23,7 +23,7 @@ DATA = "data"
 CONNECTOR = "connector"
 WATCHED_INTERFACE = "system"
 _NO_CALLS = {"calls": 0, "ok": 0, "rate_limited": 0, "failed": 0, "rows": 0}
-_WARNING_STATES = ((health.FORMAT, "format changed"), (health.LAYOUT, "format changed"), (health.FAILING, "failing"), (health.OVERDUE, "overdue"))
+_WARNING_STATES = (("outage", "outage"), (health.FORMAT, "format changed"), (health.LAYOUT, "format changed"), (health.FAILING, "failing"), (health.OVERDUE, "overdue"))
 
 
 def _scheduled(job: str, default: bool = True) -> Callable[[dict], Optional[str]]:
@@ -172,6 +172,7 @@ def _state_text(off: Optional[str], cooling: bool, warnings: set, streak: int, o
 def provider_status() -> list:
     """One row per external provider for System Diagnostics; never fetches."""
     from config import load_config
+    from data_sources import outage
     from data_sources.registry import ADAPTERS
 
     config = load_config()
@@ -186,6 +187,8 @@ def provider_status() -> list:
         until = parse_stored_utc(state.get("cooldown_until"))
         cooling = until is not None and until > now
         warnings = {kind.split(":")[0] for episode_source, kind in episodes if episode_source == source}
+        if source == outage.SOURCE and outage.current():
+            warnings.add("outage")
         off = ADAPTERS[source].unavailable() if source in ADAPTERS else provider.off(config)
         seen = bool(state.get("last_success_at") or state.get("last_failure_at"))
         rows.append({

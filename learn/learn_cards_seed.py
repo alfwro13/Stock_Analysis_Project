@@ -3288,6 +3288,18 @@ CARDS = [
         ],
     },
     {
+        "term_key": "yahoo-outage",
+        "section_id": "workflow-monitor",
+        "term_title": "Yahoo Outage",
+        "question": "When is a Yahoo Outage declared?",
+        "answer": "After 24 hours without a success, then three failed checks in a row",
+        "distractors": [
+            "As soon as one call to Yahoo Finance fails while any market is open",
+            "After ten calls to Yahoo Finance in a row have failed within one hour",
+            "When the backup sources report prices that differ from Yahoo's own ones",
+        ],
+    },
+    {
         "term_key": "data-source-disagreement",
         "section_id": "workflow-monitor",
         "term_title": "Data Source Disagreement",
@@ -3388,11 +3400,11 @@ CARDS = [
         "section_id": "notification-routing",
         "term_title": "Price Alerts Off",
         "question": "What does a Price Alerts Off notice tell you?",
-        "answer": "Recent scans found no current price, so a fall would send no alert",
+        "answer": "A market has no Yahoo price, so its alerts are off or use backups",
         "distractors": [
-            "Every market is shut, so the alerts wait for the next trading day",
-            "Your holdings barely moved today, so there was nothing to alert on",
-            "Too many alerts fired in one day, so the rest are being held back",
+            "A market has closed for the day, so its alerts wait until it reopens",
+            "Your holdings barely moved today, so there was nothing to alert you on",
+            "Too many alerts fired in one day, so the rest of them are being held",
         ],
     },
     {

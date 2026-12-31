@@ -444,29 +444,25 @@ def _suggest_reduced_value(simulate, additional_value: float, target_rank: int, 
     return round(best, 2) if best else None
 
 
-def _tickers_with_rising_stop(conn, tickers: list) -> list:
-    """Compares the two most recent atr_stop_history dates (which cover the whole scored universe) for `tickers` only, so the digest reports stops that moved up without depending on a prior digest run having actually succeeded."""
+def _tickers_with_rising_stop(conn, tickers: list) -> Optional[list]:
+    """Compares each ticker's own two newest atr_stop_history rows, so the digest reports stops that moved up without depending on a prior digest run having succeeded; None when no stop of `tickers` was written since yesterday, because the two newest rows would then repeat an earlier digest."""
     if not tickers:
         return []
-    dates = [r["date"] for r in conn.execute(
-        "SELECT DISTINCT date FROM atr_stop_history ORDER BY date DESC LIMIT 2"
-    ).fetchall()]
-    if len(dates) < 2:
-        return []
-    latest, previous = dates[0], dates[1]
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
     placeholders = ",".join("?" * len(tickers))
     rows = conn.execute(
         f"""
-        SELECT a.ticker AS ticker, b.atr_stop_loss AS old_stop, a.atr_stop_loss AS new_stop
-        FROM atr_stop_history a
-        JOIN atr_stop_history b ON b.ticker = a.ticker AND b.date = ?
-        WHERE a.date = ? AND a.atr_stop_loss IS NOT NULL AND b.atr_stop_loss IS NOT NULL
-              AND a.atr_stop_loss > b.atr_stop_loss AND a.ticker IN ({placeholders})
-        ORDER BY a.ticker
+        SELECT ticker, date, atr_stop_loss,
+               ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC) AS age
+        FROM atr_stop_history WHERE atr_stop_loss IS NOT NULL AND ticker IN ({placeholders})
         """,
-        (previous, latest, *tickers),
+        tuple(tickers),
     ).fetchall()
-    return [{"ticker": r["ticker"], "old_stop": r["old_stop"], "new_stop": r["new_stop"]} for r in rows]
+    newest = {r["ticker"]: r["atr_stop_loss"] for r in rows if r["age"] == 1 and r["date"] >= since}
+    previous = {r["ticker"]: r["atr_stop_loss"] for r in rows if r["age"] == 2}
+    if rows and not newest:
+        return None
+    return [{"ticker": t, "old_stop": previous[t], "new_stop": newest[t]} for t in sorted(newest) if t in previous and newest[t] > previous[t]]
 
 
 def build_daily_digest() -> dict:
@@ -506,14 +502,15 @@ def build_daily_digest() -> dict:
         for s in top:
             talk_lines.append(f"- {s['ticker']}: {s['old_stop']} → {s['new_stop']} (+{s['rise_pct']:.1f}%)")
     else:
-        lines.append("**ATR Stops Moved Up**: none since the prior trading day.")
-        talk_lines.append("**ATR Stops Moved Up**: none since the prior trading day.")
+        none = "not known, no stop was calculated from a new price since yesterday." if rising_stops is None else "none since the prior trading day."
+        lines.append(f"**ATR Stops Moved Up**: {none}")
+        talk_lines.append(f"**ATR Stops Moved Up**: {none}")
 
     return {
         "message": "\n".join(lines),
         "talk_message": "\n".join(talk_lines),
         "scope_count": len(phi_rows),
-        "rising_stop_count": len(rising_stops),
+        "rising_stop_count": len(rising_stops or []),
     }
 
 

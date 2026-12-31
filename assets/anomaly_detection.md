@@ -39,6 +39,8 @@ Crash Alerts (the Crash side of Crash & Moonshot Alerts) correct for an ex-divid
 
 Before a price gap over 10% becomes a Crash or Moonshot alert, the engine checks for a dividend or split today: Yahoo first, LSE Data (US and UK tickers) when Yahoo's call fails. An answer is kept for the day; when no source answers, the next scan asks again.
 
+**Backup prices.** While Yahoo Finance gives a market no current price for `PRICE_ALERT_BLIND_SCANS` (3) scans, Crash and Moonshot Alerts run on stored prices of another source at most 30 minutes old, for held tickers whose daily bars reach the last session. The message names the source and carries no Yahoo context. A move of over 10% that a split or dividend explains is not evaluated; when no source can rule one out, or the daily bars are old, the alert carries a split warning. Anomaly Alerts never run on a backup price. See `settings_guide.md`, Price Alerts Off.
+
 The Anomaly Score of a day is the share (0 to 1) of the ticker's own earlier days that were less unusual. Unusual does not mean bad, and the score gives no direction.
 
 The key design principle is multi-dimensional detection. Traditional risk engines fire on a single threshold — for example, "volume > 1.5× rolling mean". The anomaly engine detects compound states that are individually unremarkable but statistically unusual in combination: a volume spike alongside an RSI divergence alongside an SMA break, for instance.
