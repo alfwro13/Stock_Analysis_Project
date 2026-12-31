@@ -290,18 +290,13 @@ def lasting_price_jumps(close: pd.Series, window: Optional[int] = PRICE_JUMP_WIN
     return found
 
 
-def unadjusted_split_positions(df: pd.DataFrame, window: Optional[int] = PRICE_JUMP_WINDOW_BARS) -> List[int]:
-    """Position of each lasting price jump that looks like a reverse split whose older bars Yahoo never adjusted: the volume falls with it (a real move of this size draws volume), or it is SPLIT_CERTAIN_RATIO or more."""
-    volume = df["Volume"].to_numpy(float)
-    return [
-        i for i, ratio in lasting_price_jumps(df["Close"], window)
-        if ratio >= SPLIT_CERTAIN_RATIO or np.median(volume[i:i + 20]) < np.median(volume[max(0, i - 20):i])
-    ]
-
-
 def looks_like_unadjusted_split(df: pd.DataFrame) -> bool:
-    """True when unadjusted_split_positions() finds a jump inside the momentum window: momentum over it is an artefact, so rankings leave the ticker out."""
-    return bool(unadjusted_split_positions(df))
+    """True when a lasting price jump looks like a reverse split whose older bars Yahoo never adjusted: the volume falls with it (a real move of this size draws volume), or it is SPLIT_CERTAIN_RATIO or more. Every momentum value over such a jump is an artefact, so rankings leave the ticker out."""
+    volume = df["Volume"].to_numpy(float)
+    return any(
+        ratio >= SPLIT_CERTAIN_RATIO or np.median(volume[i:i + 20]) < np.median(volume[max(0, i - 20):i])
+        for i, ratio in lasting_price_jumps(df["Close"])
+    )
 
 
 QUANT_HISTORY_COLUMNS: Tuple[str, ...] = (

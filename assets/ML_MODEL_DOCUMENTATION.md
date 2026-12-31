@@ -77,13 +77,10 @@ Up to 350 tickers per training run, composed of:
 2 years of daily OHLCV data per ticker (`period="2y"`).
 
 ### Minimum data requirement
-252 trading days (1 full year) per ticker. Tickers with fewer rows are skipped during backfill and named together, with any ticker that has no complete indicator row clear of a reverse split, in one INFO line at the end of the run (the Daily Quant Screener does the same for tickers under `QUANT_SCAN_MIN_BARS` = 100 bars). This ensures a valid SMA-200 and a full set of momentum lookbacks.
+252 trading days (1 full year) per ticker. Tickers with fewer rows are skipped during backfill and named together in one INFO line at the end of the run (the Daily Quant Screener does the same for tickers under `QUANT_SCAN_MIN_BARS` = 100 bars). This ensures a valid SMA-200 and a full set of momentum lookbacks.
 
 ### Stored rows
 A ticker's first year of bars only warms up the 12-month momentum, so two years of prices give about one year of usable rows. `TRAINING_HISTORY_QUERY` returns every row with a close. After the labels are measured, training drops rows with a missing momentum, volatility or relative-strength value (`ml.ml_features.TRAINING_REQUIRED_COLS`) before the feature build, so they are not part of the z-score cross-sections.
-
-### Unadjusted reverse splits
-Momentum measured across a reverse split whose older bars Yahoo never adjusted is an artefact, not a return. Historical Data Backfill & Sync, and `rebuild_quant_history()`, look for such a jump over the whole price history (`quant.indicators.unadjusted_split_positions()`: a lasting upward jump of 3x or more that comes with falling volume, or is 20x or more) and write no indicator row for the jump day and the 251 bars after it, whose 252-bar lookback crosses it. Rows already stored for those days are deleted, except rows with `split_suspect` = 1 (they carry the ranking exclusion) and rows without a close (they hold only sentiment). Global Model Training (Walk-Forward) does not filter on `split_suspect`, so a kept flagged row with a close and complete features is a training row.
 
 ### Filled daily bars
 When Yahoo has no daily bar for a settled US or London session, the Data Source Collector can fill it from a Finviz quote page (US) or LSE Data's daily candles (UK) (`daily_bar_fills`). Global Model Training (Walk-Forward) leaves out a ticker's rows from the first filled day on, and the 10-day labels that reach into it, until Yahoo's own bar has replaced the fill and the nightly data update has recomputed the ticker's `quant_signals` indicator rows from that day on.
