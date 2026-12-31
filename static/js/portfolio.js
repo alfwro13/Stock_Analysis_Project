@@ -475,6 +475,10 @@ function _renderXray(data, macroData) {
     var varAbs = (rm.var_95_1d !== null && rm.var_95_1d !== undefined)
         ? sym + Math.abs(rm.var_95_1d).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
         : 'N/A';
+    var hasTogether = rm.var_95_1d_undiversified !== null && rm.var_95_1d_undiversified !== undefined;
+    var togetherAbs = hasTogether
+        ? sym + rm.var_95_1d_undiversified.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+        : 'N/A';
     var acv = rm.avg_pairwise_correlation, acc = '';
     if (acv !== null && acv !== undefined) acc = acv > 0.7 ? 'xray-val-red' : acv > 0.5 ? 'xray-val-amber' : 'xray-val-green';
 
@@ -483,11 +487,16 @@ function _renderXray(data, macroData) {
     html += _card('Ann. Volatility',  _pct(rm.annualized_vol, 1),                             tips.vol,             '');
     html += _card('Max Drawdown',     ddv !== null && ddv !== undefined ? _pct(ddv, 1) : 'N/A', tips.max_drawdown, ddc);
     html += _card('VaR (95%, 1-day, recent volatility)', varAbs,                                                 tips.var,             '');
+    html += _card('VaR if Everything Falls Together', togetherAbs,                          tips.var_undiversified, '');
     html += _card('HHI Score',        hv !== undefined ? _num(hv, 3) : 'N/A',                 tips.hhi,             hc);
     html += _card('Top-5 Weight',     t5v !== undefined ? _pct(t5v, 1) : 'N/A',               tips.top5,            t5c);
     html += _card('Risk-Weighted Correlation', _num(rm.weighted_correlation, 2), tips.weighted_correlation, '');
     html += _card('Avg Correlation',  acv !== null && acv !== undefined ? _num(acv, 3) : 'N/A', tips.avg_correlation, acc);
     html += '</div>';
+    if (hasTogether && togetherAbs !== varAbs) {
+        html += '<p class="text-muted small">On a bad day (about one in twenty) you might lose ' + varAbs + ' or more. If everything you hold fell together, that would be '
+            + togetherAbs + '. The difference is what spreading your money saves you on such a day, and it can shrink in a sell-off.</p>';
+    }
 
     var hasExtended = (rm.historical_var_95_1d !== null && rm.historical_var_95_1d !== undefined) || rm.annualized_return !== null;
     if (hasExtended) {

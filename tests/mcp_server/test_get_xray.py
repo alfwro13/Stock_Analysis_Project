@@ -39,7 +39,7 @@ def _fake_report(**overrides):
         "fx_exposure": [{"currency": "GBP", "weight": 1.0}],
         "currency_look_through": [{"currency": "USD", "weight": 0.6}, {"currency": "GBP", "weight": 0.4}],
         "risk_metrics": {
-            "portfolio_beta": 1.1, "annualized_vol": 0.2, "max_drawdown": -0.1, "var_95_1d": 20.0, "sharpe_ratio": 0.5,
+            "portfolio_beta": 1.1, "annualized_vol": 0.2, "max_drawdown": -0.1, "var_95_1d": 20.0, "var_95_1d_undiversified": 28.0, "sharpe_ratio": 0.5,
             "sharpe_range": [-0.9, 1.9], "return_days": 504,
             "benchmark": "SWDA.L", "cache_date": "2026-10-15", "weighted_correlation": 0.45, "avg_pairwise_correlation": 0.3, "max_pairwise_correlation": 0.6,
         },
@@ -392,6 +392,12 @@ class TestAllOthersExposure:
         body, _ = get_xray_tool._xray_summary(_fake_report(sector_allocation=sectors))
         assert len(body["sector_exposure"]) == 8
         assert all(e["name"] != "All others" for e in body["sector_exposure"])
+
+    def test_the_what_if_var_is_returned_and_its_units_forbid_the_misreadings(self):
+        body, _ = get_xray_tool._xray_summary(_fake_report())
+        assert body["risk"]["var_95_1d_undiversified"] == 28.0
+        text = get_xray_tool._XRAY_UNITS["risk.var_95_1d_undiversified"]
+        assert "not a forecast" in text and "maximum loss" in text and "Heat Index limits" in text
 
     def test_units_describe_the_exposure_lists(self):
         units = get_xray_tool._XRAY_UNITS

@@ -1368,6 +1368,18 @@ CARDS = [
         ],
     },
     {
+        "term_key": "var-everything-falls-together",
+        "section_id": "machine-learning",
+        "term_title": "VaR if Everything Falls Together",
+        "question": "Your VaR is £165 and the VaR if Everything Falls Together is £247. What does £247 show?",
+        "answer": "The one-day VaR if all your holdings moved as one",
+        "distractors": [
+            "The most that all your holdings can lose in one day",
+            "A forecast of what you would lose in the next crash",
+            "The average loss on the days that are worse than the VaR",
+        ],
+    },
+    {
         "term_key": "conditional-var-cvar",
         "section_id": "machine-learning",
         "term_title": "Conditional VaR (CVaR) — Expected Shortfall",

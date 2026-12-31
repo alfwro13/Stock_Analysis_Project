@@ -180,6 +180,50 @@ def _inputs(series, funds=None, sector_vols=None):
     return RiskInputs(pd.DataFrame(series), funds or {}, sector_vols or {})
 
 
+class TestUndiversifiedVolatility:
+    def test_it_is_the_weighted_sum_of_the_holdings_own_volatilities(self):
+        flip = np.tile([1.0, -1.0], DAYS // 2)
+        inputs = _inputs({"A": pd.Series(0.01 * flip, index=DATES), "B": pd.Series(-0.03 * flip, index=DATES)})
+        assert inputs.volatility({"A": 0.5, "B": 0.5}) == pytest.approx(0.01)
+        assert inputs.undiversified_volatility({"A": 0.5, "B": 0.5}) == pytest.approx(0.02)
+
+    def test_holdings_that_already_move_as_one_have_nothing_to_lose(self):
+        a = _random_returns(2)
+        inputs, weights = _inputs({"A": a, "B": 2 * a}), {"A": 0.3, "B": 0.7}
+        assert inputs.undiversified_volatility(weights) == pytest.approx(inputs.volatility(weights))
+
+    def test_it_is_never_below_the_volatility_and_a_bill_adds_nothing(self):
+        inputs = _inputs({t: _random_returns(i, vol=0.005 * (i + 1)) for i, t in enumerate("ABC")})
+        weights = {"A": 0.2, "B": 0.2, "C": 0.2}
+        assert inputs.undiversified_volatility(weights) > inputs.volatility(weights)
+        assert inputs.undiversified_volatility(weights) == pytest.approx(0.6 * inputs.undiversified_volatility({t: 1 / 3 for t in "ABC"}))
+
+    def test_a_holding_left_out_for_short_history_has_its_share_scaled_onto_the_others(self):
+        a = _random_returns(7)
+        inputs = _inputs({"A": a, "NEW": _random_returns(8, days=100)})
+        assert inputs.undiversified_volatility({"A": 0.6, "NEW": 0.4}) == pytest.approx(ewma_volatility(a.to_numpy()))
+
+    def test_too_little_measured_weight_gives_no_figure(self):
+        inputs = _inputs({"A": _random_returns(5), "NEW": _random_returns(6, days=100)})
+        assert inputs.undiversified_volatility({"A": 0.49, "NEW": 0.51}) is None
+
+
+class TestReportNamesTheUndiversifiedVar:
+    def test_amount_and_absence(self):
+        _seed_returns({"RWA": _random_returns(50), "RWB": _random_returns(51)})
+        for symbols, present in ((("RWA", "RWB"), True), (("NOHIST1", "NOHIST2"), False)):
+            holdings, total = _book(**{s: 500 for s in symbols})
+            with _patched_scope(holdings, total)[0]:
+                metrics = assemble_xray_report("all")["risk_metrics"]
+            if not present:
+                assert metrics["var_95_1d"] is None and metrics["var_95_1d_undiversified"] is None
+                continue
+            inputs, _ = scope_risk_inputs(holdings)
+            expected = 1.6449 * inputs.undiversified_volatility(risky_weights(holdings)) * total
+            assert metrics["var_95_1d_undiversified"] == pytest.approx(expected, abs=0.01)
+            assert metrics["var_95_1d_undiversified"] > metrics["var_95_1d"]
+
+
 class TestWeightedCorrelation:
     def test_one_share_is_one(self):
         assert _inputs({"A": _random_returns(1)}).weighted_correlation({"A": 1.0}) == pytest.approx(1.0)

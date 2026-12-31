@@ -93,6 +93,12 @@ class RiskInputs:
         w = measured_weights(weights, self.daily.columns)
         return ewma_volatility(self.daily[w.index].to_numpy() @ w.to_numpy()) if w is not None else None
 
+    def undiversified_volatility(self, weights: Dict[str, float]) -> Optional[float]:
+        """`volatility` if every holding fell together (correlation 1): the weighted sum of the holdings' own recent volatilities, so the most this mix could reach at today's volatilities."""
+        w = measured_weights(weights, self.daily.columns)
+        own = [ewma_volatility(self.daily[t].to_numpy()) for t in w.index] if w is not None else [None]
+        return float(w.to_numpy() @ np.array(own)) if None not in own else None
+
     def weighted_correlation(self, weights: Dict[str, float]) -> Optional[float]:
         """Portfolio variance over the squared weighted sum of standalone volatilities: 1 = everything moves as one, near 0 = well spread. A fund's standalone volatility is that of the shares inside it, or one broad tracker would read as no diversification at all."""
         w = measured_weights(weights, self.multi_day.columns)

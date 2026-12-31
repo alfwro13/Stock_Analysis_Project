@@ -31,7 +31,7 @@ The report is split into four visual rows.
 
 ### Row 1 — Headline Risk Cards
 
-Eight scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
+Nine scannable single-number cards, each with a `?` tooltip explaining the metric in plain English:
 
 | Card | What it measures | Colour thresholds |
 |---|---|---|
@@ -39,10 +39,13 @@ Eight scannable single-number cards, each with a `?` tooltip explaining the metr
 | **Ann. Volatility** | Annualised standard deviation of daily returns over the last 252 trading days — typical magnitude of annual price swings. | — |
 | **Max Drawdown** | Worst peak-to-trough decline of today's mix of holdings over the last 252 trading days, in the base currency. Also the drawdown input of the Portfolio Heat Index. | Amber < −15% · Red < −25% |
 | **VaR (95%, 1-day, recent volatility)** | The loss to expect on about one trading day in twenty, or worse, judged from recent volatility. It follows today's risk and is not a crash forecast. Also the VaR input of the Portfolio Heat Index. | — |
+| **VaR if Everything Falls Together** | The VaR (95%) figure if all holdings moved as one (correlation 1). The gap to the VaR is what diversification saves on a bad day. In a sell-off holdings move closer together, so the real figure can move towards it. A what-if: not a forecast, not a crash loss and not the maximum loss. Not used by the Portfolio Heat Index, alerts or the Pre-Trade Check, so it is not compared with their limits. | — |
 | **HHI Score** | Herfindahl-Hirschman Index — portfolio concentration score from 0 to 1. Below 0.15 = well diversified; above 0.25 = concentrated. | Amber > 0.15 · Red > 0.25 |
 | **Top-5 Weight** | Percentage of the portfolio held in the five largest positions. | Amber > 35% · Red > 50% |
 | **Risk-Weighted Correlation** | How far the holdings move as one, weighted by size and volatility and looking inside funds: 1 = no diversification, near 0 = well spread. Also the correlation input of the Portfolio Heat Index (`assets/risk_orchestrator.md`, section 2). | — |
 | **Avg Correlation** | Average measured pairwise correlation of 5-day returns between the holdings. | Amber > 0.5 · Red > 0.7 |
+
+One sentence under the cards puts the VaR and the VaR if Everything Falls Together side by side in money. It is shown when both exist and their rounded amounts differ.
 
 ### Return and Risk Cards
 
@@ -145,6 +148,7 @@ Every risk figure is measured in `BASE_CURRENCY`. A return in another currency i
 | **Typical yearly swing** | `Portfolio Volatility × invested value`, in the base currency |
 | **Yearly swing if sold** | `√(wᵀ · Σ · w − 2 · wᵢ · (Σ w)ᵢ + wᵢ² · σᵢ²) × √252 × invested value`: the holding turned into cash, the other holdings as they are |
 | **VaR (95%, 1-day, recent volatility)** | `σ_recent × 1.6449 × portfolio_value`, where `σ_recent²` is an exponentially weighted average (factor 0.97) of the squared daily returns of today's mix over the last 370 days, seeded with the first 120. Holdings with under 120 returns are left out, named, and the rest scaled up; under half of the weight measured gives no figure |
+| **VaR if Everything Falls Together** | `Σ wᵢ · σ_recent,ᵢ × 1.6449 × portfolio_value`, where `σ_recent,ᵢ` is each holding's own recent volatility, worked out as `σ_recent` is for the mix, with the same holdings left out and the same scaling up. A fund counts as one holding. A UK Treasury Bill adds nothing. No figure when the VaR has none |
 | **Risk-Weighted Correlation** | `wᵀ · C₅ · w / (Σ wᵢ · sᵢ)²`, with `C₅` the covariance of 5-day returns and `sᵢ` each holding's standalone volatility (a fund: that of the shares inside it) |
 | **Historical VaR (95%, last 252 days)** | the 5th percentile of the portfolio return series over the last 252 days, every day counted equally |
 | **Portfolio return series** | `Σ wᵢ · rᵢ` with today's weights, in the base currency. A UK Treasury Bill earns the short rate at its own weight; a holding with no cached returns or no FX rate is left out and the others are scaled up |
@@ -162,6 +166,7 @@ Every risk figure is measured in `BASE_CURRENCY`. A return in another currency i
 - **Sharpe Ratio.** Mean and standard deviation come from the same series of returns above the short rate, which is Sharpe's own definition: W. F. Sharpe (1994), "The Sharpe Ratio", Journal of Portfolio Management 21(1), [doi:10.3905/jpm.1994.409501](https://doi.org/10.3905/jpm.1994.409501), [author's copy](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm).
 - **Sharpe 95% range.** A. W. Lo (2002), "The Statistics of Sharpe Ratios", Financial Analysts Journal 58(4), [doi:10.2469/faj.v58.n4.2453](https://doi.org/10.2469/faj.v58.n4.2453). The formula assumes that returns are independent and alike over time. Real returns are not quite, so the true range can be wider.
 - **VaR from recent volatility.** It follows the risk carried at present. P. Gurrola-Perez and D. Murphy (2015), Bank of England [Working Paper 525](https://www.bankofengland.co.uk/working-paper/2015/filtered-historical-simulation-value-at-risk-models-and-their-competitors), give 0.94 to 0.99 as the usual range of the factor. 0.97 is this app's choice, because a lower factor makes the figure jump more from day to day. In a backtest on long index series this method had a lower loss than a bell-curve, a historical and a volatility-adjusted historical VaR. In the 2007 to 2009 crisis the volatility-adjusted historical VaR was exceeded on fewer days.
+- **VaR if Everything Falls Together uses correlation 1.** An assumed stressed correlation, such as 0.8, would need a number that nothing here measures. Correlation 1 needs none, and it is the upper limit of what lost diversification can do to the VaR at today's volatilities. It does not limit the loss: volatilities can rise, and a day can be far worse than one in twenty.
 - **Beta from 5-day returns.** Exchanges close at different times and some shares react late, so 1-day returns make beta read too low. The problem is described by M. Scholes and J. Williams (1977), Journal of Financial Economics 5(3), [doi:10.1016/0304-405X(77)90041-1](https://doi.org/10.1016/0304-405X%2877%2990041-1), and E. Dimson (1979), Journal of Financial Economics 7(2), [doi:10.1016/0304-405X(79)90013-8](https://doi.org/10.1016/0304-405X%2879%2990013-8). They correct it with other estimators; longer returns are this app's simpler way.
 - **Risk-Weighted Correlation.** It is 1 divided by the square of the diversification ratio of Y. Choueifaty and Y. Coignard (2008), "Toward Maximum Diversification", Journal of Portfolio Management 35(1), [doi:10.3905/JPM.2008.35.1.40](https://doi.org/10.3905/JPM.2008.35.1.40). Counting a fund as the shares inside it is this app's addition.
 - **This app's own choices:** the 252-day minimum for yearly figures (a shorter record would be scaled up), the 250-day minimum for beta and the 45-day age limit of the short rate.
