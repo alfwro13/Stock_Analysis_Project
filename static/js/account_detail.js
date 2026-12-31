@@ -46,7 +46,10 @@ function _setAcctChartPeriodCookie(period) {
     document.cookie = 'acct_chart_period=' + period + ';path=/;max-age=31536000';
 }
 
-function _renderAccountValueChart(data) {
+function _renderAccountValueChart(data, note) {
+    const noteEl = document.getElementById('acct-chart-note');
+    noteEl.textContent = note || '';
+    noteEl.classList.toggle('d-none', !note);
     const el = document.getElementById('acct-chart-wrapper');
     if (!data.length) {
         el.innerHTML = "<p class='text-muted'>No value history yet — check back after the next nightly snapshot.</p>";
@@ -58,6 +61,12 @@ function _renderAccountValueChart(data) {
         { x: dates, y: data.map(d => d.cash_value), name: 'Cash', line: { color: '#bb86fc', width: 1.5, dash: 'dot' }, connectgaps: true },
         { x: dates, y: data.map(d => d.net_contributions), name: 'Net Contributions', line: { color: '#ffb74d', width: 1.5, dash: 'dash' }, connectgaps: true },
     ];
+    if (data.some(d => d.part_at_cost)) {
+        traces.push({
+            x: dates, y: data.map(d => d.part_at_cost ? d.total_value : null), name: 'Partly valued at cost (no price)',
+            mode: 'lines+markers', marker: { size: 4 }, line: { color: '#ff6b6b', width: 2 }, hoverinfo: 'name', connectgaps: false,
+        });
+    }
     const layout = {
         title: { text: 'Account Value Over Time', x: 0.5, xanchor: 'center' },
         template: 'plotly_dark', height: _acctChartHeight(),
@@ -83,7 +92,7 @@ function fetchAccountValueHistory(period) {
     _setAcctChartPeriodCookie(period);
     fetch(`/api/accounts/${window.CURRENT_ACCOUNT.id}/value-history?period=${period}`)
         .then(r => r.json())
-        .then(json => _renderAccountValueChart(json.data || []))
+        .then(json => _renderAccountValueChart(json.data || [], json.note))
         .catch(e => console.error('Account value history fetch failed:', e));
 }
 
@@ -93,7 +102,7 @@ function initAccountValueChart() {
         btn.addEventListener('click', () => fetchAccountValueHistory(btn.dataset.period));
     });
     _setAcctPeriodButtons(window.ACCT_CHART_PERIOD || 'max');
-    _renderAccountValueChart(window.ACCT_CHART_INITIAL || []);
+    _renderAccountValueChart(window.ACCT_CHART_INITIAL || [], window.ACCT_CHART_NOTE);
 }
 
 async function confirmAutotopup(accountId, pendingId) {

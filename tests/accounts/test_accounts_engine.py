@@ -1,3 +1,4 @@
+import shutil
 import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -5,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
-from accounts import accounts_engine, portfolio_metrics_engine
+from accounts import accounts_engine, ledger_price_history, portfolio_metrics_engine
 from db.database import (
     get_connection,
     create_account,
@@ -886,7 +887,7 @@ def test_the_rebuild_keeps_the_live_snapshot_of_a_holding_without_stored_history
 def test_value_as_of_date_converts_a_pension_price_from_the_ledger_currency(monkeypatch):
     from accounts.account_scraper_engine import import_price_csv, pension_ticker
 
-    monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str: 0.5)
+    monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str, **_: 0.5)
     aid = create_account("PensionFxAcc", "USD", account_type="Pension")
     import_price_csv(aid, "date;marketPrice\n2026-01-05;12.5\n")
     add_transaction(aid, "Buy", "2026-01-05", ticker=pension_ticker(aid), currency="USD", quantity=10, unit_price=10.0, exchange_rate=0.5)
@@ -2253,7 +2254,7 @@ def test_backfill_currency_breakdown_matches_total_equity_across_two_currencies(
     monkeypatch.setattr(accounts_engine, "HISTORICAL_DIR", tmp_path)
     _seed_stock_signal("ZZCURRGBP", 10.0, "GBP")
     _seed_stock_signal("ZZCURRUSD", 20.0, "USD")
-    monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str: 0.5 if currency == "USD" else 1.0)
+    monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, date_str, **_: 0.5 if currency == "USD" else 1.0)
 
     aid = create_account("CurrencyBreakdownAcc", "GBP")
     add_transaction(aid, "Buy", "2025-01-01", ticker="ZZCURRGBP", currency="GBP",
@@ -3115,6 +3116,7 @@ class TestStoppedHistoryRebuild:
         accounts_engine.backfill_value_history(account)
         before = self._equity(account)
         assert set(before.values()) == {30.0} and self._due(account) is False
+        shutil.rmtree(ledger_price_history.LEDGER_PRICES_DIR)
         self.path.write_bytes(b"not parquet")
         assert accounts_engine.backfill_value_history(account) == 0
         assert self._equity(account) == before and self._due(account) is True
@@ -3141,9 +3143,9 @@ class TestStoppedHistoryRebuild:
 
     def test_a_currency_without_any_rate_stops_it_but_days_before_its_first_rate_do_not(self, account, monkeypatch):
         _seed_stock_signal("ZZREBUILD", 10.0, "USD")
-        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: None)
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day, **_: None)
         assert accounts_engine.backfill_value_history(account) == 0 and self._equity(account) == {}
-        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: 0.5 if day >= "2025-01-03" else None)
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day, **_: 0.5 if day >= "2025-01-03" else None)
         assert accounts_engine.backfill_value_history(account) > 0
         equity = self._equity(account)
         assert (equity["2025-01-02"], equity["2025-01-03"], self._due(account)) == (21.0, 15.0, False)
@@ -3151,7 +3153,7 @@ class TestStoppedHistoryRebuild:
     def test_a_holding_sold_before_the_rate_history_starts_does_not_stop_it(self, account, monkeypatch):
         _seed_stock_signal("ZZREBUILD", 10.0, "USD")
         add_transaction(account, "Sell", "2025-01-03", ticker="ZZREBUILD", currency="GBP", quantity=3, unit_price=8, exchange_rate=1.0)
-        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day: 0.5 if day >= "2025-01-05" else None)
+        monkeypatch.setattr(accounts_engine, "fx_rate_on_date", lambda currency, day, **_: 0.5 if day >= "2025-01-05" else None)
         assert accounts_engine.backfill_value_history(account) > 0
         assert self._equity(account)["2025-01-02"] == 21.0 and self._due(account) is False
 
@@ -3171,7 +3173,8 @@ class TestStoppedHistoryRebuild:
         save_history_state(account, {"ZZREBUILD", "ZZATCOST"}, False)
         accounts_engine.snapshot_all_accounts()
         assert self._equity(account)["2025-01-03"] == 35.0
-        assert get_history_state(account) == {"rebuild_due": False, "tickers_at_cost": {"ZZATCOST"}}
+        state = get_history_state(account)
+        assert (state["rebuild_due"], state["tickers_at_cost"], state["problem"], state["failed_nights"]) == (False, {"ZZATCOST"}, None, 0)
         with patch("accounts.accounts_engine.backfill_value_history") as again:
             accounts_engine.snapshot_all_accounts()
         assert account not in [call.args[0] for call in again.call_args_list]
@@ -3191,13 +3194,13 @@ class TestStoppedHistoryRebuild:
             assert accounts_engine._value_as_of_date(account, "2025-01-03") is None
         assert outer
 
-    def test_a_deep_rate_history_that_does_not_load_stops_the_rebuild(self, account, monkeypatch):
+    def test_a_deep_rate_history_that_does_not_load_holds_back_the_days_that_need_it(self, account, monkeypatch):
         """The cached history starts after the account does, so the older days need the deep one."""
         _seed_stock_signal("ZZREBUILD", 10.0, "USD")
         monkeypatch.setattr(accounts_engine, "cached_fx_close", lambda pair: pd.Series([0.5], index=self.DAYS[3:4]))
         monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: None)
-        assert accounts_engine.backfill_value_history(account) == 0
-        assert self._equity(account) == {} and self._due(account) is True
+        accounts_engine.backfill_value_history(account)
+        assert "2025-01-02" not in self._equity(account) and self._equity(account)["2025-01-04"] == 15.0 and self._due(account) is True
         monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: pd.Series([0.4], index=self.DAYS[1:2]))
         assert accounts_engine.backfill_value_history(account) > 0
         assert self._equity(account)["2025-01-01"] == 21.0 and self._due(account) is False

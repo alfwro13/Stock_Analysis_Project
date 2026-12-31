@@ -4708,7 +4708,7 @@ HTML page. Renders the account list, create-account form, and the shared Buy/Sel
 
 ### `GET /accounts/{id}`
 
-HTML page. Renders the account detail view: value-over-time chart with 1M/1Y/YTD/MAX range buttons (client-side Plotly, fed by `GET /api/accounts/{id}/value-history`, sourced from `account_value_history`), summary tiles (cash balance, equity value, realized P&amp;L, dividend/interest income, activity count), live return tiles (1D/1W/1M/3M/6M/1Y return, Unrealized P&amp;L, Money-Weighted Rate of Return — fed by `GET /api/accounts/{id}/live-performance`, auto-refreshing while the page stays open when `UI_PREFERENCES.LIVE_DETAILS` is enabled), Holdings (with current market value, allocation %, and unrealized performance %, live-priced from `market_pulse_cache` when fresh), Closed Positions, the full Activities ledger (inline edit/delete via the shared transaction modal), and Cash Balance History. Used by Trading accounts only — redirects to `/accounts` for an unknown or soft-deleted account id, to `/accounts/{id}/pension` for a Pension account, and to `/accounts/{id}/house` for a House account (both have their own dedicated pages below). The selected chart range is read server-side from the `acct_chart_period` cookie (default `max`) to pick the initial dataset, then persisted client-side in `static/js/account_detail.js` whenever a range button is clicked, so it carries over to every other Trading account.
+HTML page. Renders the account detail view: value-over-time chart with 1M/1Y/YTD/MAX range buttons (client-side Plotly, fed by `GET /api/accounts/{id}/value-history`, sourced from `account_value_history`; days with a holding counted at cost are drawn as a red "Partly valued at cost (no price)" line, and a note under the chart says when past values wait for a rebuild), summary tiles (cash balance, equity value, realized P&amp;L, dividend/interest income, activity count), live return tiles (1D/1W/1M/3M/6M/1Y return, Unrealized P&amp;L, Money-Weighted Rate of Return — fed by `GET /api/accounts/{id}/live-performance`, auto-refreshing while the page stays open when `UI_PREFERENCES.LIVE_DETAILS` is enabled), Holdings (with current market value, allocation %, and unrealized performance %, live-priced from `market_pulse_cache` when fresh), Closed Positions, the full Activities ledger (inline edit/delete via the shared transaction modal), and Cash Balance History. Used by Trading accounts only — redirects to `/accounts` for an unknown or soft-deleted account id, to `/accounts/{id}/pension` for a Pension account, and to `/accounts/{id}/house` for a House account (both have their own dedicated pages below). The selected chart range is read server-side from the `acct_chart_period` cookie (default `max`) to pick the initial dataset, then persisted client-side in `static/js/account_detail.js` whenever a range button is clicked, so it carries over to every other Trading account.
 
 ### `GET /accounts/{id}/pension`
 
@@ -4811,7 +4811,9 @@ Returns all transactions for an account, ordered by `txn_date`. Returns 404 if t
 
 ### `GET /api/accounts/{id}/value-history?period=`
 
-Returns the account's `account_value_history` rows filtered to a chart range — `1m` (30 days), `ytd` (since 1 Jan), `1y` (365 days), or `max` (full history, the default). Powers the 1M/1Y/YTD/MAX range buttons on the Trading account detail page (`accounts.accounts_engine.filter_value_history_by_period`). Returns 404 if the account does not exist.
+Returns the account's `account_value_history` rows filtered to a chart range — `1m` (30 days), `ytd` (since 1 Jan), `1y` (365 days), or `max` (full history, the default). Powers the 1M/1Y/YTD/MAX range buttons on the Trading account detail page (`accounts.accounts_engine.value_history_for_chart`). Returns 404 if the account does not exist.
+
+`part_at_cost` is `true` on a row where a holding had no price or exchange rate and counts at what was paid for it (always `false` for a House account). `note` is `null` unless past values wait for a rebuild; it is then a sentence that says so and, after a failed read, names what could not be read.
 
 **Response:**
 ```json
@@ -4819,8 +4821,9 @@ Returns the account's `account_value_history` rows filtered to a chart range —
   "status": "success",
   "period": "1y",
   "data": [
-    {"account_id": 1, "snapshot_date": "2026-01-02", "total_value": 1050.0, "cash_value": 50.0, "equity_value": 1000.0, "net_contributions": 1000.0}
-  ]
+    {"account_id": 1, "snapshot_date": "2026-01-02", "total_value": 1050.0, "cash_value": 50.0, "equity_value": 1000.0, "net_contributions": 1000.0, "part_at_cost": false}
+  ],
+  "note": null
 }
 ```
 
@@ -4830,7 +4833,7 @@ Returns the account's `account_value_history` rows filtered to a chart range —
 
 Returns the account's live performance figures — equity value, cash balance, total value, unrealized P&amp;L, 1D/1W/1M/3M/6M/1Y period gain/loss (in `BASE_CURRENCY`, not a percentage — see below), and since-inception Money-Weighted Rate of Return (%, Modified Dietz method) — powering the live tile rows on the Trading account detail page. A request counts as use of the Live Price Stream, as `POST /api/market-pulse` does. Serves the persisted `account_performance_cache` row rather than recomputing on every call; the 5-minute intraday scan (`intraday_orchestrator_job`) refreshes this cache for every Trading account as a side effect of its existing price refresh (`accounts.accounts_engine.refresh_performance_cache`), so every browser/tab that polls this endpoint shares one server-side computation instead of each re-deriving it. If no cache row exists yet (e.g. a brand-new account before the next scan cycle), computes and persists one on the fly. Only valid for `Trading`-type accounts — returns 400 for House/Pension/Watchlist. Returns 404 if the account does not exist.
 
-The `return_*` fields are deliberately currency amounts (`end value − start value − net contributions during the period`), not percentages: dividing by the period's starting value produces a wildly misleading number whenever that baseline is small — most commonly when the lookback window is older than the account itself, so it falls back to the earliest available snapshot (near account opening, before real deposits landed, which can be tiny). `mwrr` is the one genuinely rate-based figure in this response and stays a percentage.
+The `return_*` fields are deliberately currency amounts (`end value − start value − net contributions during the period`), not percentages: dividing by the period's starting value produces a wildly misleading number whenever that baseline is small — most commonly when the lookback window is older than the account itself, so it falls back to the earliest available snapshot (near account opening, before real deposits landed, which can be tiny). When the earliest snapshot is later than the account's first transaction (the earliest days are missing), a window that starts before it is `null` instead. `mwrr` is the one genuinely rate-based figure in this response and stays a percentage.
 
 **Response:**
 ```json
@@ -4952,7 +4955,7 @@ Looks up a ticker on Yahoo Finance for the transaction-entry "ticker/name lookup
 
 ### `POST /api/accounts/value-snapshot/trigger`
 
-Manually queues the Account Value Snapshot job (`accounts.accounts_engine.snapshot_all_accounts`) as a background task — writes today's cash/equity/total value row for every built-in account without waiting for the nightly schedule. Used by the "Run Now" button on the Background Automation Schedulers settings panel.
+Manually queues the Account Value Snapshot job (`accounts.accounts_engine.snapshot_all_accounts`) as a background task — writes today's cash/equity/total value row for every built-in account without waiting for the nightly schedule. Used by the "Run Now" button on the Background Automation Schedulers settings panel. It also runs a value history rebuild that is due; only the scheduled nightly run counts failed nights and sends the notification about them.
 
 Returns `{"status": "queued", "message": "..."}` immediately.
 
@@ -5433,7 +5436,7 @@ Like `portfolio-totals` above, this endpoint also self-triggers a background liv
 
 `priced_at_cost_count` is the number of the account's holdings that had no usable price, quote currency or FX rate in the cached snapshot and were valued at cost basis (`null` for a snapshot written without the column). The values themselves are not altered by it; the MCP Server's `get_accounts` uses it to null the figures that include the stand-in.
 
-`gain_1d`/`gain_1w`/`gain_1m`/`gain_3m`/`gain_1y` are `period_returns()`'s currency gain/loss over each window, excluding the effect of deposits/withdrawals during the period. `mwrr_pct` is `money_weighted_return()` — a since-inception Modified Dietz approximation of IRR, `null` if the account has no contribution history yet.
+`gain_1d`/`gain_1w`/`gain_1m`/`gain_3m`/`gain_1y` are `period_returns()`'s currency gain/loss over each window, excluding the effect of deposits/withdrawals during the period; a window is `null` when the window starts before the first stored day of an account whose earliest days are missing, or when the nearest earlier stored day is more than 2 days older than the window's start. `mwrr_pct` is `money_weighted_return()` — a since-inception Modified Dietz approximation of IRR, `null` if the account has no contribution history yet.
 
 ---
 

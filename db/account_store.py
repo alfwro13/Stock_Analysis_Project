@@ -549,17 +549,19 @@ def write_value_snapshots(account_id: int, snapshots: list) -> None:
 
 
 def get_history_state(account_id: int) -> dict:
-    """{rebuild_due, tickers_at_cost}: whether a rebuild of the account's past values was stopped, and the holdings its last nightly snapshot valued at cost (None before the first one). A failed read raises."""
+    """{rebuild_due, tickers_at_cost, problem, failed_nights, ledger_days}: whether the account's past values wait for a rebuild, the holdings its last nightly snapshot valued at cost (None before the first one), the read that failed in the last rebuild, how many nights in a row one was left incomplete, and the ledger digests by day of the last complete one. A failed read raises."""
     conn = None
     try:
         conn = get_connection()
-        row = conn.execute("SELECT rebuild_due, tickers_at_cost FROM account_history_state WHERE account_id = ?", (account_id,)).fetchone()
+        row = conn.execute("SELECT rebuild_due, tickers_at_cost, problem, failed_nights, ledger_days FROM account_history_state WHERE account_id = ?", (account_id,)).fetchone()
     finally:
         if conn:
             conn.close()
     if row is None:
-        return {"rebuild_due": False, "tickers_at_cost": None}
-    return {"rebuild_due": bool(row["rebuild_due"]), "tickers_at_cost": None if row["tickers_at_cost"] is None else set(json.loads(row["tickers_at_cost"]))}
+        return {"rebuild_due": False, "tickers_at_cost": None, "problem": None, "failed_nights": 0, "ledger_days": None}
+    return {"rebuild_due": bool(row["rebuild_due"]), "tickers_at_cost": None if row["tickers_at_cost"] is None else set(json.loads(row["tickers_at_cost"])),
+            "problem": row["problem"], "failed_nights": row["failed_nights"],
+            "ledger_days": None if row["ledger_days"] is None else json.loads(row["ledger_days"])}
 
 
 def _write_history_state(sql: str, params: tuple) -> None:
@@ -580,14 +582,23 @@ def save_history_state(account_id: int, tickers_at_cost: set, rebuild_due: bool)
         (account_id, int(rebuild_due), json.dumps(sorted(tickers_at_cost))))
 
 
-def clear_history_rebuild(account_id: int) -> None:
-    _write_history_state("UPDATE account_history_state SET rebuild_due = 0 WHERE account_id = ? AND rebuild_due = 1", (account_id,))
+def clear_history_rebuild(account_id: int, ledger_days: dict) -> None:
+    """After a complete rebuild; `ledger_days` are the digests of the ledger it was made from."""
+    _write_history_state(
+        """INSERT INTO account_history_state (account_id, rebuild_due, ledger_days) VALUES (?, 0, ?)
+           ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 0, problem = NULL, ledger_days = excluded.ledger_days""",
+        (account_id, json.dumps(ledger_days)))
 
 
-def mark_history_rebuild_due(account_id: int) -> None:
+def save_history_failed_nights(account_id: int, nights: int) -> None:
+    _write_history_state("UPDATE account_history_state SET failed_nights = ? WHERE account_id = ?", (nights, account_id))
+
+
+def mark_history_rebuild_due(account_id: int, problem: str) -> None:
     """Deferred when the database refuses the write, because the failure that stopped the rebuild may be the database itself."""
     write_or_defer(f"Value history rebuild of account {account_id}", lambda: _write_history_state(
-        "INSERT INTO account_history_state (account_id, rebuild_due) VALUES (?, 1) ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 1", (account_id,)))
+        "INSERT INTO account_history_state (account_id, rebuild_due, problem) VALUES (?, 1, ?) ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 1, problem = excluded.problem",
+        (account_id, problem)))
 
 
 def get_value_history_currency(account_id: int) -> list:
