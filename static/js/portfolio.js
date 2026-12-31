@@ -226,6 +226,11 @@ function _num(v, dec) {
     return v.toFixed(dec !== undefined ? dec : 2);
 }
 
+// styles.css holds every plot at 400px or more on a narrow screen, so a lower figure leaves a gap
+function _chartHeight(height) {
+    return window.innerWidth <= 768 ? Math.max(height, 400) : height;
+}
+
 function _baseLayout(overrides) {
     var base = {
         paper_bgcolor: '#1e1e1e', plot_bgcolor: '#1e1e1e',
@@ -234,7 +239,9 @@ function _baseLayout(overrides) {
         showlegend: false,
         autosize: true
     };
-    return Object.assign(base, overrides || {});
+    var layout = Object.assign(base, overrides || {});
+    if (layout.height) layout.height = _chartHeight(layout.height);
+    return layout;
 }
 var _PC = { displayModeBar: false, responsive: true };
 
@@ -769,8 +776,7 @@ function _plotRiskShare(elId, holdings, yearlySwing, curSym) {
     var weights = rows.map(function (h) { return h.weight * 100; });
     var ends    = rows.map(function (h, i) { return Math.max(shares[i], weights[i], 0); });
     var money   = function (v) { return curSym + Math.round(v).toLocaleString(); };
-    // styles.css holds every plot at 400px or more on a narrow screen, so a lower figure leaves a gap
-    var height  = Math.max(window.innerWidth <= 768 ? 400 : 300, rows.length * 28 + 130);
+    var height  = _chartHeight(Math.max(300, rows.length * 28 + 130));
     Plotly.newPlot(elId, [{
         type: 'bar', orientation: 'h', name: 'Risk Share',
         x: shares, y: symbols,
