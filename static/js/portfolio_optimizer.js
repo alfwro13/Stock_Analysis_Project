@@ -198,7 +198,7 @@ function renderFrontierChart(frontier, longOnly, tradingDays) {
             x: frontier.points.map(function (p) { return p.volatility * 100; }),
             y: frontier.points.map(function (p) { return p.return * 100; }),
             mode: frontier.points.length > 1 ? "lines" : "markers",
-            name: longOnly ? "Best possible mixes within your rules" : "Best possible mixes",
+            name: longOnly ? "Steadiest mixes within your rules" : "Steadiest mixes",
             line: { color: "#b366ff", width: 2 },
             marker: { color: "#b366ff", size: 8 },
             hovertemplate: "Bumpiness %{x:.2f}%, Return %{y:.2f}%<extra></extra>",

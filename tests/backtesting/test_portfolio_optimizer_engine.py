@@ -5,6 +5,8 @@ Covers:
   • Closed-form Min-Variance weights and frontier against analytically-known answers
   • Singular-matrix pseudo-inverse fallback
   • Negative-weight surfacing (never clipped)
+  • The shrunk covariance that chooses long-only Steadiest Mix weights, while every shown volatility
+    stays on the plain one
   • The two-tier returns-matrix read (xray_returns_cache + parquet fallback for
     never-held/Watchlist-only tickers)
   • optimize_portfolio()/list_candidates() integration, seeding data the same way
@@ -31,17 +33,18 @@ from backtesting.portfolio_optimizer_engine import (
     _drop_short_history,
     _history_days,
     _long_only_frontier,
-    _long_only_max_sharpe,
     _unconstrained_frontier,
     _unconstrained_min_variance,
     _long_only_min_variance,
     cap_is_infeasible,
-    long_only_allocations,
+    long_only_max_sharpe,
+    long_only_steadiest_mix,
     _max_return_weights,
     _returns_matrix_for_candidates,
     _validated_solution,
     list_candidates,
     optimize_portfolio,
+    steadier_covariance,
 )
 
 pytestmark = [pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "asset_profiles", "xray_returns_cache", "data_source_call_log", "data_source_call_stats", "macro_indicators"), pytest.mark.usefixtures("offline_yahoo")]
@@ -441,6 +444,19 @@ def _random_problem(n, seed=3):
     return rets.mean(axis=0) * 252, np.cov(rets.T) * 252
 
 
+def _linked_returns(n_days=60, seed=6):
+    """Five tickers driven by one common factor, so that shrinking their links changes the solved mix."""
+    rng = np.random.default_rng(seed)
+    factor = rng.normal(0, 0.01, (n_days, 1))
+    betas = np.array([0.4, 0.7, 1.0, 1.3, 1.6])
+    own = rng.normal(0, [0.004, 0.005, 0.006, 0.007, 0.008], (n_days, 5))
+    return pd.DataFrame(0.0004 + factor * betas + own, columns=[f"T{i}" for i in range(5)])
+
+
+def _volatility(w, cov):
+    return float(np.sqrt(w @ cov @ w))
+
+
 def _assert_feasible(w, cap, budget):
     assert w is not None
     assert np.all(np.isfinite(w))
@@ -463,7 +479,7 @@ class TestLongOnlyHelpers:
         assert w == pytest.approx([0.64, 0.16], abs=1e-6)
 
     def test_max_sharpe_two_assets_matches_closed_form_when_long(self):
-        w, warning = _long_only_max_sharpe(
+        w, warning = long_only_max_sharpe(
             np.array([0.1, 0.2]), np.diag([1.0, 4.0]), rf=0.0, cap=1.0, budget=1.0
         )
         assert warning is None
@@ -471,12 +487,12 @@ class TestLongOnlyHelpers:
 
     def test_max_sharpe_never_shorts_a_losing_ticker(self):
         mu, cov = np.array([-0.05, 0.2]), np.eye(2)
-        w, warning = _long_only_max_sharpe(mu, cov, rf=0.0, cap=1.0, budget=1.0)
+        w, warning = long_only_max_sharpe(mu, cov, rf=0.0, cap=1.0, budget=1.0)
         assert warning is None
         assert w == pytest.approx([0.0, 1.0], abs=1e-6)
 
     def test_max_sharpe_unavailable_when_no_mix_beats_risk_free(self):
-        w, warning = _long_only_max_sharpe(
+        w, warning = long_only_max_sharpe(
             np.array([0.01, 0.02]), np.eye(2), rf=0.05, cap=1.0, budget=1.0
         )
         assert w is None
@@ -485,12 +501,12 @@ class TestLongOnlyHelpers:
     def test_max_sharpe_unavailable_when_cap_forces_negative_excess(self):
         # Only 20% may go to the single positive-excess ticker; the rest must sit in losers.
         mu = np.array([0.30, -0.10, -0.10, -0.10, -0.10])
-        w, warning = _long_only_max_sharpe(mu, np.eye(5), rf=0.0, cap=0.2, budget=1.0)
+        w, warning = long_only_max_sharpe(mu, np.eye(5), rf=0.0, cap=0.2, budget=1.0)
         assert w is None
         assert "above the risk-free rate" in warning
 
     def test_max_sharpe_unavailable_for_zero_volatility_solution(self):
-        w, warning = _long_only_max_sharpe(
+        w, warning = long_only_max_sharpe(
             np.array([0.10, 0.05]), np.diag([0.0, 1.0]), rf=0.0, cap=1.0, budget=1.0
         )
         assert w is None
@@ -504,13 +520,13 @@ class TestLongOnlyHelpers:
     def test_many_assets_respect_bounds_and_budget(self, cap, budget):
         mu, cov = _random_problem(12)
         _assert_feasible(_long_only_min_variance(cov, cap, budget), cap, budget)
-        w_ms, warning = _long_only_max_sharpe(mu, cov, rf=0.0, cap=cap, budget=budget)
+        w_ms, warning = long_only_max_sharpe(mu, cov, rf=0.0, cap=cap, budget=budget)
         assert warning is None
         _assert_feasible(w_ms, cap, budget)
 
     def test_max_sharpe_is_at_least_as_good_as_equal_weight(self):
         mu, cov = _random_problem(10)
-        w_ms, _ = _long_only_max_sharpe(mu, cov, rf=0.0, cap=0.25, budget=1.0)
+        w_ms, _ = long_only_max_sharpe(mu, cov, rf=0.0, cap=0.25, budget=1.0)
         w_ew = np.full(10, 0.1)
 
         def sharpe(w):
@@ -535,7 +551,7 @@ class TestLongOnlyHelpers:
         mu, cov = _random_problem(8)
         cap, budget = 0.3, 1.0
         w_mv = _long_only_min_variance(cov, cap, budget)
-        points = _long_only_frontier(mu, cov, w_mv, cap, budget, cash_return=0.0)
+        points = _long_only_frontier(mu, cov, cov, w_mv, cap, budget, cash_return=0.0)
         mv_ret = float(w_mv @ mu)
         mv_vol = float(np.sqrt(w_mv @ cov @ w_mv))
         max_ret = float(_max_return_weights(mu, cap, budget) @ mu)
@@ -556,12 +572,12 @@ class TestLongOnlyHelpers:
         mu, cov = _random_problem(4)
         w_mv = _long_only_min_variance(cov, 0.25, 1.0)
         assert w_mv == pytest.approx([0.25] * 4, abs=1e-6)
-        assert len(_long_only_frontier(mu, cov, w_mv, 0.25, 1.0, cash_return=0.0)) == 1
+        assert len(_long_only_frontier(mu, cov, cov, w_mv, 0.25, 1.0, cash_return=0.0)) == 1
 
     def test_frontier_returns_include_cash_at_risk_free(self):
         mu, cov = _random_problem(5)
         w_mv = _long_only_min_variance(cov, 1.0, 0.9)
-        points = _long_only_frontier(mu, cov, w_mv, 1.0, 0.9, cash_return=0.1 * 0.05)
+        points = _long_only_frontier(mu, cov, cov, w_mv, 1.0, 0.9, cash_return=0.1 * 0.05)
         assert points[0]["return"] == pytest.approx(float(w_mv @ mu) + 0.005, abs=1e-4)
 
     def testcap_infeasible_warning_names_minimum_cap(self):
@@ -602,30 +618,117 @@ def _run(aid, **kwargs):
         return optimize_portfolio(f"acct:{aid}", **kwargs)
 
 
-class TestSharedLongOnlyEntryPoint:
-    def test_returns_both_mixes_within_the_rules(self):
+class TestSharedLongOnlyEntryPoints:
+    def test_both_mixes_stay_within_the_rules(self):
         mu, cov = _random_problem(4)
-        out = long_only_allocations(mu, cov, 0.02, 0.5, 0.9)
-        for w in (out["w_mv"], out["w_ms"]):
+        w_mv, _ = long_only_steadiest_mix(cov, cov, 0.5, 0.9)
+        w_ms, ms_warning = long_only_max_sharpe(mu, cov, 0.02, 0.5, 0.9)
+        assert ms_warning is None
+        for w in (w_mv, w_ms):
             _assert_feasible(w, 0.5, 0.9)
-        assert out["w_mv"] == pytest.approx(_long_only_min_variance(cov, 0.5, 0.9), abs=1e-8)
+        assert w_mv == pytest.approx(_long_only_min_variance(cov, 0.5, 0.9), abs=1e-8)
 
     def test_max_sharpe_unavailable_is_reported_but_min_variance_still_returned(self):
         mu = np.array([0.01, 0.02])
         cov = np.array([[0.04, 0.0], [0.0, 0.09]])
-        out = long_only_allocations(mu, cov, 0.5, 1.0, 1.0)
-        assert out["w_mv"] is not None and out["w_ms"] is None
-        assert any("risk-free" in w for w in out["warnings"])
+        w_mv, _ = long_only_steadiest_mix(cov, cov, 1.0, 1.0)
+        w_ms, warning = long_only_max_sharpe(mu, cov, 0.5, 1.0, 1.0)
+        assert w_mv is not None and w_ms is None
+        assert "risk-free" in warning
 
     def test_singular_covariance_warns(self):
         cov = np.array([[1.0, 1.0], [1.0, 1.0]])
-        out = long_only_allocations(np.array([0.1, 0.1]), cov, 0.0, 1.0, 1.0)
-        assert any("near-singular" in w for w in out["warnings"])
+        _, warnings = long_only_steadiest_mix(cov, cov, 1.0, 1.0)
+        assert any("near-singular" in w for w in warnings)
 
     def test_cap_feasibility_boundary(self):
         assert cap_is_infeasible(4, 0.2, 1.0) is True
         assert cap_is_infeasible(5, 0.2, 1.0) is False
         assert cap_is_infeasible(5, 0.2, 0.9) is False
+
+    def test_weights_come_from_the_second_matrix(self):
+        w, warnings = long_only_steadiest_mix(np.diag([4.0, 1.0]), np.diag([1.0, 4.0]), 1.0, 1.0)
+        assert w == pytest.approx([0.8, 0.2], abs=1e-6)
+        assert warnings == []
+
+    def test_singular_check_reads_the_first_matrix(self):
+        singular = np.array([[1.0, 1.0], [1.0, 1.0]])
+        _, warnings = long_only_steadiest_mix(singular, np.diag([1.0, 4.0]), 1.0, 1.0)
+        assert any("near-singular" in w for w in warnings)
+        _, warnings = long_only_steadiest_mix(np.diag([1.0, 4.0]), singular, 1.0, 1.0)
+        assert warnings == []
+
+
+class TestSteadierCovariance:
+    def test_variances_are_kept_and_every_link_shrinks_by_one_factor(self):
+        returns = _linked_returns()
+        plain = returns.cov().to_numpy()
+        steadier = steadier_covariance(returns)
+        assert np.diag(steadier) == pytest.approx(np.diag(plain), rel=1e-10)
+        ratios = (steadier / plain)[~np.eye(5, dtype=bool)]
+        assert ratios == pytest.approx(np.full(20, ratios[0]), rel=1e-10)
+        assert 0.0 < ratios[0] < 1.0
+
+    def test_matches_the_ledoit_wolf_formula_on_standardised_returns(self):
+        returns = _linked_returns()
+        x = returns.to_numpy()
+        n, p = x.shape
+        std = x.std(axis=0, ddof=1)
+        z = (x - x.mean(axis=0)) / std
+        sample = z.T @ z / n
+        target = np.trace(sample) / p * np.eye(p)
+        dispersion = ((sample - target) ** 2).sum()
+        noise = sum(((np.outer(row, row) - sample) ** 2).sum() for row in z) / n ** 2
+        k = min(noise, dispersion) / dispersion
+        shrunk = (1 - k) * sample + k * target
+
+        assert 0.0 < k < 1.0
+        assert steadier_covariance(returns) == pytest.approx(shrunk * n / (n - 1) * np.outer(std, std), rel=1e-10)
+
+    def test_rescaling_one_ticker_only_rescales_its_row_and_column(self):
+        returns = _linked_returns()
+        scaled = returns.copy()
+        scaled["T1"] *= 7.0
+        scale = np.array([1.0, 7.0, 1.0, 1.0, 1.0])
+        assert steadier_covariance(scaled) == pytest.approx(
+            steadier_covariance(returns) * np.outer(scale, scale), rel=1e-10
+        )
+
+    def test_flat_ticker_falls_back_to_the_plain_covariance(self):
+        returns = _linked_returns()
+        returns["T2"] = 0.0
+        assert np.array_equal(steadier_covariance(returns), returns.cov().to_numpy())
+
+
+class TestFrontierTwoMatrices:
+    def _frontier(self, returns, second):
+        """Each point must show the plain volatility of the weights solved on the second matrix."""
+        mu = returns.mean().to_numpy() * 252
+        cov = returns.cov().to_numpy() * 252
+        w_mv = _long_only_min_variance(second, 1.0, 1.0)
+
+        points = _long_only_frontier(mu, cov, second, w_mv, 1.0, 1.0, cash_return=0.0)
+
+        targets = np.linspace(w_mv @ mu, _max_return_weights(mu, 1.0, 1.0) @ mu, 25)
+        assert len(points) == len(targets)
+        x0, plain_x0, from_plain, from_second = w_mv, w_mv, [], []
+        for point, target in zip(points, targets):
+            x0 = _long_only_min_variance(second, 1.0, 1.0, mu=mu, target_return=float(target), x0=x0)
+            plain_x0 = _long_only_min_variance(cov, 1.0, 1.0, mu=mu, target_return=float(target), x0=plain_x0)
+            assert point["volatility"] == pytest.approx(_volatility(x0, cov), abs=1e-4)
+            from_plain.append(abs(point["volatility"] - _volatility(plain_x0, cov)))
+            from_second.append(abs(point["volatility"] - _volatility(x0, second)))
+        assert max(from_second) > 1e-3
+        return max(from_plain)
+
+    def test_points_on_the_shrunk_matrix_show_the_plain_volatility(self):
+        returns = _linked_returns()
+        self._frontier(returns, steadier_covariance(returns) * 252)
+
+    def test_points_are_solved_on_the_second_matrix(self):
+        """A diagonal second matrix (every link removed) moves the volatility far beyond the rounding of a point."""
+        returns = _linked_returns()
+        assert self._frontier(returns, np.diag(np.diag(returns.cov().to_numpy() * 252))) > 1e-3
 
 
 class TestOptimizePortfolioLongOnly:
@@ -716,6 +819,31 @@ class TestOptimizePortfolioLongOnly:
         ws = [w["suggested_weight_mv"] for w in report["weights"]]
         assert sum(ws) == pytest.approx(1.0, abs=1e-3)
         assert max(ws) <= 0.5 + 1e-4
+
+    def test_steadiest_mix_is_solved_on_the_shrunk_matrix_and_shown_on_the_plain_one(self):
+        tickers = LO_TICKERS[:5]
+        aid = _seed_long_only_account("PoeLoShrunkAcc", tickers, seed=32)
+        _seed_returns_cache(
+            {t: values.tolist() for t, (_, values) in zip(tickers, _linked_returns().items())}, _bdate_strings(60)
+        )
+
+        with patch("backtesting.portfolio_optimizer_engine._long_only_frontier", wraps=_long_only_frontier) as frontier:
+            report = _run(aid, mode=MODE_LONG_ONLY, max_weight=1.0, strategy="min_variance")
+
+        df, _, _ = _returns_matrix_for_candidates(tickers)
+        cov = df.cov().to_numpy() * 252
+        assert frontier.call_args.args[1] == pytest.approx(cov)
+        assert frontier.call_args.args[2] == pytest.approx(steadier_covariance(df) * 252)
+        expected = _long_only_min_variance(steadier_covariance(df) * 252, 1.0, 1.0)
+        assert np.abs(expected - _long_only_min_variance(cov, 1.0, 1.0)).max() > 0.01
+        by_symbol = {w["symbol"]: w for w in report["weights"]}
+        for i, ticker in enumerate(df.columns):
+            row = by_symbol[ticker]
+            assert row["suggested_weight_mv"] == pytest.approx(float(expected[i]), abs=1e-4)
+            assert row["suggested_weight_strategy"] == pytest.approx(row["suggested_weight_mv"], abs=1e-3)
+        assert report["efficient_frontier"]["min_variance"]["volatility"] == pytest.approx(
+            _volatility(expected, cov), abs=1e-4
+        )
 
     @pytest.mark.parametrize("mode", [MODE_LONG_ONLY, "unconstrained"])
     def test_returns_below_the_risk_free_rate_still_give_a_full_report_without_max_sharpe(self, mode):
