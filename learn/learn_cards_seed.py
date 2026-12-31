@@ -1428,11 +1428,23 @@ CARDS = [
         ],
     },
     {
+        "term_key": "risk-share",
+        "section_id": "machine-learning",
+        "term_title": "Risk Share",
+        "question": "A holding has 5% of your money and a Risk Share of 12%. What does that mean?",
+        "answer": "It causes more of the portfolio's ups and downs than its size suggests",
+        "distractors": [
+            "It has a 12% chance of losing money over the next year of trading",
+            "It could lose 12% of its value on a bad day, against 5% for the others",
+            "It should be raised to 12% of your money to match the risk it carries",
+        ],
+    },
+    {
         "term_key": "ticker-risk-contribution",
         "section_id": "machine-learning",
         "term_title": "Ticker Risk Contribution",
         "question": "What does a ticker's Risk Contribution tier measure?",
-        "answer": "Its share of portfolio risk, its correlation and its stop-loss distance",
+        "answer": "Its Risk Share, its correlation and its stop-loss distance",
         "distractors": [
             "Its share of portfolio value, its sector weight and its dividend yield",
             "Its own VaR, its beta and how far it is below its 52-week high",

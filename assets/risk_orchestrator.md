@@ -8,8 +8,8 @@ focused and portfolio-scoped rather than per-ticker-technicals-scoped.
 Page routes: `GET /portfolio-heat-index` (Reports hub), plus compact widgets on `/portfolio`
 (the `"all"` scope) and `/accounts/{id}` (that account's own scope). The report page ends
 with a plain-language "How to Read This Page" section explaining, in non-finance terms, the
-three reasons a ticker's Risk Contribution tier can turn Yellow/Red (large share of portfolio
-risk, high correlation with another holding, proximity to its ATR stop), so the tooltips on
+three reasons a ticker's Risk Contribution tier can turn Yellow/Red (high Risk Share,
+high correlation with another holding, proximity to its ATR stop), so the tooltips on
 individual columns are not the only explanation available.
 Engine: `risk/risk_orchestrator_engine.py`; the VaR and correlation measures are in
 `risk/current_risk.py`
@@ -134,15 +134,14 @@ For every ticker held in the `"all"` scope, `compute_ticker_risk_contributions()
 same three-input, same-formula tier using ticker-level inputs instead of portfolio-level ones. It has its
 own limits:
 
-- **Marginal VaR contribution** — this ticker's `marginal_risk_contribution` (the Euler/
-  marginal risk decomposition `assemble_xray_report()` already computes per holding) as a
-  percentage of the sum of all holdings' marginal contributions, so the shares add up to 100%. It
-  decomposes the X-ray's portfolio volatility (daily returns of the last 252 days), not the
-  recent-volatility VaR. A holding that offsets others has a negative share, which scores 0. The limits
-  follow the number of holdings: Yellow at 1.5 and Red at 3 times the equal share (100% / measured
-  holdings, taken as 10% at most), because a fixed limit would call every average holding hot in a small
-  portfolio or none in a large one. The multiples (`RISK_SHARE_YELLOW_TIMES`, `RISK_SHARE_RED_TIMES`) are
-  a judgement, not a standard.
+- **Risk Share** — this ticker's part of the portfolio's risk, `risk_share` from
+  `assemble_xray_report()` (the same figure the X-ray chart draws), stored as a percent in
+  `marginal_var_contribution_pct`; all shares add up to 100%. It splits the X-ray's portfolio volatility
+  (daily returns of the last 252 days), not the recent-volatility VaR. A holding that offsets others has
+  a negative share, which scores 0. The limits follow the number of holdings: Yellow at 1.5 and Red at 3
+  times the equal share (100% / measured holdings without UK Treasury Bills, taken as 10% at most),
+  because a fixed limit would call every average holding hot in a small portfolio or none in a large
+  one. The multiples (`RISK_SHARE_YELLOW_TIMES`, `RISK_SHARE_RED_TIMES`) are a judgement, not a standard.
 - **Max pairwise correlation** — this ticker's own highest correlation (5-day returns) with any
   other current holding, scored against `MAX_CORR_YELLOW` / `MAX_CORR_RED` (0.5 / 0.75). Only measured
   pairs count; a holding with no measured pair has a `NULL` max pairwise correlation, so its Risk
@@ -152,7 +151,7 @@ own limits:
   normalizing against `DRAWDOWN_PCT_YELLOW` / `DRAWDOWN_PCT_RED` (5 / 10). A price at least
   `DRAWDOWN_PCT_RED` above its stop scores 0.
 
-A ticker whose marginal VaR share, correlation or stop distance is missing (no ATR stop, or too
+A ticker whose Risk Share, correlation or stop distance is missing (no ATR stop, or too
 little history for a correlation) gets `risk_score` and `risk_tier` `NULL`, shown as N/A on the
 Portfolio "Heat Index" column, the Stock Detail row and the report table, for the same reason as
 the scope PHI above.
@@ -177,7 +176,7 @@ execution to block, and nothing is gated on Risk-Based Position Sizing.
 Settings → Risk-Based Position Sizing / X-Ray Allocation Targets column → "Risk Orchestrator"
 card: enable/schedule time, the three weights (must sum to 100%), the Heat Index limits (PHI, VaR %,
 VaR % Index Red, Risk-Weighted Correlation, Drawdown %) and, apart from them, the per-ticker Risk Contribution
-limits (Max Corr, Stop %; those of the risk share are fixed multiples, §3). All default to the values above.
+limits (Max Corr, Stop %; those of the Risk Share are fixed multiples, §3). All default to the values above.
 
 ## 6. Pre-Trade Gatekeeper (Pillar A)
 

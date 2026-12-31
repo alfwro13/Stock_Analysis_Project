@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from config import DEFAULT_CONFIG, load_config
 from constants import HEAT_INDEX_METHOD_NOTE_DAYS, HEAT_INDEX_METHOD_VERSION, RISK_DIGEST_TALK_TOP_MOVERS
 from db.change_history import upsert_heat_index_history
@@ -229,15 +230,14 @@ def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[d
         if conn:
             conn.close()
 
-    contributions = [h["marginal_risk_contribution"] for h in holdings if h.get("marginal_risk_contribution") is not None]
-    total_contribution = sum(contributions)
-    equal_share = min(100.0 / len(contributions), MAX_EQUAL_SHARE_PCT) if contributions else MAX_EQUAL_SHARE_PCT
+    measured = [h for h in holdings if h.get("risk_share") is not None and parse_tbill_buy_txn_id(h["symbol"]) is None]
+    equal_share = min(100.0 / len(measured), MAX_EQUAL_SHARE_PCT) if measured else MAX_EQUAL_SHARE_PCT
 
     out = []
     for h in holdings:
         ticker = h["symbol"]
-        mrc = h.get("marginal_risk_contribution")
-        mrc_pct = round(mrc / total_contribution * 100, 3) if mrc is not None and total_contribution > 0 else None
+        share = h.get("risk_share")
+        share_pct = round(share * 100, 3) if share is not None else None
         max_corr = h.get("max_pairwise_correlation")
 
         current_price = price_map.get(ticker)
@@ -246,7 +246,7 @@ def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[d
         if current_price and atr_stop and current_price > 0:
             stop_distance_pct = round((current_price - atr_stop) / current_price * 100, 3)
 
-        mrc_sub = _sub_score(mrc_pct, RISK_SHARE_YELLOW_TIMES * equal_share, RISK_SHARE_RED_TIMES * equal_share)
+        share_sub = _sub_score(share_pct, RISK_SHARE_YELLOW_TIMES * equal_share, RISK_SHARE_RED_TIMES * equal_share)
         corr_sub = _sub_score(max_corr, thresholds["MAX_CORR_YELLOW"], thresholds["MAX_CORR_RED"])
         # A smaller (or negative) stop distance is riskier — invert so "closer to/through stop" scores hotter.
         stop_sub = _sub_score(
@@ -255,14 +255,14 @@ def compute_ticker_risk_contributions(all_scope_result: dict, config: Optional[d
         )
 
         risk_score = tier = None
-        if not _unavailable_inputs(("VaR", mrc_pct), ("correlation", max_corr), ("stop", stop_distance_pct)):
-            risk_score, tier = _phi_and_tier(mrc_sub, corr_sub, stop_sub, weights, thresholds)
+        if not _unavailable_inputs(("Risk Share", share_pct), ("correlation", max_corr), ("stop", stop_distance_pct)):
+            risk_score, tier = _phi_and_tier(share_sub, corr_sub, stop_sub, weights, thresholds)
 
         out.append({
             "ticker": ticker,
             "risk_score": risk_score,
             "risk_tier": tier,
-            "marginal_var_contribution_pct": mrc_pct,
+            "marginal_var_contribution_pct": share_pct,
             "max_pairwise_correlation": max_corr,
             "stop_distance_pct": stop_distance_pct,
         })

@@ -50,7 +50,7 @@ function _phiRenderTickers(tickers) {
             <td><a href="/stock/${encodeURIComponent(t.ticker)}">${escapeHtml(t.ticker)}</a></td>
             <td class="${_phiMetricClass(t.risk_tier)}">${t.risk_tier ? escapeHtml(t.risk_tier) : 'N/A'}</td>
             <td>${t.risk_score != null ? t.risk_score : 'N/A'}</td>
-            <td>${t.marginal_var_contribution_pct != null ? t.marginal_var_contribution_pct + '%' : 'N/A'}</td>
+            <td>${t.marginal_var_contribution_pct != null ? t.marginal_var_contribution_pct.toFixed(1) + '%' : 'N/A'}</td>
             <td>${t.max_pairwise_correlation != null ? t.max_pairwise_correlation : 'N/A'}</td>
             <td>${t.stop_distance_pct != null ? t.stop_distance_pct + '%' : 'N/A'}</td>
         </tr>

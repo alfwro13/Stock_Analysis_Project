@@ -311,11 +311,9 @@ XRAY_TOOLTIPS: Dict[str, str] = {
         "countries, rescaled to 100%; a currency-hedged fund counts in the currency it is hedged to. "
         "Shares and Treasury Bills keep their own currency. Unresolved funds appear as 'UNKNOWN'."
     ),
-    "marginal_risk_contribution": (
-        "Marginal Risk Contribution: each holding's proportional contribution to total portfolio "
-        "volatility, accounting for correlations. "
-        "A 5% holding in a high-corr, high-vol stock can contribute 15%+ of portfolio risk. "
-        "Contributions sum to portfolio annualised volatility."
+    "risk_share": (
+        "Risk Share: the part of the portfolio's ups and downs over the past year that comes from this holding, "
+        "counting its size, its own swings and how it moves with the others. All shares add up to 100%."
     ),
 }
 
@@ -807,6 +805,15 @@ def risky_weights(holdings: List[Dict]) -> Dict[str, float]:
 
 MIN_CORRELATION_OVERLAP_DAYS = 30
 _PORTFOLIO_COLUMN = "(portfolio)"
+
+
+def risk_shares(weights: np.ndarray, covariance: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(each holding's share of the portfolio variance, the variance with that holding turned into cash). Needs a positive variance."""
+    with_portfolio = covariance @ weights
+    variance = float(weights @ with_portfolio)
+    contributions = weights * with_portfolio
+    if_sold = variance - 2 * contributions + weights ** 2 * np.diag(covariance)
+    return contributions / variance, np.maximum(if_sold, 0.0)
 
 
 def _measured_corr(value) -> Optional[float]:
@@ -1560,6 +1567,7 @@ def assemble_xray_report(account_id: str) -> Dict:
 
     portfolio_beta: Optional[float] = None
     portfolio_vol: Optional[float] = None
+    yearly_swing: Optional[float] = None
     var_95_1d: Optional[float] = None
     avg_pairwise_corr: Optional[float] = None
     max_pairwise_corr: Optional[float] = None
@@ -1601,6 +1609,16 @@ def assemble_xray_report(account_id: str) -> Dict:
             if port_var_daily > 0:
                 port_daily_vol = np.sqrt(port_var_daily)
                 portfolio_vol = round(float(port_daily_vol * np.sqrt(252)), 4)
+                shares, variance_if_sold = risk_shares(w_arr, sigma_daily)
+                to_yearly_money = np.sqrt(252) * total_value
+                yearly_swing = round(float(port_daily_vol * to_yearly_money), 2)
+                for sym, share, var_if_sold in zip(corr_tickers, shares, variance_if_sold):
+                    if sym in holdings_by_symbol and (risk_cache.get(sym) or {}).get("vol"):
+                        holdings_by_symbol[sym]["risk_share"] = round(float(share), 6)
+                        holdings_by_symbol[sym]["yearly_swing_if_sold"] = round(float(np.sqrt(var_if_sold) * to_yearly_money), 2)
+                for h in holdings_sorted:
+                    if parse_tbill_buy_txn_id(h["symbol"]) is not None:
+                        h["risk_share"], h["yearly_swing_if_sold"] = 0.0, yearly_swing
             else:
                 logger.warning(
                     "Portfolio variance <= 0 (non-PSD correlation matrix). "
@@ -1660,21 +1678,6 @@ def assemble_xray_report(account_id: str) -> Dict:
     )
 
     currency_look_through = _currency_look_through(holdings_sorted)
-
-    # Euler decomposition (MRC_i = Σ·w_i/σ_p·w_i·√252): sum of all MRC_i = portfolio annualised vol.
-    if portfolio_vol is not None and len(corr_tickers) >= 2 and corr_matrix:
-        sigma_daily_full = np.outer(dv_arr, dv_arr) * np.array(daily_corr)
-        marginal_contrib_daily = sigma_daily_full @ w_arr
-        port_daily_vol_val = portfolio_vol / np.sqrt(252)
-        for i, sym in enumerate(corr_tickers):
-            h_match = holdings_by_symbol.get(sym)
-            if h_match is not None and port_daily_vol_val > 0:
-                mrc_ann = float(
-                    marginal_contrib_daily[i] * w_arr[i] / port_daily_vol_val * np.sqrt(252)
-                )
-                h_match["marginal_risk_contribution"] = round(mrc_ann, 4)
-    for h in holdings_sorted:
-        h.setdefault("marginal_risk_contribution", None)
 
     historical_var_95_1d: Optional[float] = None
     cvar_95_1d: Optional[float] = None
@@ -1778,7 +1781,8 @@ def assemble_xray_report(account_id: str) -> Dict:
             "vol": round(h["vol"], 4) if h.get("vol") is not None else None,
             "dividend_yield_pct": h.get("dividend_yield_pct"),
             "dividend_income": h.get("dividend_income"),
-            "marginal_risk_contribution": h.get("marginal_risk_contribution"),
+            "risk_share": h.get("risk_share"),
+            "yearly_swing_if_sold": h.get("yearly_swing_if_sold"),
             "max_pairwise_correlation": h.get("max_pairwise_correlation"),
         }
         for h in holdings_sorted
@@ -1854,6 +1858,7 @@ def assemble_xray_report(account_id: str) -> Dict:
             "projected_annual_income": projected_annual_income,
             "dividend_covered_weight": dividend_covered_weight,
         },
+        "yearly_swing": yearly_swing,
         "fx_exposure": fx_exposure,
         "currency_look_through": currency_look_through,
         "correlation_matrix": {

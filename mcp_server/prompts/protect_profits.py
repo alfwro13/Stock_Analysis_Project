@@ -22,7 +22,7 @@ def protect_profits(
         f"1. {policy_step()}\n"
         f'2. Call get_holdings(account="{scope}") for each position\'s gain_pct, gain_value, allocation_pct, market_price and position_targets.\n'
         "3. Call get_market_regime() for the market regime, the VIX percentile and Fear & Greed sentiment.\n"
-        "4. Call get_heat_index() for the Heat Index tier and the holdings that contribute most to it.\n"
+        "4. Call get_heat_index() for the Heat Index tier and the five holdings with the highest Risk Contribution.\n"
         "5. Call get_alerts() for Trap Monitor phases (held true marks my holdings, listed first) and recent alerts on my holdings.\n"
         "6. For the positions with the largest gains, and any large position flagged in step 4 or 5, call get_ticker_snapshot(ticker=<ticker>) "
         "for the trend, 52-week range, atr_pct and atr_stop_loss, and get_news(ticker=<ticker>) for recent events.\n\n"

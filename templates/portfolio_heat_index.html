@@ -29,7 +29,7 @@
                 <th>Ticker</th>
                 <th>Risk Tier</th>
                 <th>Risk Score</th>
-                <th><abbr title="This ticker's share of the portfolio's risk (its swings over the past year). All shares add up to 100%; a negative share means the holding offsets others.">Marginal VaR Contribution</abbr></th>
+                <th><abbr title="This ticker's share of the portfolio's risk (its swings over the past year). All shares add up to 100%; a negative share means the holding offsets others.">Risk Share</abbr></th>
                 <th><abbr title="This ticker's highest pairwise correlation with any other current holding.">Max Correlation</abbr></th>
                 <th><abbr title="Distance between current price and the dynamic ATR stop-loss, as a percentage of current price.">Stop Distance</abbr></th>
             </tr>
@@ -56,12 +56,12 @@
                 <div class="card-header text-danger fw-semibold">1. It's carrying a big share of your risk</div>
                 <div class="card-body">
                     <p class="small mb-2">
-                        Every holding contributes a slice to your portfolio's total day-to-day "how much could I lose"
-                        number. A large position, or a position that swings up and down a lot in price, naturally eats
+                        Every holding contributes a slice to your portfolio's day-to-day ups and downs over the past
+                        year. A large position, or a position that swings up and down a lot in price, naturally eats
                         up a bigger slice of that risk budget than a small, calm holding does.
                     </p>
                     <p class="small mb-0 text-muted">
-                        Shown in the table as <strong>Marginal VaR Contribution</strong> — the higher the percentage,
+                        Shown in the table as <strong>Risk Share</strong> — the higher the percentage,
                         the more of your portfolio's overall risk this one ticker alone is responsible for. It counts as
                         high from 1.5 times an equal share, and as very high from 3 times: with 25 holdings an equal share is
                         4%, so that is 6% and 12%. With 10 holdings or fewer the limits are 15% and 30%.

@@ -1,5 +1,6 @@
 from typing import Any
 
+from accounts.treasury_bill_engine import parse_tbill_buy_txn_id
 from db.helpers import parse_utc_epoch
 from pages.page_helpers import get_portfolio_heat_row
 from risk.risk_orchestrator_engine import get_ticker_risk_contributions, method_change_note
@@ -18,8 +19,8 @@ _HEAT_UNITS = {
     "weighted_correlation.value": "0 to 1: how far the holdings move as one, weighted by risk and looking inside funds; 1 = no diversification",
     "max_drawdown.pct": "percent, absolute value of the worst peak-to-trough fall of the current mix over the last 252 trading days",
     "method_note": "set for a while after the method changed: earlier scores are not comparable",
-    "top_risk_contributors.risk_score": "0-100 per position: risk share, highest correlation and stop distance, own limits; null when an input is unavailable",
-    "top_risk_contributors.marginal_var_contribution_pct": "percent of the portfolio's past-year volatility from this position; negative = it offsets others",
+    "top_risk_contributors.risk_score": "0-100 per position: Risk Share, highest correlation and stop distance, own limits; null when an input is unavailable",
+    "top_risk_contributors.marginal_var_contribution_pct": "Risk Share: percent of the portfolio's past-year volatility from this position; negative = it offsets others",
     "top_risk_contributors.stop_distance_pct": "percent of price above the ATR stop-loss; negative = through the stop",
     "computed_at": "UTC time of the Risk Orchestrator Scan behind the figures (weekdays)",
     "next_scan_at": "UTC time of the next Risk Orchestrator Scan (null when unscheduled); until then the figures are the previous scan's",
@@ -59,8 +60,8 @@ def get_heat_index() -> dict[str, Any]:
         heat, missing = heat_summary(row)
         if not contributors:
             missing.append("No per-position Risk Contribution rows exist yet")
-        elif any(c["risk_score"] is None for c in contributors):
-            missing.append("Some positions have no Risk Contribution score because an input (VaR share, correlation or stop distance) is not available")
+        elif any(c["risk_score"] is None and parse_tbill_buy_txn_id(c["ticker"]) is None for c in contributors):
+            missing.append("Some positions have no Risk Contribution score because an input (Risk Share, correlation or stop distance) is not available")
     method_note = method_change_note()
     next_scan = next_run_epoch("risk_orchestrator_job")
     epochs = [e for e in (parse_utc_epoch(r["last_updated"]) for r in [*([row] if row else []), *contributors]) if e]
