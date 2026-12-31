@@ -23,6 +23,7 @@ _XRAY_UNITS = {
     "risk.max_drawdown": "fraction, negative (-0.18 = an 18% fall from the peak), current mix over the last 252 days",
     "risk.sharpe_ratio": "yearly, on risk.return_days daily returns of today's mix; past, not a forecast. sharpe_range is its 95% range [low, high]: when it includes 0, say the record is too short to tell skill from luck",
     "risk.var_95_1d": "BASE_CURRENCY: 1-day 95% Value at Risk from recent volatility, as in get_heat_index",
+    "risk.var_95_1d_undiversified": "BASE_CURRENCY: var_95_1d if every holding fell together; a what-if, not a forecast or maximum loss; never compare with Heat Index limits",
     "risk.portfolio_beta": "versus risk.benchmark, 5-day returns over up to 2 years",
     "correlation": "-1 to 1, pairs of holdings, 5-day returns over up to 2 years; correlation.weighted is 0 to 1 as in get_heat_index (weighted_correlation)",
     "geographic_exposure": "by continent (look-through); see country_exposure",
@@ -132,7 +133,7 @@ def _xray_summary(report: dict, caches_pending: bool = False) -> tuple[dict, lis
                 {key: h[key] for key in ("symbol", "name", "weight", "value")} for h in holdings[:XRAY_TOP_POSITIONS]
             ],
         },
-        "risk": {key: risk[key] for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "sharpe_ratio", "sharpe_range", "return_days", "benchmark")},
+        "risk": {key: risk[key] for key in ("portfolio_beta", "annualized_vol", "max_drawdown", "var_95_1d", "var_95_1d_undiversified", "sharpe_ratio", "sharpe_range", "return_days", "benchmark")},
         "risk_cache_date": risk["cache_date"],
         "correlation": {
             "weighted": risk["weighted_correlation"],

@@ -7,10 +7,10 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from accounts.accounts_engine import list_scope_accounts_with_values
-from api.deps import _error_500, limiter, refuse_writes_during_restore
+from api.deps import FiniteModel, _error_500, limiter, refuse_writes_during_restore
 from config import BASE_CURRENCY
+from backtesting.strategy_backtest_costs import COST_PRESETS, FX_FEE_PLANS, STAMP_DUTY_BPS, save_stamp_duty_answer
 from backtesting.strategy_backtest_data import (
-    COST_PRESETS,
     DEFAULT_BENCHMARKS,
     EXTENDED_PERIOD,
     MAX_TICKERS,
@@ -23,6 +23,7 @@ from backtesting.strategy_backtest_engine import CADENCES, MIN_TEST_SESSIONS
 from backtesting.strategy_backtest_reads import get_allocations, get_run, list_runs
 from backtesting.strategy_backtest_runs import DEFAULTS, MAX_SAVED_RUNS, create_run, delete_run, execute_run
 from backtesting.strategy_backtest_strategies import STRATEGIES
+from utils import INVALID_TICKER_MESSAGE, is_valid_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ backtester_router = APIRouter()
 RUN_ID_PATTERN = r"^[0-9a-f]{12}$"
 
 
-class StrategyBacktestRunRequest(BaseModel):
+class StrategyBacktestRunRequest(FiniteModel):
     account_id: str = "all"
     include_tickers: List[str] = Field(default_factory=list, max_length=MAX_TICKERS)
     currency: Optional[str] = Field(None, max_length=8)
@@ -44,6 +45,9 @@ class StrategyBacktestRunRequest(BaseModel):
     commission_bps: float = Field(0.0, ge=0, le=500)
     spread_bps: float = Field(0.0, ge=0, le=500)
     slippage_bps: float = Field(0.0, ge=0, le=500)
+    stamp_duty: bool = DEFAULTS["stamp_duty"]
+    fx_fee_plan: Literal["standard", "basic", "none", "custom"] = DEFAULTS["fx_fee_plan"]
+    fx_fee_bps: float = Field(0.0, ge=0, le=500)
     cash_rate: float = Field(DEFAULTS["cash_rate"], ge=-0.05, le=0.25)
     band_pp: float = Field(DEFAULTS["band_pp"], gt=0, le=50)
     max_weight: float = Field(DEFAULTS["max_weight"], gt=0, le=1)
@@ -57,6 +61,11 @@ class PrepareHistoryRequest(BaseModel):
     convert_currency: bool = False
 
 
+class StampDutyAnswerRequest(BaseModel):
+    ticker: str = Field(min_length=1, max_length=20)
+    charged: Optional[bool]
+
+
 @backtester_router.get("/strategy-backtester/meta")
 @limiter.limit("30/minute")
 def api_backtester_meta(request: Request):
@@ -68,6 +77,7 @@ def api_backtester_meta(request: Request):
             for s in STRATEGIES.values()
         ],
         "cadences": list(CADENCES), "defaults": DEFAULTS, "cost_presets": COST_PRESETS,
+        "stamp_duty_bps": STAMP_DUTY_BPS, "fx_fee_plans": FX_FEE_PLANS,
         "default_benchmarks": DEFAULT_BENCHMARKS, "base_currency": BASE_CURRENCY,
         "limits": {
             "max_tickers": MAX_TICKERS, "min_tickers": MIN_TICKERS, "max_saved_runs": MAX_SAVED_RUNS,
@@ -114,6 +124,18 @@ async def api_backtester_prepare_history(request: Request, req: PrepareHistoryRe
     """Starts the background download of extended daily history (separate cache) for the given tickers."""
     try:
         return JSONResponse(content=await run_in_threadpool(request_history_preparation, req.tickers, req.convert_currency))
+    except Exception as e:
+        return _error_500(e)
+
+
+@backtester_router.post("/strategy-backtester/stamp-duty", dependencies=[Depends(refuse_writes_during_restore)])
+@limiter.limit("60/minute")
+async def api_backtester_stamp_duty(request: Request, req: StampDutyAnswerRequest):
+    """Stores whether buying a share is charged stamp duty; `charged: null` forgets the answer."""
+    if not is_valid_ticker(req.ticker):
+        return JSONResponse(status_code=422, content={"status": "error", "message": INVALID_TICKER_MESSAGE})
+    try:
+        return JSONResponse(content={"status": "success", "stamp_duty": await run_in_threadpool(save_stamp_duty_answer, req.ticker, req.charged)})
     except Exception as e:
         return _error_500(e)
 

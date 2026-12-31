@@ -149,7 +149,7 @@ JOB_GRAPH: dict[str, dict] = {
     # Strategy Backtester — not a scheduled job; on-demand historical replay of the Portfolio
     # Optimizer's allocation rules plus simple rebalancing rules over cached (or separately
     # prepared extended) daily history. Saves each run under data/strategy_backtests/.
-    "strategy_backtester_source":    {"label": "Strategy Backtester",                            "category": "manual",      "engine": "backtesting/strategy_backtest_engine.py",     "produces": ["strategy_backtest_runs"],                                   "consumes": ["historical_parquet", "macro_indicators", "portfolio"],     "non_job": True, "settings_anchor": None},
+    "strategy_backtester_source":    {"label": "Strategy Backtester",                            "category": "manual",      "engine": "backtesting/strategy_backtest_engine.py",     "produces": ["strategy_backtest_runs"],                                   "consumes": ["historical_parquet", "macro_indicators", "portfolio", "stock_signals", "asset_profiles", "market_universe"], "non_job": True, "settings_anchor": None},
 
     # Pre-Trade Gatekeeper (Pillar A) — not a scheduled job; on-demand what-if VaR/correlation
     # simulation from the Stock Detail Risk-Based Position Sizing panel, using the same X-ray caches

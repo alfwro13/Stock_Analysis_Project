@@ -82,7 +82,7 @@ While a backup restore is running (`POST /api/backup/restore`) the same refusal 
 
 ### Request input limits
 
-Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes.py` and the `POST /api/settings` schema in `api/routes_system.py` that carry a float inherit `api.deps.FiniteModel` (`allow_inf_nan=False`): `Infinity`, `-Infinity`, `NaN` and a number that overflows to infinity (`1e999`) are rejected with `422`, so a non-finite price, quantity or limit can never be stored. The size limits below live in `constants.py`; an over-limit request is refused whole, never truncated:
+Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes.py`, `api/routes_backtester.py` and the `POST /api/settings` schema in `api/routes_system.py` that carry a float inherit `api.deps.FiniteModel` (`allow_inf_nan=False`): `Infinity`, `-Infinity`, `NaN` and a number that overflows to infinity (`1e999`) are rejected with `422`, so a non-finite price, quantity or limit can never be stored. The size limits below live in `constants.py`; an over-limit request is refused whole, never truncated:
 
 | Limit | Value | Where |
 |---|---|---|
@@ -92,6 +92,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
 | MCP Talk message | `message` at most 32,000 characters (`MCP_TALK_MESSAGE_MAX_CHARS`; an error answer from the tool, not an HTTP status) | `send_talk_message` over `/mcp` |
 | Freetrade listing mapping | `symbol` and `ticker` at most 32 characters (`FREETRADE_SYMBOL_MAX_CHARS`); `country` two capital letters (`422`) | `POST /api/universe/freetrade-mapping` |
+| Strategy Backtester stamp duty answer | `ticker` 1 to 20 characters (set on the request model) and a valid ticker symbol (`422`) | `POST /api/strategy-backtester/stamp-duty` |
 | Market pulse tickers | `tickers` at most 2,000 entries (`MARKET_PULSE_MAX_TICKERS`) of at most 100 characters each (`TICKER_SEARCH_MAX_CHARS`) (`422`) | `POST /api/market-pulse` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
 | Data source API key | `api_key` at most 200 printable characters without spaces (`DATA_SOURCE_API_KEY_MAX_CHARS`, `422`) | `POST /api/data-sources/{source}/api-key` |
@@ -2805,7 +2806,7 @@ Scheduled job firing is paused for the whole restore and resumed afterward, what
 
 - **A queued restart.** `POST /api/system/restart` and `POST /api/system/force-restart` register the restart (`scheduling.scheduler_engine.claim_restart()`) under the same lock as the restore claim, and the registration lasts until the restart signals shutdown, its dependency install fails or it is postponed for a running job. While one is registered the restore answers `409` naming "Service restart", so a restart queued before the restore (including a dependency install of up to 30 minutes) cannot kill the process mid-restore. A restart requested during a restore is answered `409` (above).
 - **MCP writes.** While an MCP change, a Talk message send, a research row insert or a research ticker refresh is in progress (`scheduling.scheduler_engine.mcp_write_claim()`, checked under the same lock), the restore answers `409` naming "MCP Server write". Those MCP calls in turn refuse with "A restore is in progress; try again later." while a restore runs.
-- **State-changing requests.** For the whole restore every non-`GET` request under the Built-in Accounts routes (`/api/accounts/*`, including the Home Assistant `POST /api/accounts/refresh-now` and `POST /api/accounts/holding-price-limit`), `POST /api/watchlist/add` and `POST /api/strategy-backtester/run` is answered `409` with `status: "busy"` and the restore-in-progress message, before anything is written or queued (`api.deps.refuse_writes_during_restore`). A change accepted then would be written to the database about to be replaced. `GET` requests are served.
+- **State-changing requests.** For the whole restore every non-`GET` request under the Built-in Accounts routes (`/api/accounts/*`, including the Home Assistant `POST /api/accounts/refresh-now` and `POST /api/accounts/holding-price-limit`), `POST /api/watchlist/add`, `POST /api/strategy-backtester/run` and `POST /api/strategy-backtester/stamp-duty` is answered `409` with `status: "busy"` and the restore-in-progress message, before anything is written or queued (`api.deps.refuse_writes_during_restore`). A change accepted then would be written to the database about to be replaced. `GET` requests are served.
 - **Database connections.** The restore holds new connections at a gate and waits up to 30 s for the open ones (web requests, cache-refresh workers, tasks queued earlier) to close, before it extracts any file. If they stay open the response is `409` with `status: "busy"`, a fixed `message` ("the dashboard still has database connections open") and no live file changed; retry shortly. A request that opens a connection while the gate is closed waits, up to 60 s, and then fails with a fixed error. The same `409` answers when another process's activity keeps the checkpoint of the live database from completing within 20 s. See *Database File Swap Gate* in `db_schema_and_architecture.md`.
 
 Restart the service after the restore as above, so in-memory caches reload.
@@ -4033,7 +4034,7 @@ Returns the full X-ray report JSON for the given account scope.
 | `account_id=<ghostfolio-uuid>` | One active Ghostfolio account only |
 | `account_id=acct:{id}` | One built-in Trading account only (no Ghostfolio) |
 
-`risk_metrics` carries several windows, all in `BASE_CURRENCY`. `portfolio_beta` and the pairwise correlations (`avg_pairwise_correlation`, `max_pairwise_correlation`) come from 5-day returns over up to two years; `var_95_1d` is an amount, 1.6449 times the recent volatility of the current mix times the portfolio value; `annualized_vol`, `max_drawdown`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `weighted_correlation` (0 to 1, Risk-Weighted Correlation, `null` when unmeasured), `fund_contents_unknown` (tickers of funds counted as one holding) and `risk_input_warnings` (holdings left out of VaR or the correlation, unknown fund contents, missing history or FX rate; also in `data_warnings`) describe these two measures (`assets/risk_orchestrator.md`, section 2). `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
+`risk_metrics` carries several windows, all in `BASE_CURRENCY`. `portfolio_beta` and the pairwise correlations (`avg_pairwise_correlation`, `max_pairwise_correlation`) come from 5-day returns over up to two years; `var_95_1d` is an amount, 1.6449 times the recent volatility of the current mix times the portfolio value; `var_95_1d_undiversified` (VaR if Everything Falls Together) is the same amount if all holdings moved as one (correlation 1): the weighted sum of the holdings' own recent volatilities times 1.6449 times the portfolio value. It is a what-if, not a forecast or a maximum loss, is at least `var_95_1d`, is `null` whenever `var_95_1d` is, and no limit is tested against it; `annualized_vol`, `max_drawdown`, `historical_var_95_1d`, `cvar_95_1d`, `tracking_error`, `skewness` and `excess_kurtosis` cover the trailing year. `weighted_correlation` (0 to 1, Risk-Weighted Correlation, `null` when unmeasured), `fund_contents_unknown` (tickers of funds counted as one holding) and `risk_input_warnings` (holdings left out of VaR or the correlation, unknown fund contents, missing history or FX rate; also in `data_warnings`) describe these two measures (`assets/risk_orchestrator.md`, section 2). `annualized_return` (compound), `sharpe_ratio`, `sharpe_range` (`[low, high]`, the 95% range), `calmar_ratio` (shown as Return / Worst Fall) and `history_max_drawdown` cover all the stored history the in-scope tickers share, and `return_days` is that day count.
 
 Each entry of `holdings` carries `risk_share`, its Risk Share: a fraction of the portfolio's risk over the daily returns of the last 252 days. The shares add up to 1 and a negative one means the holding offset the others. `yearly_swing_if_sold` is the typical yearly swing of all holdings, an amount in `BASE_CURRENCY`, with that holding sold and kept as cash. The top-level `yearly_swing` is the same amount with all holdings kept. A UK Treasury Bill has a `risk_share` of 0 and a `yearly_swing_if_sold` equal to `yearly_swing`. A holding without a measured volatility, or missing from the stored correlation matrix, has `null` in both and counts as no risk in `annualized_vol` and `yearly_swing`. Without a portfolio volatility, `yearly_swing` and both holding fields are `null` for every holding.
 
@@ -6426,7 +6427,7 @@ HTML page (Tools menu).
 
 ### `GET /api/strategy-backtester/meta`
 
-Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`, `in_optimizer` — `false` only for `max_sharpe`, which the Portfolio Optimizer does not offer), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
+Rate limit 30/minute. Returns the page's static options: `strategies` (`id`, `label`, `description`, `steps` — the ordered explanation templates with `{n}`, `{each_pct}`, `{period}`, `{lookback}`, `{band_pp}`, `{max_weight_pct}` and `{cash_reserve_pct}` placeholders the pages fill from their live settings, `schedule`, `needs_current_weights`, `in_optimizer` — `false` only for `max_sharpe`, which the Portfolio Optimizer does not offer), `cadences`, `defaults` (cadence, lookback, initial capital, cost preset, cash rate, band, Weight Cap, Cash Reserve, history, `stamp_duty`, `fx_fee_plan`), `cost_presets` (`none` / `low` / `typical`, each with `commission_bps`, `spread_bps`, `slippage_bps`), `stamp_duty_bps` (50), `fx_fee_plans` (`standard` 59 bps, `basic` 99 bps, `none` 0, each with `label` and `bps`), `default_benchmarks` (`GBP` -> `SWDA.L`, `USD` -> `SPY`), `base_currency` (config `BASE_CURRENCY`, the target of a converted run) and `limits` (`max_tickers` 40, `min_tickers` 2, `max_saved_runs` 20, `min_test_sessions` 30, `extended_period` `5y`).
 
 ### `GET /api/strategy-backtester/accounts`
 
@@ -6434,7 +6435,7 @@ Rate limit 10/minute. Same account-tile list and total as `GET /api/portfolio-op
 
 ### `GET /api/strategy-backtester/candidates`
 
-Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Optimizer's candidate list (held tickers with `current_weight`, then Watchlist-only tickers) plus, per candidate, `currency` (bucket: pence and pounds are `GBP`; `null` when unknown) and `history` (`standard` and `extended` coverage as `{start, end, sessions}`, `extended_usable`, and `state` of an extended download: `preparing` / `ready` / `failed` / null). `currencies` lists each bucket with its `held` and `watchlist` counts, most-held first. Reads caches only; never blocks on a download.
+Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Optimizer's candidate list (held tickers with `current_weight`, then Watchlist-only tickers) plus, per candidate, `currency` (bucket: pence and pounds are `GBP`; `null` when unknown) and `history` (`standard` and `extended` coverage as `{start, end, sessions}`, `extended_usable`, and `state` of an extended download: `preparing` / `ready` / `failed` / null) and `stamp_duty` (`{charged, assumed, reason, answer}`: whether buying it is charged, whether that is an assumption, why, and the user's stored answer or null; rules in `assets/strategy_backtester.md` §3). `currencies` lists each bucket with its `held` and `watchlist` counts, most-held first. Reads caches only; never blocks on a download.
 
 ### `GET /api/strategy-backtester/history-status`
 
@@ -6443,6 +6444,10 @@ Query param `tickers` (comma-separated, at most 40 are read). Rate limit 30/minu
 ### `POST /api/strategy-backtester/prepare-history`
 
 Rate limit 6/minute. Body `{"tickers": ["VWRL.L", "SWDA.L"], "convert_currency": false}` (1 to 41 symbols; `convert_currency` defaults to false and, when true, also downloads the `{currency}{BASE}=X` rate history for every non-base currency among the tickers). Starts a background download of about 5 years of daily data into the separate extended cache (`data/backtest_history/`) through the shared cache-refresh coordinator. Returns `{"status": "success", "message": ..., "tickers": [...]}` immediately, or `{"status": "error", "message": ...}` when no fetchable ticker was given, too many were given, a recent attempt failed (retry back-off) or the background queue is full. Progress is visible through `history-status`.
+
+### `POST /api/strategy-backtester/stamp-duty`
+
+Rate limit 60/minute. Body `{"ticker": "ABC.L", "charged": true}`: stores the user's answer to whether buying the share is charged stamp duty; `charged` is required, and `null` forgets the answer. Returns `{"status": "success", "stamp_duty": {charged, assumed, reason, answer}}` with the resulting status. An invalid ticker returns `422`; during a restore the request is refused with `409`. A ticker not listed in London is reported as not charged whatever the answer.
 
 ### `POST /api/strategy-backtester/run`
 
@@ -6460,6 +6465,9 @@ Rate limit 10/minute. Validates and queues a run; the computation continues in t
 | `initial_capital` | float > 0 | 10000 | |
 | `cost_preset` | `"none"` \| `"low"` \| `"typical"` \| `"custom"` | `"typical"` | `custom` uses the three bps fields below |
 | `commission_bps`, `spread_bps`, `slippage_bps` | float 0-500 | 0 | Per side; used only with `custom` |
+| `stamp_duty` | bool | true | Charge 0.5% UK stamp duty on purchases; ignored with cost preset `none` |
+| `fx_fee_plan` | `"standard"` \| `"basic"` \| `"none"` \| `"custom"` | `"standard"` | FX fee on buys and sells of tickers not quoted in `BASE_CURRENCY`; ignored with cost preset `none` |
+| `fx_fee_bps` | float 0-500 | 0 | Used only with `fx_fee_plan` `custom` |
 | `cash_rate` | float -0.05 to 0.25 | 0 | Yearly return on cash (decimal) |
 | `band_pp` | float (0, 50] | 5 | Tolerance Band in percentage points |
 | `max_weight` | float (0, 1] | 0.20 | Weight Cap for the two rolling optimizer strategies |
@@ -6487,7 +6495,7 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
     {"id": "rebalanced_ew", "label": "Rebalanced Equal Weight", "available": true,
      "summary": {"final_value": 10412.3, "total_return": 0.0412, "gross_total_return": 0.0436,
                  "annualized_return": 0.0531, "volatility": 0.121, "sharpe_ratio": 0.12,
-                 "costs_total": 24.1, "trade_count": 14, "turnover_per_year": 0.31, "average_exposure": 1.0,
+                 "costs_total": 24.1, "cost_commission": 9.64, "cost_spread": 9.64, "cost_slippage": 4.82, "cost_stamp_duty": 0.0, "cost_fx_fee": 0.0, "trade_count": 14, "turnover_per_year": 0.31, "average_exposure": 1.0,
                  "metrics": {"risk_adjusted_ratios": {}, "drawdown_analytics": {"max_drawdown": -0.081}}},
      "equity": [], "drawdown": [], "cash_fraction": [],
      "decisions": [{"decision_date": "2026-03-31", "decided_at_utc": "2026-03-31 15:30:00", "executed_date": "2026-04-01",
@@ -6500,7 +6508,7 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
 }
 ```
 
-Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count). Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
+Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year, a warning naming the tickers for which stamp duty is assumed, and, for a run with config version 1, a warning that it charges no UK stamp duty or FX fee. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count); each carries `commission`, `spread`, `slippage`, `stamp_duty` and `fx_fee` amounts. Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
 
 ### `GET /api/strategy-backtester/runs/{run_id}/allocations`
 

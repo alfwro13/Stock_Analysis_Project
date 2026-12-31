@@ -16,9 +16,10 @@ from accounts.accounts_engine import native_currencies
 from config import BACKTEST_RUNS_DIR, load_config
 from db.database import get_connection
 from backtesting.portfolio_optimizer_engine import cap_infeasible_warning, cap_is_infeasible
+from backtesting.strategy_backtest_costs import cost_settings
 from backtesting.strategy_backtest_data import (
-    COST_PRESETS,
     BasketError,
+    benchmark_bucket,
     build_price_matrix,
     convert_inputs_to_base,
     input_digest,
@@ -33,7 +34,8 @@ from utils import sanitize_floats
 
 logger = logging.getLogger(__name__)
 
-CONFIG_VERSION = 1
+CONFIG_VERSION = 2
+TICKER_COSTS_VERSION = 2  # the first version whose runs charge stamp duty and FX fees
 MAX_SAVED_RUNS = 20
 INTERRUPTED_AFTER = timedelta(minutes=30)
 MAX_TRANSACTIONS_PER_STRATEGY = 500
@@ -44,6 +46,7 @@ OPTIMIZER_STRATEGIES = ("min_variance", "max_sharpe")
 DEFAULTS = {
     "cadence": "quarterly", "lookback": 252, "initial_capital": 10000.0, "cost_preset": "typical",
     "cash_rate": 0.0, "band_pp": 5.0, "max_weight": 0.20, "cash_reserve": 0.0, "history": "standard",
+    "stamp_duty": True, "fx_fee_plan": "standard",
 }
 
 
@@ -75,14 +78,10 @@ def _optimizer_unavailable(config: dict, n: int) -> Optional[str]:
 
 
 def build_config(req: Dict, basket: Dict) -> Dict:
-    if req["cost_preset"] == "custom":
-        costs = {k: req[k] for k in ("commission_bps", "spread_bps", "slippage_bps")}
-    else:
-        costs = {k: COST_PRESETS[req["cost_preset"]][k] for k in ("commission_bps", "spread_bps", "slippage_bps")}
     return {
         "version": CONFIG_VERSION, "strategies": list(dict.fromkeys(req["strategies"])), "cadence": req["cadence"],
-        "lookback": req["lookback"], "initial_capital": req["initial_capital"], "cost_preset": req["cost_preset"],
-        **costs, "cash_rate": req["cash_rate"], "band_pp": req["band_pp"], "max_weight": req["max_weight"],
+        "lookback": req["lookback"], "initial_capital": req["initial_capital"],
+        **cost_settings(req, basket["tickers"], req["benchmark"], benchmark_bucket(req["benchmark"]) if req["benchmark"] else None), "cash_rate": req["cash_rate"], "band_pp": req["band_pp"], "max_weight": req["max_weight"],
         "cash_reserve": req["cash_reserve"], "risk_free_rate": float(load_config().get("RISK_FREE_RATE", 0.045)),
         "history": req["history"], "benchmark": req["benchmark"], "current_weights": basket["current_weights"],
     }
@@ -101,6 +100,11 @@ def create_run(req: Dict) -> Dict:
     except BasketError as e:
         return {"status": "error", "message": str(e)}
     config = build_config({**req, "benchmark": benchmark}, basket)
+    if config["stamp_duty_assumed"]:
+        basket["warnings"].append(
+            f"Stamp duty is assumed for {', '.join(config['stamp_duty_assumed'])}. AIM shares and shares newly listed since 27 November 2025 are exempt: "
+            "answer for each share under Stamp Duty per Share, then run again."
+        )
 
     skipped: Dict[str, str] = {}
     if basket["current_weights"] is None and "current_weights" in config["strategies"]:
