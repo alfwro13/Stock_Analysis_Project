@@ -1,12 +1,13 @@
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from accounts import portfolio_metrics_engine
-from accounts.accounts_engine import list_scope_accounts_with_values
-from db.account_store import get_performance_cache
+from accounts.accounts_engine import last_day_at_cost, list_scope_accounts_with_values
+from db.account_store import get_history_state, get_performance_cache
 from helpers.portfolio_service import persisted_fx_reads
 from time_engine import last_settled_session_close_utc
 
-from ..envelope import ENVELOPE_EXCHANGES, envelope, iso_utc, split_units
+from ..envelope import ENVELOPE_EXCHANGES, ExpectedGap, envelope, iso_utc, split_units
 from ..prices import judging_time, refresh_behind_held_quotes, stale_holding_tickers, stale_quotes_reason, use_live_prices
 from ..server import READ_ONLY, server
 
@@ -53,6 +54,7 @@ def get_accounts() -> dict[str, Any]:
     scope_by_id = {a["id"]: a for a in scope_accounts}
     rows = []
     snapshot_times = []
+    a_year_ago = (datetime.now(timezone.utc).date() - timedelta(days=366)).isoformat()
     for metrics in trading:
         account_id = metrics["account_id"]
         snapshot = get_performance_cache(account_id)
@@ -65,6 +67,10 @@ def get_accounts() -> dict[str, Any]:
         if unpriced:
             metrics = {**metrics, **dict.fromkeys(_COST_BASIS_DEPENDENT)}
             missing.append(f"account {account_id}: {unpriced} holding(s) have no usable price or FX rate and are valued at cost, so equity, P/L, period gains and MWRR are unavailable")
+        elif (day_at_cost := last_day_at_cost(account_id, a_year_ago)) is not None:
+            missing.append(ExpectedGap(f"account {account_id}: on past days up to {day_at_cost} a holding without a price counts at cost, so a period gain that starts there is approximate"))
+        if (problem := get_history_state(account_id)["problem"]) is not None:
+            missing.append(f"account {account_id}: some past values could not be calculated ({problem} could not be read), so a period gain can be null; the next nightly snapshot tries again")
         account_day_pnl = day_pnl.get(account_id, {"day_pnl": None, "unavailable": []})
         if account_day_pnl["day_pnl"] is None and not unpriced:
             missing.append(f"account {account_id}: day_pnl unavailable, no day change or FX rate for {', '.join(account_day_pnl['unavailable']) or 'a position'}")

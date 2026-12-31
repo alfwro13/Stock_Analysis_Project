@@ -1,3 +1,4 @@
+import shutil
 import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -5,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
-from accounts import accounts_engine, portfolio_metrics_engine
+from accounts import accounts_engine, ledger_price_history, portfolio_metrics_engine
 from db.database import (
     get_connection,
     create_account,
@@ -3115,6 +3116,7 @@ class TestStoppedHistoryRebuild:
         accounts_engine.backfill_value_history(account)
         before = self._equity(account)
         assert set(before.values()) == {30.0} and self._due(account) is False
+        shutil.rmtree(ledger_price_history.LEDGER_PRICES_DIR)
         self.path.write_bytes(b"not parquet")
         assert accounts_engine.backfill_value_history(account) == 0
         assert self._equity(account) == before and self._due(account) is True
@@ -3171,7 +3173,7 @@ class TestStoppedHistoryRebuild:
         save_history_state(account, {"ZZREBUILD", "ZZATCOST"}, False)
         accounts_engine.snapshot_all_accounts()
         assert self._equity(account)["2025-01-03"] == 35.0
-        assert get_history_state(account) == {"rebuild_due": False, "tickers_at_cost": {"ZZATCOST"}}
+        assert get_history_state(account) == {"rebuild_due": False, "tickers_at_cost": {"ZZATCOST"}, "problem": None, "failed_nights": 0}
         with patch("accounts.accounts_engine.backfill_value_history") as again:
             accounts_engine.snapshot_all_accounts()
         assert account not in [call.args[0] for call in again.call_args_list]
@@ -3191,13 +3193,13 @@ class TestStoppedHistoryRebuild:
             assert accounts_engine._value_as_of_date(account, "2025-01-03") is None
         assert outer
 
-    def test_a_deep_rate_history_that_does_not_load_stops_the_rebuild(self, account, monkeypatch):
+    def test_a_deep_rate_history_that_does_not_load_holds_back_the_days_that_need_it(self, account, monkeypatch):
         """The cached history starts after the account does, so the older days need the deep one."""
         _seed_stock_signal("ZZREBUILD", 10.0, "USD")
         monkeypatch.setattr(accounts_engine, "cached_fx_close", lambda pair: pd.Series([0.5], index=self.DAYS[3:4]))
         monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: None)
-        assert accounts_engine.backfill_value_history(account) == 0
-        assert self._equity(account) == {} and self._due(account) is True
+        accounts_engine.backfill_value_history(account)
+        assert "2025-01-02" not in self._equity(account) and self._equity(account)["2025-01-04"] == 15.0 and self._due(account) is True
         monkeypatch.setattr(accounts_engine, "_deep_fx_close", lambda pair: pd.Series([0.4], index=self.DAYS[1:2]))
         assert accounts_engine.backfill_value_history(account) > 0
         assert self._equity(account)["2025-01-01"] == 21.0 and self._due(account) is False

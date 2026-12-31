@@ -556,7 +556,9 @@ def _merge_and_write(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[s
         stored = pd.read_parquet(path)
     except (OSError, ValueError):
         stored = None
-    if stored is not None and "Close" in stored.columns:
+    if stored is not None and "Close" not in stored.columns:
+        stored = None
+    if stored is not None:
         stored = drop_closed_day_bars(ticker, stored[~unusable_price_rows(ticker, stored)])
     cut = stored_cut(ticker)
     if cut is not None:

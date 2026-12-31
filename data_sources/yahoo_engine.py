@@ -1008,8 +1008,8 @@ class YahooEngine:
             logger.error("get_ticker_actions failed for %s", ticker, exc_info=True)
         return None
 
-    def get_unadjusted_history(self, ticker: str) -> Optional[pd.DataFrame]:
-        """Full daily history with split-adjusted but not dividend-adjusted closes, indexed by exchange-local date; cached 24 h."""
+    def get_unadjusted_history(self, ticker: str, *, raise_errors: bool = False) -> Optional[pd.DataFrame]:
+        """Full daily history with split-adjusted but not dividend-adjusted closes, indexed by exchange-local date; cached 24 h. None when Yahoo has none or, without raise_errors, the request failed."""
         key = f"unadjusted_history:{ticker}"
         cached = self._get(key)
         if cached is not None:
@@ -1026,6 +1026,8 @@ class YahooEngine:
                 self._set(key, df, _TTLS["unadjusted_history"])
                 return df
         except Exception:
+            if raise_errors:
+                raise
             logger.error("get_unadjusted_history failed for %s", ticker, exc_info=True)
         return None
 

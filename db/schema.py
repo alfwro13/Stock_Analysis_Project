@@ -2369,7 +2369,9 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS account_history_state (
                 account_id       INTEGER PRIMARY KEY,
                 rebuild_due      INTEGER NOT NULL DEFAULT 0,
-                tickers_at_cost  TEXT
+                tickers_at_cost  TEXT,
+                problem          TEXT,
+                failed_nights    INTEGER NOT NULL DEFAULT 0
             )
         ''')
 
@@ -4443,6 +4445,21 @@ def migrate_db(conn, cursor) -> None:
                 logger.info("[MIGRATION] Deleted %d quant_signals row(s) dated on a day without a session or holding the next session's bar.", deleted)
     except Exception as e:
         logger.error("[MIGRATION ERROR] Failed to delete the misdated quant_signals rows: %s", e)
+
+    try:
+        columns = {row[1] for row in cursor.execute("PRAGMA table_info(account_history_state)")}
+        for column, kind in (("problem", "TEXT"), ("failed_nights", "INTEGER NOT NULL DEFAULT 0")):
+            if columns and column not in columns:
+                cursor.execute(f"ALTER TABLE account_history_state ADD COLUMN {column} {kind}")
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'account_history_full_prices'")
+        if cursor.fetchone() is None:
+            # Past values were built from two years of dividend-adjusted closes; the next nightly snapshot rebuilds them from full histories.
+            cursor.execute("""INSERT INTO account_history_state (account_id, rebuild_due) SELECT id, 1 FROM accounts WHERE account_type <> 'House'
+                              ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 1""")
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('account_history_full_prices')")
+        conn.commit()
+    except Exception as e:
+        logger.error("[MIGRATION ERROR] Failed to schedule the rebuild of the accounts' past values: %s", e)
 
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'position_targets_follow_positions'")
