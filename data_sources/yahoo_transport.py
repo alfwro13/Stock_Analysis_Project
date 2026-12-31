@@ -300,6 +300,14 @@ def _is_symbol_fault(error: Exception) -> bool:
     return isinstance(error, YFDataException) and any(text in str(error) for text in _NO_DATA_FOR_SYMBOL)
 
 
+_last_call = threading.local()
+
+
+def last_call_interrupted() -> bool:
+    """Whether this thread's last Yahoo call met a network error or a rate limit, also one yfinance swallowed: its empty answer says nothing about what Yahoo has."""
+    return getattr(_last_call, "interrupted", False)
+
+
 @contextmanager
 def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = False, dataset: Optional[str] = None):
     _maybe_restore_latch()
@@ -326,6 +334,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         _patch_session_with_retries(session, action_context)
         is_cached_session = True
 
+    _last_call.interrupted = True  # until the call has ended
     stat_status = "success"
     uncounted = False
     trips_before = yahoo_rate_limit_trips()
@@ -361,6 +370,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
         # yfinance also swallows the network error of the last attempt, which must not end the failure streak.
         if stat_status == "success" and not raise_on_transient and getattr(session, "_transient_failures", 0) != failures_before:
             stat_status = "error"
+        _last_call.interrupted = stat_status == "429" or getattr(session, "_transient_failures", 0) != failures_before
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None
         GATE.record_call(interface, _GATE_STATUS[stat_status], dataset=dataset, action_context=action_context, lib_logged_errors=yf_errors, counts=not uncounted)

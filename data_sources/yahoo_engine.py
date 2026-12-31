@@ -24,7 +24,7 @@ import pandas as pd
 from data_sources import yahoo_account
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
-    _RateLimitedError, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    _RateLimitedError, last_call_interrupted, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
     yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
@@ -203,6 +203,8 @@ def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Opt
         return signed_out()
     if yahoo_account.goes_first(dataset, [ticker]):
         answer = yahoo_account.ask(action_context, fetch, dataset)
+        if answer is yahoo_account.FAILED:
+            return signed_out()
         done = complete(answer)
         yahoo_account.learn(dataset, {ticker: done})
         return answer if done else signed_out()
@@ -213,12 +215,13 @@ def _yahoo_call(action_context: str, fetch, *, locked: bool = True, dataset: Opt
         raise
     except Exception as e:
         answer, failure = None, e
-    if yahoo_account.worth_asking(dataset, {ticker: complete(answer)}):
+    if not last_call_interrupted() and yahoo_account.worth_asking(dataset, {ticker: complete(answer)}):
         better = yahoo_account.ask(action_context, fetch, dataset)
-        done = complete(better)
-        yahoo_account.learn(dataset, {ticker: done})
-        if done:
-            return better
+        if better is not yahoo_account.FAILED:
+            done = complete(better)
+            yahoo_account.learn(dataset, {ticker: done})
+            if done:
+                return better
     if failure is not None:
         raise failure
     return answer
@@ -228,13 +231,15 @@ def _yahoo_bulk_call(action_context: str, fetch, tickers: list[str], complete, *
     """The bulk form of _yahoo_call(): fetch(session, tickers) keeps its answers itself, never replacing one with nothing, and complete(ticker) judges what it kept."""
     first = yahoo_account.goes_first(dataset, tickers)
     signed_out = [t for t in tickers if t not in first]
+    wanted = list(first)
     if signed_out:
         _yahoo_call_signed_out(action_context, lambda session: fetch(session, signed_out), dataset=dataset)
-    wanted = first + yahoo_account.worth_asking(dataset, {t: complete(t) for t in signed_out})
+        if not last_call_interrupted():
+            wanted += yahoo_account.worth_asking(dataset, {t: complete(t) for t in signed_out})
     if not wanted:
         return
-    yahoo_account.ask(action_context, lambda session: fetch(session, wanted), dataset)
-    yahoo_account.learn(dataset, {t: complete(t) for t in wanted})
+    if yahoo_account.ask(action_context, lambda session: fetch(session, wanted), dataset) is not yahoo_account.FAILED:
+        yahoo_account.learn(dataset, {t: complete(t) for t in wanted})
     left = [t for t in first if not complete(t)]
     if left:
         _yahoo_call_signed_out(action_context, lambda session: fetch(session, left), dataset=dataset)
@@ -677,7 +682,7 @@ class YahooEngine:
                         cached = self._get(key_fn(t))
                         if cached is not None:
                             result[t] = cached
-                    still_missing = [t for t in wanted if result[t] is None or result[t].empty]
+                    still_missing = [t for t in wanted if result[t] is None or (t in asked and result[t].empty)]
                     if not still_missing:
                         return
                     asked.update(still_missing)

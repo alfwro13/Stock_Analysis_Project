@@ -28,7 +28,7 @@ def sign_in(monkeypatch):
     monkeypatch.setattr(health, "report", MagicMock())
     for name in ("_needs_sign_in", "_no_better_until", "_missed", "_requests", "_crumb_state"):
         getattr(yahoo_account, name).clear()
-    for name, value in (("_lapsed", False), ("_failed_checks", 0), ("_checked_at", None), ("_session", None), ("_session_key", None), ("_confirmed", True)):
+    for name, value in (("_lapsed", False), ("_failed_checks", 0), ("_checked_at", None), ("_session", None), ("_session_key", None)):
         monkeypatch.setattr(yahoo_account, name, value)
     return settings
 
@@ -52,6 +52,8 @@ def yahoo(monkeypatch):
 
     fake = Yahoo()
     fake.signed_out, fake.signed_in = {}, {}
+    fake.interrupted = False
+    monkeypatch.setattr(engine_module, "last_call_interrupted", lambda: fake.interrupted)
     monkeypatch.setattr(engine_module, "_yahoo_call_signed_out", lambda context, fetch, **kwargs: fetch("signed_out"))
     monkeypatch.setattr(yahoo_account, "ask", lambda context, fetch, dataset: fetch("signed_in"))
     return fake
@@ -105,13 +107,33 @@ class TestOneTicker:
         yahoo_account.worth_asking(NEWS, {"A": True})
         assert health.recovered.call_args.args[1] == (health.report.call_args.args[1],)
 
-    def test_the_first_answered_future_ends_an_expiry_stored_before_a_restart(self, monkeypatch):
-        clear = MagicMock()
-        monkeypatch.setattr(yahoo_account.store, "set_auth_failed", clear)
-        monkeypatch.setattr(yahoo_account, "_confirmed", False)
-        for ticker, ok in (("AAPL", True), ("ES=F", False), ("ES=F", True), ("GC=F", True)):
-            yahoo_account.learn(NEWS, {ticker: ok})
-        clear.assert_called_once_with("yahooaccount", None)
+    def test_an_answer_cut_short_by_a_swallowed_error_never_reaches_the_account(self, yahoo):
+        """yfinance answers a rate-limited or broken request with nothing."""
+        yahoo.interrupted = True
+        yahoo.signed_in["ES=F"] = [1]
+        assert _call(yahoo, "ES=F") is None and yahoo.calls == [("signed_out", "ES=F")]
+        engine_module._yahoo_bulk_call("x", lambda who, tickers: [yahoo.fetch(who, t) for t in tickers], ["ES=F"], lambda t: False, dataset=BARS)
+        assert "signed_in" not in {who for who, _ in yahoo.calls} and not yahoo_account._needs_sign_in
+
+    def test_a_failed_signed_in_request_teaches_nothing(self, yahoo, monkeypatch):
+        monkeypatch.setattr(yahoo_account, "ask", lambda context, fetch, dataset: yahoo_account.FAILED)
+        assert _call(yahoo, "ES=F") is None and not yahoo_account._no_better_until
+        yahoo_account.learn(NEWS, {"ES=F": True})
+        yahoo.signed_out["ES=F"] = [2]
+        assert _call(yahoo, "ES=F") == [2] and yahoo_account._needs_sign_in
+
+    def test_one_thin_ticker_does_not_end_what_its_kind_needs(self):
+        yahoo_account.learn(NEWS, {"A": True})
+        yahoo_account.learn(NEWS, {"B": False})
+        yahoo_account.learn(NEWS, {"C": False})
+        assert yahoo_account.goes_first(NEWS, ["A"]) == ["A"]
+        yahoo_account.learn(NEWS, {"D": False})
+        assert yahoo_account.goes_first(NEWS, ["A"]) == []
+
+    def test_an_expired_sign_in_stays_expired_after_a_restart(self, monkeypatch):
+        monkeypatch.setattr(yahoo_account, "_lapsed", None)
+        monkeypatch.setattr(yahoo_account.store, "get_state", lambda source: {"auth_failed_at": "2026-12-30 10:00:00"})
+        assert yahoo_account.unavailable() == "sign-in expired"
 
     def test_when_neither_has_it_the_sign_in_rests(self, yahoo):
         assert _call(yahoo, "ES=F") is None and _call(yahoo, "ES=F") is None
@@ -281,7 +303,7 @@ class TestSession:
         assert yahoo_account.GATE.record_call.call_args.kwargs["rows"] == 1
         with pytest.raises(yahoo_account.SignInUnavailable):
             yahoo_account.signed_in_chart_has_bars()
-        assert network.call_count == 2 and yahoo_account.ask("x", lambda session: session.get("u"), NEWS) is None
+        assert network.call_count == 2 and yahoo_account.ask("x", lambda session: session.get("u"), NEWS) is yahoo_account.FAILED
 
     def test_a_chart_without_bars_is_a_failed_call(self, network):
         network.return_value = _Response(body={"chart": {"result": [{}]}})
@@ -297,6 +319,22 @@ class TestSession:
         trip.assert_called_once()
         assert not signed_out_gate.cooling
 
+    def test_the_account_cookies_never_meet_yfinances_cookie_file(self, network, monkeypatch):
+        from yfinance import cache
+        from yfinance.data import YfData
+        files = MagicMock()
+        monkeypatch.setattr(cache, "get_cookie_cache", files)
+        data = YfData()
+        with yahoo_account.signed_in("x", NEWS):
+            data._set_cookie_strategy("csrf")
+            assert data._save_cookie_curlCffi() is False and data._load_cookie_curlCffi() is False
+        assert not files.called
+        assert "_save_cookie_curlCffi" not in vars(data) and "_load_cookie_curlCffi" not in vars(data)
+
+    def test_a_request_error_yfinance_swallows_is_a_failure(self, network):
+        network.return_value = _Response(503)
+        assert yahoo_account.ask("x", lambda session: session.get("u") and None, NEWS) is yahoo_account.FAILED
+
     def test_new_cookies_open_a_new_session(self, network, monkeypatch):
         first = yahoo_account._signed_session()[0]
         assert yahoo_account._signed_session()[0] is first
@@ -305,7 +343,7 @@ class TestSession:
 
     def test_no_log_line_or_error_holds_a_cookie(self, network, caplog):
         network.side_effect = RuntimeError("t-value y-value")
-        assert yahoo_account.ask("x", lambda session: session.get("u"), NEWS) is None
+        assert yahoo_account.ask("x", lambda session: session.get("u"), NEWS) is yahoo_account.FAILED
         assert "RuntimeError" in caplog.text and "-value" not in caplog.text
 
 

@@ -1,4 +1,6 @@
 import time
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,15 +53,33 @@ def test_the_dollar_nikkei_is_shown_converted_or_not_at_all():
     assert on_yahoo_contract("NIY=F", 40400.0, 40000.0, stored(40300.0, 39900.0))[0] == pytest.approx(40299.0)
 
 
-def test_each_new_daily_close_measures_the_ratio_again_across_a_contract_roll():
-    from datetime import date
+@pytest.fixture
+def previous_session(monkeypatch):
+    def at(day):
+        monkeypatch.setattr(futures, "_previous_session", lambda: day)
+    return at
+
+
+def test_each_new_daily_close_measures_the_ratio_again_across_a_contract_roll(previous_session):
     on_yahoo_contract("ES=F", 100.0, 100.0, stored(100.0, 100.0))
+    previous_session(date(2026, 12, 17))
     assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 17), 100.0))[0] == pytest.approx(101.0)
+    previous_session(date(2026, 12, 18))
     assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 18), 101.0))[0] == pytest.approx(102.01)
     assert on_yahoo_contract("ES=F", 101.0, 102.0, None, (date(2026, 12, 18), 101.0))[0] == pytest.approx(102.01)
 
 
-def test_a_close_of_another_day_far_from_the_kept_ratio_is_not_used():
-    from datetime import date
+@pytest.mark.parametrize("day, close", [(18, 105.0), (17, 102.0)])
+def test_a_close_far_from_the_kept_ratio_or_of_an_older_session_is_not_used(previous_session, day, close):
+    previous_session(date(2026, 12, 18))
     on_yahoo_contract("ES=F", 100.0, 100.0, stored(100.0, 100.0))
-    assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, 18), 105.0))[0] == pytest.approx(101.0)
+    assert on_yahoo_contract("ES=F", 101.0, 100.0, None, (date(2026, 12, day), close))[0] == pytest.approx(101.0)
+
+
+@pytest.mark.parametrize("now, expected", [
+    ("2026-12-30 15:00", "2026-12-29"), ("2026-12-30 22:30", "2026-12-29"), ("2026-12-30 23:30", "2026-12-30"), ("2026-12-31 04:00", "2026-12-30"),
+    ("2027-01-03 23:30", "2027-01-01"), ("2027-01-04 15:00", "2027-01-01"), ("2027-01-02 12:00", "2027-01-01")])
+def test_the_previous_session_follows_the_new_york_evening(monkeypatch, now, expected):
+    moment = datetime.fromisoformat(now).replace(tzinfo=timezone.utc)
+    monkeypatch.setattr(futures, "datetime", SimpleNamespace(now=lambda tz: moment))
+    assert futures._previous_session().isoformat() == expected

@@ -45,10 +45,12 @@ _requests: dict[str, int] = {}
 _session: Optional[cffi_requests.Session] = None
 _session_key: Optional[tuple] = None
 _crumb_state: dict = {}
-_lapsed = False
+_lapsed: Optional[bool] = None  # None: not read from the store yet
 _failed_checks = 0
 _checked_at: Optional[float] = None
-_confirmed = False  # whether a future was answered since the start, which ends an expiry stored before it
+_failures = 0  # network errors and refusals of signed-in requests, also those yfinance swallows
+
+FAILED = object()  # ask()'s answer when the request itself failed, which says nothing about what Yahoo has
 
 
 class SignInUnavailable(Exception):
@@ -70,6 +72,14 @@ def requests_today() -> int:
     return max(store.rows_used(SOURCE, today), _requests.get(today, 0))
 
 
+def _has_lapsed() -> bool:
+    """Kept in the store, so a restart or another process does not ask with cookies known to be dead."""
+    global _lapsed
+    if _lapsed is None:
+        _lapsed = bool((store.get_state(SOURCE) or {}).get("auth_failed_at"))
+    return _lapsed
+
+
 def _limit_reached() -> bool:
     limit = _settings()["requests_per_day"]
     return bool(limit) and requests_today() >= limit
@@ -81,7 +91,7 @@ def unavailable(*, even_when_off: bool = False) -> Optional[str]:
         return "disabled"
     if not all(_cookies()):
         return "no cookies"
-    if _lapsed:
+    if _has_lapsed():
         return "sign-in expired"
     if GATE.cooling:
         return "cooling down"
@@ -154,14 +164,13 @@ def worth_asking(dataset: str, answers: dict) -> list:
     """From {ticker: whether the signed-out answer was complete}: the tickers to ask for again with the sign-in."""
     now = time.monotonic()
     asked: list = []
-    open_again: list = []
     # Where one ticker of a kind was answered, the others' gaps are their own.
     open_kinds = {_kind(dataset, ticker) for ticker, complete in answers.items() if complete}
     with _lock:
         for kind in open_kinds:
             _missed.pop(kind, None)
             if _needs_sign_in.pop(kind, None) is not None:
-                open_again.append(kind)
+                logger.info("Yahoo gives %s of %s without a sign-in again.", *kind)
         for ticker, complete in answers.items():
             kind = _kind(dataset, ticker)
             if complete or (kind in open_kinds and kind[1] != FUTURES):
@@ -170,9 +179,7 @@ def worth_asking(dataset: str, answers: dict) -> list:
             known = kind in _needs_sign_in or kind[1] == FUTURES
             if (known or len(_missed[kind]) >= SUSPECT_TICKERS) and _no_better_until.get(kind, 0.0) <= now:
                 asked.append(ticker)
-    for kind in open_again:
-        logger.info("Yahoo gives %s of %s without a sign-in again.", *kind)
-        health.recovered(SOURCE, (_moved(kind),), notice=False)
+    health.recovered(SOURCE, tuple(_moved(kind) for kind in open_kinds), notice=False)
     return _within_budget(asked) if asked and unavailable() is None else []
 
 
@@ -182,15 +189,14 @@ def _moved(kind: tuple) -> str:
 
 def learn(dataset: str, answers: dict) -> None:
     """From {ticker: whether the signed-in answer was complete}: remembers which kinds need the sign-in. A kind it did not complete either rests; when that is every future asked, the sign-in itself is checked."""
-    global _confirmed
-    by_kind: dict[tuple, list] = defaultdict(list)
+    by_kind: dict[tuple, dict] = defaultdict(dict)
     for ticker, complete in answers.items():
-        by_kind[_kind(dataset, ticker)].append(complete)
+        by_kind[_kind(dataset, ticker)][ticker] = complete
     now = time.monotonic()
     moved, doubtful = [], False
     with _lock:
         for kind, results in by_kind.items():
-            if any(results):
+            if any(results.values()):
                 if kind not in _needs_sign_in:
                     moved.append(kind)
                 if _needs_sign_in.get(kind, 0.0) <= now:  # a later answer must not put the signed-out try off
@@ -198,6 +204,9 @@ def learn(dataset: str, answers: dict) -> None:
                 _missed.pop(kind, None)
             else:
                 doubtful = doubtful or kind[1] == FUTURES
+                _missed[kind].update(results)
+                if kind in _needs_sign_in and len(_missed[kind]) < SUSPECT_TICKERS:
+                    continue  # one ticker's own gap does not end what the kind needs
                 _needs_sign_in.pop(kind, None)
                 _missed.pop(kind, None)
                 _no_better_until[kind] = now + (300 if kind[1] == FUTURES else NO_BETTER_SECONDS)
@@ -205,9 +214,6 @@ def learn(dataset: str, answers: dict) -> None:
         logger.info("Yahoo gives %s of %s only with a sign-in; the sign-in is used for them.", *kind)
         if kind[1] != FUTURES:
             health.report(SOURCE, _moved(kind), f"Yahoo Finance now gives {kind[0].replace('_', ' ')} of {kind[1]} only to a signed-in visitor. Your Yahoo sign-in is used for them.")
-    if not _confirmed and any(kind[1] == FUTURES and any(results) for kind, results in by_kind.items()):
-        _confirmed = True
-        store.set_auth_failed(SOURCE, None)
     if doubtful:
         _check_when_due()
 
@@ -278,7 +284,9 @@ def _count_and_guard(session: cffi_requests.Session) -> None:
     send = session.request
 
     def request(method, url, **kwargs):
+        global _failures
         if GATE.cooling or _limit_reached():
+            _failures += 1
             raise SignInUnavailable("pause or daily limit")
         kwargs.setdefault("timeout", 30)
         today = utc_today_iso()
@@ -286,7 +294,13 @@ def _count_and_guard(session: cffi_requests.Session) -> None:
             used = _requests.get(today, 0)
             _requests.clear()
             _requests[today] = used + 1
-        response = send(method, url, **kwargs)
+        try:
+            response = send(method, url, **kwargs)
+        except Exception:
+            _failures += 1
+            raise
+        if response.status_code == 429 or response.status_code >= 500:
+            _failures += 1
         if response.status_code == 429:
             GATE.trip("HTTP 429")
         return response
@@ -310,12 +324,15 @@ def signed_in(action_context: str, dataset: Optional[str]):
     YfData.cache_get.cache_clear()
     for name, value in {"_session": session, "_crumb": None, "_cookie": True, "_cookie_strategy": "basic", "_logged_in": True, **_crumb_state}.items():
         setattr(data, name, value)
+    # yfinance keeps one cookie on disk for every session: these must neither be written there nor replaced by it.
+    data._save_cookie_curlCffi = data._load_cookie_curlCffi = lambda: False
     try:
         yield session
     except Exception:
         status = "failed"
         raise
     finally:
+        del data._save_cookie_curlCffi, data._load_cookie_curlCffi
         _crumb_state.update({name: getattr(data, name) for name in ("_crumb", "_cookie_strategy")})
         for name, value in before.items():
             setattr(data, name, value)
@@ -343,14 +360,16 @@ def signed_in_chart_has_bars() -> bool:
 
 
 def ask(action_context: str, fetch: Callable, dataset: Optional[str]):
-    """fetch(session) with the sign-in; None when it failed, which leaves the signed-out answer in place."""
+    """fetch(session) with the sign-in; FAILED when a request of it failed, which leaves the signed-out answer in place."""
     from data_sources.yahoo_engine import _yf_singleton_lock
 
+    before = _failures
     try:
         with _yf_singleton_lock, signed_in(action_context, dataset) as session:
-            return fetch(session)
+            answer = fetch(session)
+            return answer if _failures == before else FAILED
     except SignInUnavailable:
-        return None
+        return FAILED
     except Exception as e:
         logger.warning("Yahoo signed in: '%s' failed (%s)", action_context, type(e).__name__)
-        return None
+        return None if _failures == before else FAILED
