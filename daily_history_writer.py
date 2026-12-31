@@ -9,12 +9,13 @@ import numpy as np
 import pandas as pd
 
 from config import HISTORICAL_DIR
-from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN, DEAD_QUOTE_MIN_BARS
+from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN, DAILY_HISTORY_HOLD_MAX_NEW_BARS, DEAD_QUOTE_MIN_BARS
 from data_sources import bar_fills, recent_bars
 from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
 from markets.market_session_helpers import cached_registry_exchange_map, has_reported_session, reported_session, resolve_ticker_exchange, stored_sessions
 from ops.price_repair_engine import apply_saved_repairs, repaired_dates
+from quant.indicators import PRICE_JUMP_LASTING_RATIO, lasting_price_jumps
 from utils import contained_ticker_path, is_currency_code, is_daily_bar_still_forming, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 import time_engine
@@ -539,11 +540,41 @@ def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividend
     return len(new)
 
 
+def _held_back(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[str, Optional[float]]]) -> Optional[pd.DataFrame]:
+    """The stored history when the answer must not replace it, else None. Yahoo applies some reverse splits only to its newer bars and repairs them only on request, so an answer can bring back a jump the stored file does not have; a move on a day not stored yet is never judged."""
+    if ticker.startswith("^") or "=" in ticker or ticker.endswith("_BASELINE"):
+        return None
+    jumps = lasting_price_jumps(df["Close"], window=None)
+    if not jumps:
+        return None
+    try:
+        stored = pd.read_parquet(path)
+    except (OSError, ValueError):
+        return None
+    if "Close" not in stored.columns or stored.empty:
+        return None
+    # A fallback fill moves the file's last bar on while the answer is held, so it must not postpone the release.
+    own = stored.index[~np.isin(list(iso_days(stored)), list(fills or ()))]
+    if own.empty or int((df.index > own[-1]).sum()) > DAILY_HISTORY_HOLD_MAX_NEW_BARS:
+        return None
+    close = stored["Close"]
+    for i, ratio in jumps:
+        day, before = df.index[i], df.index[i - 1]
+        # One ratio on the same two days, not lasting_price_jumps(stored): a real move that was the newest bar when stored is not confirmed there yet.
+        if day in close.index and before in close.index and close[before] > 0 and close[day] / close[before] < PRICE_JUMP_LASTING_RATIO:
+            logger.warning("Kept the stored daily history of %s unchanged: Yahoo's answer has a %.1fx price jump on %s that the stored bars lack.", ticker, ratio, day.date())
+            return stored
+    return None
+
+
 def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = ()) -> pd.DataFrame:
-    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair marked (REPAIRED_DAYS_ATTR). Returns the frame written."""
+    """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair marked (REPAIRED_DAYS_ATTR). Returns the frame written, or the stored one when the answer is held back."""
     ticker = os.path.basename(path)[:-len(".parquet")]
     with _history_write_lock:
         fills = _open_fills(ticker)
+        held = _held_back(ticker, df, path, fills)
+        if held is not None:
+            return held
         written = _merge_and_write(ticker, df, path, fills, repaired_days)
         if fills:
             _mark_replaced_fills(ticker, df, fills)

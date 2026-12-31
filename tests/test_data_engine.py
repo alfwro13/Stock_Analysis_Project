@@ -1404,7 +1404,7 @@ def test_universe_history_asks_again_with_repair_for_us_tickers_that_lack_sessio
 
 
 def test_universe_history_asks_again_with_repair_for_us_tickers_with_a_lasting_price_jump(tmp_path):
-    """A reverse split whose older bars Yahoo left unadjusted: the repaired answer is kept only when it has every bar and fewer jumps."""
+    """A reverse split whose older bars Yahoo left unadjusted: the repaired answer is kept when it has fewer jumps and is not much shorter."""
     raw, adjusted = _ohlcv(FULL_WEEK, [1.0, 1.0, 10.0, 10.0, 10.0]), _ohlcv(FULL_WEEK, [10.0] * 5)
     repaired = {"FIXED": adjusted, "SHORT": adjusted.iloc[1:], "REAL": raw}
 
@@ -1413,7 +1413,53 @@ def test_universe_history_asks_again_with_repair_for_us_tickers_with_a_lasting_p
 
     assert calls[-1] == (["FIXED", "REAL", "SHORT"], True, True) and len(calls) == 2
     first = {t: pd.read_parquet(tmp_path / f"{t}.parquet")["Close"].iloc[0] for t in ("AAPL", "FIXED", "REAL", "SHORT")}
-    assert first == {"AAPL": 10.0, "FIXED": 10.0, "REAL": 1.0, "SHORT": 1.0}
+    assert first == {"AAPL": 10.0, "FIXED": 10.0, "REAL": 1.0, "SHORT": 10.0}
+
+
+def _long_history(closes):
+    return _ohlcv(pd.bdate_range(end="2026-12-04", periods=len(closes)), closes)
+
+
+def test_universe_history_repairs_a_jump_that_has_left_the_momentum_window(tmp_path):
+    raw = _long_history([1.0] * 20 + [10.0] * 380)
+
+    calls = _universe_download(tmp_path, ["OLD"], lambda batch, repair: {t: (_long_history([10.0] * 400) if repair else raw).copy() for t in batch})
+
+    assert [c[:2] for c in calls] == [(["OLD"], False), (["OLD"], True)]
+    assert pd.read_parquet(tmp_path / "OLD.parquet")["Close"].min() == 10.0
+
+
+@pytest.mark.parametrize("lost, adopted", [(5, True), (6, False)])
+def test_universe_history_takes_the_repaired_answer_that_keeps_only_the_real_jump(tmp_path, lost, adopted):
+    raw = _long_history([1.0] * 100 + [10.0] * 290 + [50.0] * 10)
+    fixed = _long_history([10.0] * 390 + [50.0] * 10).iloc[lost:]
+
+    _universe_download(tmp_path, ["TWO"], lambda batch, repair: {t: (fixed if repair else raw).copy() for t in batch})
+
+    assert pd.read_parquet(tmp_path / "TWO.parquet")["Close"].min() == (10.0 if adopted else 1.0)
+
+
+def test_universe_history_repair_limit_drops_tickers_without_a_price_jump_first(tmp_path):
+    gappy = _ohlcv([FULL_WEEK[0], FULL_WEEK[4]], [10.0, 14.0])
+    jumping = _ohlcv(FULL_WEEK, [1.0, 1.0, 10.0, 10.0, 10.0])
+    with patch("data_engine.UNIVERSE_HISTORY_MAX_GAP_REPAIRS", 2), \
+         patch("data_engine.average_value_traded", return_value={"AAA": 9.0, "BBB": 1.0, "CCC": 2.0}):
+        calls = _universe_download(tmp_path, ["AAA", "BBB", "CCC"],
+                                   lambda batch, repair: {t: (gappy if t == "AAA" else jumping).copy() for t in batch})
+
+    assert calls[-1][:2] == (["BBB", "CCC"], True)
+
+
+def test_universe_history_held_ticker_earns_no_strike_and_is_not_asked_a_third_time(tmp_path, universe_notify):
+    _long_history([10.0] * 100).to_parquet(tmp_path / "HELD.parquet")
+    raw = _long_history([1.0] * 50 + [10.0] * 50)
+
+    calls, strikes = _rejecting_night(tmp_path, ["HELD"], lambda batch, rejected: {"HELD": raw.copy()})
+
+    assert calls == [(["HELD"], False), (["HELD"], True)]
+    strikes.assert_called_once_with([])
+    assert pd.read_parquet(tmp_path / "HELD.parquet")["Close"].min() == 10.0
+    universe_notify.assert_not_called()
 
 
 @pytest.mark.parametrize("second_answer", [{}, "raises"])

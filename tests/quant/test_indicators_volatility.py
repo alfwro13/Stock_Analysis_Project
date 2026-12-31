@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from constants import DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS
-from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series, dead_quote_start, lasting_price_jumps, looks_like_unadjusted_split
+from quant.indicators import compute_true_range, compute_bollinger_bands, compute_keltner_channel_series, compute_quant_indicator_frame, dead_quote_start, lasting_price_jumps, looks_like_unadjusted_split
 
 
 def _make_ohlcv(n: int = 100, seed: int = 42) -> pd.DataFrame:
@@ -47,6 +47,17 @@ class TestUnadjustedSplit:
     def test_a_jump_on_the_newest_bar_counts_and_one_before_the_window_does_not(self):
         assert lasting_price_jumps(self._jump(10.0, 1.0, bars=31)["Close"]) == [(30, 10.0)]
         assert lasting_price_jumps(self._jump(10.0, 1.0, bars=400)["Close"]) == []
+
+    @pytest.mark.parametrize("after, flagged", [(31, True), (251, True), (252, True), (253, False)])
+    def test_flag_stays_on_while_the_momentum_base_lies_before_the_jump(self, after, flagged):
+        df = self._jump(10.0, 10_000.0, bars=300 + after, at=300).assign(High=lambda d: d["Close"], Low=lambda d: d["Close"])
+        momentum = compute_quant_indicator_frame(df)["mom_12m_skip1m"].iloc[-1]
+        assert looks_like_unadjusted_split(df) is flagged
+        assert bool(momentum > 1.0) is (flagged and after > 21)
+
+    def test_the_whole_series_is_read_without_a_window(self):
+        close = self._jump(10.0, 1.0, bars=400)["Close"]
+        assert lasting_price_jumps(close, window=None) == [(30, 10.0)]
 
     def test_empty_and_zero_closes(self):
         assert lasting_price_jumps(pd.Series(dtype=float)) == []
