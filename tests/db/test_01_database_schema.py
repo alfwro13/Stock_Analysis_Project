@@ -1115,6 +1115,17 @@ def test_strategy_backtest_runs_table_exists_with_expected_columns():
 
 
 @pytest.mark.db
+def test_stamp_duty_answers_hold_one_row_per_ticker():
+    conn = _conn()
+    try:
+        cols = {r["name"]: r for r in conn.execute("PRAGMA table_info(stamp_duty_answers)").fetchall()}
+        assert set(cols) == {"ticker", "charged", "answered_at"}
+        assert cols["ticker"]["pk"] == 1 and cols["charged"]["notnull"] == 1
+    finally:
+        conn.close()
+
+
+@pytest.mark.db
 def test_stable_shortlist_tables_exist_with_unique_snapshot_identity():
     conn = _conn()
     try:

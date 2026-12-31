@@ -11,6 +11,7 @@ from backtesting.strategy_backtest_engine import series_metrics
 from backtesting.strategy_backtest_runs import (
     MAX_TRANSACTIONS_PER_STRATEGY,
     STATE_COMPLETED,
+    TICKER_COSTS_VERSION,
     expire_interrupted_runs,
     get_run_row,
     run_dir,
@@ -102,6 +103,8 @@ def get_run(run_id: str) -> Dict:
             })
         strategies.append(entry)
     warnings = summary["warnings"] + ([rate_note] if rate_note else [])
+    if config["version"] < TICKER_COSTS_VERSION:
+        warnings = warnings + ["This saved run charges no UK stamp duty or FX fee, so do not compare its costs with a run that does."]
     if summary["period"]["sessions"] <= MIN_ANNUALISED_RETURNS:
         warnings = warnings + [
             f"The tested period is only {summary['period']['sessions']} sessions, less than a year. CAGR, Sharpe, Sortino and Return / Worst Fall "
