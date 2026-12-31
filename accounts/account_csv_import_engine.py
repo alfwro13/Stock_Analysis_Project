@@ -11,6 +11,7 @@ import pandas as pd
 
 from accounts import accounts_engine
 from accounts.accounts_engine import fx_rate_on_date
+from accounts.ledger_price_history import close_near, splits_not_in_price
 from accounts.treasury_bill_engine import buy_treasury_bill
 from config import BASE_CURRENCY
 from constants import CSV_IMPORT_MAX_ROWS, CSV_IMPORT_MAX_TICKERS
@@ -63,9 +64,6 @@ class _NonFiniteNumber(ValueError):
 
 
 CSV_QUANTITY_DUST = 1e-6
-# Wide enough for an intraday fill against the day's close, far narrower than the 1.5x of the smallest split.
-_SPLIT_PRICE_TOLERANCE = math.log(1.3)
-_SPLIT_CLOSE_MAX_GAP_DAYS = 7
 
 
 def _split_ratio_text(factor: float) -> str:
@@ -101,13 +99,7 @@ class SplitRestater:
             history = yahoo_engine.get_unadjusted_history(ticker)
             self._closes[ticker] = None if history is None or "Close" not in history else history["Close"].dropna()
         closes = self._closes[ticker]
-        if closes is None:
-            return None
-        day = pd.Timestamp(txn_date)
-        upto = closes[closes.index <= day]
-        if upto.empty or (day - upto.index[-1]).days > _SPLIT_CLOSE_MAX_GAP_DAYS:
-            return None
-        return float(upto.iloc[-1])
+        return None if closes is None else close_near(closes, txn_date)
 
     def _warn(self, txn_date: str, ticker: str, reason: str) -> None:
         self.warnings.append({"date": txn_date, "ticker": ticker, "reason": reason})
@@ -131,13 +123,13 @@ class SplitRestater:
         if not close or close <= 0 or price <= 0:
             self._warn(txn_date, ticker, "split after this trade; no Yahoo close for the trade date to check its units")
             return
-        candidates = [(1.0, [])] + [(math.prod(v for _, v in later[i:]), later[i:]) for i in range(len(later))]
-        factor, run = min(candidates, key=lambda c: abs(math.log(price / close / c[0])))
-        if abs(math.log(price / close / factor)) > _SPLIT_PRICE_TOLERANCE:
+        run = splits_not_in_price(price, close, later)
+        if run is None:
             self._warn(txn_date, ticker, "split after this trade; the file price matches neither the pre- nor the post-split price, units left as in the file")
             return
         if not run:
             return
+        factor = math.prod(v for _, v in run)
         quantity = mapped["quantity"]
         splits_text = "; ".join(f"{ticker} {_split_ratio_text(v)} split, {d}" for d, v in run)
         mapped["quantity"] = quantity * factor

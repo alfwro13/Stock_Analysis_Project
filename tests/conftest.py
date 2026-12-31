@@ -43,6 +43,7 @@ overrides this fixture with a no-op in that module.
 import atexit
 import collections
 import contextlib
+import itertools
 import os
 import shutil
 import sys
@@ -211,6 +212,17 @@ def _block_live_yahoo_requests():
         _live_yahoo["calls"].clear()
     if calls:
         pytest.fail("test made %d live Yahoo request(s), patch them: %s" % (len(calls), "; ".join(calls[:3])), pytrace=False)
+
+
+_ledger_price_runs = itertools.count()
+
+
+@pytest.fixture(autouse=True)
+def _offline_ledger_prices(monkeypatch):
+    """Every ledger change rebuilds the account's past values, which asks Yahoo for full histories and stores them: here Yahoo has none, and each test gets its own empty store."""
+    from accounts import ledger_price_history
+    monkeypatch.setattr(ledger_price_history, "LEDGER_PRICES_DIR", TEST_DB_PATH.with_suffix(".ledger_prices") / str(next(_ledger_price_runs)))
+    monkeypatch.setattr(ledger_price_history, "_fetch", lambda ticker, first_day: None)
 
 
 class LiveLseDataRequestBlocked(AssertionError):

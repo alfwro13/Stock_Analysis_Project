@@ -76,6 +76,7 @@
     <div class="chart-wrapper" id="acct-chart-outer-wrapper">
         <button class="fullscreen-btn" onclick="toggleFullscreen('acct-chart-outer-wrapper')">&#9638; Fullscreen</button>
         <div id="acct-chart-wrapper"></div>
+        <p id="acct-chart-note" class="text-warning d-none"></p>
     </div>
 </div>
 
@@ -350,6 +351,7 @@
     window.CURRENT_ACCOUNT = {{ account | tojson }};
     window.ACCOUNT_SUMMARY = {{ summary | tojson }};
     window.ACCT_CHART_INITIAL = {{ chart_initial | tojson }};
+    window.ACCT_CHART_NOTE = {{ chart_note | tojson }};
     window.ACCT_CHART_PERIOD = {{ chart_period | tojson }};
     window.ACCOUNT_ID = {{ account.id }};
     window.ENABLE_LIVE_ASSETS = {% if config and config.UI_PREFERENCES and config.UI_PREFERENCES.LIVE_DETAILS %}true{% else %}false{% endif %};

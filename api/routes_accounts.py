@@ -10,10 +10,10 @@ from starlette.concurrency import run_in_threadpool
 from accounts.accounts_engine import (
     account_summary, add_watchlist_ticker, confirm_autotopup, create_transfer,
     delete_transaction_with_pair, dismiss_autotopup, export_transactions_csv,
-    filter_value_history_by_period, fx_rate_on_date, held_tickers_lightweight,
+    fx_rate_on_date, held_tickers_lightweight,
     queue_ticker_data, reconcile_cash, refresh_performance_cache, resnapshot_account,
     sync_house_purchase_price, sync_pension_opening_balance,
-    tickers_needing_refresh, watchlist_summary,
+    tickers_needing_refresh, value_history_for_chart, watchlist_summary,
 )
 from accounts.account_csv_import_engine import import_csv_activities
 from accounts.account_csv_reconcile_engine import IMPORT_MODES, apply_csv, preview_csv
@@ -49,7 +49,6 @@ from db.database import (
     add_transaction,
     update_transaction,
     get_performance_cache,
-    get_value_history,
     get_watchlist_items,
     delete_watchlist_items,
     get_treasury_bill,
@@ -406,8 +405,8 @@ def api_account_value_history(
 ):
     if get_account(account_id) is None:
         return JSONResponse(status_code=404, content={"status": "error", "message": "Account not found."})
-    history = filter_value_history_by_period(get_value_history(account_id), period)
-    return JSONResponse(content={"status": "success", "period": period, "data": history})
+    history, note = value_history_for_chart(account_id, period)
+    return JSONResponse(content={"status": "success", "period": period, "data": history, "note": note})
 
 
 @accounts_router.get("/accounts/{account_id}/live-performance")

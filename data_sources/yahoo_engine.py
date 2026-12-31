@@ -1008,24 +1008,32 @@ class YahooEngine:
             logger.error("get_ticker_actions failed for %s", ticker, exc_info=True)
         return None
 
-    def get_unadjusted_history(self, ticker: str) -> Optional[pd.DataFrame]:
-        """Full daily history with split-adjusted but not dividend-adjusted closes, indexed by exchange-local date; cached 24 h."""
+    def get_unadjusted_history(self, ticker: str, *, raise_errors: bool = False) -> Optional[pd.DataFrame]:
+        """Full daily history with split-adjusted but not dividend-adjusted closes, indexed by exchange-local date; cached 24 h. None when Yahoo has none or, without raise_errors, the request failed. attrs["fetched_on"] is the UTC date of the request: a bar of that day may still be forming."""
         key = f"unadjusted_history:{ticker}"
         cached = self._get(key)
         if cached is not None:
             return cached
+
+        def fetch(session):
+            failures, trips = getattr(session, "_transient_failures", 0), yahoo_rate_limit_trips()
+            bars = yf.Ticker(ticker, session=session).history(period="max", auto_adjust=False)
+            if raise_errors and (bars is None or bars.empty) and (getattr(session, "_transient_failures", 0) != failures or yahoo_rate_limit_trips() != trips):
+                # yfinance swallows the error and answers as if the ticker had no history.
+                raise ConnectionError(f"no answer for {ticker}")
+            return bars
+
         try:
-            df = _yahoo_call(
-                f"Unadjusted History: {ticker}",
-                lambda session: yf.Ticker(ticker, session=session).history(period="max", auto_adjust=False),
-                dataset=Dataset.DAILY_BARS.value,
-            )
+            df = _yahoo_call(f"Unadjusted History: {ticker}", fetch, dataset=Dataset.DAILY_BARS.value)
             if df is not None and not df.empty:
                 if df.index.tz is not None:
                     df.index = df.index.tz_localize(None)
+                df.attrs["fetched_on"] = datetime.now(timezone.utc).date().isoformat()
                 self._set(key, df, _TTLS["unadjusted_history"])
                 return df
         except Exception:
+            if raise_errors:
+                raise
             logger.error("get_unadjusted_history failed for %s", ticker, exc_info=True)
         return None
 

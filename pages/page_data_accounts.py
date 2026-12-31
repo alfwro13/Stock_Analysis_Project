@@ -6,12 +6,12 @@ from pages.page_helpers import get_unread_count, get_portfolio_heat_row
 
 def trading_account_context(acc, chart_period_cookie):
     from accounts.accounts_engine import (
-        account_summary, cash_history, closed_positions, filter_value_history_by_period,
+        account_summary, cash_history, closed_positions,
         holdings_with_market_value, is_unresolved_ticker, refresh_performance_cache,
-        stale_pricing_warning, transaction_total_base, VALUE_CHART_PERIODS,
+        stale_pricing_warning, transaction_total_base, value_history_for_chart, VALUE_CHART_PERIODS,
     )
     from db.database import (
-        get_performance_cache, get_transactions, get_unresolved_pending_topups, get_value_history,
+        get_performance_cache, get_transactions, get_unresolved_pending_topups,
     )
     from accounts.treasury_bill_engine import bills_pending_ytm_confirmation, list_treasury_bills
 
@@ -22,7 +22,7 @@ def trading_account_context(acc, chart_period_cookie):
         a["needs_review"] = is_unresolved_ticker(a.get("ticker"))
 
     chart_period = chart_period_cookie if chart_period_cookie in VALUE_CHART_PERIODS else "max"
-    chart_initial = filter_value_history_by_period(get_value_history(account_id), chart_period)
+    chart_initial, chart_note = value_history_for_chart(account_id, chart_period)
 
     holdings = holdings_with_market_value(account_id)
     pricing_warning = stale_pricing_warning(holdings)
@@ -41,6 +41,7 @@ def trading_account_context(acc, chart_period_cookie):
         "activities": activities,
         "cash_history": cash_history(account_id),
         "chart_initial": chart_initial,
+        "chart_note": chart_note,
         "chart_period": chart_period,
         "base_currency": BASE_CURRENCY,
         "account_currencies": ACCOUNT_CURRENCIES,

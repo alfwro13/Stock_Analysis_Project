@@ -18,6 +18,7 @@ This SQLite database stores all structured, queryable data:
 These highly compressed files store raw time-series data:
 * **Daily OHLCV Data:** 2 years of daily Open, High, Low, Close, and Volume data.
 * **Intraday Data:** 5-minute interval data for the current trading session.
+* **Account Value Prices:** `data/ledger_prices/` holds the full daily closes used for the past values of accounts.
 * **Chart Rendering:** The interactive Plotly charts are drawn *directly* from these Parquet files, bypassing the SQLite database entirely.
 
 ---
