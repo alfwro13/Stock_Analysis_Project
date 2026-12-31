@@ -353,7 +353,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 * **Written by:** the Portfolio X-ray Risk Cache job. **Read by:** the X-ray report, Stress Tester, Monte Carlo, AI prompt and the Portfolio and Watchlist columns.
 
 #### `xray_correlation_matrix`
-* **Purpose:** Two pairwise correlation matrices stored as JSON blobs (one row per benchmark — cheapest way to reconstruct the N×N matrix). `matrix_json` holds the correlations of overlapping 5-day returns (up to 504; `null` under 250 shared), which are the displayed pairs; `daily_matrix_json` holds the correlations of the last 252 daily returns (`null` under 30 shared), which give portfolio volatility, marginal risk contribution and the Monte Carlo correlations. Both are in `base_currency`; a row in another currency or with `NULL` counts as missing. Neither matrix is projected to a valid correlation matrix when stored; readers project it to the nearest valid (positive semi-definite) one on read.
+* **Purpose:** Two pairwise correlation matrices stored as JSON blobs (one row per benchmark — cheapest way to reconstruct the N×N matrix). `matrix_json` holds the correlations of overlapping 5-day returns (up to 504; `null` under 250 shared), which are the displayed pairs; `daily_matrix_json` holds the correlations of the last 252 daily returns (`null` under 30 shared), which give portfolio volatility, Risk Share and the Monte Carlo correlations. Both are in `base_currency`; a row in another currency or with `NULL` counts as missing. Neither matrix is projected to a valid correlation matrix when stored; readers project it to the nearest valid (positive semi-definite) one on read.
 * **Key Columns:** `benchmark` (PK), `last_updated`, `tickers_json`, `matrix_json`, `daily_matrix_json`, `base_currency`.
 * **Written by:** the Portfolio X-ray Risk Cache job. **Read by:** the X-ray report and AI prompt (`matrix_json`; the report also `daily_matrix_json`) and Monte Carlo (`daily_matrix_json`).
 
@@ -398,7 +398,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `ticker_risk_contribution`
 * **Purpose:** Latest per-ticker Risk Contribution tier for the `"all"` scope combined portfolio — backs the Portfolio page's "Heat Index" column and the Stock Detail "Risk Contribution" row. Fully replaced on each `risk_orchestrator_job` run.
-* **Key Columns:** `ticker` (PK), `risk_score`, `risk_tier`, `marginal_var_contribution_pct`, `max_pairwise_correlation`, `stop_distance_pct`, `last_updated`. `risk_score` and `risk_tier` are `NULL` when any of the three inputs is missing.
+* **Key Columns:** `ticker` (PK), `risk_score`, `risk_tier`, `marginal_var_contribution_pct`, `max_pairwise_correlation`, `stop_distance_pct`, `last_updated`. `marginal_var_contribution_pct` holds the Risk Share: the ticker's part of the portfolio's risk over the last 252 days, in percent, negative when the holding offsets others, 0 for a UK Treasury Bill and `NULL` when not measured. `risk_score` and `risk_tier` are `NULL` when any of the three inputs is missing.
 
 #### `pretrade_check_log`
 * **Purpose:** Append-only audit trail of every Pre-Trade Gatekeeper (Pillar A) what-if check run from the Stock Detail Risk-Based Position Sizing panel (`GET /api/risk-orchestrator/pretrade-check`). Not a snapshot table like the two above — a verdict can be produced many times a day for the same ticker as the user adjusts size, so it's keyed on an autoincrement id rather than `(ticker, scope)`. See `assets/risk_orchestrator.md` §6.

@@ -98,10 +98,18 @@
             </div>
 
             <div class="term-box">
+                <span class="term-title">Risk Share</span>
+                <p><strong>Risk Share</strong> answers: "how much of my portfolio's ups and downs comes from this holding?" It counts the size of the holding, how much it swings, and how closely it moves with the others. It covers the past year of daily returns, and the shares of all holdings add up to 100%.</p>
+                <p>Compare it with the holding's share of the money. Example: a holding with 5% of the money and a Risk Share of 12% causes more than twice the ups and downs that its size suggests. A negative Risk Share means the holding offset the others: it tended to rise when they fell. A UK Treasury Bill has a Risk Share of 0%.</p>
+                <p>The Portfolio X-ray draws a bar for the Risk Share and a marker for the share of the money. Point at a bar to see the typical yearly swing of all holdings in money, with it and with this holding sold and the money kept as cash. The Portfolio Heat Index page lists the same Risk Share per ticker.</p>
+                <div class="rule">A high Risk Share is not a reason to sell on its own. It shows where a trim would calm the portfolio most, judged on the past year only.</div>
+            </div>
+
+            <div class="term-box">
                 <span class="term-title">Ticker Risk Contribution</span>
                 <p>The Portfolio Heat Index answers "how hot is my whole book?" — <strong>Ticker Risk Contribution</strong> answers the follow-up question: "which specific holding is driving that heat?" Every actively held ticker gets its own Green/Yellow/Red tier, shown as the Portfolio page's "Heat Index" column and on that ticker's own Stock Detail page.</p>
-                <p>The tier is built from three ticker-level inputs, normalized and weighted the same way as the Portfolio Heat Index itself: this ticker's share of the portfolio's risk over the past year (from the same Euler/marginal risk decomposition used by the Portfolio X-ray, and judged against an equal share: high from 1.5 times, very high from 3 times; with 10 holdings or fewer, from 15% and 30%), its own highest pairwise correlation with any other current holding, and how close its current price sits to its dynamic <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr> stop-loss.</p>
-                <div class="rule">A Red Risk Contribution tier means the three inputs are high together (with the default weights, one or two of them cannot reach Red alone) — worth checking before adding to it further. A holding that offsets others has a negative share of the risk, which counts as no risk.</div>
+                <p>The tier is built from three ticker-level inputs, normalized and weighted the same way as the Portfolio Heat Index itself: this ticker's <strong>Risk Share</strong> (judged against an equal share: high from 1.5 times, very high from 3 times; with 10 holdings or fewer, from 15% and 30%), its own highest pairwise correlation with any other current holding, and how close its current price sits to its dynamic <abbr title="Average True Range — the average daily price swing over 14 days, used to calibrate stop-loss distance.">ATR</abbr> stop-loss.</p>
+                <div class="rule">A Red Risk Contribution tier means the three inputs are high together (with the default weights, one or two of them cannot reach Red alone) — worth checking before adding to it further. A negative Risk Share counts as no risk.</div>
             </div>
 
             <div class="term-box">

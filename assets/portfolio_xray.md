@@ -76,6 +76,16 @@ Horizontal bar chart of all holdings sorted by weight descending. Each bar is co
 
 Dotted threshold lines at 10% and 20% are drawn on the chart. This makes over-concentration immediately visible without reading numbers.
 
+### Risk Share per Holding
+
+The **Risk Share** of a holding is its part of the portfolio's ups and downs over the last 252 trading days. It counts the size of the holding, how much it swings and how it moves with the others. All shares add up to 100%. A negative share means the holding offset the others. A UK Treasury Bill has a Risk Share of 0.
+
+The chart has one bar for every holding with a measured share, sorted with the largest at the top, and a marker for the holding's share of the money. A bar longer than its marker means the holding causes more of the ups and downs than its size suggests. It is drawn when at least two holdings have a share.
+
+Pointing at a bar shows both shares and the typical yearly swing of all holdings in money, with this holding and with it sold and kept as cash. The swing is in money because the X-ray leaves cash out: after a real sale its percentage would be of a smaller total and would not match.
+
+A holding without a measured volatility, or missing from the stored correlation matrix, has no Risk Share and is named under the chart. Ann. Volatility counts it as having no risk, so it reads too low.
+
 ### Row 4 — Income & Unrealised P&L
 
 Two income cards (weighted dividend yield + projected annual income) sit alongside a bar chart of every holding's unrealised gross P&L in base currency. Winners are teal; losers are red. Percentages are overlaid on each bar.
@@ -115,7 +125,7 @@ The expensive calculations — beta, annualised volatility and the correlation m
 | `xray_dividend_cache` | Per-holding dividend yield and projected income of Ghostfolio holdings (written only when Ghostfolio is configured; built-in Accounts holdings use `stock_signals.dividend_yield`; the optional Portfolio/Watchlist Dividend Yield (Ghostfolio) column reads it only when `GHOSTFOLIO_ENABLED` is on) |
 
 **Benchmark:** `SWDA.L` (iShares MSCI World ETF, London Stock Exchange). It is always fetched independently from Yahoo Finance regardless of whether it is a holding. A global equity benchmark suits a globally diversified portfolio better than a US-only index.  
-**Lookback windows:** beta and the displayed pairwise correlations use overlapping 5-day returns (up to 504, at least 250); portfolio volatility, marginal risk contribution, historical VaR, CVaR, tracking error, skewness, excess kurtosis and Max Drawdown use the last 252 trading days; VaR uses recent volatility over the last 370 daily returns. The figures built from the portfolio return series take each holding's last 252 returns and keep the days all of them share. Compound annual return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share.
+**Lookback windows:** beta and the displayed pairwise correlations use overlapping 5-day returns (up to 504, at least 250); portfolio volatility, Risk Share, historical VaR, CVaR, tracking error, skewness, excess kurtosis and Max Drawdown use the last 252 trading days; VaR uses recent volatility over the last 370 daily returns. The figures built from the portfolio return series take each holding's last 252 returns and keep the days all of them share. Compound annual return, Sharpe Ratio and Return / Worst Fall use all the stored history that the holdings share.
 
 ### Base currency
 
@@ -131,6 +141,9 @@ Every risk figure is measured in `BASE_CURRENCY`. A return in another currency i
 | **Portfolio Beta** | `Σ wᵢ · βᵢ / Σ wᵢ` over the de-cashed holdings with a known beta; a UK Treasury Bill has beta 0 |
 | **Ann. Volatility (per asset)** | `std(daily returns) × √252` |
 | **Portfolio Volatility** | `√(wᵀ · Σ · w)` where `Σᵢⱼ = σᵢ · σⱼ · ρᵢⱼ` (daily), then annualised × √252 |
+| **Risk Share** | `wᵢ · (Σ w)ᵢ / (wᵀ · Σ · w)`, with the `Σ` of Portfolio Volatility |
+| **Typical yearly swing** | `Portfolio Volatility × invested value`, in the base currency |
+| **Yearly swing if sold** | `√(wᵀ · Σ · w − 2 · wᵢ · (Σ w)ᵢ + wᵢ² · σᵢ²) × √252 × invested value`: the holding turned into cash, the other holdings as they are |
 | **VaR (95%, 1-day, recent volatility)** | `σ_recent × 1.6449 × portfolio_value`, where `σ_recent²` is an exponentially weighted average (factor 0.97) of the squared daily returns of today's mix over the last 370 days, seeded with the first 120. Holdings with under 120 returns are left out, named, and the rest scaled up; under half of the weight measured gives no figure |
 | **Risk-Weighted Correlation** | `wᵀ · C₅ · w / (Σ wᵢ · sᵢ)²`, with `C₅` the covariance of 5-day returns and `sᵢ` each holding's standalone volatility (a fund: that of the shares inside it) |
 | **Historical VaR (95%, last 252 days)** | the 5th percentile of the portfolio return series over the last 252 days, every day counted equally |
@@ -165,7 +178,7 @@ The job:
 1. Reads all held tickers (`accounts.accounts_engine.get_combined_holdings()`), leaving out those excluded from Yahoo fetches.
 2. Reads all stored daily adjusted returns for every ticker **plus** the SWDA.L benchmark, from the stored daily history. On a day only some of them have a price (a holiday in one market, a fund whose price arrives late), the others keep their last close for up to 5 days (`risk.xray_engine.MAX_CARRIED_CLOSE_DAYS`): the day stays in the portfolio series that needs every holding (historical VaR, CVaR, drawdown, Sharpe, the Tearsheet, the optimiser), the holding counts as flat on it, and, when it is priced again within that limit, its whole move counts on that day (after a longer gap the move is not counted). A ticker priced on fewer than half the days of its own history is not carried, so its risk figures stay empty instead of reading as zero. Weekend bars of a 7-day market are left out, so its weekend move counts on Monday.
 3. Writes each ticker's returns, in its own currency, to `xray_returns_cache`, and computes beta and annualised volatility from the converted returns into `xray_risk_cache`. In the same transaction it deletes the `xray_returns_cache` rows of tickers it did not write in this run (e.g. sold tickers); readers also count a row whose `last_updated` is not the newest in the table as not cached. The benchmark is exempt from both.
-4. Computes the two raw pairwise correlation matrices and writes them to `xray_correlation_matrix`. The 5-day matrix gives the average and highest pairwise correlation, scope-wide and per holding, from measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. The daily matrix gives portfolio volatility, marginal risk contribution and the Monte Carlo correlations, where an unmeasured pair counts as 0.
+4. Computes the two raw pairwise correlation matrices and writes them to `xray_correlation_matrix`. The 5-day matrix gives the average and highest pairwise correlation, scope-wide and per holding, from measured pairs only; a holding with no measured pair has a `null` max pairwise correlation, and a data warning names the unmeasured pairs. The daily matrix gives portfolio volatility, Risk Share and the Monte Carlo correlations, where an unmeasured pair counts as 0.
 5. Stores the sector volatilities and betas (against SWDA.L) of large US shares in `sector_volatility` (`risk.current_risk.refresh_sector_volatilities()`). A failure here is logged and does not fail the job.
 6. When Ghostfolio is configured, authenticates with it and fetches per-holding dividend yield, writing to `xray_dividend_cache`.
 

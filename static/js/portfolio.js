@@ -535,11 +535,17 @@ function _renderXray(data, macroData) {
         + '<div id="xray-c-concentration" class="xray-chart-el"></div>'
         + '</div>';
 
-    var mrcHoldings = (data.holdings || []).filter(function (h) { return h.marginal_risk_contribution != null; });
-    if (mrcHoldings.length >= 2) {
+    var riskHoldings = (data.holdings || []).filter(function (h) { return h.risk_share != null; });
+    if (riskHoldings.length >= 2) {
+        var unmeasured = data.holdings.filter(function (h) { return h.risk_share == null; }).map(function (h) { return h.symbol; });
         html += '<div class="xray-section">'
-            + '<h3 class="xray-section-title">' + _abbr('Risk Contribution per Holding', tips.marginal_risk_contribution) + '</h3>'
-            + '<div id="xray-c-mrc" class="xray-chart-el"></div>'
+            + '<h3 class="xray-section-title">' + _abbr('Risk Share per Holding', tips.risk_share) + '</h3>'
+            + '<div class="xray-corr-guide">A bar longer than its marker means the holding causes more of the ups and downs than its share of the money.'
+            + (riskHoldings.some(function (h) { return h.risk_share < 0; }) ? ' A bar to the left of zero offset the other holdings over the past year.' : '')
+            + '</div>'
+            + '<div id="xray-c-risk-share" class="xray-chart-el"></div>'
+            + (unmeasured.length ? '<div class="xray-warning-item">&#9888; Not measured: ' + escapeHtml(unmeasured.join(', '))
+                + '. Ann. Volatility counts them as having no risk, so it reads too low, and the shares above leave them out.</div>' : '')
             + '</div>';
     }
 
@@ -643,7 +649,7 @@ function _renderXray(data, macroData) {
     }
     if (hasCountries) { _plotCountries('xray-c-country', data.country_allocation); }
     _plotConcentration('xray-c-concentration', data.holdings, conc);
-    if (mrcHoldings.length >= 2) { _plotMRC('xray-c-mrc', data.holdings); }
+    if (riskHoldings.length >= 2) { _plotRiskShare('xray-c-risk-share', riskHoldings, data.yearly_swing, sym); }
     if (cm.tickers && cm.tickers.length >= 2) { _plotCorrHeatmap('xray-c-corr', cm); }
     _plotPnL('xray-c-pnl', data.holdings, sym);
 
@@ -756,26 +762,46 @@ function _plotPnL(elId, holdings, curSym) {
     }), _PC);
 }
 
-function _plotMRC(elId, holdings) {
-    var mrcH = holdings.filter(function (h) { return h.marginal_risk_contribution != null; });
-    if (!mrcH.length) return;
-    mrcH.sort(function (a, b) { return b.marginal_risk_contribution - a.marginal_risk_contribution; });
-    var top    = mrcH.slice(0, 20).reverse();
-    var mrcPct = top.map(function (h) { return h.marginal_risk_contribution * 100; });
+function _plotRiskShare(elId, holdings, yearlySwing, curSym) {
+    var rows    = holdings.slice().sort(function (a, b) { return a.risk_share - b.risk_share; });
+    var symbols = rows.map(function (h) { return h.symbol; });
+    var shares  = rows.map(function (h) { return h.risk_share * 100; });
+    var weights = rows.map(function (h) { return h.weight * 100; });
+    var ends    = rows.map(function (h, i) { return Math.max(shares[i], weights[i], 0); });
+    var money   = function (v) { return curSym + Math.round(v).toLocaleString(); };
+    // styles.css holds every plot at 400px or more on a narrow screen, so a lower figure leaves a gap
+    var height  = Math.max(window.innerWidth <= 768 ? 400 : 300, rows.length * 28 + 130);
     Plotly.newPlot(elId, [{
-        type: 'bar', orientation: 'h',
-        x: mrcPct,
-        y: top.map(function (h) { return h.symbol; }),
-        marker: { color: mrcPct.map(function (v) { return v > 5 ? '#ff4d4d' : v > 3 ? '#ffaa00' : '#bb86fc'; }) },
-        text: mrcPct.map(function (v) { return v.toFixed(2) + '%'; }),
-        textposition: 'outside',
-        customdata: top.map(function (h) { return (h.weight * 100).toFixed(1); }),
-        hovertemplate: '<b>%{y}</b><br>Risk contribution: %{x:.2f}%<br>Portfolio weight: %{customdata}%<extra></extra>',
-        cliponaxis: false
+        type: 'bar', orientation: 'h', name: 'Risk Share',
+        x: shares, y: symbols,
+        marker: { color: '#7e57c2' },
+        hoverlabel: { bgcolor: '#2c2c2c', bordercolor: '#7e57c2', font: { color: '#e0e0e0' }, align: 'left' },
+        customdata: rows.map(function (h) {
+            return [(h.weight * 100).toFixed(1), money(yearlySwing), money(h.yearly_swing_if_sold),
+                h.risk_share < 0 ? '<br>Offset the other holdings over the past year' : ''];
+        }),
+        hovertemplate: '<b>%{y}</b><br>Risk Share: %{x:.1f}%<br>Share of the money: %{customdata[0]}%'
+            + '<br>Typical yearly swing of all holdings: %{customdata[1]}<br>With this one sold and kept as cash: %{customdata[2]}%{customdata[3]}<extra></extra>'
+    }, {
+        type: 'scatter', mode: 'markers', name: 'Share of the money',
+        x: weights, y: symbols,
+        marker: { symbol: 'line-ns', size: 16, line: { color: '#ffffff', width: 3 } },
+        hoverinfo: 'skip'
+    }, {
+        type: 'scatter', mode: 'text', showlegend: false,
+        x: ends, y: symbols,
+        text: shares.map(function (v) { return '\u00a0\u00a0' + v.toFixed(1) + '%'; }),
+        textposition: 'middle right',
+        hoverinfo: 'skip', cliponaxis: false
     }], _baseLayout({
-        height: Math.max(300, top.length * 28 + 100),
-        margin: { t: 20, r: 80, b: 40, l: 80 },
-        xaxis: { color: '#888', tickformat: '.1f', ticksuffix: '%', title: { text: '% of total portfolio volatility', font: { size: 11, color: '#666' } } },
+        height: height,
+        margin: { t: 20, r: 40, b: 90, l: 80 },
+        bargap: 0.35,
+        hovermode: 'y',
+        showlegend: true,
+        legend: { orientation: 'h', yanchor: 'top', y: -50 / (height - 110), xanchor: 'center', x: 0.5 },
+        xaxis: { color: '#888', tickformat: '.0f', ticksuffix: '%', zeroline: true, zerolinecolor: '#888',
+            range: [Math.min(shares[0], 0) * 1.25, Math.max.apply(null, ends) * 1.15] },
         yaxis: { color: '#aaa', automargin: true }
     }), _PC);
 }

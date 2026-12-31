@@ -175,6 +175,14 @@ class TestGetHeatIndex:
         assert data["data"]["top_risk_contributors"][1]["risk_score"] is None
         assert any("no Risk Contribution score" in item for item in data["missing"])
 
+    def test_a_treasury_bill_without_a_score_is_not_reported_as_missing(self, mcp_client, heat_tables):
+        from risk.risk_orchestrator_engine import persist_heat_index, persist_ticker_contributions
+        persist_heat_index(dict(_HEAT_ROW))
+        persist_ticker_contributions([_contribution("ZZH1", 80.0, "RED"), _contribution("TBILL-7", None, None)])
+        data = self._heat(mcp_client)
+        assert [c["ticker"] for c in data["data"]["top_risk_contributors"]] == ["ZZH1", "TBILL-7"]
+        assert data["missing"] == []
+
     def test_score_without_contributors_is_marked(self, mcp_client, heat_tables):
         from risk.risk_orchestrator_engine import persist_heat_index
         persist_heat_index(dict(_HEAT_ROW))

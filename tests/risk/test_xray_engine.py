@@ -7,13 +7,16 @@ Covers:
   • Bug 3: avg_pairwise_corr and risk_cache DB query filtered to current portfolio
   • Bug 4: DB read block has except clause that logs errors
   • Bug 5: Single-ticker yfinance download always returns a DataFrame, never a Series
-  • New features: historical VaR/CVaR, marginal risk contribution, tracking error,
+  • New features: historical VaR/CVaR, Risk Share per holding and its chart, tracking error,
                   Sharpe/Calmar ratios, FX/currency exposure, full corr matrix,
                   skewness/kurtosis
 """
 
 import json
 import logging
+import shutil
+import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
@@ -33,6 +36,7 @@ from risk.xray_engine import (
     sharpe_with_range,
     get_scope_return_series,
     get_scope_returns_matrix,
+    risk_shares,
     candidate_correlations,
     holdings_outside_portfolio_returns,
     overlap_correlation_matrix,
@@ -647,25 +651,6 @@ class TestNewFeatures:
         total = sum(e["weight"] for e in r["fx_exposure"])
         assert abs(total - 1.0) < 0.001
 
-    # ── Marginal risk contribution ──
-
-    def test_holdings_have_marginal_risk_contribution(self):
-        r = self._run()
-        for h in r["holdings"]:
-            assert "marginal_risk_contribution" in h, (
-                f"Holding {h['symbol']} missing marginal_risk_contribution"
-            )
-
-    def test_mrc_sums_to_portfolio_vol(self):
-        r = self._run()
-        port_vol = r["risk_metrics"].get("annualized_vol")
-        if port_vol is None:
-            pytest.skip("portfolio vol not available (non-PSD matrix)")
-        mrc_sum = sum(h.get("marginal_risk_contribution") or 0.0 for h in r["holdings"])
-        assert abs(mrc_sum - port_vol) < port_vol * 0.01, (
-            f"Sum of MRCs ({mrc_sum:.4f}) must equal portfolio vol ({port_vol:.4f})"
-        )
-
     # ── Tracking error ──
 
     def test_tracking_error_key_present(self):
@@ -717,6 +702,219 @@ class TestNewFeatures:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 7b. Risk Share per holding
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestRiskShares:
+    @staticmethod
+    def _by_hand(weights, covariance):
+        """w_i (Sw)_i / w'Sw written out term by term."""
+        n = len(weights)
+        with_portfolio = [sum(covariance[i][j] * weights[j] for j in range(n)) for i in range(n)]
+        variance = sum(weights[i] * with_portfolio[i] for i in range(n))
+        return [weights[i] * with_portfolio[i] / variance for i in range(n)]
+
+    @pytest.mark.parametrize("weights, covariance", [
+        ([0.7, 0.3], [[0.04, 0.006], [0.006, 0.09]]),
+        ([0.5, 0.3, 0.2], [[0.04, 0.012, -0.004], [0.012, 0.09, 0.015], [-0.004, 0.015, 0.0225]]),
+    ])
+    def test_each_share_is_the_holding_part_of_the_variance_and_they_add_up_to_one(self, weights, covariance):
+        shares, _ = risk_shares(np.array(weights), np.array(covariance))
+        assert shares.tolist() == pytest.approx(self._by_hand(weights, covariance))
+        assert shares.sum() == pytest.approx(1.0)
+
+    def test_two_asset_worked_example(self):
+        # Sw = (0.0298, 0.0312), w'Sw = 0.03022
+        shares, if_sold = risk_shares(np.array([0.7, 0.3]), np.array([[0.04, 0.006], [0.006, 0.09]]))
+        assert shares.tolist() == pytest.approx([0.02086 / 0.03022, 0.00936 / 0.03022])
+        assert if_sold.tolist() == pytest.approx([0.3 ** 2 * 0.09, 0.7 ** 2 * 0.04])
+
+    def test_a_hedge_has_a_negative_share_and_selling_it_raises_the_variance(self):
+        weights, covariance = np.array([0.8, 0.2]), np.array([[0.04, -0.03], [-0.03, 0.04]])
+        shares, if_sold = risk_shares(weights, covariance)
+        assert shares[1] < 0 < shares[0]
+        assert shares.sum() == pytest.approx(1.0)
+        assert if_sold[1] > weights @ covariance @ weights
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_variance_if_sold_is_the_variance_with_that_weight_at_zero(self, seed):
+        rng = np.random.default_rng(seed)
+        size = int(rng.integers(2, 12))
+        factors = rng.normal(0, 0.02, (size, size))
+        covariance = factors @ factors.T + np.eye(size) * 1e-5
+        weights = rng.dirichlet(np.ones(size))
+        _, if_sold = risk_shares(weights, covariance)
+        for i in range(size):
+            without = weights.copy()
+            without[i] = 0.0
+            assert if_sold[i] == pytest.approx(without @ covariance @ without, rel=1e-9, abs=1e-15)
+        assert (if_sold >= 0).all()
+
+    def test_variance_if_sold_is_never_negative_when_rounding_would_make_it_so(self):
+        # All the risk is in the first holding, so the true figure is 0 and the plain sum rounds below it
+        _, if_sold = risk_shares(np.array([0.3, 0.7]), np.array([[0.0009, 0.0], [0.0, 0.0]]))
+        assert (if_sold >= 0).all()
+
+
+class TestReportRiskShare:
+    VALUES = {T1: 5_000, T2: 3_000, T3: 2_000}
+    VOLS = {T1: 0.18, T2: 0.35, T3: 0.25}
+    DAILY = [[1.0, 0.6, -0.2], [0.6, 1.0, 0.1], [-0.2, 0.1, 1.0]]
+    FIVE_DAY = [[1.0, 0.9, 0.5], [0.9, 1.0, 0.5], [0.5, 0.5, 1.0]]
+
+    def _report(self, values=None, vols=None, in_matrix=None):
+        values = self.VALUES if values is None else values
+        vols = self.VOLS if vols is None else vols
+        order = list(self.VALUES)
+        in_matrix = order if in_matrix is None else in_matrix
+        rows = [order.index(t) for t in in_matrix]
+        _seed_risk_cache([(t, 1.0, v, "2026-06-03") for t, v in vols.items()])
+        _seed_corr_matrix(
+            list(in_matrix), [[self.FIVE_DAY[i][j] for j in rows] for i in rows],
+            daily=[[self.DAILY[i][j] for j in rows] for i in rows],
+        )
+        holdings, total = _make_holdings([{"symbol": s, "value": v} for s, v in values.items()])
+        patches, _ = _patch_report(holdings, total)
+        with patches[0], patches[1]:
+            report = assemble_xray_report("all")
+        return report, {h["symbol"]: h for h in report["holdings"]}
+
+    def _swing(self, values):
+        """Yearly swing in money from the seeded volatilities and daily correlations; anything not listed is cash."""
+        held = np.array([float(values.get(t, 0)) for t in self.VALUES])
+        vols = np.array([self.VOLS[t] for t in self.VALUES])
+        covariance = np.outer(vols, vols) * np.array(self.DAILY)
+        return float(np.sqrt(held @ covariance @ held))
+
+    def test_shares_add_up_to_one_and_the_yearly_swing_is_volatility_times_value(self):
+        report, holdings = self._report()
+        total = report["portfolio_total_value"]
+        assert sum(h["risk_share"] for h in holdings.values()) == pytest.approx(1.0, abs=2e-6)
+        assert report["yearly_swing"] == pytest.approx(self._swing(self.VALUES), abs=0.01)
+        assert report["yearly_swing"] == pytest.approx(report["risk_metrics"]["annualized_vol"] * total, abs=5e-5 * total + 0.01)
+
+    def test_yearly_swing_if_sold_matches_the_book_with_that_holding_kept_as_cash(self):
+        _, holdings = self._report()
+        for symbol in self.VALUES:
+            rest = {s: v for s, v in self.VALUES.items() if s != symbol}
+            assert holdings[symbol]["yearly_swing_if_sold"] == pytest.approx(self._swing(rest), abs=0.01)
+
+    def test_a_treasury_bill_has_no_share_and_selling_it_changes_nothing(self):
+        report, holdings = self._report(values={**self.VALUES, "TBILL-9": 4_000})
+        assert holdings["TBILL-9"]["risk_share"] == 0.0
+        assert holdings["TBILL-9"]["yearly_swing_if_sold"] == report["yearly_swing"]
+        assert report["yearly_swing"] == pytest.approx(self._swing(self.VALUES), abs=0.01)
+        assert sum(holdings[s]["risk_share"] for s in self.VALUES) == pytest.approx(1.0, abs=2e-6)
+
+    def test_a_holding_in_the_matrix_without_a_volatility_is_not_measured(self):
+        _, holdings = self._report(vols={**self.VOLS, T3: None})
+        assert holdings[T3]["risk_share"] is None and holdings[T3]["yearly_swing_if_sold"] is None
+        assert holdings[T1]["risk_share"] + holdings[T2]["risk_share"] == pytest.approx(1.0, abs=2e-6)
+
+    def test_a_holding_outside_the_matrix_is_not_measured(self):
+        _, holdings = self._report(in_matrix=[T1, T2])
+        assert holdings[T3]["risk_share"] is None and holdings[T3]["yearly_swing_if_sold"] is None
+        assert holdings[T1]["risk_share"] + holdings[T2]["risk_share"] == pytest.approx(1.0, abs=2e-6)
+
+    def test_without_any_volatility_nothing_is_measured_not_even_a_bill(self):
+        report, holdings = self._report(values={**self.VALUES, "TBILL-9": 4_000}, vols=dict.fromkeys(self.VALUES))
+        assert report["yearly_swing"] is None
+        for h in holdings.values():
+            assert h["risk_share"] is None and h["yearly_swing_if_sold"] is None
+
+
+_CHART_NODE_CHECK = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const plots = {};
+const content = {innerHTML: ''};
+const context = {
+    window: {}, localStorage: {getItem: () => null},
+    document: {getElementById: () => content},
+    $: () => ({ready: () => {}}),
+    Plotly: {newPlot: (id, traces, layout, config) => { plots[id] = {traces, layout, config}; }},
+};
+vm.createContext(context);
+for (const path of [process.argv[2], process.argv[1]]) vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+context._renderMacroSection = () => ({html: ''});
+for (const name of ['_plotDonut', '_plotCountries', '_plotConcentration', '_plotCorrHeatmap', '_plotPnL']) context[name] = () => {};
+const near = (got, want) => {
+    assert.equal(got.length, want.length);
+    got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `item ${i}: ${v} != ${want[i]}`));
+};
+const digits = s => String(s).replace(/[^0-9]/g, '');
+
+const render = holdings => {
+    delete plots['xray-c-risk-share'];
+    content.innerHTML = '';
+    context._renderXray({
+        base_currency: 'GBP', yearly_swing: 12345, holdings, sector_allocation: [], risk_metrics: {sharpe_ratio: null},
+        tooltips: {risk_share: 'Tip'},
+    }, null);
+    const after = content.innerHTML.split('Risk Share per Holding')[1];
+    return {section: after === undefined ? null : after.split('xray-section-title')[0], plot: plots['xray-c-risk-share']};
+};
+
+// 24 measured holdings in no particular order, one of them offsetting the others
+const measured = Array.from({length: 24}, (_, i) => {
+    const rank = (i * 7) % 24;
+    return {symbol: 'S' + rank, risk_share: rank === 0 ? -0.031 : rank * 0.004, weight: (24 - rank) / 300,
+            yearly_swing_if_sold: 1000 + rank};
+});
+const {section, plot} = render(measured.concat([{symbol: 'A<B', risk_share: null, weight: 0.01, yearly_swing_if_sold: null}]));
+const [bars, markers, labels] = plot.traces;
+const ranks = Array.from({length: 24}, (_, i) => i);
+// Plotly draws the first category at the bottom, so the largest share comes last
+assert.deepEqual(Array.from(bars.y), ranks.map(r => 'S' + r));
+assert.deepEqual(Array.from(markers.y), Array.from(bars.y));
+const shares = ranks.map(r => r === 0 ? -3.1 : r * 0.4);
+near(Array.from(bars.x), shares);
+near(Array.from(markers.x), ranks.map(r => (24 - r) / 3));
+assert.equal(bars.type, 'bar');
+assert.equal(typeof bars.marker.color, 'string');
+assert.equal(markers.mode, 'markers');
+assert.ok(plot.layout.xaxis.range[0] < -3.1, String(plot.layout.xaxis.range));
+assert.ok(plot.layout.xaxis.range[1] > Math.max(...shares, 8), String(plot.layout.xaxis.range));
+assert.equal(labels.text[23].trim(), '9.2%');
+ranks.forEach(r => {
+    const [weight, all, without] = bars.customdata[r];
+    assert.equal(weight, ((24 - r) / 3).toFixed(1));
+    assert.ok(all.startsWith('£') && without.startsWith('£'), all + without);
+    assert.equal(digits(all), '12345');
+    assert.equal(digits(without), String(1000 + r));
+});
+assert.ok(bars.customdata[0][3].includes('Offset'));
+assert.equal(bars.customdata[1][3], '');
+assert.ok(bars.hovertemplate.includes('%{customdata[1]}') && bars.hovertemplate.includes('%{customdata[2]}'));
+
+assert.ok(section.includes('A bar longer than its marker'), section);
+assert.ok(section.includes('left of zero'), section);
+assert.ok(section.includes('Not measured: A&lt;B.'), section);
+assert.ok(!content.innerHTML.includes('A<B'));
+
+const plain = render(measured.filter(h => h.risk_share >= 0));
+assert.ok(plain.section.includes('A bar longer than its marker'));
+assert.ok(!plain.section.includes('left of zero'), plain.section);
+assert.ok(!plain.section.includes('Not measured'), plain.section);
+assert.equal(plain.plot.layout.xaxis.range[0], 0);
+
+assert.equal(render(measured.slice(0, 1)).section, null);
+"""
+
+
+def test_risk_share_chart_draws_every_holding_against_its_share_of_the_money():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for the Risk Share chart check")
+    js = Path(__file__).resolve().parents[2] / "static/js"
+    result = subprocess.run(
+        [node, "-e", _CHART_NODE_CHECK, str(js / "portfolio.js"), str(js / "utils.js")], text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 8. Tooltips include new feature entries
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -730,7 +928,7 @@ class TestTooltips:
         from risk.xray_engine import XRAY_TOOLTIPS
         for key in ("historical_var", "cvar", "tracking_error",
                     "sharpe_ratio", "calmar_ratio", "skewness", "fx_exposure",
-                    "marginal_risk_contribution"):
+                    "risk_share"):
             assert key in XRAY_TOOLTIPS, f"XRAY_TOOLTIPS missing '{key}'"
 
 

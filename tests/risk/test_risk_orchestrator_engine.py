@@ -586,8 +586,8 @@ class TestComputeTickerRiskContributions:
 
     def test_ticker_without_an_atr_stop_has_no_score_while_a_complete_one_does(self):
         holdings = [
-            {"symbol": "ZRO1", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": 0.3},
-            {"symbol": "ZRO2", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": 0.3},
+            {"symbol": "ZRO1", "risk_share": 0.5, "max_pairwise_correlation": 0.3},
+            {"symbol": "ZRO2", "risk_share": 0.5, "max_pairwise_correlation": 0.3},
         ]
         rows = self._contributions(holdings, [("ZRO1", 100.0, 90.0), ("ZRO2", 100.0, None)])
         assert rows["ZRO1"]["risk_score"] is not None and rows["ZRO1"]["risk_tier"] is not None
@@ -595,14 +595,14 @@ class TestComputeTickerRiskContributions:
         assert rows["ZRO2"]["risk_score"] is None and rows["ZRO2"]["risk_tier"] is None
 
     def test_ticker_without_a_correlation_has_no_score(self):
-        holdings = [{"symbol": "ZRO1", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": None}]
+        holdings = [{"symbol": "ZRO1", "risk_share": 1.0, "max_pairwise_correlation": None}]
         assert self._contributions(holdings, [("ZRO1", 100.0, 90.0)])["ZRO1"]["risk_tier"] is None
 
-    def _by_share(self, contributions, config=None):
+    def _by_share(self, shares, config=None):
         """Rows in input order, with correlation and stop parts at zero: risk_score is 0.4 x the share part."""
         holdings = [
-            {"symbol": f"ZRO{i}", "marginal_risk_contribution": c, "max_pairwise_correlation": 0.0}
-            for i, c in enumerate(contributions)
+            {"symbol": f"ZRO{i}", "risk_share": s, "max_pairwise_correlation": 0.0}
+            for i, s in enumerate(shares)
         ]
         rows = self._contributions(holdings, [(h["symbol"], 100.0, 90.0) for h in holdings], config)
         return [rows[h["symbol"]] for h in holdings]
@@ -610,10 +610,10 @@ class TestComputeTickerRiskContributions:
     def _by_stop(self, stops):
         """Rows for a price of 100 against each stop, with share and correlation parts at zero: risk_score is 0.3 x the stop part."""
         holdings = [
-            {"symbol": f"ZRO{i}", "marginal_risk_contribution": 0.0, "max_pairwise_correlation": 0.0}
+            {"symbol": f"ZRO{i}", "risk_share": 0.0, "max_pairwise_correlation": 0.0}
             for i in range(len(stops))
         ]
-        holdings.append({"symbol": "ZROX", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": 0.0})
+        holdings.append({"symbol": "ZROX", "risk_share": 1.0, "max_pairwise_correlation": 0.0})
         rows = self._contributions(holdings, [(f"ZRO{i}", 100.0, stop) for i, stop in enumerate(stops)])
         return [rows[f"ZRO{i}"] for i in range(len(stops))]
 
@@ -642,44 +642,56 @@ class TestComputeTickerRiskContributions:
         assert rows[2]["risk_score"] == 0.0
         assert rows[0]["risk_score"] == 40.0
 
-    @pytest.mark.parametrize("contributions", [[1.0, -1.0], [-1.0, -0.5]])
-    def test_no_share_or_score_when_the_contributions_do_not_sum_above_zero(self, contributions):
-        for row in self._by_share(contributions):
+    def test_a_holding_without_a_share_has_no_share_or_score(self):
+        for row in self._by_share([None, None]):
             assert row["marginal_var_contribution_pct"] is None
             assert row["risk_score"] is None and row["risk_tier"] is None
 
     def test_a_negative_highest_correlation_scores_zero(self):
         holdings = [
-            {"symbol": "ZRO1", "marginal_risk_contribution": 0.0, "max_pairwise_correlation": -0.6},
-            {"symbol": "ZRO2", "marginal_risk_contribution": 1.0, "max_pairwise_correlation": -0.6},
+            {"symbol": "ZRO1", "risk_share": 0.0, "max_pairwise_correlation": -0.6},
+            {"symbol": "ZRO2", "risk_share": 1.0, "max_pairwise_correlation": -0.6},
         ]
         assert self._contributions(holdings, [("ZRO1", 100.0, 90.0)])["ZRO1"]["risk_score"] == 0.0
 
     def test_an_equal_share_of_25_holdings_is_below_the_yellow_limit(self):
-        for row in self._by_share([1.0] * 25):
+        for row in self._by_share([0.04] * 25):
             assert row["marginal_var_contribution_pct"] == 4.0
             assert row["risk_score"] == 13.33  # 0.4 x a share part of 33.33
 
     @pytest.mark.parametrize("share, score", [(6.0, 20.0), (12.0, 40.0)])
     def test_limits_with_25_holdings_are_one_and_a_half_and_three_equal_shares(self, share, score):
-        row = self._by_share([share] + [(100.0 - share) / 24] * 24)[0]
+        row = self._by_share([share / 100] + [(100.0 - share) / 2400] * 24)[0]
         assert (row["marginal_var_contribution_pct"], row["risk_score"]) == (share, score)
 
     @pytest.mark.parametrize("share, score", [(15.0, 20.0), (30.0, 40.0)])
     def test_limits_with_two_holdings_are_capped_at_15_and_30(self, share, score):
-        row = self._by_share([share, 100.0 - share])[0]
+        row = self._by_share([share / 100, (100.0 - share) / 100])[0]
         assert (row["marginal_var_contribution_pct"], row["risk_score"]) == (share, score)
 
-    def test_holdings_without_a_contribution_do_not_count_towards_the_equal_share(self):
-        rows = self._by_share([1.0] * 20 + [None] * 5)
+    def test_holdings_without_a_share_do_not_count_towards_the_equal_share(self):
+        rows = self._by_share([0.05] * 20 + [None] * 5)
         assert [r["risk_score"] for r in rows[:20]] == [13.33] * 20  # limits 7.5 / 15 for a 5% share
         assert all(r["marginal_var_contribution_pct"] is None and r["risk_score"] is None for r in rows[20:])
+
+    def test_treasury_bills_do_not_count_towards_the_equal_share(self):
+        holdings = [
+            {"symbol": f"ZRO{i}", "risk_share": s, "max_pairwise_correlation": 0.0}
+            for i, s in enumerate([0.09] + [0.91 / 19] * 19)
+        ]
+        signals = [(h["symbol"], 100.0, 90.0) for h in holdings]
+        bills = [{"symbol": f"TBILL-{i}", "risk_share": 0.0, "max_pairwise_correlation": None} for i in range(1, 6)]
+        alone = self._contributions(holdings, signals)
+        with_bills = self._contributions(holdings + bills, signals)
+        assert alone["ZRO0"]["risk_score"] == 24.0  # limits 7.5 / 15 for 20 holdings with a share
+        assert {t: with_bills[t] for t in alone} == alone
+        assert all(with_bills[b["symbol"]]["marginal_var_contribution_pct"] == 0.0 for b in bills)
 
     @pytest.mark.parametrize("yellow, red", [(0.5, 1.0), (50.0, 90.0)])
     def test_portfolio_var_limits_do_not_change_a_ticker_score(self, yellow, red):
         config = _ro_config()
         config["SCHEDULING"]["RISK_ORCHESTRATOR"]["THRESHOLDS"].update(VAR_PCT_YELLOW=yellow, VAR_PCT_RED=red)
-        assert self._by_share([1.0] * 25, config)[0]["risk_score"] == 13.33
+        assert self._by_share([0.04] * 25, config)[0]["risk_score"] == 13.33
 
 
 @pytest.mark.db

@@ -428,7 +428,8 @@ class TestReportUsesBothMatrices:
 
         expected = (0.25 * 0.04 * 2 + 2 * 0.25 * 0.04 * 0.1) ** 0.5
         assert report["risk_metrics"]["annualized_vol"] == pytest.approx(expected, abs=1e-4)
-        assert sum(h["marginal_risk_contribution"] for h in report["holdings"]) == pytest.approx(expected, abs=1e-3)
+        assert sum(h["risk_share"] for h in report["holdings"]) == pytest.approx(1.0, abs=2e-6)
+        assert report["yearly_swing"] == pytest.approx(expected * total, abs=0.01)
         assert report["risk_metrics"]["avg_pairwise_correlation"] == pytest.approx(0.9)
 
 
