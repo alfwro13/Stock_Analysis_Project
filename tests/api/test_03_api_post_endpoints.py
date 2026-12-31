@@ -3367,7 +3367,7 @@ def data_sources_restored(client, step_up_headers):
 def test_post_settings_with_data_sources_round_trips(client, step_up_headers, data_sources_restored):
     import config as _config
     block = {"lsedata": {"enabled": True, "calls_per_minute": 30, "rows_per_day": 1000, "concurrent_downloads": 2},
-             "finviz": {"enabled": True, "calls_per_minute": 9}}
+             "finviz": {"enabled": True, "calls_per_minute": 9}, "yahooaccount": {"enabled": True, "requests_per_day": 500}}
     resp = client.post("/api/settings", json={"DATA_SOURCES": block}, headers=step_up_headers)
     assert resp.status_code == 200, resp.text
     assert _config.load_config()["DATA_SOURCES"] == block
