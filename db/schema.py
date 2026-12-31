@@ -7,7 +7,7 @@ from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
 import time_engine
 from constants import ANOMALY_MIN_PAST_DAYS, RANGE_SCALE_CHANGE_RATIO
-from learn import learn_cards_seed
+from learn import glossary_card_text, learn_cards_seed
 from utils import contained_ticker_path, is_valid_ticker, publisher_from_url, repair_feed_summary
 
 logger = logging.getLogger(__name__)
@@ -180,9 +180,15 @@ def _seed_market_ticker_registry(cursor) -> None:
 
 def _seed_learn_cards(cursor) -> None:
     level_order = {section_id: i + 1 for i, (section_id, _) in enumerate(learn_cards_seed.LEVELS)}
+    texts = glossary_card_text.derive_card_texts()
     seeded_keys = []
+    keys_without_text = []
     for card in learn_cards_seed.CARDS:
         seeded_keys.append(card["term_key"])
+        title = glossary_card_text.normalize_title(card["term_title"])
+        explanation, candle_html = texts.get(title, ("", None))
+        if not explanation:
+            keys_without_text.append(card["term_key"])
         cursor.execute('''
             INSERT INTO learn_cards (
                 term_key, section_id, level_order, term_title, question, answer, distractors,
@@ -192,13 +198,19 @@ def _seed_learn_cards(cursor) -> None:
                 section_id=excluded.section_id, level_order=excluded.level_order,
                 term_title=excluded.term_title, question=excluded.question,
                 answer=excluded.answer, distractors=excluded.distractors,
-                explanation=excluded.explanation, candle_html=excluded.candle_html,
+                explanation=CASE WHEN excluded.explanation = '' THEN learn_cards.explanation ELSE excluded.explanation END,
+                candle_html=CASE WHEN excluded.explanation = '' THEN learn_cards.candle_html ELSE excluded.candle_html END,
                 updated_at=datetime('now')
         ''', (
             card["term_key"], card["section_id"], level_order[card["section_id"]],
             card["term_title"], card["question"], card["answer"], json.dumps(card["distractors"]),
-            card["explanation"], card.get("candle_html")
+            explanation, candle_html
         ))
+    if keys_without_text:
+        logger.error(
+            "Learn cards without glossary text, stored text kept (%d): %s",
+            len(keys_without_text), ", ".join(keys_without_text[:10]),
+        )
     if seeded_keys:
         placeholders = ",".join("?" for _ in seeded_keys)
         cursor.execute(f"DELETE FROM learn_cards WHERE term_key NOT IN ({placeholders})", seeded_keys)
