@@ -1446,6 +1446,29 @@ def test_stock_detail_yield_sensitive_tag_reads_debt_to_equity_as_percent(client
 
 
 @pytest.mark.pages
+def test_stock_detail_shows_a_funds_ytd_return_as_the_percent_yahoo_gives(client):
+    from db import database as _db
+
+    conn = _db.get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type, ytd_return) VALUES ('ZZYTDFUND', 50.0, 'USD', 'ETF', 8.70917)")
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        resp = client.get("/stock/ZZYTDFUND", follow_redirects=True)
+        assert resp.status_code == 200 and "8.71%" in resp.text and "870.92%" not in resp.text
+    finally:
+        conn = _db.get_connection()
+        try:
+            conn.execute("DELETE FROM stock_signals WHERE ticker = 'ZZYTDFUND'")
+            conn.commit()
+        finally:
+            conn.close()
+
+
+@pytest.mark.pages
 def test_stock_detail_trap_phase_button_shown_when_not_neutral(client):
     """A ticker with a non-NEUTRAL Trap Monitor phase must get a sub-menu button labeled
     with the phase's display name, linking to the shared /trap-monitor page."""

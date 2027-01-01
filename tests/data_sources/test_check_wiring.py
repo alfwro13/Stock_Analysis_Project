@@ -243,13 +243,14 @@ class TestLogAndPage:
     def test_the_page_renders(self, client):
         resp = client.get("/data-sources/check-log")
         assert resp.status_code == 200 and "Data Source Check Log" in resp.text and "LSE Data" in resp.text
+        assert resp.text.count(">Daily close<") == 1 and ">Daily close (London)<" in resp.text
 
     def test_the_log_filters_rows_and_lists_the_runs(self, client):
         first = _add_run("2026-12-08", ticker="ZZA", verdict="agree")
         second = _add_run("2026-12-09", ticker="ZZB", verdict="disagree")
         body = client.get("/api/data-sources/check/log").json()
         assert body["status"] == "success" and [r["run_id"] for r in body["rows"]] == [second, first]
-        assert body["rows"][0]["field_label"] == "Price" and [r["run_id"] for r in body["runs"]] == [second, first]
+        assert body["rows"][0]["field_label"] == "Daily close" and [r["run_id"] for r in body["runs"]] == [second, first]
         assert [r["ticker"] for r in client.get("/api/data-sources/check/log?ticker=ZZA").json()["rows"]] == ["ZZA"]
         assert [r["run_id"] for r in client.get(f"/api/data-sources/check/log?run_id={first}").json()["rows"]] == [first]
         assert [r["ticker"] for r in client.get("/api/data-sources/check/log?verdict=disagree&source=finviz&field=price").json()["rows"]] == ["ZZB"]
@@ -265,7 +266,7 @@ class TestLogAndPage:
         assert client.get("/api/data-sources/check/disagreements").json()["rows"] == []
         checks.update_ledger(check.NOTIFICATION_SOURCE, ["finviz:ZZB:price"], [], [], "2026-12-10 23:56:00", "2026-12-10")
         rows = client.get("/api/data-sources/check/disagreements").json()["rows"]
-        assert [(r["ticker"], r["field_label"], r["opened_at"]) for r in rows] == [("ZZB", "Price", "2026-12-10 23:56:00")]
+        assert [(r["ticker"], r["field_label"], r["opened_at"]) for r in rows] == [("ZZB", "Daily close", "2026-12-10 23:56:00")]
 
 
 class TestPruning:

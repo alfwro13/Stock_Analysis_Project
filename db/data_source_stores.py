@@ -506,6 +506,24 @@ def newest_paired_sweep_row(ticker: str) -> Optional[dict]:
     return _newest_sweep("ticker = ? AND yahoo_json IS NOT NULL", (ticker,))
 
 
+def paired_sweep_tickers(max_age_days: int) -> list[str]:
+    """Tickers with a row of the last max_age_days that holds Yahoo's figures too."""
+    since = (datetime.now(timezone.utc).date() - timedelta(days=max_age_days)).isoformat()
+    conn = None
+    try:
+        conn = get_connection()
+        return [row["ticker"] for row in conn.execute(
+            "SELECT DISTINCT ticker FROM fundamentals_sweep WHERE swept_on >= ? AND yahoo_json IS NOT NULL ORDER BY ticker", (since,))]
+    finally:
+        if conn:
+            conn.close()
+
+
+def sweep_history(ticker: str) -> list[dict]:
+    """Every kept row that holds Yahoo's figures too, newest first."""
+    return _sweep_rows("ticker = ? AND yahoo_json IS NOT NULL", (ticker,), -1)
+
+
 def save_sweep_statement(ticker: str, swept_on: str, statement: dict) -> None:
     conn = None
     try:

@@ -2070,6 +2070,20 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS figure_gaps (
+                measured_on TEXT NOT NULL,
+                figure      TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                version     TEXT NOT NULL,
+                companies   TEXT NOT NULL,
+                n           INTEGER NOT NULL,
+                typical     REAL,
+                p90         REAL,
+                over        INTEGER NOT NULL,
+                PRIMARY KEY (measured_on, figure, source, version, companies)
+            )
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS data_source_check_runs (
                 run_id       INTEGER PRIMARY KEY AUTOINCREMENT,
                 started_at   TEXT NOT NULL,
@@ -3817,6 +3831,20 @@ def migrate_db(conn, cursor) -> None:
                 yahoo_at     TEXT,
                 statement_json TEXT,
                 PRIMARY KEY (ticker, swept_on)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS figure_gaps (
+                measured_on TEXT NOT NULL,
+                figure      TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                version     TEXT NOT NULL,
+                companies   TEXT NOT NULL,
+                n           INTEGER NOT NULL,
+                typical     REAL,
+                p90         REAL,
+                over        INTEGER NOT NULL,
+                PRIMARY KEY (measured_on, figure, source, version, companies)
             )
         """)
         cursor.execute("""

@@ -2,7 +2,7 @@
 """Compares what other sources report with the app's Yahoo values for Portfolio/Watchlist tickers, field by field within fixed tolerances; alert-only (Data Sources plan D4)."""
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -10,14 +10,15 @@ import pandas as pd
 
 from constants import (DAILY_DIVIDEND_COLUMN, DATA_SOURCE_CHECK_DIGEST_MAX_LINES, DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS,
                        DATA_SOURCE_CHECK_UK_DAYS)
-from data_sources import bar_fills, collector, finviz, lsedata, provenance, router
+from data_sources import bar_fills, collector, definitions, finviz, lsedata, provenance, router
+from data_sources.definitions import Check
 from data_sources.registry import market_of
 from data_sources.splice import yahoo_bars
 from data_sources.types import Dataset, Market
 from data_sources.yahoo_equivalents import FINANCIAL_SECTOR
 from db import data_source_checks as checks
 from db import data_sources as store
-from helpers.fundamentals_helpers import debt_to_equity_percent_scale, yahoo_sector_name
+from helpers.fundamentals_helpers import yahoo_sector_name
 from time_engine import exchange_local_date, home_exchange_local_date, parse_stored_utc, trading_days_since, utc_to_exchange_local
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ US_EXCHANGE = "NYSE"
 @dataclass(frozen=True)
 class FieldCheck:
     field: str
-    label: str
+    label: str  # the source's own name of the figure
     tolerance: Optional[float]
     floor: float = 0.0
     scaled: bool = False
@@ -38,41 +39,22 @@ class FieldCheck:
     convert: Optional[Callable] = None
 
 
-# Tolerances from the probe medians in audit/data_sources/1x_map_*.md (D39). `floor` is an absolute difference that always agrees,
-# for values near zero; `scaled` fields move with the price, so finviz's value is moved to the Yahoo dump's price first;
-# fields that do not notify differ by definition, analyst panel or update time and are stored and shown only (D37).
-FINVIZ_FIELDS = (
-    FieldCheck("price", "Price", 0.005),
-    FieldCheck("fifty_two_week_high", "52W High", 0.005, notifies=False),
-    FieldCheck("fifty_two_week_low", "52W Low", 0.005, notifies=False),
-    FieldCheck("market_cap", "Market Cap", 0.03, scaled=True),
-    FieldCheck("trailing_pe", "P/E", 0.03, scaled=True, notifies=False),
-    FieldCheck("forward_pe", "Forward P/E", 0.03, scaled=True, notifies=False),
-    FieldCheck("price_to_sales", "P/S", 0.03, scaled=True),
-    FieldCheck("price_to_book", "P/B", 0.03, scaled=True, notifies=False),
-    FieldCheck("profit_margin", "Profit Margin", 0.05, floor=0.005),
-    FieldCheck("roe", "ROE", 0.05, floor=0.005, notifies=False),
-    FieldCheck("revenue_growth", "Sales Q/Q", 0.05, floor=0.005),
-    FieldCheck("current_ratio", "Current Ratio", 0.05, floor=0.02),
-    FieldCheck("debt_to_equity", "Debt/Eq", 0.05, floor=1.0, convert=debt_to_equity_percent_scale, notifies=False),
-    FieldCheck("target_price", "Target Price", 0.05, notifies=False),
-    FieldCheck("dividend_yield", "Dividend Est. Yield", 0.10, floor=0.0005, notifies=False),
-    FieldCheck("ex_dividend_date", "Dividend Ex-Date", None),
-    FieldCheck("sector", "Sector", None, convert=yahoo_sector_name),
-    FieldCheck("beta", "Beta", 0.25, notifies=False),
-    FieldCheck("short_interest", "Short Float", 0.25, floor=0.005, notifies=False),
-    FieldCheck("institutional_ownership", "Inst Own", 0.25, floor=0.01, notifies=False),
-    FieldCheck("recommendation_mean", "Recom", 0.25, notifies=False),
-)
-UK_CLOSE = FieldCheck("close", "Close", 0.02)
-# Yahoo nets a lender's interest expense out of revenue and finviz does not, and a financial company's balance sheet has no current/non-current split.
+def _checks(source: str) -> tuple[FieldCheck, ...]:
+    return tuple(FieldCheck(f.key, rule.field, **{k.name: getattr(rule.check, k.name) for k in fields(Check)})
+                 for f in definitions.of_source(source) if (rule := f.sources[source]).check is not None)
+
+
+FINVIZ_FIELDS = _checks(finviz.SOURCE)
+UK_CLOSE = replace(next(c for c in _checks(lsedata.SOURCE) if c.field == "price"), field="close")
+# Yahoo nets a lender's interest expense and loan loss provisions out of revenue and finviz does not, and a financial company's balance sheet has no current/non-current split.
 FINANCIALS_NOT_COMPARED = frozenset({"profit_margin", "price_to_sales", "revenue_growth", "current_ratio"})
 # Yahoo gives 0 for a margin it does not publish (losses many times revenue) and for no declared dividend, where finviz shows a figure or an estimate.
 YAHOO_ZERO_NOT_COMPARED = frozenset({"profit_margin", "dividend_yield"})
-FIELD_LABELS = {**{c.field: c.label for c in FINVIZ_FIELDS}, UK_CLOSE.field: "Daily close"}
+FIELD_LABELS = {**{c.field: definitions.BY_KEY[c.field].name for c in FINVIZ_FIELDS}, UK_CLOSE.field: definitions.BY_KEY["price"].name}
 
 
-def _number(value) -> Optional[float]:
+def finite_number(value) -> Optional[float]:
+    """A stored figure as a float; None for text, a bool, NaN and infinity."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value)
@@ -84,7 +66,7 @@ def verdict(check: FieldCheck, value, yahoo_value) -> tuple[str, Optional[float]
         if value in (None, "") or yahoo_value in (None, ""):
             return NOT_COMPARED, None
         return (AGREE if value == yahoo_value else DISAGREE), None
-    a, b = _number(value), _number(yahoo_value)
+    a, b = finite_number(value), finite_number(yahoo_value)
     if a is None or b is None:
         return NOT_COMPARED, None
     gap = abs(a - b)
@@ -100,7 +82,7 @@ def _not_compared(field: str, value, yahoo_value, sector: Optional[str], report_
         return True
     if field == "revenue_growth" and report_currency not in (None, "USD"):
         return True  # finviz turns each quarter into USD first, Yahoo grows the reporting currency's figures
-    if field in YAHOO_ZERO_NOT_COMPARED and _number(yahoo_value) == 0 and _number(value):
+    if field in YAHOO_ZERO_NOT_COMPARED and finite_number(yahoo_value) == 0 and finite_number(value):
         return True
     if field == "ex_dividend_date" and value and yahoo_value:
         return (value > as_of) != (yahoo_value > as_of)  # one source has the next declared date, the other still the last one
@@ -112,13 +94,13 @@ def _close_on(closes: Optional[pd.Series], day: str) -> Optional[float]:
         return None
     index = pd.DatetimeIndex(closes.index).tz_localize(None).normalize()
     match = closes[index == pd.Timestamp(day)]
-    return _number(match.iloc[-1]) if not match.empty else None
+    return finite_number(match.iloc[-1]) if not match.empty else None
 
 
 def _dump_price(info: Optional[dict]) -> Optional[float]:
     if not info:
         return None
-    return _number(info.get("currentPrice")) or _number(info.get("regularMarketPrice"))
+    return finite_number(info.get("currentPrice")) or finite_number(info.get("regularMarketPrice"))
 
 
 def _snapshot_is_current(seen_at: str) -> bool:
@@ -132,7 +114,7 @@ def _snapshot_is_current(seen_at: str) -> bool:
 def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict], closes: Optional[pd.Series], filled: frozenset = frozenset()) -> list[tuple]:
     """(field, as_of, value, yahoo_value, diff, tolerance, verdict, notifies) for one stored finviz snapshot. A field in filled has its stock_signals value from another source because Yahoo gave none: it is logged as not compared and never notifies, so its open disagreement closes; a plain missing value keeps it open."""
     payload, as_of = snapshot["payload"], snapshot["as_of_date"]
-    finviz_price, dump_price = _number(payload.get("Price")), _dump_price(info)
+    finviz_price, dump_price = finite_number(payload.get("Price")), _dump_price(info)
     scale = dump_price / finviz_price if finviz_price and dump_price else None
     yahoo = {**signals, **dict.fromkeys(filled), "price": _close_on(closes, as_of), "recommendation_mean": (info or {}).get("recommendationMean")}
     sector = yahoo.get("sector") or yahoo_sector_name(payload.get("Sector"))
@@ -143,7 +125,7 @@ def finviz_rows(ticker: str, snapshot: dict, signals: dict, info: Optional[dict]
         if check.convert is not None and value is not None:
             value = check.convert(value)
         if check.scaled:
-            value = value * scale if _number(value) is not None and scale is not None else None
+            value = value * scale if finite_number(value) is not None and scale is not None else None
         if check.field in filled or _not_compared(check.field, value, yahoo.get(check.field), sector, report_currency, as_of):
             rows.append((check.field, as_of, value, yahoo.get(check.field), None, check.tolerance, NOT_COMPARED, 0))
             continue
@@ -178,8 +160,8 @@ def uk_close_rows(ticker: str, bars: pd.DataFrame, history: Optional[pd.DataFram
     for stamp, close in bars["Close"].dropna().items():
         day = pd.Timestamp(stamp).tz_localize(None).normalize()
         yahoo_close = None if ex_date is not None and day < ex_date else _close_on(yahoo, day.date().isoformat())
-        result, diff = verdict(UK_CLOSE, _number(close), yahoo_close)
-        rows.append((UK_CLOSE.field, day.date().isoformat(), _number(close), yahoo_close, diff, UK_CLOSE.tolerance, result, 1))
+        result, diff = verdict(UK_CLOSE, finite_number(close), yahoo_close)
+        rows.append((UK_CLOSE.field, day.date().isoformat(), finite_number(close), yahoo_close, diff, UK_CLOSE.tolerance, result, 1))
     return rows
 
 

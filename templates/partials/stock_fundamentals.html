@@ -110,7 +110,7 @@
         </div>
         {% endif %}
         <div class="data-row">
-            <span class="data-label"><abbr title="Current Price divided by Last Year's Earnings.">Trailing P/E:</abbr></span>
+            <span class="data-label"><abbr title="Share price divided by the earnings per share of the last 12 months.">Trailing P/E:</abbr></span>
             <span class="data-value">{% if stock.trailing_pe %}{{ stock.trailing_pe|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.trailing_pe) }}</span>
         </div>
         <div class="data-row">
@@ -152,7 +152,7 @@
         </div>
         {% if fundamentals_extra.roa is not none %}
         <div class="data-row">
-            <span class="data-label"><abbr title="Return on Assets: Profit generated per dollar of total assets.">ROA:</abbr></span>
+            <span class="data-label"><abbr title="Return on Assets: operating profit after tax per dollar of total assets, over the last 12 months.">ROA:</abbr></span>
             <span class="data-value">{{ (fundamentals_extra.roa * 100)|round(1) }}%</span>
         </div>
         {% endif %}
@@ -171,7 +171,7 @@
     <div class="data-card">
         <h3>Financial Health</h3>
         <div class="data-row">
-            <span class="data-label"><abbr title="Total Debt divided by Total Equity. > 2.0 can be risky in high interest environments.">Debt-to-Equity:</abbr></span>
+            <span class="data-label"><abbr title="Total debt (leases included) as a percentage of total equity: 84 means debt of 0.84 times equity. Above 200 can be risky when interest rates are high.">Debt-to-Equity:</abbr></span>
             <span class="data-value">{% if stock.debt_to_equity %}{{ stock.debt_to_equity|round(2) }}{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.debt_to_equity) }}</span>
         </div>
         <div class="data-row">
@@ -247,7 +247,7 @@
             <span class="data-value">{{ stock.analyst_rating }}{{ source_badge(fundamental_sources.analyst_rating) }}</span>
         </div>
         <div class="data-row">
-            <span class="data-label"><abbr title="Percentage of shares shorted. >10% indicates high pessimism and volatility risk.">Short Interest:</abbr></span>
+            <span class="data-label"><abbr title="Shares sold short as a percentage of the freely traded shares. >10% indicates high pessimism and volatility risk.">Short Interest:</abbr></span>
             <span class="data-value">{% if stock.short_interest %}{{ (stock.short_interest * 100)|round(2) }}%{% else %}N/A{% endif %}{{ source_badge(fundamental_sources.short_interest) }}</span>
         </div>
         <div class="data-row">
