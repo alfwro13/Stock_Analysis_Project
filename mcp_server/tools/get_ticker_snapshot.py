@@ -11,7 +11,7 @@ from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
 from db.helpers import get_earnings_moves, get_ml_inference_tickers, get_next_earnings_dates, get_rate_tickers, get_sentiment_checked_at, get_tracked_since, parse_utc_epoch, sentiment_fresh_since, sentiment_max_age_days
-from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
+from helpers.fundamentals_helpers import INDUSTRY_UNKNOWN, REVERSE_DCF_VERDICTS
 from helpers.price_history_helpers import short_history_tickers
 from markets.market_pulse_write import upsert_live_price
 from markets.market_session_helpers import extended_quote_from_snapshot, regular_change_from_snapshot
@@ -91,7 +91,7 @@ _UNITS = {
     "fundamentals": f"roe, profit_margin, revenue_growth are fractions (0.15 = 15%); debt_to_equity: {DEBT_TO_EQUITY_UNITS}; current_ratio a ratio; free_cash_flow, operating_cash_flow in extra.financial_currency; free_cash_flow (also in extra) null when Yahoo's is above operating_cash_flow (contradictory)",
     "fundamentals.extra": "cached Yahoo company dump: market_cap, trailing_eps, forward_eps in the quote currency's major unit (GBP for a GBp quote); free_cash_flow, total_debt, total_cash, net_cash in financial_currency; roa, earnings_growth, insider_ownership, payout_ratio fractions; quick_ratio a ratio; average_volume in shares; null when not cached",
     "reverse_dcf": "equity-based reverse DCF at the CAPM cost of equity (not EV/WACC): the yearly free-cash-flow growth over 10 years the market cap implies. implied_fcf_cagr, historical_cagr, implied_revenue_cagr, discount_rate, terminal_growth, risk_free are fractions (0.07 = 7%), beta a ratio; expectation_gap is implied minus historical in fraction points (anchor_type: fcf_cagr or revenue_cagr); historical_cagr, expectation_gap and verdict use the last 4-5 years. long_term_* are the same against up to 10 years (long_term_years; averages of the first and last 3), the main verdict where present, else long_term_na_reason. reading combines both. verdict: " + ", ".join(REVERSE_DCF_VERDICTS) + "; null unless status is ok. status: ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable, out_of_range (na_reason says why). fcf_base (fcf_base_type ttm, or normalised_3y: median of 3 annual FCF margins x latest revenue), market_cap, enterprise_value in assumptions.currency (reporting currency, major unit)",
-    "forensic_scores": "piotroski_f_score: checks passed of piotroski_checks computed (at most 9); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1-2.6 grey, below 1.1 distress); beneish_m_score above -1.78 is a manipulation signal that fast growth or an acquisition alone can cause; each null when too few inputs. flags: the models that flag it, the only ones to report as a warning; not_suited: models not built for this kind of company (banks, insurers, funds, property), so ignore their score. Held, watched and account-traded tickers only",
+    "forensic_scores": "piotroski_f_score: checks passed of piotroski_checks computed (at most 9); altman_z_score is the non-manufacturer Z' (above 2.6 safe, 1.1-2.6 grey, below 1.1 distress); beneish_m_score above -1.78 is a manipulation signal that fast growth or an acquisition alone can cause; each null when too few inputs. flags: the models that flag it, the only ones to report as a warning; not_suited: models not built for this kind of company (banks, insurers, funds, property, holders of client money), so ignore their score; industry_unknown true: not judged, so empty flags are not a clean result. Held, watched and account-traded tickers only",
     "ml": (
         f"confidence: {ML_CONFIDENCE_UNITS}; confidence_as_of is its UTC scoring time. price_q10/price_q90: the 10-Day Price Range in "
         f"price.currency (each end should be passed at the finish about 1 time in 10, more often on the way): risk only, "
@@ -413,6 +413,8 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))
         forensic_epoch = parse_utc_epoch(row["forensic_last_updated"]) or None
+        unsuited = [m for m in (row["forensic_unsuited"] or "").split(",") if m]
+        industry_unknown = INDUSTRY_UNKNOWN in unsuited
         forensic = {
             "as_of": None if forensic_epoch is None else iso_utc(forensic_epoch), "stale": False,
             "piotroski_f_score": row["piotroski_f_score"], "altman_z_score": row["altman_z_score"],
@@ -420,7 +422,8 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
             **without_nulls({
                 "piotroski_checks": row["piotroski_checks"], "fiscal_year_end": row["forensic_period_end"],
                 "flags": None if row["forensic_flags"] is None else [m for m in row["forensic_flags"].split(",") if m],
-                "not_suited": [m for m in (row["forensic_unsuited"] or "").split(",") if m] or None,
+                "not_suited": None if industry_unknown else unsuited or None,
+                "industry_unknown": industry_unknown or None,
             }),
         }
         forensic = rounded_fields(forensic, _PLACES)

@@ -4320,6 +4320,7 @@ Returns the latest forensic scores for all portfolio and watchlist tickers.
       "piotroski_checks": 9,
       "forensic_period_end": "2025-09-27",
       "unsuited_models": [],
+      "industry_unknown": false,
       "statements_source": null
     }
   ]
@@ -4328,7 +4329,7 @@ Returns the latest forensic scores for all portfolio and watchlist tickers.
 
 `statements_source` is `null` when the scores come from Yahoo Finance's statements, else the name of the other source (`"LSE Data (London Strategic Edge)"`): a company Yahoo has no annual statements for is scored from LSE Data's while LSE Data is on (never a Financial Services or unknown-sector company; no Beneish M-Score for UK companies). The Forensic Screener shows it as a badge beside the F-Score.
 
-`piotroski_f_score` is the number of checks passed of `piotroski_checks` computed (at most 9; at least 5 are needed for a score). `forensic_period_end` is the end date (`YYYY-MM-DD`) of the fiscal year scored. `unsuited_models` lists the models (`piotroski`, `altman`, `beneish`) that are not suited to the company: all three for banks, insurers, asset managers, brokers (Capital Markets), lenders (Credit Services except payment networks such as Visa and Mastercard), mortgage finance companies, financial conglomerates, shell companies and investment companies and trusts; `beneish` for Real Estate. Exchanges and data providers are scored. A score of a model that is not suited is still returned and never flagged.
+`piotroski_f_score` is the number of checks passed of `piotroski_checks` computed (at most 9; at least 5 are needed for a score). `forensic_period_end` is the end date (`YYYY-MM-DD`) of the fiscal year scored. `unsuited_models` lists the models (`piotroski`, `altman`, `beneish`) that are not suited to the company: all three for banks, insurers, asset managers, brokers (Capital Markets), lenders (Credit Services except payment networks such as Visa and Mastercard), mortgage finance companies, financial conglomerates, shell companies and investment companies and trusts; `altman` and `beneish` for companies that hold clearing margin, settlement or client money (LSE Group, ICE, CME, Nasdaq, Cboe, Deutsche Börse, Euronext, Coinbase, PayPal, Western Union, Wise, ADP and Paychex); `beneish` for Real Estate. `industry_unknown` is `true` when the company could be a lender because its industry is missing (sector Financial Services, or no sector): all three models are then listed as unsuited and it is not judged. A score of a model that is not suited is still returned and never flagged.
 
 Flag thresholds: `flag_piotroski` = true when fewer than 4 in 9 of the computed checks pass (9 × score < 4 × checks); `flag_altman` = true when Z' < 1.1 (the distress zone; airlines, supermarkets and others with negative working capital often score low without being in distress); `flag_beneish` = true when M > −1.78 (fast sales growth or an acquisition alone can cause it). The three flags are `null` until a scoring run has judged the ticker.
 
@@ -4348,7 +4349,7 @@ Triggers an immediate background run of the **Forensic Quarterly Data Fetch** jo
 
 ### `POST /api/forensic-scores/run-score`
 
-Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements (Yahoo's, or LSE Data's for a company Yahoo has none for), computes all three forensic scores, and writes them to `stock_signals`. It sends at most one **Forensic Accounting Alert** per run, listing only companies newly flagged by a model, or still flagged on a later fiscal year. The first run records the standing flags without an alert. A flag that clears re-arms, and a score that could not be computed changes nothing.
+Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements (Yahoo's, or LSE Data's for a company Yahoo has none for), computes all three forensic scores, and writes them to `stock_signals`. It sends at most one **Forensic Accounting Alert** per run, listing only companies newly flagged by a model, or still flagged on a later fiscal year. The first run records the standing flags without an alert. A fiscal year counts as later when it ends more than 31 days after the one told. A later year without the flag re-arms it; a score that could not be computed and an unknown industry change nothing.
 
 **Auth:** Required (session cookie + CSRF token).
 

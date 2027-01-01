@@ -1,7 +1,7 @@
 # GUI name: "Forensic Quarterly Data Fetch" / "Forensic Accounting Scores". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import List, Optional, Tuple
 
 import pandas as pd
@@ -14,7 +14,7 @@ from data_sources.types import Dataset, Fetched, Market
 from db.database import get_connection
 from helpers.fundamentals_helpers import (
     ALTMAN, ALTMAN_Z_DISTRESS, BENEISH, BENEISH_M_FLAG, FORENSIC_MODELS, PIOTROSKI,
-    align_fiscal_years, calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, forensic_flags, unsuited_forensic_models, with_total_revenue,
+    INDUSTRY_UNKNOWN, align_fiscal_years, calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, forensic_flags, unsuited_forensic_models, with_total_revenue,
 )
 from data_sources.yahoo_engine import yahoo_engine
 from data_sources.yahoo_transport import yahoo_rate_limit_trips, yahoo_rate_limited
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 FORENSIC_STATEMENTS_FRESH_DAYS = 30
 MISMATCHED_STATEMENTS_FRESH_DAYS = 7  # Yahoo fills the missing statement in days or weeks, and until then the previous fiscal year is scored
 _LEDGER_BASELINE = "baseline"
+_SAME_FISCAL_YEAR_DAYS = 31
 _STATEMENT_PARTS = ("balance_sheet", "financials", "cashflow")
 PROVENANCE_FIELD = "forensic_scores"
 # LSE Data lists current assets and liabilities for banks and insurers, which would give them a distress-level Altman score where Yahoo gives none.
@@ -216,6 +217,11 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
     }
 
 
+def _is_later_fiscal_year(period_end: Optional[str], told: str) -> bool:
+    """Sources date the same fiscal year end a few days apart (the last Saturday against the month end)."""
+    return bool(period_end) and (date.fromisoformat(period_end) - date.fromisoformat(told)).days > _SAME_FISCAL_YEAR_DAYS
+
+
 def new_flags(results: List[dict]) -> Optional[List[dict]]:
     """The results with at least one flag not told yet, each with `new_flags`: a model that did not flag the company before, or still does on a later fiscal year. None before the first run has recorded its flags, so the standing ones are not all sent as new."""
     conn = None
@@ -230,27 +236,35 @@ def new_flags(results: List[dict]) -> Optional[List[dict]]:
     due = []
     for result in results:
         keys = {m: f"{result['ticker']}:{m}" for m in result["flags"]}
-        fresh = tuple(m for m, key in keys.items() if key not in told or (result["period_end"] or "") > (told[key] or ""))
+        fresh = tuple(m for m, key in keys.items() if key not in told or (told[key] and _is_later_fiscal_year(result["period_end"], told[key])))
         if fresh:
             due.append({**result, "new_flags": fresh})
     return due
 
 
 def record_flags(results: List[dict], tracked: List[str], now_utc: datetime) -> None:
-    """Brings the alert ledger in line with a scoring run, after its alert was sent. A score that could not be computed keeps its row: missing data is no recovery."""
+    """Brings the alert ledger in line with a scoring run, after its alert was sent. A flag is forgotten only when a later fiscal year does not flag the company, or its model does not suit it: a missing score, an unknown industry and another reading of the same year are no recovery."""
     stamp, today = now_utc.strftime("%Y-%m-%d %H:%M:%S"), now_utc.strftime("%Y-%m-%d")
     flagged, cleared = [(_LEDGER_BASELINE, None)], []
-    for result in results:
-        for model in FORENSIC_MODELS:
-            key = f"{result['ticker']}:{model}"
-            if model in result["flags"]:
-                flagged.append((key, result["period_end"] or ""))
-            elif result[model] is not None or model in result["unsuited"]:
-                cleared.append(key)
     conn = None
     try:
         conn = get_connection()
-        stored = [r["ticker"] for r in conn.execute("SELECT ticker FROM alert_state WHERE engine = ? AND ticker != ?", (FORENSIC_ALERT_ENGINE, _LEDGER_BASELINE))]
+        stored = {r["ticker"]: r["fingerprint"] for r in conn.execute("SELECT ticker, fingerprint FROM alert_state WHERE engine = ? AND ticker != ?", (FORENSIC_ALERT_ENGINE, _LEDGER_BASELINE))}
+        for result in results:
+            for model in FORENSIC_MODELS:
+                key = f"{result['ticker']}:{model}"
+                if model in result["flags"]:
+                    flagged.append((key, result["period_end"] or ""))
+                elif key not in stored or INDUSTRY_UNKNOWN in result["unsuited"]:
+                    continue
+                elif model in result["unsuited"]:
+                    cleared.append(key)
+                elif result[model] is None:
+                    continue
+                elif not stored[key]:
+                    flagged.append((key, result["period_end"] or ""))
+                elif _is_later_fiscal_year(result["period_end"], stored[key]):
+                    cleared.append(key)
         cleared += [key for key in stored if key.rsplit(":", 1)[0] not in set(tracked)]
         conn.executemany("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", [(FORENSIC_ALERT_ENGINE, key) for key in cleared])
         conn.executemany(

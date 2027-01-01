@@ -20,7 +20,7 @@ from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
-from helpers.fundamentals_helpers import ALTMAN, BENEISH, PIOTROSKI
+from helpers.fundamentals_helpers import ALTMAN, BENEISH, FORENSIC_MODELS, INDUSTRY_UNKNOWN, PIOTROSKI
 from macro.regime_engine import current_hmm_regime, is_current_input, macro_conditions_snapshot, regime_is_current
 from macro.vix_percentile import vix_snapshot
 from scheduling.scheduler_engine import run_manual_job
@@ -626,7 +626,8 @@ def get_forensic_scores(request: Request):
                 "forensic_last_updated": time_engine.fmt_stored_utc(r['forensic_last_updated']),
                 "piotroski_checks":     r['piotroski_checks'],
                 "forensic_period_end":  r['forensic_period_end'],
-                "unsuited_models":      [x for x in (r['forensic_unsuited'] or '').split(',') if x],
+                "unsuited_models":      [x for x in (r['forensic_unsuited'] or '').split(',') if x in FORENSIC_MODELS],
+                "industry_unknown":     INDUSTRY_UNKNOWN in (r['forensic_unsuited'] or '').split(','),
                 "flag_piotroski":       None if flags is None else PIOTROSKI in flags,
                 "flag_altman":          None if flags is None else ALTMAN in flags,
                 "flag_beneish":         None if flags is None else BENEISH in flags,

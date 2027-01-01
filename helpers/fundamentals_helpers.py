@@ -336,6 +336,12 @@ _FISCAL_YEAR_MIN_DAYS, _FISCAL_YEAR_MAX_DAYS = 300, 430
 _FINANCIAL_INDUSTRY_PREFIXES = ("banks", "insurance", "asset management", "capital markets", "credit services", "mortgage finance", "financial conglomerates", "shell companies")
 # Yahoo files payment networks under Credit Services with the lenders.
 _PAYMENT_NETWORKS = {"MA", "V", "PYPL", "WU"}
+# Clearing margin, settlement or client money sits on both sides of these balance sheets, which swamps the asset ratios of Altman and Beneish.
+_CLIENT_MONEY_COMPANIES = {
+    "LSEG.L", "ICE", "CME", "NDAQ", "CBOE", "DB1.DE", "DBOEY", "ENX.PA", "COIN", "PYPL", "WU", "WISE.L", "ADP", "PAYX",
+}
+# Stored beside all three models when the company's kind is not known well enough to judge it.
+INDUSTRY_UNKNOWN = "industry_unknown"
 # London-listed investment companies Yahoo can file under the sector they invest in.
 _INVESTMENT_COMPANIES = {
     "3IN.L", "BSIF.L", "DORE.L", "FSFL.L", "GRID.L", "GSF.L", "HICL.L", "INPP.L", "NESF.L", "ORIT.L", "SEIT.L", "SEQI.L", "TRIG.L", "UKW.L",
@@ -343,11 +349,15 @@ _INVESTMENT_COMPANIES = {
 
 
 def unsuited_forensic_models(ticker: str, sector: Optional[str], industry: Optional[str]) -> tuple:
-    """The forensic models whose score says nothing about this company: all three for lenders, insurers, brokers, asset managers and investment companies, Beneish for property companies."""
+    """The forensic models whose score says nothing about this company: all three for lenders, insurers, brokers, asset managers and investment companies, Altman and Beneish for companies holding client money, Beneish for property companies. A company that could be a lender, because its industry is missing, gets all three plus INDUSTRY_UNKNOWN."""
     if ticker in _INVESTMENT_COMPANIES:
         return FORENSIC_MODELS
     if ticker not in _PAYMENT_NETWORKS and (industry or "").lower().startswith(_FINANCIAL_INDUSTRY_PREFIXES):
         return FORENSIC_MODELS
+    if ticker in _CLIENT_MONEY_COMPANIES:
+        return (ALTMAN, BENEISH)
+    if ticker not in _PAYMENT_NETWORKS and not industry and (not sector or sector.lower().startswith("financial")):
+        return (*FORENSIC_MODELS, INDUSTRY_UNKNOWN)
     if (sector or "").lower() == "real estate":
         return (BENEISH,)
     return ()

@@ -13,8 +13,8 @@ from constants import (
     MCP_ALERTS_SUMMARY_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS,
 )
 from db.helpers import (
-    count_alert_notifications_by_type, get_alert_notification, get_forensic_flags, get_portfolio_tickers, get_recent_alert_notifications,
-    get_trap_monitor_results, get_unjudged_forensic_tickers, get_watchlist_only_tickers, parse_utc_epoch,
+    count_alert_notifications_by_type, get_alert_notification, get_forensic_flags, get_industry_unknown_tickers, get_portfolio_tickers,
+    get_recent_alert_notifications, get_trap_monitor_results, get_unjudged_forensic_tickers, get_watchlist_only_tickers, parse_utc_epoch,
 )
 from db.mcp_write_log import dip_radar_start
 from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_epoch
@@ -142,6 +142,9 @@ def _forensic_flags(missing: list, ticker: Optional[str]) -> Optional[dict]:
     unjudged = [t for t in get_unjudged_forensic_tickers() if t in held | watched and (ticker is None or t == ticker)]
     if unjudged:
         missing.append(ExpectedGap(f"Forensic flags of {len(unjudged)} held or watched ticker(s) are set by the next {job_label('forensic_scores_job')} run: their absence from forensic_flags is not a clean result"))
+    unknown = [t for t in get_industry_unknown_tickers() if t in held | watched and (ticker is None or t == ticker)]
+    if unknown:
+        missing.append(ExpectedGap(f"{len(unknown)} held or watched ticker(s) have no forensic flags because their industry is missing ({', '.join(unknown[:5])}{', ...' if len(unknown) > 5 else ''}): not judged, not a clean result"))
     return out
 
 

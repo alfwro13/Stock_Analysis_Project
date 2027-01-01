@@ -10,6 +10,7 @@ from typing import Dict, Iterable, List, Optional
 from config import load_config
 from constants import NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
+from helpers.fundamentals_helpers import INDUSTRY_UNKNOWN
 from time_engine import now_local, parse_stored_utc, ticker_exchange_or_none, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
 
@@ -992,6 +993,17 @@ def get_unjudged_forensic_tickers() -> List[str]:
         conn = get_connection()
         rows = conn.execute("SELECT ticker FROM stock_signals WHERE forensic_flags IS NULL AND forensic_last_updated IS NOT NULL").fetchall()
         return [r["ticker"] for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_industry_unknown_tickers() -> List[str]:
+    """Tickers the forensic models are not applied to because a missing industry leaves open whether the company is a lender; their empty forensic_flags is not clean."""
+    conn = None
+    try:
+        conn = get_connection()
+        return [r["ticker"] for r in conn.execute("SELECT ticker FROM stock_signals WHERE forensic_unsuited LIKE ?", (f"%{INDUSTRY_UNKNOWN}%",))]
     finally:
         if conn:
             conn.close()

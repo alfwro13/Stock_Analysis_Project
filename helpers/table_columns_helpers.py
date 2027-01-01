@@ -2,7 +2,7 @@ from typing import Optional
 
 from config import BASE_CURRENCY, load_config
 from pages.page_helpers import _fmt_currency, _fmt_volume, _fmt_price
-from helpers.fundamentals_helpers import FORENSIC_MODELS
+from helpers.fundamentals_helpers import FORENSIC_MODELS, INDUSTRY_UNKNOWN
 
 PORTFOLIO_CORE_COLUMNS = [
     {"key": "ticker", "label": "Ticker", "pinned": True, "fmt": "text"},
@@ -292,7 +292,7 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
         raw = row_dict.get(key)
         if key == "forensic_flags" and raw is not None:
             unsuited = (row_dict.get("forensic_unsuited") or "").split(",")
-            empty = "Not suited" if set(FORENSIC_MODELS) <= set(unsuited) else "None"
+            empty = "Industry unknown" if INDUSTRY_UNKNOWN in unsuited else "Not suited" if set(FORENSIC_MODELS) <= set(unsuited) else "None"
             raw = ", ".join(m.capitalize() for m in raw.split(",") if m) or empty
         sort, display = _format_value(raw, col["fmt"], currency, row_dict.get("reporting_currency"))
         cells.append({
