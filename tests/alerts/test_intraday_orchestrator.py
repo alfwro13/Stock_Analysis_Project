@@ -99,7 +99,7 @@ class TestSettledClose:
 
 
 class TestCorporateActionToday:
-    """A dividend or split today holds back the crash alert; a day without any answer is asked again, never remembered as "none"."""
+    """A split today, or a dividend that makes up at least half of the fall, holds back the crash alert; a day without any answer is asked again, never remembered as "none"."""
 
     @staticmethod
     def _ask(answers):
@@ -114,7 +114,7 @@ class TestCorporateActionToday:
         replies = [None if a is None else Fetched(value=frames[a], source="lsedata", fetched_at=0.0) for a in answers]
         with patch.object(module.router, "get", side_effect=replies) as get:
             orchestrator = IntradayOrchestrator()
-            found = [orchestrator._has_corporate_action_today("ZZACT") for _ in range(2)]
+            found = [bool(orchestrator._corporate_action_explains("ZZACT", 80.0, 100.0)) for _ in range(2)]
         return found, get.call_count
 
     @pytest.mark.parametrize("answer,expected", [("today", True), ("today_local", True), ("old", False), ("empty", False)])
@@ -123,6 +123,27 @@ class TestCorporateActionToday:
 
     def test_no_answer_is_asked_again(self):
         assert self._ask([None, "today"]) == ([False, True], 2)
+
+    @pytest.mark.parametrize("dividend, price, explains", [(1.0, 80.0, False), (19.0, 80.0, True), (10.0, 80.0, True), (19.0, 120.0, False)])
+    def test_only_a_dividend_as_large_as_the_fall_explains_it(self, dividend, price, explains):
+        from alerts import intraday_orchestrator as module
+        from data_sources.types import Fetched
+
+        today = pd.Timestamp(datetime.now(timezone.utc).date())
+        frame = pd.DataFrame({"Dividends": [dividend], "Stock Splits": [0.0]}, index=[today])
+        with patch.object(module.router, "get", return_value=Fetched(value=frame, source="yahoo", fetched_at=0.0)):
+            assert IntradayOrchestrator()._corporate_action_explains("ZZACT", price, 100.0) is explains
+
+    @pytest.mark.parametrize("unit, quoted, amount, explains", [("GBP", "GBp", 0.19, True), ("GBX", "GBP", 19.0, False), ("USD", "GBp", 19.0, False), ("GBX", "GBp", 19.0, True)])
+    def test_an_lse_data_dividend_is_read_in_the_quote_currency(self, unit, quoted, amount, explains):
+        from alerts import intraday_orchestrator as module
+        from data_sources.types import Fetched
+
+        today = pd.Timestamp(datetime.now(timezone.utc).date())
+        frame = pd.DataFrame({"Dividends": [amount], "Stock Splits": [0.0]}, index=[today])
+        with patch.object(module.router, "get", return_value=Fetched(value=frame, source="lsedata", fetched_at=0.0, currency=unit)), \
+             patch.object(module.accounts_engine, "native_currencies", return_value={"ZZACT.L": quoted}):
+            assert IntradayOrchestrator()._corporate_action_explains("ZZACT.L", 80.0, 100.0) is explains
 
 
 class TestBulkChangePct:

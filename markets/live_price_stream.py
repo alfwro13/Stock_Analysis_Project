@@ -16,13 +16,19 @@ from constants import (
     LIVE_STREAM_EXTENDED_HOURS,
     LIVE_STREAM_FIRST_PRICES_WAIT_SECONDS,
     LIVE_STREAM_IDLE_SECONDS,
+    LIVE_STREAM_JUMP_SECONDS,
+    LIVE_STREAM_JUMP_STEP,
+    LIVE_STREAM_JUMP_TICKS,
     LIVE_STREAM_PAGE_LINGER_SECONDS,
     LIVE_STREAM_PRICE_TOLERANCE,
     LIVE_STREAM_RANKING_SECONDS,
     LIVE_STREAM_WRITE_INTERVAL_SECONDS,
+    PRICE_ALERT_BACKUP_MAX_AGE_SECONDS,
 )
+from daily_history_writer import UNIT_FLIP_RATIO_RANGE
 from data_sources import lsedata, lsedata_stream
 from data_sources.symbol_checks import names_agree
+from db import data_sources as symbol_store
 from db.helpers import get_company_names, get_mutual_fund_tickers, get_watchlist_only_tickers
 from helpers.portfolio_service import get_rate_to_base
 from markets.market_pulse_write import store_stream_prices
@@ -48,6 +54,16 @@ class _Company(NamedTuple):
     exchange: str
     name: str
     price: float
+
+
+class _Jump(NamedTuple):
+    """Ticks in a row on one side of the stored price, all beyond LIVE_STREAM_PRICE_TOLERANCE."""
+    symbol: str
+    up: bool
+    first_ts: float
+    count: int
+    price: float
+    ts: float
 
 
 class _Day(NamedTuple):
@@ -101,6 +117,8 @@ class LivePriceStream:
         self._view_until: dict[str, float] = {}
         self._pending: dict[str, tuple] = {}
         self._buffers: dict[str, deque] = {}
+        self._jumps: dict[str, _Jump] = {}     # kept across connections: on demand, one can close before a move is confirmed
+        self._matched: set[str] = set()        # symbols that have sent a price near the stored one, so they name the right share
         self._sequence = 0
         self._last_use = float("-inf")
         self._memo: dict = {}
@@ -324,7 +342,13 @@ class LivePriceStream:
                 return
             tolerance = LIVE_STREAM_PRICE_TOLERANCE if session == "regular" else _EXTENDED_TOLERANCE
             if abs(tick.price / company.price - 1.0) > tolerance:
+                if session == "regular":
+                    self._follow_jump(ticker, company, tick)
                 return
+            if session == "regular":
+                self._matched.add(tick.symbol)
+                if ticker in self._jumps and tick.ts > self._jumps[ticker].ts:
+                    del self._jumps[ticker]
             buffer = self._buffers.setdefault(ticker, deque(maxlen=LIVE_STREAM_BUFFER_TICKS))
             if buffer and tick.ts < buffer[-1][1]:
                 return
@@ -334,6 +358,37 @@ class LivePriceStream:
             buffer.append((self._sequence, tick.ts, tick.price, session))
             if session == "regular":
                 self._pending[ticker] = (tick.price, tick.ts)
+
+    def _follow_jump(self, ticker: str, company: _Company, tick: lsedata_stream.Tick) -> None:
+        jump = self._jumps.get(ticker)
+        # A new subscription sends the last tick again; it must not count twice.
+        if jump and tick.ts <= jump.ts:
+            return
+        low, high = UNIT_FLIP_RATIO_RANGE
+        ratio = tick.price / company.price
+        up = ratio > 1.0
+        # The price is the bid, which also collapses when the buyers leave an order book: a fall needs the sellers down there too.
+        sellers_follow = tick.ask is not None and tick.price <= tick.ask < company.price * (1.0 - LIVE_STREAM_PRICE_TOLERANCE)
+        if low <= ratio <= high or low <= 1.0 / ratio <= high or not (up or sellers_follow):
+            self._jumps.pop(ticker, None)
+            return
+        goes_on = (jump and jump.symbol == tick.symbol and jump.up == up and tick.ts - jump.ts <= PRICE_ALERT_BACKUP_MAX_AGE_SECONDS
+                   and abs(tick.price / jump.price - 1.0) <= LIVE_STREAM_JUMP_STEP)
+        self._jumps[ticker] = _Jump(tick.symbol, up, jump.first_ts if goes_on else tick.ts, jump.count + 1 if goes_on else 1, tick.price, tick.ts)
+
+    def confirmed_moves(self, tickers: list) -> dict[str, tuple[float, float]]:
+        """{ticker: (price, its time)} of moves beyond LIVE_STREAM_PRICE_TOLERANCE that several ticks in a row agree on, for an alert scan without Yahoo prices. A wrong symbol agrees with itself too, so the symbol must be verified or have sent a price near the stored one. A share split is not told apart here."""
+        oldest = time.time() - PRICE_ALERT_BACKUP_MAX_AGE_SECONDS
+        with self._lock:
+            jumps = {t: j for t in tickers if (j := self._jumps.get(t)) and j.count >= LIVE_STREAM_JUMP_TICKS and j.ts - j.first_ts >= LIVE_STREAM_JUMP_SECONDS and j.ts >= oldest}
+            matched = {t for t, j in jumps.items() if j.symbol in self._matched}
+        found = {}
+        for ticker, jump in jumps.items():
+            if ticker not in matched and (symbol_store.get_symbol(ticker, lsedata.SOURCE) or {}).get("status") != "verified":
+                logger.warning("Large move of %s to %s not used: its LSE Data symbol is not verified", ticker, jump.price)
+                continue
+            found[ticker] = (jump.price, jump.ts)
+        return found
 
     def _mark_warm(self, host: _Host) -> None:
         with self._warmed:

@@ -11,7 +11,7 @@ import pandas as pd
 from datetime import datetime, timedelta, timezone
 from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
 from data_sources.health import NOTIFICATION_SOURCE as DATA_SOURCE_HEALTH_ENGINE
-from data_sources import outage, router
+from data_sources import lsedata, outage, router
 from data_sources.providers import PROVIDERS
 from data_sources.types import Dataset
 from data_sources.yahoo_engine import yahoo_engine
@@ -30,7 +30,7 @@ from ml.anomaly_engine import AnomalyEngine
 from notifications.notification_engine import NOTIFICATION_SOURCES, notify
 from markets import market_session_helpers
 from markets.live_price_stream import STREAM
-from markets.market_pulse_write import BackupPrice, backup_prices, hold_back, upsert_live_price
+from markets.market_pulse_write import BackupPrice, backup_prices, hold_back, store_stream_prices, upsert_live_price
 from helpers.percentile_helpers import whole_percent
 from helpers.price_history_helpers import pct_from_anchor, previous_settled_close
 
@@ -115,6 +115,11 @@ def _source_label(source: str) -> str:
     return PROVIDERS[source].label if source in PROVIDERS else source
 
 
+class _ActionToday(NamedTuple):
+    split: bool
+    dividend: float  # per share, in the quote currency
+
+
 class _FoundAlerts(NamedTuple):
     """(ticker, alert, currency, metadata) per alert to send; holding_limit has the tuples of _check_holding_limits()."""
     crash: list
@@ -154,7 +159,7 @@ class IntradayOrchestrator:
         self.moonshot_engine = MoonshotEngine(self.config)
         self.anomaly_engine = AnomalyEngine()
         # Keyed (ticker, date-str) so each ticker is fetched at most once per calendar day.
-        self._corp_action_cache: Dict[tuple, bool] = {}
+        self._corp_action_cache: Dict[tuple, _ActionToday] = {}
 
     def get_portfolio_tickers(self) -> List[str]:
         from accounts.accounts_engine import get_combined_holdings
@@ -565,6 +570,12 @@ class IntradayOrchestrator:
             hold_back(due[exchange])
             STREAM.await_first_prices()
             prices = backup_prices(due[exchange])
+            for ticker, (price, quoted_at) in STREAM.confirmed_moves(due[exchange]).items():
+                stored = prices.get(ticker)
+                # Finviz was asked for this very scan and has no 15% limit; the move may be half an hour old.
+                if stored is not None and stored.source != lsedata.SOURCE:
+                    continue
+                prices[ticker] = BackupPrice(price, stored.previous_close if stored else None, lsedata.SOURCE, quoted_at)
             if not prices:
                 return None
             backups.update(prices)
@@ -699,11 +710,16 @@ class IntradayOrchestrator:
         except Exception as e:
             logger.error("Failed to prune alert_state: %s", e)
 
-    def _has_corporate_action_today(self, ticker: str) -> bool:
-        return bool(self._corporate_action_today(ticker))
+    def _corporate_action_explains(self, ticker: str, price: float, last_close: float) -> Optional[bool]:
+        """Whether a split today, or a dividend worth at least half of the fall, explains the move from the last close; None when no source answered. An ordinary dividend must not silence the alert of a crash on the same day."""
+        action = self._corporate_action_today(ticker)
+        if action is None:
+            return None
+        fall = last_close - price
+        return action.split or (fall > 0 and action.dividend >= fall / 2)
 
-    def _corporate_action_today(self, ticker: str) -> Optional[bool]:
-        """None when no source answered; True if Yahoo, or LSE Data when Yahoo's call fails, reports a dividend or split today. An answer is kept for the day; when no source answers the next scan asks again, so one failed call cannot let a split through as a crash all day."""
+    def _corporate_action_today(self, ticker: str) -> Optional[_ActionToday]:
+        """None when no source answered; what Yahoo, or LSE Data when Yahoo's call fails, reports for today. An answer is kept for the day; when no source answers the next scan asks again, so one failed call cannot let a split through as a crash all day."""
         today_date = datetime.now(timezone.utc).date()
         cache_key = (ticker, today_date.isoformat())
         if cache_key in self._corp_action_cache:
@@ -714,7 +730,13 @@ class IntradayOrchestrator:
             if fetched is None:
                 logger.warning("No source answered whether %s has a dividend or split today", ticker)
                 return None
-            result = not fetched.value.empty and today_date in set(fetched.value.index.date.tolist())
+            today = fetched.value[fetched.value.index.date == today_date] if not fetched.value.empty else fetched.value
+            splits, dividends = (today[c].fillna(0.0) if c in today.columns else pd.Series(dtype=float) for c in ("Stock Splits", "Dividends"))
+            dividend = float(dividends.sum())
+            # Only LSE Data names its unit, which can be pounds for a pence quote; an amount that cannot be converted explains no fall.
+            if dividend and fetched.currency:
+                dividend *= lsedata.dividend_scale(fetched.currency, accounts_engine.native_currencies([ticker]).get(ticker)) or 0.0
+            result = _ActionToday(bool((splits != 0).any()), dividend)
         except Exception:
             logger.error("Failed to check corporate actions for %s", ticker, exc_info=True)
             return None
@@ -763,28 +785,35 @@ class IntradayOrchestrator:
         last = time_engine.last_settled_session_close_utc(exchange)
         return bars.index[-1].date() >= time_engine.utc_to_exchange_local(last, exchange).date()
 
-    def _backup_move_note(self, ticker: str, backup: BackupPrice, bars: Optional[pd.DataFrame], bars_current: bool) -> Optional[str]:
-        """What to say beside a backup price; None when a split or dividend explains the move, so nothing is evaluated."""
+    def _backup_move_note(self, ticker: str, backup: BackupPrice, bars: Optional[pd.DataFrame], bars_current: bool) -> Optional[Tuple[str, bool]]:
+        """(what to say beside a backup price, whether a split is ruled out); None when a split or dividend explains the move, so nothing is evaluated."""
         note = f" (backup price from {_source_label(backup.source)})"
         if bars is None:
-            return note
+            return note, False
         last_close = float(bars["Close"].iloc[-1])
-        if last_close <= 0 or abs(backup.price / last_close - 1) * 100 <= _CORP_ACTION_GAP_PCT:
-            return note
+        if last_close <= 0:
+            return note, False
         restated = bars_current and backup.previous_close and abs(backup.previous_close / last_close - 1) * 100 > _CORP_ACTION_GAP_PCT
-        action = True if restated else self._corporate_action_today(ticker)
+        if abs(backup.price / last_close - 1) * 100 <= _CORP_ACTION_GAP_PCT:
+            if backup.confirmed_at is None:
+                return note, False
+            # Bars already restated for a split put the new price near their close while the stored price is still on the old scale.
+            today = self._corporate_action_today(ticker)
+            return note, bool(bars_current and not restated and today is not None and not today.split)
+        action = True if restated else self._corporate_action_explains(ticker, backup.price, last_close)
         if action:
             logger.info("Corporate action likely for %s; suppressing alert evaluation on its backup price.", ticker)
             return None
         if action is None or not bars_current:
-            note += " ⚠️ A share split could explain this move: no source could rule it out."
-        return note
+            return note + " ⚠️ A share split could explain this move: no source could rule it out.", False
+        return note, True
 
     def _evaluate_on_backup(self, backups: Dict[str, BackupPrice], held: set, metadata: Dict[str, Dict[str, Any]], limits: Dict[str, Dict[int, Dict[str, Optional[float]]]],
                             account_names: Dict[int, str], conn: sqlite3.Connection) -> None:
-        """Position Targets for every ticker with a backup price; Crash, Moonshot and ATR stop for a held one whose daily bars reach the last session. Nothing is stored as a live price, no target is cleared, and no Yahoo call is made for context."""
+        """Position Targets for every ticker with a backup price; Crash, Moonshot and ATR stop for a held one whose daily bars reach the last session. Only a confirmed large move is stored as a live price, once a split is ruled out; no target is cleared, and no Yahoo call is made for context."""
         enabled = self._enabled_price_alerts(bool(limits))
         found = _FoundAlerts([], [], [], [], [])
+        storable = {}
         for ticker, backup in backups.items():
             try:
                 meta = metadata.get(ticker, {})
@@ -792,9 +821,12 @@ class IntradayOrchestrator:
                 exchange = time_engine.ticker_exchange(ticker, currency or "USD")
                 bars = self._daily_bars(ticker, exchange)
                 bars_current = self._reaches_last_session(bars, exchange)
-                note = self._backup_move_note(ticker, backup, bars, bars_current)
-                if note is None:
+                judged = self._backup_move_note(ticker, backup, bars, bars_current)
+                if judged is None:
                     continue
+                note, split_ruled_out = judged
+                if backup.confirmed_at is not None and split_ruled_out:
+                    storable[ticker] = (price, backup.confirmed_at)
                 self._check_holding_limits(ticker, price, currency, limits, account_names, conn, found.holding_limit, price_note=note)
                 if ticker not in held or not bars_current:
                     continue
@@ -817,6 +849,12 @@ class IntradayOrchestrator:
             except Exception:
                 logger.error("Error processing %s on its backup price", ticker, exc_info=True)
         self._dispatch_all(found, conn)
+        if storable:
+            conn.commit()  # the store below writes on its own connection
+            try:
+                store_stream_prices(storable, confirmed=True)
+            except Exception:
+                logger.error("Storing confirmed large moves failed", exc_info=True)
 
     def _dispatch_all(self, found: "_FoundAlerts", conn: sqlite3.Connection) -> None:
         self._dispatch_alerts(
@@ -1246,7 +1284,7 @@ class IntradayOrchestrator:
                     raw_gap_pct = abs((current_price - last_hist_close) / last_hist_close) * 100.0
                     if raw_gap_pct > _CORP_ACTION_GAP_PCT:
                         conn.commit()  # the check may wait on the network; the write lock must not wait with it
-                        if self._has_corporate_action_today(ticker):
+                        if self._corporate_action_explains(ticker, current_price, float(last_hist_close)):
                             logger.info("Corporate action detected for %s; suppressing alert evaluation.", ticker)
                             continue
 
