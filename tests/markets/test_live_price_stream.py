@@ -19,7 +19,7 @@ from markets import live_price_stream as lps
 from markets import live_price_view, market_pulse, market_pulse_write as writer
 from time_engine import premarket_open_utc, session_window_utc
 
-pytestmark = pytest.mark.restore_tables("market_pulse_cache", "data_provenance", "alert_state")
+pytestmark = pytest.mark.restore_tables("market_pulse_cache", "data_provenance", "alert_state", "data_source_symbols")
 
 UK, US = "ZZT.L", "ZZT"
 KEY = "test-key-value"
@@ -87,6 +87,20 @@ class TestATickInTheCache:
         _seed(UK, quote_time=now - 1000)
         assert writer.store_stream_prices({UK: (price, now - age)}) == 0
         assert _row(UK)["price"] == 100.0 and _source(UK) == "yahoo"
+
+    @pytest.mark.parametrize("price", [70.0, 30.0])
+    def test_a_confirmed_large_move_is_stored_with_its_day_change(self, session, price):
+        now = session()
+        _seed(UK, price=100.0, change=0.0, quote_time=now - 1000)
+        assert writer.store_stream_prices({UK: (price, now - 1)}, confirmed=True) == 1
+        assert (_row(UK)["price"], _row(UK)["change_pct"]) == (price, pytest.approx(price - 100.0))
+        assert writer.store_stream_prices({UK: (price + 1, now)}) == 1, "the ticks after it are stored as they come"
+
+    def test_a_tick_far_from_the_close_before_is_refused_when_the_stored_price_is_from_an_earlier_day(self, session, monkeypatch):
+        now = session(opened=-60, last_close=-60000)
+        monkeypatch.setattr(writer, "_daily_close_before", lambda *a: 300.0)
+        _seed(UK, price=100.0, change=7.0, fetched_at=now - 70000, quote_time=now - 71000)
+        assert writer.store_stream_prices({UK: (102.0, now - 1)}) == 0
 
     def test_a_ticker_without_a_stored_price_is_left_to_yahoo(self, session):
         now = session()
@@ -437,6 +451,71 @@ class TestTicks:
         for i in range(5):
             subscribed._on_tick(subscribed._hosts["us"], lsedata_stream.Tick("AA", 100.0 + i, base + i / 10))
         assert [t[1] for t in subscribed.ticks_after("AA", 0)[0]] == [104.0]
+
+
+class TestLargeMoves:
+    T = "ZZJ.L"
+
+    @pytest.fixture
+    def send(self, stream):
+        _companies(stream, self.T)
+        host = stream._hosts["london"]
+        stream._symbols(host, _socket(stream, "london"))
+
+        def go(*ticks):
+            """(price, ask, seconds ago) each; returns what an alert scan would get."""
+            for price, ask, age in ticks:
+                stream._on_tick(host, lsedata_stream.Tick(self.T, price, time.time() - age, ask))
+            return {t: price for t, (price, _) in stream.confirmed_moves([self.T]).items()}
+        stream._matched.add(self.T)
+        return go
+
+    FALL = ((62.0, 62.5, 100), (60.0, 60.5, 60), (58.0, 58.5, 5))
+
+    def test_a_fall_several_ticks_agree_on_is_confirmed_at_the_newest_price(self, send, stream):
+        assert send(*self.FALL) == {self.T: 58.0}
+        assert stream._pending == {} and stream.ticks_after(self.T, 0)[0] == [], "only the alert scan stores it"
+
+    def test_a_rise_is_confirmed_too(self, send):
+        assert send((140.0, 160.0, 100), (141.0, 161.0, 60), (142.0, 162.0, 5)) == {self.T: 142.0}
+
+    @pytest.mark.parametrize("ticks", [
+        ((60.0, 60.5, 5),),
+        ((60.0, 60.5, 100), (60.0, 60.5, 100), (60.0, 60.5, 100)),
+        ((60.0, 60.5, 20), (60.0, 60.5, 10), (60.0, 60.5, 5)),
+        ((60.0, 60.5, 100), (100.0, 100.5, 60), (60.0, 60.5, 30), (60.0, 60.5, 5)),
+        ((60.0, 60.5, 100), (40.0, 40.5, 60), (60.0, 60.5, 5)),
+        ((60.0, 99.0, 100), (60.0, 99.0, 60), (60.0, 99.0, 5)),
+        ((60.0, None, 100), (60.0, None, 60), (60.0, None, 5)),
+        ((1.0, 1.01, 100), (1.0, 1.01, 60), (1.0, 1.01, 5)),
+        ((10000.0, 10001.0, 100), (10000.0, 10001.0, 60), (10000.0, 10001.0, 5)),
+        ((60.0, 60.5, 4000), (60.0, 60.5, 3900), (60.0, 60.5, 3800)),
+        ((60.0, 60.5, 4000), (60.0, 60.5, 3900), (60.0, 60.5, 5)),
+    ], ids=["one bad print", "one tick sent again", "too quick", "back in between", "no agreement", "only the buyers left", "no ask", "pounds for pence", "pence for pounds", "old", "a long gap"])
+    def test_what_does_not_confirm_a_move(self, send, ticks):
+        assert send(*ticks) == {}
+
+    def test_a_lost_connection_does_not_start_the_count_again(self, send, stream):
+        send(*self.FALL[:2])
+        host = stream._hosts["london"]
+        host.tickers = {}
+        stream._symbols(host, _socket(stream, "london"))
+        assert send(self.FALL[1], self.FALL[2]) == {self.T: 58.0}
+
+    def test_a_wrong_symbol_agrees_with_itself_and_is_not_used(self, send, stream):
+        stream._matched.clear()
+        assert send(*self.FALL) == {}
+        _rows("INSERT OR REPLACE INTO data_source_symbols (ticker, source, source_symbol, status, checked_at) VALUES (?, 'lsedata', 'ZZJ', 'verified', '2026-12-01 00:00:00')", (self.T,))
+        assert send() == {self.T: 58.0}
+
+    def test_a_tick_near_the_stored_price_proves_the_symbol(self, send, stream):
+        stream._matched.clear()
+        assert send((99.0, 99.5, 200), *self.FALL) == {self.T: 58.0}
+
+    def test_the_ask_is_read_from_the_message(self):
+        message = {"symbol": "ZZJ.L", "price": 60.0, "ts": "2026-12-21T10:00:00+00:00"}
+        assert lsedata_stream._parse_tick({**message, "ask": "60.5"}).ask == 60.5
+        assert lsedata_stream._parse_tick({**message, "ask": None}).ask is None
 
 
 class TestConnections:

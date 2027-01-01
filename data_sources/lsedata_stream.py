@@ -39,6 +39,7 @@ class Tick(NamedTuple):
     symbol: str
     price: float
     ts: float
+    ask: Optional[float] = None
 
 
 class StreamRefused(Exception):
@@ -63,9 +64,13 @@ def _parse_tick(message: dict) -> Optional[Tick]:
         price = float(message["price"])
     except (KeyError, TypeError, ValueError):
         return None
+    try:
+        ask = float(message["ask"])
+    except (KeyError, TypeError, ValueError):
+        ask = None
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
-    return Tick(str(message.get("symbol", "")).upper(), price, stamp.timestamp()) if 0 < price < float("inf") else None
+    return Tick(str(message.get("symbol", "")).upper(), price, stamp.timestamp(), ask) if 0 < price < float("inf") else None
 
 
 def _open(host: str):

@@ -150,9 +150,9 @@ def _daily_close_before(ticker: str, exchange: str, opened: float) -> Optional[f
     return close
 
 
-def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float) -> Optional[tuple]:
+def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float, confirmed: bool = False) -> Optional[tuple]:
     """(previous close or None when no stored value is known to be one, fetch time to store) for a tick that may become the ticker's regular price, else None: only ticks of the session running now, plus the closing auction outside the US, and only while no quote fetched after the close is stored."""
-    if row is None or not row["price"] or abs(price / row["price"] - 1.0) > LIVE_STREAM_PRICE_TOLERANCE:
+    if row is None or not row["price"] or (not confirmed and abs(price / row["price"] - 1.0) > LIVE_STREAM_PRICE_TOLERANCE):
         return None
     exchange = ticker_exchange_from_suffix(ticker)
     window = session_window_utc(exchange, datetime.fromtimestamp(now, timezone.utc))
@@ -174,8 +174,8 @@ def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float) -
     return previous_close or None, min(now, closed - 1)
 
 
-def store_stream_prices(ticks: dict) -> int:
-    """Stores the newest Live Price Stream tick of each ticker ({ticker: (price, epoch)}) in one transaction; returns how many were stored."""
+def store_stream_prices(ticks: dict, confirmed: bool = False) -> int:
+    """Stores the newest Live Price Stream tick of each ticker ({ticker: (price, epoch)}) in one transaction; returns how many were stored. `confirmed` skips the size limits, for a large move several ticks agree on once a share split is ruled out."""
     accepted = []
     conn = None
     try:
@@ -184,12 +184,14 @@ def store_stream_prices(ticks: dict) -> int:
         for ticker, (price, ts) in ticks.items():
             row = conn.execute("SELECT price, change_pts, last_updated, regular_quote_time FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
             now = time.time()
-            storable = _storable_tick(ticker, price, ts, row, now)
+            storable = _storable_tick(ticker, price, ts, row, now, confirmed)
             if storable is None:
                 continue
             previous_close, fetched_at = storable
             change_pct = 0.0 if previous_close is None else (price / previous_close - 1.0) * 100.0
-            if previous_close is not None and not _quote_is_plausible(ticker, _Quote(price, price - previous_close, change_pct, regular_previous_close=previous_close)):
+            # A tick within the tolerance of a row priced against the same close carries on from it, also after a confirmed large move.
+            goes_on = row["change_pts"] is not None and previous_close is not None and math.isclose(previous_close, row["price"] - row["change_pts"])
+            if not confirmed and not goes_on and previous_close is not None and not _quote_is_plausible(ticker, _Quote(price, price - previous_close, change_pct, regular_previous_close=previous_close)):
                 continue
             accepted.append((ticker, price, previous_close, ts, fetched_at))
         for ticker, price, previous_close, ts, fetched_at in accepted:
@@ -709,6 +711,7 @@ class BackupPrice(NamedTuple):
     price: float
     previous_close: Optional[float]
     source: str
+    confirmed_at: Optional[float] = None    # time of the newest tick of a large move that is not stored yet (LivePriceStream.confirmed_moves())
 
 
 def backup_prices(tickers: List[str]) -> Dict[str, BackupPrice]:

@@ -1,12 +1,13 @@
 """Price alerts on stored backup prices, while Yahoo gives none for a market."""
 from datetime import datetime, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 
-from alerts.intraday_orchestrator import IntradayOrchestrator, holding_limit_fingerprint
+from alerts.intraday_orchestrator import IntradayOrchestrator, _ActionToday, holding_limit_fingerprint
 from db.database import get_connection
+from data_sources import lsedata
 from markets import market_pulse_write as pulse
 from markets.market_pulse_write import BackupPrice
 
@@ -26,22 +27,24 @@ def run():
     conn.execute("DELETE FROM alert_state WHERE ticker LIKE '%ZZB%'")
     conn.commit()
 
-    def go(price=90.0, previous=100.0, bars=None, current=True, action=False, held=True, limits=LIMITS, meta=None):
+    def go(price=90.0, previous=100.0, bars=None, current=True, action=False, held=True, limits=LIMITS, meta=None, confirmed_at=None, store=None):
         orchestrator = IntradayOrchestrator()
         orchestrator.config = CONFIG
         sent = []
+        unused = MagicMock()
         with patch("alerts.intraday_orchestrator.notify", side_effect=lambda source, kind, text, **k: sent.append((kind, text, k["nextcloud_text"]))), \
              patch("alerts.intraday_orchestrator.time.sleep"), \
              patch("alerts.intraday_orchestrator.upsert_live_price") as upsert, \
+             patch("alerts.intraday_orchestrator.store_stream_prices", store or unused), \
              patch("alerts.intraday_orchestrator.write_parquet_atomic") as parquet, \
              patch("alerts.intraday_orchestrator.clear_reached_holding_price_limit") as clear, \
              patch("alerts.crash_engine.yahoo_engine.get_news") as news, \
              patch.object(orchestrator, "_daily_bars", return_value=_hist() if bars is None else bars), \
              patch.object(orchestrator, "_reaches_last_session", return_value=current), \
-             patch.object(orchestrator, "_corporate_action_today", return_value=action):
-            orchestrator._evaluate_on_backup({"ZZB": BackupPrice(price, previous, "finviz")}, {"ZZB"} if held else set(),
+             patch.object(orchestrator, "_corporate_action_explains", return_value=action):
+            orchestrator._evaluate_on_backup({"ZZB": BackupPrice(price, previous, "finviz", confirmed_at)}, {"ZZB"} if held else set(),
                                              {"ZZB": meta or {"currency": "USD"}}, limits, {7: "ISA"}, conn)
-        for never in (upsert, parquet, clear, news):
+        for never in (upsert, parquet, clear, news, unused):
             never.assert_not_called()
         return sent
     yield go
@@ -90,6 +93,46 @@ def test_a_split_sends_nothing(run, kwargs):
 @pytest.mark.parametrize("kwargs", [{"action": None}, {"current": False, "action": False}], ids=["nobody answered", "an earlier day of the outage"])
 def test_a_large_move_nobody_can_explain_says_so(run, kwargs):
     assert all("share split could explain" in text for _, text, _ in run(price=80.0, **kwargs))
+
+
+@pytest.mark.parametrize("kwargs, kept", [({}, True), ({"action": None}, False), ({"current": False}, False), ({"action": True}, False)],
+                         ids=["no split today", "nobody answered", "an earlier day of the outage", "a split"])
+def test_a_confirmed_large_move_is_stored_only_when_a_split_is_ruled_out(run, kwargs, kept):
+    store = MagicMock()
+    sent = run(price=40.0, confirmed_at=1000.0, store=store, **kwargs)
+    assert bool(sent) == (kwargs.get("action") is not True), "the alert goes out either way, unless a split explains the move"
+    assert store.call_args_list == ([(({"ZZB": (40.0, 1000.0)},), {"confirmed": True})] if kept else [])
+
+
+@pytest.mark.parametrize("today, previous, kept", [(_ActionToday(False, 0.0), 100.0, True), (_ActionToday(True, 0.0), 100.0, False), (None, 100.0, False),
+                                                   (_ActionToday(False, 0.0), 200.0, False)],
+                         ids=["no split today", "a split today", "nobody answered", "bars restated, stored price not"])
+def test_a_confirmed_price_near_the_last_close_still_needs_the_split_check(run, today, previous, kept):
+    store = MagicMock()
+    with patch.object(IntradayOrchestrator, "_corporate_action_today", return_value=today):
+        run(price=95.0, previous=previous, confirmed_at=1000.0, store=store)
+    assert store.called is kept
+
+
+def test_a_failed_store_does_not_cost_the_alert(run):
+    assert run(price=40.0, confirmed_at=1000.0, store=MagicMock(side_effect=OSError))
+
+
+@pytest.mark.parametrize("source, judged", [(lsedata.SOURCE, True), ("finviz", False)])
+def test_a_confirmed_fall_replaces_only_the_streams_own_stored_price(monkeypatch, source, judged):
+    """The stored price is from before the fall: the scan must judge the confirmed one."""
+    from alerts import intraday_orchestrator as module
+    orchestrator = IntradayOrchestrator()
+    orchestrator.config = CONFIG
+    stream = MagicMock()
+    stream.confirmed_moves.return_value = {"ZZB.L": (40.0, 1000.0)}
+    monkeypatch.setattr(module, "STREAM", stream)
+    monkeypatch.setattr(module, "hold_back", lambda tickers: None)
+    monkeypatch.setattr(module, "backup_prices", lambda tickers: {"ZZB.L": BackupPrice(100.0, 99.0, source)})
+    monkeypatch.setattr(module.market_session_helpers, "is_quote_settled", lambda exchange: True)
+    monkeypatch.setattr(module.price_alert_status, "record_scan", lambda coverage, alerts, conn, find_backup: [find_backup(exchange) for exchange in coverage])
+    found = orchestrator._record_price_coverage(["ZZB.L"], set(), {}, {"ZZB.L": {"currency": "GBp"}}, True, None)
+    assert found == {"ZZB.L": BackupPrice(40.0, 99.0, lsedata.SOURCE, 1000.0) if judged else BackupPrice(100.0, 99.0, source)}
 
 
 class TestBackupPrices:

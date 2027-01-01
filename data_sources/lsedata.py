@@ -208,10 +208,15 @@ def reliable_bars(bars: pd.DataFrame) -> pd.DataFrame:
     return bars[np.array(keep, dtype=bool)]
 
 
+def dividend_scale(unit: Optional[str], currency: Optional[str]) -> Optional[float]:
+    """Factor from a corporate_actions() amount's unit to the quote currency; None when it cannot be converted."""
+    unit = PRICE_UNIT_CURRENCY.get(unit, unit)
+    return 1.0 if unit == currency else {("GBP", "GBp"): 100.0, ("GBp", "GBP"): 0.01}.get((unit, currency))
+
+
 def gap_dividends(found: dict, currency: str, last_yahoo_day: str, last_day: str) -> Optional[list[dict]]:
     """corporate_actions() dividends in splice()'s shape and the quote currency; None when one after `last_yahoo_day` cannot be converted. The vendor flags a combined ordinary and special payment as special with one amount, so the ordinary part Yahoo adjusts prices for is unknown."""
-    unit = PRICE_UNIT_CURRENCY.get(found["unit"], found["unit"])
-    scale = 1.0 if unit == currency else {("GBP", "GBp"): 100.0, ("GBp", "GBP"): 0.01}.get((unit, currency))
+    scale = dividend_scale(found["unit"], currency)
     ordinary: dict[str, float] = {}
     for dividend in found["dividends"]:
         ex_date, amount = dividend.get("ex_date"), _number(str(dividend.get("amount")))
