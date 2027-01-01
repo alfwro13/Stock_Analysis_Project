@@ -514,9 +514,10 @@ def test_the_grade_filter_keeps_funds_and_counts_ungraded_stocks(mcp_client, eng
     seed.update_signal(seed.NEW_ODD, composite_score=90)
     unfiltered = _find(mcp_client, goal="add_to_watchlist")
     assert seed.NEW_ODD in [row["ticker"] for row in unfiltered["rows"]] and "excluded_by_missing_value" not in unfiltered
+    assert unfiltered["not_graded"] == 1
     data = _find(mcp_client, goal="add_to_watchlist", min_quality_grade=grade)
     assert {row["ticker"] for row in data["rows"]} == expected
-    assert data["excluded_by_missing_value"] == 1 and data["total_matches"] == len(expected)
+    assert data["excluded_by_missing_value"] == 1 and data["total_matches"] == len(expected) and "not_graded" not in data
 
 
 @pytest.mark.parametrize("market_cap", [None, 1.0])
@@ -560,3 +561,9 @@ def test_a_feature_without_data_after_a_missed_first_run_is_named(mcp_client, en
     monkeypatch.setattr("mcp_server.freshness.missed_lines", lambda values: [f"no data: {sorted(values)}"])
     lines = [line for line in tool_data(call(mcp_client, "find_candidates", {"goal": "add_to_watchlist"}))["missing"] if line.startswith("no data: ")]
     assert len(lines) == 1 and "reverse_dcf" in lines[0]
+
+
+def test_several_goals_count_the_ungraded_stocks_per_pool(mcp_client, engine):
+    seed.update_signal(seed.NEW_ODD, composite_score=90)
+    pools = _find(mcp_client, goal=["add_to_watchlist", "diversify"])["pools"]
+    assert all("not_graded" in counts and "excluded_by_missing_value" not in counts for counts in pools.values())

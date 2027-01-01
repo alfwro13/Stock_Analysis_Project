@@ -22,6 +22,7 @@ import time_engine
 from db.database import get_connection, get_watchlist_tickers
 from db.helpers import CURRENT_EARNINGS_VOL_SQL, earnings_vol_cutoff
 from markets.market_pulse import get_all_cached_pulse
+from reports.reports_engine import fundamentals_coverage_sentence
 from auth import STEP_UP_COOKIE_NAME, STEP_UP_COOKIE_PATH
 from utils import normalize_ticker, safe_local_path
 from visuals.ai import (
@@ -332,7 +333,7 @@ def quality_compounders_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="quality_compounders.html",
-        context={"unread_count": get_unread_count(), "config": load_config()}
+        context={"unread_count": get_unread_count(), "config": load_config(), "coverage": fundamentals_coverage_sentence()}
     )
 
 
@@ -350,7 +351,7 @@ def quality_on_sale_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="quality_on_sale.html",
-        context={"unread_count": get_unread_count(), "config": load_config()}
+        context={"unread_count": get_unread_count(), "config": load_config(), "coverage": fundamentals_coverage_sentence()}
     )
 
 

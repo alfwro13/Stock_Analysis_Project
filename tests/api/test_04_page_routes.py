@@ -478,6 +478,7 @@ def test_market_screener_page_loads(client):
 def test_quality_compounders_page_loads(client):
     """GET /quality-compounders must load the Quality Compounders report page."""
     _assert_page_ok(client, "/quality-compounders", label="Quality Compounders")
+    assert "covers only stocks with fundamentals:" in client.get("/quality-compounders").text
 
 
 @pytest.mark.pages
@@ -490,6 +491,7 @@ def test_garp_tenbaggers_page_loads(client):
 def test_quality_on_sale_page_loads(client):
     """GET /quality-on-sale must load the Quality on Sale report page."""
     _assert_page_ok(client, "/quality-on-sale", label="Quality on Sale")
+    assert "covers only stocks with fundamentals:" in client.get("/quality-on-sale").text
 
 
 @pytest.mark.pages

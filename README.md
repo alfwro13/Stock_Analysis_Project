@@ -62,7 +62,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 * **Nextcloud Talk Integration** & **Unified Notification Settings** — route each job and alert to the log, the app or Nextcloud Talk.
 
 **Platform & Infrastructure**
-* **[Multi-Dimensional Data Engine](assets/system_architecture.md)** — daily, intraday and fundamentals data from Yahoo Finance, with optional [Yahoo sign-in, Finviz and LSE Data sources](assets/settings_guide.md#data-sources) filling gaps.
+* **[Multi-Dimensional Data Engine](assets/system_architecture.md)** — daily, intraday and fundamentals data from Yahoo Finance, with optional [Yahoo sign-in, Finviz and LSE Data sources](assets/settings_guide.md#data-sources) filling gaps. Weekly US Fundamentals stores Finviz's figures of US stocks, which stand in, [recalculated to Yahoo's definitions](assets/fundamentals_definitions.md), while Yahoo's are missing.
 * **[Built-in Task Scheduler](assets/settings_guide.md#jobs-and-schedules)** — no external cron, with a **Workflow Monitor**, **Job Scheduling Timeline** and **Resolve Conflicts**.
 * **[MCP Server](#-mcp-server)** — lets an AI assistant query your dashboard.
 * **[Freetrade Broker Integration](assets/freetrade.md)** — flags which tickers Freetrade offers, with optional **Freetrade Data Enrichment**.

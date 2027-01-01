@@ -354,6 +354,21 @@ def get_dividend_harvest_setups(
         if conn:
             conn.close()
 
+def fundamentals_coverage_sentence() -> str:
+    """What the two quality reports can judge: of the equities they read, those with at least one core ratio (the others are stocks without fundamentals)."""
+    conn = None
+    try:
+        conn = get_connection()
+        total, covered = conn.execute(
+            "SELECT COUNT(*), COUNT(COALESCE(roe, profit_margin, debt_to_equity, trailing_pe)) FROM stock_signals WHERE quote_type = 'EQUITY' AND ticker NOT LIKE '^%' AND ticker NOT LIKE '%=%' AND last_updated >= ?",
+            (report_quant_fresh_since(),),
+        ).fetchone()
+    finally:
+        if conn:
+            conn.close()
+    return f"This report covers only stocks with fundamentals: {covered:,} of {total:,} stocks."
+
+
 def get_quality_compounders() -> List[Dict[str, Any]]:
     """High-ROCE, low-debt quality compounders: ROE>15%, margin>10%, D/E<100, growth>5%, PE 10-35, score>=60."""
     logger.info("Generating Quality Compounders Report...")

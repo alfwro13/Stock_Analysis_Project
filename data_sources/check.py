@@ -14,6 +14,7 @@ from data_sources import bar_fills, collector, finviz, lsedata, provenance, rout
 from data_sources.registry import market_of
 from data_sources.splice import yahoo_bars
 from data_sources.types import Dataset, Market
+from data_sources.yahoo_equivalents import FINANCIAL_SECTOR
 from db import data_source_checks as checks
 from db import data_sources as store
 from helpers.fundamentals_helpers import debt_to_equity_percent_scale, yahoo_sector_name
@@ -64,7 +65,6 @@ FINVIZ_FIELDS = (
     FieldCheck("recommendation_mean", "Recom", 0.25, notifies=False),
 )
 UK_CLOSE = FieldCheck("close", "Close", 0.02)
-FINANCIAL_SECTOR = "Financial Services"
 # Yahoo nets a lender's interest expense out of revenue and finviz does not, and a financial company's balance sheet has no current/non-current split.
 FINANCIALS_NOT_COMPARED = frozenset({"profit_margin", "price_to_sales", "revenue_growth", "current_ratio"})
 # Yahoo gives 0 for a margin it does not publish (losses many times revenue) and for no declared dividend, where finviz shows a figure or an estimate.

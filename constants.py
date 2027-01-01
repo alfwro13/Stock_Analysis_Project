@@ -432,6 +432,11 @@ SEASONAL_RADAR_HORIZON_SESSIONS = 20            # Seasonal Radar: windows openin
 DATA_SOURCE_CHECK_UK_DAYS = 14                 # Data Source Check: calendar days of LSE Data UK daily bars fetched per ticker (about 10 sessions; the free key publishes UK days 1-4 days late)
 DATA_SOURCE_CHECK_SNAPSHOT_MAX_SESSIONS = 1    # Data Source Check: NYSE sessions a stored finviz snapshot may trail the newest one and still be compared
 DATA_SOURCE_CHECK_RETENTION_DAYS = 90          # Data Source Check: days data_source_checks and data_source_check_runs rows are kept (Database & File Maintenance)
+FUNDAMENTALS_SWEEP_STATEMENT_COMPANIES = 300   # Weekly US Fundamentals: companies whose quarterly statements one run reads at most (2 requests each)
+FUNDAMENTALS_SWEEP_STATEMENT_FRESH_DAYS = 6    # Weekly US Fundamentals: a company's stored statements younger than this are not read again
+FUNDAMENTALS_SWEEP_MAX_AGE_DAYS = 15            # Weekly US Fundamentals: older rows and statements no longer stand in for Yahoo's figures; one missed Saturday is bridged
+FUNDAMENTALS_SWEEP_PAIRS_READ = 8               # Weekly US Fundamentals: newest rows with Yahoo figures searched for one on the same quarter as finviz
+FUNDAMENTALS_SWEEP_RETENTION_DAYS = 400        # Weekly US Fundamentals: days fundamentals_sweep rows are kept; each ticker's newest row with Yahoo figures stays (Database & File Maintenance)
 DATA_SOURCE_CHECK_FILTER_MAX_CHARS = 64        # ticker/field filters of GET /api/data-sources/check/log
 DATA_SOURCE_CHECK_DIGEST_MAX_LINES = 20        # Data Source Disagreement digest: newly opened disagreements listed by name before "and N more"
 MCP_WRITE_ID_ARG_MAX_CHARS  = 32               # `change_id` argument of undo_change
@@ -486,7 +491,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.349" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.350" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

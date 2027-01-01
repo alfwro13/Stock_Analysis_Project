@@ -348,6 +348,7 @@ def test_only_the_model_and_tail_risk_children_have_no_silence_limit():
         "tail_risk_scan": None,
         UNIVERSE_JOB: proc.CHILD_JOB_SILENCE_KILL_SECONDS,
         "data_source_collector": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
+        "weekly_us_fundamentals": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
         "candidate_returns": proc.CHILD_JOB_SILENCE_KILL_SECONDS,
     }
 

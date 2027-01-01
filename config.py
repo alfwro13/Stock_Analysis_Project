@@ -532,6 +532,11 @@ DEFAULT_CONFIG = {
             "TIME": "23:55",
             "AFTER_COLLECTOR": True
         },
+        "WEEKLY_US_FUNDAMENTALS": {
+            "ENABLED": True,
+            "DAYS": ["sat"],
+            "TIME": "17:00"
+        },
         "BACKUP": {
             "ENABLED": True,
             "LOCATION": "local",
