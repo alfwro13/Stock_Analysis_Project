@@ -1975,6 +1975,17 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS data_source_outages (
+                source      TEXT NOT NULL,
+                started_at  TEXT NOT NULL,
+                declared_at TEXT NOT NULL,
+                good_checks INTEGER NOT NULL DEFAULT 0,
+                ended_at    TEXT,
+                repaired_at TEXT,
+                PRIMARY KEY (source, started_at)
+            )
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS data_source_call_stats (
                 date              TEXT NOT NULL,
                 source            TEXT NOT NULL,
@@ -3679,6 +3690,17 @@ def migrate_db(conn, cursor) -> None:
                 consecutive_failures INTEGER NOT NULL DEFAULT 0,
                 last_failure_at      TEXT,
                 last_failure         TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS data_source_outages (
+                source      TEXT NOT NULL,
+                started_at  TEXT NOT NULL,
+                declared_at TEXT NOT NULL,
+                good_checks INTEGER NOT NULL DEFAULT 0,
+                ended_at    TEXT,
+                repaired_at TEXT,
+                PRIMARY KEY (source, started_at)
             )
         """)
         cursor.execute("""

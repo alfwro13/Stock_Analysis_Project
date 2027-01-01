@@ -19,7 +19,7 @@ from scheduling.window_trigger import WindowTrigger, delayed_window_trigger
 import time_engine
 from notifications.notification_engine import notify, set_job_source, clear_job_source, current_job_source, SCHEDULER_STATUS_SOURCE
 import memory_helpers
-from constants import JOB_HANG_DURATION_FACTOR, JOB_HANG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import JOB_HANG_DURATION_FACTOR, JOB_HANG_MIN_SECONDS, MEMORY_SAMPLE_INTERVAL_MINUTES, SCHEDULER_RUN_HISTORY_LIMIT, YAHOO_OUTAGE_CHECK_MINUTES
 from db.database import get_accounts, get_connection, get_etf_predictor_configs, replaying_deferred_write, write_or_defer
 from db.account_reminders import get_reminders
 from db.helpers import refresh_job_average_duration
@@ -1243,6 +1243,18 @@ def reload_scheduler():
 
     try:
         scheduler.add_job(
+            run_yahoo_outage_check_job,
+            IntervalTrigger(minutes=YAHOO_OUTAGE_CHECK_MINUTES, timezone=timezone.utc),
+            id='yahoo_outage_check_job',
+            replace_existing=True,
+            misfire_grace_time=60,
+        )
+        logger.info("Yahoo Outage Check scheduled every %d min.", YAHOO_OUTAGE_CHECK_MINUTES)
+    except Exception as e:
+        logger.error("Failed to schedule Yahoo Outage Check: %s", e)
+
+    try:
+        scheduler.add_job(
             run_memory_telemetry_job,
             IntervalTrigger(minutes=MEMORY_SAMPLE_INTERVAL_MINUTES, timezone=timezone.utc),
             id='memory_telemetry_job',
@@ -1522,7 +1534,7 @@ from scheduling.scheduler_jobs import (
     register_account_topup_job, unregister_account_topup_job, _run_account_topup_job,
     register_account_reminder_job, unregister_account_reminder_job, _run_account_reminder_job,
     run_backup_job, run_treasury_bill_maturity_sweep, run_account_performance_refresh_job, run_mcp_pairing_window_check,
-    notify_nothing_scored, run_memory_telemetry_job, run_extended_hours_quote_refresh, run_scheduled_dependency_update,
+    notify_nothing_scored, run_memory_telemetry_job, run_yahoo_outage_check_job, run_extended_hours_quote_refresh, run_scheduled_dependency_update,
 )
 
 

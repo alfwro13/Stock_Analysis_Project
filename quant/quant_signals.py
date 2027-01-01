@@ -15,7 +15,8 @@ from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
 from helpers.fundamentals_helpers import log_price_to_book_replacements
-from markets.price_age import bar_price_time, quote_price_time
+from markets.market_session_helpers import cached_registry_exchange_map, resolve_ticker_exchange
+from markets.price_age import bar_is_current, bar_price_time, quote_price_time
 from quant.indicators import dead_quote_start
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
@@ -824,7 +825,8 @@ class QuantEngine:
                 provenance.record(conn, Dataset.INFO, ticker, fundamentals)
 
                 cleaned_stop_loss = _clean(stop_loss)
-                if cleaned_stop_loss is not None:
+                # A stop from an old bar is no new stop: the Risk Orchestrator Daily Rollup compares these rows by day.
+                if cleaned_stop_loss is not None and (bar_date is None or bar_is_current(resolve_ticker_exchange(ticker, currency or "", cached_registry_exchange_map()), bar_date)):
                     cursor.execute('''
                         INSERT INTO atr_stop_history (ticker, date, atr_stop_loss)
                         VALUES (?, ?, ?)

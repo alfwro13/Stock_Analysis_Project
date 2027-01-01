@@ -7,6 +7,7 @@ import pydantic_core
 
 from config import BASE_CURRENCY
 from constants import MCP_DESCRIPTION_MAX_CHARS, MCP_DIP_RADAR_RECENT_DAYS, ML_CONFIDENCE_BASE_RATE, ML_FEATURE_MAX_AGE_TRADING_DAYS, PREDICTION_HORIZON_DAYS
+from data_sources import outage as data_outage
 from db.helpers import parse_utc_epoch
 from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS
 from markets.market_session_helpers import get_exchange_session_state
@@ -237,7 +238,9 @@ def envelope(
         verdict = _verdict(behind, session, behind_reason, _next_update(job_id))
     expected = [str(line) for line in missing if isinstance(line, ExpectedGap)]
     missing = [line for line in missing if not isinstance(line, ExpectedGap)]
+    outage = data_outage.summary()
     return sanitize_floats({
+        **({"data_outage": outage} if outage else {}),
         "as_of": None if as_of is None else iso_utc(as_of),
         "age_seconds": age_seconds,
         "market_state": market_state,

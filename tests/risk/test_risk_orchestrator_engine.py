@@ -6,6 +6,7 @@ Covers:
   • scheduling.scheduler_jobs.run_risk_orchestrator_job() — runner-level wiring
 """
 
+from datetime import datetime, timedelta, timezone
 import contextlib
 import json
 from unittest.mock import MagicMock, patch
@@ -333,13 +334,17 @@ class TestRunRiskOrchestratorJobRunner:
         assert len(error_calls) == 1
 
 
+_TODAY = datetime.now(timezone.utc).date().isoformat()
+_YESTERDAY = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+
+
 @pytest.mark.db
 class TestTickersWithRisingStop:
     def test_returns_empty_with_fewer_than_two_dates(self):
         conn = get_connection()
         try:
             conn.execute("DELETE FROM atr_stop_history")
-            conn.execute("INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES ('AAA', '2026-07-20', 100.0)")
+            conn.execute("INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES ('AAA', ?, 100.0)", (_TODAY,))
             conn.commit()
             assert _tickers_with_rising_stop(conn, ["AAA"]) == []
         finally:
@@ -352,9 +357,9 @@ class TestTickersWithRisingStop:
             conn.executemany(
                 "INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)",
                 [
-                    ("AAA", "2026-07-20", 100.0), ("AAA", "2026-07-21", 105.0),
-                    ("BBB", "2026-07-20", 50.0), ("BBB", "2026-07-21", 48.0),
-                    ("CCC", "2026-07-20", 10.0), ("CCC", "2026-07-21", 10.0),
+                    ("AAA", _YESTERDAY, 100.0), ("AAA", _TODAY, 105.0),
+                    ("BBB", _YESTERDAY, 50.0), ("BBB", _TODAY, 48.0),
+                    ("CCC", _YESTERDAY, 10.0), ("CCC", _TODAY, 10.0),
                 ],
             )
             conn.commit()
@@ -370,13 +375,34 @@ class TestTickersWithRisingStop:
             conn.executemany(
                 "INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)",
                 [
-                    ("AAA", "2026-07-20", 100.0), ("AAA", "2026-07-21", 105.0),
-                    ("UNI", "2026-07-20", 10.0), ("UNI", "2026-07-21", 11.0),
+                    ("AAA", _YESTERDAY, 100.0), ("AAA", _TODAY, 105.0),
+                    ("UNI", _YESTERDAY, 10.0), ("UNI", _TODAY, 11.0),
                 ],
             )
             conn.commit()
             assert [r["ticker"] for r in _tickers_with_rising_stop(conn, ["AAA"])] == ["AAA"]
             assert _tickers_with_rising_stop(conn, []) == []
+        finally:
+            conn.close()
+
+    def test_each_ticker_is_compared_with_its_own_last_stop(self):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM atr_stop_history")
+            conn.executemany("INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)",
+                             [("AAA", _TODAY, 105.0), ("AAA", _YESTERDAY, 100.0), ("GAP", "2026-07-01", 10.0), ("GAP", _TODAY, 12.0), ("OLD", "2026-06-30", 1.0), ("OLD", "2026-07-01", 2.0)])
+            conn.commit()
+            assert [r["ticker"] for r in _tickers_with_rising_stop(conn, ["AAA", "GAP", "OLD"])] == ["AAA", "GAP"]
+        finally:
+            conn.close()
+
+    def test_without_a_new_stop_since_yesterday_the_last_rise_is_not_repeated(self):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM atr_stop_history")
+            conn.executemany("INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)", [("AAA", "2026-07-20", 100.0), ("AAA", "2026-07-21", 105.0)])
+            conn.commit()
+            assert _tickers_with_rising_stop(conn, ["AAA"]) is None
         finally:
             conn.close()
 
@@ -408,7 +434,7 @@ class TestBuildDailyDigest:
             )
             conn.executemany(
                 "INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)",
-                [("AAA", "2026-07-20", 100.0), ("AAA", "2026-07-21", 105.0)],
+                [("AAA", _YESTERDAY, 100.0), ("AAA", _TODAY, 105.0)],
             )
             conn.commit()
         finally:
@@ -433,7 +459,7 @@ class TestBuildDailyDigest:
             )
             rows = []
             for i, t in enumerate(tickers + ["UNIVERSE_ONLY"]):
-                rows += [(t, "2026-07-20", 100.0), (t, "2026-07-21", 100.0 + i + 1)]
+                rows += [(t, _YESTERDAY, 100.0), (t, _TODAY, 100.0 + i + 1)]
             conn.executemany("INSERT INTO atr_stop_history (ticker, date, atr_stop_loss) VALUES (?, ?, ?)", rows)
             conn.commit()
         finally:

@@ -314,6 +314,17 @@ def run_extended_hours_quote_refresh():
     finally:
         record_job_run('extended_hours_quote_refresh_job')
 
+def run_yahoo_outage_check_job():
+    """Silent on success: a declared or ended outage sends its own notice."""
+    from data_sources import outage
+    try:
+        outage.check()
+    except Exception as e:
+        logger.error("Yahoo Outage Check failed: %s", e, exc_info=True)
+        log_sched_notification("Error", f"{job_label('yahoo_outage_check_job')} failed: {e}")
+    finally:
+        record_job_run('yahoo_outage_check_job')
+
 def run_memory_telemetry_job():
     """Writes one process-memory line to app.log every MEMORY_SAMPLE_INTERVAL_MINUTES and refreezes long-lived objects when due; silent on success like the Dip Radar scan."""
     try:

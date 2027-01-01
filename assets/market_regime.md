@@ -10,6 +10,8 @@ There are two readings, one for the US (`SPY`) and one for the UK (`^FTSE`). Eac
 
 The VIX is stored and displayed beside it for context. It is not part of it.
 
+Each market needs only its own index. When Yahoo gives no usable history for one, the other is still written, and the stored values of the missing one stay as they are. The VIX is stored only when it has a close of the same day as the US reading.
+
 ### 2\. Classification
 
 The cut-offs are this app's own (`REGIME_RAISED_VOL` and `REGIME_EXTREME_VOL` in `constants.py`):

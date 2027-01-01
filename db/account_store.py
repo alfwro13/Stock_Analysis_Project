@@ -594,8 +594,8 @@ def save_history_failed_nights(account_id: int, nights: int) -> None:
     _write_history_state("UPDATE account_history_state SET failed_nights = ? WHERE account_id = ?", (nights, account_id))
 
 
-def mark_history_rebuild_due(account_id: int, problem: str) -> None:
-    """Deferred when the database refuses the write, because the failure that stopped the rebuild may be the database itself."""
+def mark_history_rebuild_due(account_id: int, problem: Optional[str]) -> None:
+    """`problem` names the read that failed, None when only the values are out of date. Deferred when the database refuses the write, because the failure that stopped the rebuild may be the database itself."""
     write_or_defer(f"Value history rebuild of account {account_id}", lambda: _write_history_state(
         "INSERT INTO account_history_state (account_id, rebuild_due, problem) VALUES (?, 1, ?) ON CONFLICT(account_id) DO UPDATE SET rebuild_due = 1, problem = excluded.problem",
         (account_id, problem)))

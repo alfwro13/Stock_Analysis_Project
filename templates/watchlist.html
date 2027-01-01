@@ -183,7 +183,7 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
         {% set cp = cached_pulse.get(item.ticker) %}
         <tr class="live-asset-row" data-ticker="{{ item.ticker }}" data-currency="{{ item.currency or '' }}" data-signal="{{ item.overall_signal | upper }}" data-sector="{{ item.sector or 'Unclassified' }}" data-composite-score="{{ item.composite_score if item.composite_score is not none else '' }}" data-rsi="{{ item.rsi_14 if item.rsi_14 is not none else '' }}" data-change-pct="{{ item.change_pct|float if item.change_pct is not none else '' }}" data-tags="{% for tag in item.setup_tags_list %}{{ tag.name }} {% endfor %}"
             data-live-price="{{ cp.price if cp and cp.price is not none else (item.current_price if item.current_price is not none else '') }}"
-            data-day1-change-pct="{{ cp.change_pct if cp else '' }}"
+            data-day1-change-pct="{{ cp.change_pct if cp and cp.change_pct is not none else '' }}"
             data-day1-is-positive="{{ '1' if cp and cp.is_positive else '0' }}"
             data-close5d="{{ item.period_anchors.get('5d') if item.period_anchors.get('5d') is not none else '' }}"
             data-close1m="{{ item.period_anchors.get('1m') if item.period_anchors.get('1m') is not none else '' }}"
@@ -201,7 +201,7 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             </td>
 
             <td data-sort="{{ cp.price if cp and cp.price is not none else (item.current_price or 0) }}" class="num-cell">
-                <span id="price-{{ item.ticker }}" class="{% if cp and cp.is_stale %}stale-text{% elif cp %}{% if cp.is_positive %}trend-up{% else %}trend-down{% endif %}{% endif %}">
+                <span id="price-{{ item.ticker }}" class="{% if cp and cp.is_stale %}stale-text{% elif cp and cp.is_positive is not none %}{% if cp.is_positive %}trend-up{% else %}trend-down{% endif %}{% endif %}">
                     {% set display_price = cp.price|float if cp and cp.price is not none else (item.current_price if item.current_price is not none else none) %}
                     {% if display_price is not none %}
                         {% set sym = {'USD': '$', 'GBP': '£', 'GBp': '£', 'EUR': '€'}.get(item.currency, '') %}

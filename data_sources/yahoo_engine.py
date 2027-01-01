@@ -624,6 +624,16 @@ class YahooEngine:
 
         return {t: df for t, df in result.items() if df is not None}
 
+    @staticmethod
+    def _in_declared_outage(lock, alerted: set, newly_persistent: list[tuple[str, float]]) -> bool:
+        """During a declared Yahoo outage no ticker is told on its own; one still without data after it is told then."""
+        from data_sources import outage
+        if outage.current() is None:
+            return False
+        with lock:
+            alerted.difference_update(t for t, _ in newly_persistent)
+        return True
+
     def _track_history_gap_misses(self, tickers: list[str]) -> None:
         """Records the first time each ticker's daily-history fetch came back empty; once a ticker
         has been empty continuously for _HISTORY_GAP_ALERT_MINUTES, fires one aggregated notification
@@ -637,6 +647,8 @@ class YahooEngine:
                 if age_min >= _HISTORY_GAP_ALERT_MINUTES and t not in self._history_gap_alerted:
                     self._history_gap_alerted.add(t)
                     newly_persistent.append((t, age_min))
+        if newly_persistent and self._in_declared_outage(self._history_gap_lock, self._history_gap_alerted, newly_persistent):
+            return
         if newly_persistent:
             self._notify_history_gap(newly_persistent)
 
@@ -770,6 +782,8 @@ class YahooEngine:
                 if age_min >= _INTRADAY_GAP_ALERT_MINUTES and t not in self._intraday_gap_alerted:
                     self._intraday_gap_alerted.add(t)
                     newly_persistent.append((t, age_min))
+        if newly_persistent and self._in_declared_outage(self._intraday_gap_lock, self._intraday_gap_alerted, newly_persistent):
+            return
         if newly_persistent:
             self._notify_intraday_gap(newly_persistent)
 

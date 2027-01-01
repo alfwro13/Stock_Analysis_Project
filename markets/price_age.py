@@ -157,6 +157,17 @@ def held_price_note() -> Optional[str]:
     return _held_note(lambda tickers: stored_price_age(tickers).text)
 
 
+def bars_behind() -> List[str]:
+    """The held tickers whose stored daily price lacks their market's newest due close."""
+    return stored_price_age(get_portfolio_tickers()).behind
+
+
+def bar_is_current(exchange: str, bar_date: str) -> bool:
+    """Whether a daily bar is from the newest session of `exchange` that should be stored by now, or a later one."""
+    close = datetime.fromtimestamp(due_close_epoch(exchange), timezone.utc)
+    return bar_date >= utc_to_exchange_local(close, exchange).date().isoformat()
+
+
 def held_risk_note() -> Optional[str]:
     """risk_price_note() of the held tickers; None when they are current or cannot be judged."""
     return _held_note(risk_price_note)

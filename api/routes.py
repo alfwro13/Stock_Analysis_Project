@@ -645,6 +645,7 @@ def get_data_freshness():
         FRESHNESS_MODEL_WARN_DAYS, FRESHNESS_MODEL_STALE_DAYS,
         FRESHNESS_PRICES_WARN_DAYS, FRESHNESS_PRICES_STALE_DAYS,
     )
+    from data_sources import outage
     today = time_engine.now_local().date()
 
     def _state(days_ago: int, warn: int, stale: int) -> str:
@@ -679,6 +680,7 @@ def get_data_freshness():
         "prices_date":   prices_date,
         "prices_days_ago": prices_days,
         "prices_state":  prices_state,
+        "outage":        outage.summary(),
     })
 
 

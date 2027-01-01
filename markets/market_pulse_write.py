@@ -4,8 +4,8 @@ import math
 import sqlite3
 import threading
 import time
-from datetime import date, datetime, timezone
-from typing import Any, List, NamedTuple, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import pandas as pd
 
@@ -20,10 +20,11 @@ from constants import (
     LIVE_STREAM_DEFAULT_QUOTE_DELAY_MINUTES,
     LIVE_STREAM_PRICE_TOLERANCE,
     MARKET_PULSE_FETCH_LIMIT_SECONDS,
+    PRICE_ALERT_BACKUP_MAX_AGE_SECONDS,
 )
 from db.database import get_connection, get_mutual_fund_tickers, replaying_deferred_write, write_or_defer
 from db.helpers import upsert_fx_quote
-from helpers.cache_refresh_helpers import request_cache_refresh
+from helpers.cache_refresh_helpers import await_cache_refresh, request_cache_refresh
 from markets.gilt_engine import GiltDataService
 from markets.market_pulse import SPARKLINE_MAX_POINTS, get_index_tickers
 from markets.market_session_helpers import (
@@ -128,11 +129,29 @@ def _previous_close(ticker: str, row: Any, opened: float) -> Optional[float]:
     exchange = ticker_exchange_from_suffix(ticker)
     configured_delay = 60 * EXCHANGE_HOURS.get(exchange, {}).get("quote_delay_minutes", 0)
     settled = last_settled_session_close_utc(exchange).timestamp() - configured_delay + _quote_delay_seconds(exchange)
-    return row["price"] if row["last_updated"] >= settled else None
+    return row["price"] if row["last_updated"] >= settled else _daily_close_before(ticker, exchange, opened)
+
+
+_closes_before: Dict[tuple, float] = {}
+
+
+def _daily_close_before(ticker: str, exchange: str, opened: float) -> Optional[float]:
+    """The stored daily close of the session before the one that opened at `opened`; None when that bar is missing."""
+    if (ticker, opened) in _closes_before:
+        return _closes_before[ticker, opened]
+    before = utc_to_exchange_local(last_session_open_utc(exchange, datetime.fromtimestamp(opened, timezone.utc) - timedelta(minutes=1)), exchange).date()
+    # today's bar can already be stored beside it
+    close = next((close for day, close in _daily_closes(ticker, 3) if day == before), None)
+    # A missing bar is looked for again: it can still arrive during the session.
+    if close is not None:
+        for old in [key for key in _closes_before if key[0] == ticker]:
+            del _closes_before[old]
+        _closes_before[ticker, opened] = close
+    return close
 
 
 def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float) -> Optional[tuple]:
-    """(previous close, fetch time to store) for a tick that may become the ticker's regular price, else None: only ticks of the session running now, plus the closing auction outside the US, and only while no quote fetched after the close is stored."""
+    """(previous close or None when no stored value is known to be one, fetch time to store) for a tick that may become the ticker's regular price, else None: only ticks of the session running now, plus the closing auction outside the US, and only while no quote fetched after the close is stored."""
     if row is None or not row["price"] or abs(price / row["price"] - 1.0) > LIVE_STREAM_PRICE_TOLERANCE:
         return None
     exchange = ticker_exchange_from_suffix(ticker)
@@ -147,15 +166,21 @@ def _storable_tick(ticker: str, price: float, ts: float, row: Any, now: float) -
         return None
     previous_close = _previous_close(ticker, row, opened)
     # Dated before the close, so the row still counts as due for the official close.
-    return None if not previous_close else (previous_close, min(now, closed - 1))
+    if not previous_close:
+        # Without a known close the tick waits for Yahoo's quote, except while Yahoo does not answer for the ticker: then it is stored without a day change.
+        carried_on = row["change_pts"] is None and (row["regular_quote_time"] or 0) >= opened
+        if not carried_on and ticker not in _failed_at:
+            return None
+    return previous_close or None, min(now, closed - 1)
 
 
 def store_stream_prices(ticks: dict) -> int:
     """Stores the newest Live Price Stream tick of each ticker ({ticker: (price, epoch)}) in one transaction; returns how many were stored."""
-    stored = 0
+    accepted = []
     conn = None
     try:
         conn = get_connection()
+        # Judged before the first write: a missing close is read from its parquet file, which must not hold the write lock.
         for ticker, (price, ts) in ticks.items():
             row = conn.execute("SELECT price, change_pts, last_updated, regular_quote_time FROM market_pulse_cache WHERE ticker = ?", (ticker,)).fetchone()
             now = time.time()
@@ -163,16 +188,17 @@ def store_stream_prices(ticks: dict) -> int:
             if storable is None:
                 continue
             previous_close, fetched_at = storable
-            change_pct = (price / previous_close - 1.0) * 100.0
-            if not _quote_is_plausible(ticker, _Quote(price, price - previous_close, change_pct, regular_previous_close=previous_close)):
+            change_pct = 0.0 if previous_close is None else (price / previous_close - 1.0) * 100.0
+            if previous_close is not None and not _quote_is_plausible(ticker, _Quote(price, price - previous_close, change_pct, regular_previous_close=previous_close)):
                 continue
+            accepted.append((ticker, price, previous_close, ts, fetched_at))
+        for ticker, price, previous_close, ts, fetched_at in accepted:
             _upsert_price(conn, ticker, ticker, price, previous_close, lsedata.SOURCE, ts, fetched_at)
-            stored += 1
         conn.commit()
     finally:
         if conn:
             conn.close()
-    return stored
+    return len(accepted)
 
 
 def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn: Any = None, source: str = provenance.YAHOO,
@@ -234,8 +260,8 @@ def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any
                   regular_session: Optional[bool] = None) -> None:
     if regular_session is None:
         regular_session = _in_regular_session(ticker)
-    change_pts = price - prev_close
-    change_pct = (change_pts / prev_close) * 100.0
+    change_pts = None if prev_close is None else price - prev_close
+    change_pct = None if prev_close is None else (change_pts / prev_close) * 100.0
     conn.execute('''
         INSERT INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated, regular_quote_time)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -248,7 +274,7 @@ def _upsert_price(conn: Any, ticker: str, name: str, price: Any, prev_close: Any
             last_updated = excluded.last_updated,
             regular_quote_time = excluded.regular_quote_time,
             market_state = CASE WHEN ? THEN market_pulse_cache.market_state ELSE NULL END
-    ''', (ticker, name, price, change_pts, change_pct, int(change_pts >= 0), fetched_at, quote_time,
+    ''', (ticker, name, price, change_pts, change_pct, None if change_pts is None else int(change_pts >= 0), fetched_at, quote_time,
           int(ticker in MARKET_STATUS_PROXY.values())))
     if regular_session:
         conn.execute(
@@ -645,7 +671,7 @@ def _save_gilt_pulse(cursor: Any, index_tickers: dict, current_time: float) -> N
             _append_gilt_sparkline(cursor, quote[0], current_time)
             return
         # An honest old time makes every page poll ask again
-        _hold_back([GILT_TICKER])
+        hold_back([GILT_TICKER])
         row = cursor.execute("SELECT price, last_updated FROM market_pulse_cache WHERE ticker = ?", (GILT_TICKER,)).fetchone()
         priced = row is not None and bool(row["price"])
         fallback = _gilt_fallback(HISTORICAL_DIR / "UK_GILT_BASELINE.parquet")
@@ -677,6 +703,39 @@ def _request_fallback_quotes(tickers: List[str]) -> None:
         if _fallback_round_at is not None and time.monotonic() - _fallback_round_at < DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS:
             return
     request_cache_refresh("quote_fallback", _run_fallback_round)
+
+
+class BackupPrice(NamedTuple):
+    price: float
+    previous_close: Optional[float]
+    source: str
+
+
+def backup_prices(tickers: List[str]) -> Dict[str, BackupPrice]:
+    """For an alert scan without Yahoo prices: asks the background source now (at most one round per DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS), then gives the stored prices of any source but Yahoo that are at most PRICE_ALERT_BACKUP_MAX_AGE_SECONDS old. Job threads only: the round can take a minute."""
+    wanted = router.background_tickers(Dataset.QUOTE_SNAPSHOT, tickers)
+    if wanted:
+        with _FALLBACK_LOCK:
+            due = _fallback_round_at is None or time.monotonic() - _fallback_round_at >= DATA_SOURCE_QUOTE_FALLBACK_INTERVAL_SECONDS
+            _fallback_waiting.update(wanted)
+        if due:
+            await_cache_refresh("quote_fallback", _run_fallback_round)
+    oldest = time.time() - PRICE_ALERT_BACKUP_MAX_AGE_SECONDS
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"SELECT ticker, price, change_pts FROM market_pulse_cache WHERE price > 0 AND COALESCE(regular_quote_time, last_updated) >= ? AND ticker IN ({','.join('?' * len(tickers))})",
+            (oldest, *tickers)).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    found = {}
+    for row in rows:
+        source = provenance.lookup(Dataset.QUOTE_SNAPSHOT, row["ticker"], ("price",))["price"]
+        if source != provenance.YAHOO:
+            found[row["ticker"]] = BackupPrice(row["price"], None if row["change_pts"] is None else row["price"] - row["change_pts"], source)
+    return found
 
 
 def _needed_since(ticker: str, outage_start: float) -> Optional[float]:
@@ -718,11 +777,16 @@ def _stored_quote(ticker: str) -> Optional[futures.StoredQuote]:
     return futures.StoredQuote(row["price"], row["price"] - row["change_pts"], row["last_updated"], source)
 
 
-def _last_daily_close(ticker: str) -> Optional[tuple]:
+def _daily_closes(ticker: str, count: int) -> List[tuple]:
+    """The newest `count` stored daily closes as (date, close), oldest first."""
     from helpers.price_history_helpers import load_daily_close  # imports data_engine, which imports the market modules
 
-    closes = load_daily_close(ticker, read_only=True, tail=1)
-    return None if closes is None or closes.empty else (closes.index[-1].date(), float(closes.iloc[-1]))
+    closes = load_daily_close(ticker, read_only=True, tail=count)
+    return [] if closes is None else [(at.date(), float(close)) for at, close in closes.items()]
+
+
+def _last_daily_close(ticker: str) -> Optional[tuple]:
+    return next(iter(_daily_closes(ticker, 1)), None)
 
 
 def _store_hourly_future(ticker: str) -> bool:
@@ -830,7 +894,8 @@ def fetch_and_save_pulse(tickers_to_fetch: List[str], wait_seconds: Optional[flo
                 return True
 
 
-def _hold_back(tickers: List[str]) -> None:
+def hold_back(tickers: List[str]) -> None:
+    """Yahoo gave nothing for these tickers: no poll asks for them again before CACHE_REFRESH_RETRY_SECONDS, and a streamed price needs no Yahoo close beside it."""
     now = time.monotonic()
     with _PENDING_LOCK:
         _failed_at.update(dict.fromkeys(tickers, now))
@@ -904,7 +969,7 @@ def _fetch_batch(tickers_to_fetch: List[str]) -> None:
             conn.close()
         # On shutdown not every ticker was asked, and a fallback round would run on a thread the exit waits for.
         if not _shutting_down.is_set():
-            _hold_back([t for t in tickers_to_fetch if t not in with_bars])
+            hold_back([t for t in tickers_to_fetch if t not in with_bars])
             try:
                 _request_fallback_quotes([t for t in tickers_to_fetch if t not in answered])
             except Exception as e:

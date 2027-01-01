@@ -79,6 +79,7 @@ VIX_ALERT_SESSIONS = 2                # sessions in a row at the alert percentil
 
 # ── Price Alerts Off ─────────────────────────────────────────────────────────
 PRICE_ALERT_BLIND_SCANS = 3       # scans in a row without any current price, while a market is open, before one notice says the price alerts are off
+PRICE_ALERT_BACKUP_MAX_AGE_SECONDS = 1800  # oldest stored backup price a price alert may use
 PRICE_ALERT_MIN_TICKERS = 3       # tickers with an open market such a scan needs: one or two thin tickers can go hours without a trade while the source is fine
 
 # ── Position Target alerts (HoldingLimit) ─────────────────────────────────────
@@ -452,6 +453,11 @@ DB_DEFERRED_WRITE_QUEUE_MAX = 200              # writes waiting for a retry; pas
 DB_SWAP_DRAIN_TIMEOUT_SECONDS = 30            # a backup restore waits this long for open database connections to close before it refuses and changes nothing
 DB_SWAP_GATE_WAIT_SECONDS = 60                # a new connection waits this long for a closed swap gate before it raises DatabaseSwapInProgress
 
+YAHOO_OUTAGE_CHECK_MINUTES = 15                # Yahoo Outage Check cadence
+YAHOO_OUTAGE_AFTER_HOURS = 24                  # hours without a Yahoo call that brought data before the check asks Yahoo itself
+YAHOO_OUTAGE_FAILED_CHECKS = 3                 # failed checks in a row that then declare the outage: one can fail while the server's own network starts
+YAHOO_OUTAGE_GOOD_CHECKS = 4                   # good checks in a row that end it, about an hour
+YAHOO_OUTAGE_REPAIR_WAIT_DAYS = 7              # after an outage, longest wait for every holding's closes before the past account values are calculated again
 MEMORY_SAMPLE_INTERVAL_MINUTES = 15            # Process Memory Telemetry cadence
 MEMORY_JOB_LOG_MIN_SECONDS  = 5                # a scheduled job gets a memory line when it ran at least this long
 MEMORY_JOB_LOG_MIN_DELTA_MIB = 50              # ... or when it moved the process RSS by at least this much; either also triggers a malloc_trim

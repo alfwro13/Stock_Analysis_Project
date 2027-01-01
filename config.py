@@ -97,6 +97,7 @@ _LOG_ONLY_SOURCES = (
     "account_value_snapshot_job", "accounts_csv_import", "backup_job", "backup_status", "account_value_snapshot_status", "system_update_status",
     "ha_refresh_now_status", "treasury_bill_maturity_sweep_job", "treasury_bill_maturity_status", "account_performance_refresh_job",
     "risk_orchestrator_job", "risk_orchestrator_digest_job", "mcp_pairing_window_check_job", "memory_telemetry_job",
+    "yahoo_outage_check_job",
 )
 
 DEFAULT_CONFIG = {

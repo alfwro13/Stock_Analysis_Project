@@ -53,6 +53,7 @@ An overview only: the links lead to the full documentation, and the in-app Gloss
 **Market Data & Alerts**
 * **[Markets Page](assets/markets_page.md)** — indexes, commodities and FX, with **Sector & Industry Performance** and a **Seasonal Radar**.
 * **Live Price Stream** — optional live prices for UK, US and EU tickers through LSE Data.
+* **Yahoo Outage** — a long Yahoo Finance outage is shown on every page, and price alerts can run on backup prices.
 * **[Zero-LLM Market Sentiment Pulse](assets/nlp_sentiment_architecture.md)** — local FinBERT scoring of news headlines, with an optional **Finviz News Fetcher** and **[Google News Fetcher](assets/google_news_fetcher.md)**.
 * **Market Sentiment & Insider Tracking** — Fear & Greed, insider-buying alerts and **Analyst Action Alerts**.
 * **[Market Reports](assets/reports_page.md)** — seven cross-universe screeners, plus US-wide **Insider Activity** with cluster buys.

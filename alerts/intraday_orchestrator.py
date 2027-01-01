@@ -4,18 +4,20 @@ import re
 import time
 import logging
 import sqlite3
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlparse
 import pandas as pd
 from datetime import datetime, timedelta, timezone
 from config import load_config, INTRADAY_DIR, HISTORICAL_DIR, PORT, SERVER_URL
 from data_sources.health import NOTIFICATION_SOURCE as DATA_SOURCE_HEALTH_ENGINE
-from data_sources import router
+from data_sources import outage, router
+from data_sources.providers import PROVIDERS
 from data_sources.types import Dataset
 from data_sources.yahoo_engine import yahoo_engine
 import time_engine
 from markets import markets_engine
-from utils import cached_fundamentals_extra, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
+from utils import cached_fundamentals_extra, contained_ticker_path, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, ml_fresh_since, save_intraday_volume_coverage
 from constants import ANOMALY_ALERT_MIN_PAST_DAYS, ANOMALY_ALERT_REARM_GAP, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
@@ -27,7 +29,8 @@ from alerts.moonshot_engine import MOONSHOT_TRIGGER_KINDS, MoonshotEngine
 from ml.anomaly_engine import AnomalyEngine
 from notifications.notification_engine import NOTIFICATION_SOURCES, notify
 from markets import market_session_helpers
-from markets.market_pulse_write import upsert_live_price
+from markets.live_price_stream import STREAM
+from markets.market_pulse_write import BackupPrice, backup_prices, hold_back, upsert_live_price
 from helpers.percentile_helpers import whole_percent
 from helpers.price_history_helpers import pct_from_anchor, previous_settled_close
 
@@ -106,6 +109,19 @@ _MACRO_YIELD_SURGE_PCT = 1.5   # intraday yield spike % that fires a systemic ma
 _coverage_attempted: Dict[str, datetime] = {}
 # N alerts × 1 s blocks the APScheduler thread and holds the DB connection; consider a digest for large portfolios.
 _DISPATCH_SLEEP_SECONDS = 1
+
+
+def _source_label(source: str) -> str:
+    return PROVIDERS[source].label if source in PROVIDERS else source
+
+
+class _FoundAlerts(NamedTuple):
+    """(ticker, alert, currency, metadata) per alert to send; holding_limit has the tuples of _check_holding_limits()."""
+    crash: list
+    moonshot: list
+    anomaly: list
+    atr_stop_breach: list
+    holding_limit: list
 
 
 def build_stock_url(server_url: str, port: int, ticker: str) -> str:
@@ -518,7 +534,8 @@ class IntradayOrchestrator:
             return (now_utc - ts.tz_convert(timezone.utc)).total_seconds()
         return (now_utc - ts.tz_localize(timezone.utc)).total_seconds()
 
-    def _enabled_price_alerts(self, has_targets: bool) -> List[str]:
+    def _enabled_price_alerts(self, has_targets: bool) -> Dict[str, str]:
+        """{engine: notification label} of the price alerts that are switched on."""
         scheduling, notifications = self.config.get("SCHEDULING", {}), self.config.get("NOTIFICATIONS", {})
         enabled = {
             "Crash": scheduling.get("CRASH_ALERTS", {}).get("ENABLED", False),
@@ -527,16 +544,40 @@ class IntradayOrchestrator:
             "HoldingLimit": has_targets,
             "AtrStopBreach": notifications.get("RISK_ORCHESTRATOR_ALERTS", {}).get("ENABLED", False),
         }
-        return [NOTIFICATION_SOURCES[_ALERT_SOURCES[engine]]["label"] for engine, on in enabled.items() if on]
+        return {engine: NOTIFICATION_SOURCES[_ALERT_SOURCES[engine]]["label"] for engine, on in enabled.items() if on}
 
-    def _record_price_coverage(self, tickers: List[str], frames: Dict[str, pd.DataFrame], metadata: Dict[str, Dict[str, Any]], has_targets: bool, conn: sqlite3.Connection) -> None:
-        """Regular sessions only: the scan's bars hold no pre-market trades, so a US ticker is rightly without a current price before the open."""
-        due = [t for t in tickers if market_session_helpers.is_quote_settled(time_engine.ticker_exchange(t, metadata.get(t, {}).get("currency", "USD")))]
-        priced = 0
-        for ticker in due:
+    def _record_price_coverage(self, tickers: List[str], held: set, frames: Dict[str, pd.DataFrame], metadata: Dict[str, Dict[str, Any]], has_targets: bool, conn: sqlite3.Connection) -> Dict[str, BackupPrice]:
+        """Tells price_alert_status which exchanges the scan has prices for, and returns the backup prices of those without. Regular sessions only: the scan's bars hold no pre-market trades, so a US ticker is rightly without a current price before the open."""
+        due: Dict[str, List[str]] = {}
+        for ticker in tickers:
+            exchange = time_engine.ticker_exchange(ticker, metadata.get(ticker, {}).get("currency", "USD"))
+            if market_session_helpers.is_quote_settled(exchange):
+                due.setdefault(exchange, []).append(ticker)
+
+        def priced(ticker: str) -> bool:
             close = frames[ticker]["Close"].dropna() if ticker in frames and "Close" in frames[ticker].columns else ()
-            priced += len(close) > 0 and self._seconds_since(close.index[-1]) <= _STALE_SECONDS
-        price_alert_status.record_scan(len(due), priced, self._enabled_price_alerts(has_targets), conn)
+            return len(close) > 0 and self._seconds_since(close.index[-1]) <= _STALE_SECONDS
+
+        enabled = self._enabled_price_alerts(has_targets)
+        backups: Dict[str, BackupPrice] = {}
+
+        def find_backup(exchange: str) -> Optional[price_alert_status.BackupUse]:
+            hold_back(due[exchange])
+            STREAM.await_first_prices()
+            prices = backup_prices(due[exchange])
+            if not prices:
+                return None
+            backups.update(prices)
+            on_daily_bars = any(t in held and self._reaches_last_session(self._daily_bars(t, exchange), exchange) for t in prices)
+            working = [label for engine, label in enabled.items() if engine == "HoldingLimit" or (engine != "Anomaly" and on_daily_bars)]
+            if not working:
+                return None
+            return price_alert_status.BackupUse(len(prices), sorted({_source_label(p.source) for p in prices.values()}), working, [label for label in enabled.values() if label not in working])
+
+        price_alert_status.record_scan(
+            {exchange: price_alert_status.Coverage(len(group), sum(map(priced, group))) for exchange, group in due.items()},
+            list(enabled.values()), conn, find_backup)
+        return backups
 
     def _volume_coverage(self, tickers: List[str], metadata: Dict[str, Dict[str, Any]]) -> Dict[str, Optional[float]]:
         """Each ticker's 5m-bar to daily-bar volume ratio, relearned from one bulk 1-month 5m fetch once per settled session of its exchange; a failed fetch keeps the stored ratios."""
@@ -646,10 +687,11 @@ class IntradayOrchestrator:
         accounts_engine.refresh_all_trading_performance_caches()
 
     def _prune_alert_state(self, conn: sqlite3.Connection) -> None:
-        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; Data Source Health episodes stay until their source succeeds; conn is caller-scoped."""
+        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; Data Source Health episodes stay until their source succeeds; nothing is pruned while a market has no Yahoo prices, because no scan refreshes its rows then; conn is caller-scoped."""
         try:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days') AND engine != ?", (DATA_SOURCE_HEALTH_ENGINE,))
+            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days') AND engine != ? AND NOT EXISTS "
+                           "(SELECT 1 FROM alert_state WHERE engine = ? AND armed = 0 AND state_date >= date('now', '-7 days'))", (DATA_SOURCE_HEALTH_ENGINE, price_alert_status.SOURCE))
             pruned = cursor.rowcount
             conn.commit()
             if pruned:
@@ -658,7 +700,10 @@ class IntradayOrchestrator:
             logger.error("Failed to prune alert_state: %s", e)
 
     def _has_corporate_action_today(self, ticker: str) -> bool:
-        """True if Yahoo, or LSE Data when Yahoo's call fails, reports a dividend or split today. An answer is kept for the day; when no source answers the next scan asks again, so one failed call cannot let a split through as a crash all day."""
+        return bool(self._corporate_action_today(ticker))
+
+    def _corporate_action_today(self, ticker: str) -> Optional[bool]:
+        """None when no source answered; True if Yahoo, or LSE Data when Yahoo's call fails, reports a dividend or split today. An answer is kept for the day; when no source answers the next scan asks again, so one failed call cannot let a split through as a crash all day."""
         today_date = datetime.now(timezone.utc).date()
         cache_key = (ticker, today_date.isoformat())
         if cache_key in self._corp_action_cache:
@@ -668,11 +713,11 @@ class IntradayOrchestrator:
             fetched = router.get(Dataset.CORPORATE_ACTIONS, ticker, purpose="store")
             if fetched is None:
                 logger.warning("No source answered whether %s has a dividend or split today", ticker)
-                return False
+                return None
             result = not fetched.value.empty and today_date in set(fetched.value.index.date.tolist())
         except Exception:
             logger.error("Failed to check corporate actions for %s", ticker, exc_info=True)
-            return False
+            return None
 
         self._corp_action_cache[cache_key] = result
         return result
@@ -687,7 +732,7 @@ class IntradayOrchestrator:
     ) -> None:
         """Runs format→send→record→feed→sleep for each alert; msg_builder/feed_builder carry per-engine formatting differences."""
         for ticker, alert, currency, meta in alert_tuples:
-            formatted_price = format_currency(alert['price'], currency)
+            formatted_price = format_currency(alert['price'], currency) + alert.get('price_note', '')
             url = build_stock_url(SERVER_URL, PORT, ticker)
             # ml_confidence_score 0–100; var_95/cvar_95 are fractions 0–1 (multiply by 100 for display).
             ml_conf = f"{meta.get('ml_confidence_score'):.1f}%" if meta.get('ml_confidence_score') is not None else "N/A"
@@ -700,6 +745,150 @@ class IntradayOrchestrator:
             if 'anomaly_reason' in alert:
                 self.record_alert_fired("Anomaly", ticker, alert['price'], alert['anomaly_reason'], conn)
             time.sleep(_DISPATCH_SLEEP_SECONDS)
+
+    def _daily_bars(self, ticker: str, exchange: str) -> Optional[pd.DataFrame]:
+        """The stored bars of completed sessions: today's, stored while it still forms, is no close to compare a price with."""
+        path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+        if path is None or not Path(path).exists():
+            return None
+        bars = pd.read_parquet(path)
+        bars = bars[bars["Close"].notna() & (bars.index.date < time_engine.exchange_local_date(exchange))]
+        return None if bars.empty else bars
+
+    @staticmethod
+    def _reaches_last_session(bars: Optional[pd.DataFrame], exchange: str) -> bool:
+        """Whether the daily bars hold the last completed session; without it a move of several days would be told as today's."""
+        if bars is None or len(bars) < 20:
+            return False
+        last = time_engine.last_settled_session_close_utc(exchange)
+        return bars.index[-1].date() >= time_engine.utc_to_exchange_local(last, exchange).date()
+
+    def _backup_move_note(self, ticker: str, backup: BackupPrice, bars: Optional[pd.DataFrame], bars_current: bool) -> Optional[str]:
+        """What to say beside a backup price; None when a split or dividend explains the move, so nothing is evaluated."""
+        note = f" (backup price from {_source_label(backup.source)})"
+        if bars is None:
+            return note
+        last_close = float(bars["Close"].iloc[-1])
+        if last_close <= 0 or abs(backup.price / last_close - 1) * 100 <= _CORP_ACTION_GAP_PCT:
+            return note
+        restated = bars_current and backup.previous_close and abs(backup.previous_close / last_close - 1) * 100 > _CORP_ACTION_GAP_PCT
+        action = True if restated else self._corporate_action_today(ticker)
+        if action:
+            logger.info("Corporate action likely for %s; suppressing alert evaluation on its backup price.", ticker)
+            return None
+        if action is None or not bars_current:
+            note += " ⚠️ A share split could explain this move: no source could rule it out."
+        return note
+
+    def _evaluate_on_backup(self, backups: Dict[str, BackupPrice], held: set, metadata: Dict[str, Dict[str, Any]], limits: Dict[str, Dict[int, Dict[str, Optional[float]]]],
+                            account_names: Dict[int, str], conn: sqlite3.Connection) -> None:
+        """Position Targets for every ticker with a backup price; Crash, Moonshot and ATR stop for a held one whose daily bars reach the last session. Nothing is stored as a live price, no target is cleared, and no Yahoo call is made for context."""
+        enabled = self._enabled_price_alerts(bool(limits))
+        found = _FoundAlerts([], [], [], [], [])
+        for ticker, backup in backups.items():
+            try:
+                meta = metadata.get(ticker, {})
+                currency, price = meta.get("currency"), backup.price
+                exchange = time_engine.ticker_exchange(ticker, currency or "USD")
+                bars = self._daily_bars(ticker, exchange)
+                bars_current = self._reaches_last_session(bars, exchange)
+                note = self._backup_move_note(ticker, backup, bars, bars_current)
+                if note is None:
+                    continue
+                self._check_holding_limits(ticker, price, currency, limits, account_names, conn, found.holding_limit, price_note=note)
+                if ticker not in held or not bars_current:
+                    continue
+                atr_stop = meta.get("atr_stop_loss")
+                if "AtrStopBreach" in enabled and atr_stop is not None and price <= atr_stop:
+                    reason = f"ATR STOP BREACH {ticker}"
+                    if not self._evaluate_alert_gate("AtrStopBreach", ticker, price, reason, conn):
+                        found.atr_stop_breach.append((ticker, {"price": price, "reason": reason, "price_note": note, "formatted_atr_stop": format_currency(atr_stop, currency)}, currency, meta))
+                now = pd.Timestamp.now(tz=timezone.utc).tz_localize(None)
+                combined = pd.concat([bars[["Close"]], pd.DataFrame({"Close": [price]}, index=[now])])
+                for engine, evaluate, alerts in (
+                    ("Crash", lambda: self.crash_engine.evaluate(ticker, price, combined, meta, bars), found.crash),
+                    ("Moonshot", lambda: self.moonshot_engine.evaluate(ticker, price, combined, meta, bars), found.moonshot),
+                ):
+                    alert = evaluate() if engine in enabled else None
+                    if alert and not self._evaluate_alert_gate(engine, ticker, price, alert["reason"], conn, kinds=alert["kinds"]):
+                        alert.pop("context", None)
+                        alert["price_note"] = note
+                        alerts.append((ticker, alert, currency, meta))
+            except Exception:
+                logger.error("Error processing %s on its backup price", ticker, exc_info=True)
+        self._dispatch_all(found, conn)
+
+    def _dispatch_all(self, found: "_FoundAlerts", conn: sqlite3.Connection) -> None:
+        self._dispatch_alerts(
+            "Crash",
+            found.crash,
+            conn,
+            lambda t, p, a, ml, v, s, u: (
+                f"🚨 **INTRADAY CRASH ALERT: {t}** 🚨\n\n"
+                f"**Price:** {p}\n"
+                f"**Trigger:** {a['reason']}\n\n"
+                f"📊 **Context:**\n"
+                f"• ML Confidence (not proven): {ml}\n"
+                f"• Downside Log-Return VaR: {v}\n"
+                f"• NLP Sentiment: {s}\n\n"
+                f"🔗 [View Breakdown]({u})"
+            ),
+            lambda t, p, a: (
+                f"**Price:** {p} | Intraday Alert triggered for {t}. Reason: {a['reason']}"
+            ),
+        )
+        self._dispatch_alerts(
+            "Moonshot",
+            found.moonshot,
+            conn,
+            lambda t, p, a, ml, v, s, u: (
+                f"🚀 **MOONSHOT ALERT: {t}** 🚀\n\n"
+                f"**Price:** {p}\n"
+                f"**Trigger:** {a['reason']}\n\n"
+                + "".join(f"⚠️ *{c}*\n" for c in a.get('cautions', []))
+                + f"\n📊 **Context:**\n"
+                f"• ML Confidence (not proven): {ml}\n"
+                f"• Value at Risk (95%): {v}\n"
+                f"• NLP Sentiment: {s}\n\n"
+                f"🔗 [View Breakdown]({u})"
+            ),
+            lambda t, p, a: (
+                f"**Price:** {p} | Moonshot triggered for {t}. Reason: {a['reason']}"
+            ),
+        )
+        self._dispatch_alerts(
+            "Anomaly",
+            found.anomaly,
+            conn,
+            lambda t, p, a, ml, v, s, u: (
+                f"⚠️ **ANOMALY ALERT: {t}** ⚠️\n\n"
+                f"**Price:** {p}\n"
+                f"**Anomaly Score:** {a['reason']}\n\n"
+                f"📊 **Context:**\n"
+                f"• ML Confidence (not proven): {ml}\n"
+                f"• Downside Log-Return VaR: {v}\n"
+                f"• NLP Sentiment: {s}\n\n"
+                f"🔗 [View Breakdown]({u})"
+            ),
+            lambda t, p, a: (
+                f"{t} at {p}: {a['reason']}"
+            ),
+        )
+        self._dispatch_alerts(
+            "AtrStopBreach",
+            found.atr_stop_breach,
+            conn,
+            lambda t, p, a, ml, v, s, u: (
+                f"🛑 **ATR STOP BREACHED: {t}** 🛑\n\n"
+                f"**Price:** {p}\n"
+                f"**Stop:** {a['formatted_atr_stop']}\n\n"
+                f"🔗 [View Position]({u})"
+            ),
+            lambda t, p, a: (
+                f"{t}: ATR stop of {a['formatted_atr_stop']} breached — current price {p}."
+            ),
+        )
+        self._dispatch_holding_limit_alerts(found.holding_limit, conn)
 
     @staticmethod
     def _compute_target_only_tickers(held_set: set, holding_limits_by_ticker: Dict[str, Dict[int, Dict[str, Optional[float]]]]) -> List[str]:
@@ -717,9 +906,11 @@ class IntradayOrchestrator:
         account_names: Dict[int, str],
         conn: sqlite3.Connection,
         alerts_to_send: list,
+        price_note: Optional[str] = None,
     ) -> None:
         """Shared by the main portfolio loop and the target-only loop (e.g. watchlist tickers with
-        a target but no holding) so the price-target check itself is never duplicated."""
+        a target but no holding) so the price-target check itself is never duplicated. `price_note`
+        marks a backup price, which alerts but never clears a target: Yahoo's next price does that."""
         ticker_limits = holding_limits_by_ticker.get(ticker)
         if not ticker_limits:
             return
@@ -734,23 +925,23 @@ class IntradayOrchestrator:
                     continue
                 key = f"{account_id}:{ticker}:{direction}"
                 breached = current_price <= limit if direction == "low" else current_price >= limit
-                if breached and lim.get(f"{direction}_reset_on_reach"):
+                if breached and price_note is None and lim.get(f"{direction}_reset_on_reach"):
                     alerted = conn.execute(
                         "SELECT 1 FROM alert_state WHERE engine = 'HoldingLimit' AND ticker = ? AND fingerprint = ?",
                         (key, holding_limit_fingerprint(limit)),
                     ).fetchone()
                     alerts_to_send.append((key, account_id, ticker, account_name, direction, limit, current_price, currency, None,
-                                           "reached_earlier" if alerted else "reached"))
+                                           "reached_earlier" if alerted else "reached", None))
                     continue
                 fire, previous_price = self._evaluate_holding_limit_gate(key, direction, limit, current_price, conn)
                 if fire:
-                    alerts_to_send.append((key, account_id, ticker, account_name, direction, limit, current_price, currency, previous_price, None))
+                    alerts_to_send.append((key, account_id, ticker, account_name, direction, limit, current_price, currency, previous_price, None, price_note))
 
     def _dispatch_holding_limit_alerts(self, alert_tuples: list, conn: sqlite3.Connection) -> None:
         """Position Targets: keys alert_state on a composite account_id:ticker:direction since targets are per-account; a reset target is cleared after its alert."""
-        for key, account_id, ticker, account_name, direction, limit_price, current_price, currency, previous_price, reset in alert_tuples:
+        for key, account_id, ticker, account_name, direction, limit_price, current_price, currency, previous_price, reset, price_note in alert_tuples:
             formatted_limit = format_currency(limit_price, currency)
-            formatted_price = format_currency(current_price, currency)
+            formatted_price = format_currency(current_price, currency) + (price_note or "")
             url = build_stock_url(SERVER_URL, PORT, ticker)
             label = "Low Target" if direction == "low" else "High Target"
             reason = "LOW TARGET REACHED" if direction == "low" else "HIGH TARGET REACHED"
@@ -814,11 +1005,13 @@ class IntradayOrchestrator:
         conn = get_connection()
         try:
             self._run(conn)
+            # After the scan, which gives each row still in use today's date. During an outage no scan does that.
+            if outage.current() is None:
+                self._prune_alert_state(conn)
         finally:
             conn.close()
 
     def _run(self, conn: sqlite3.Connection) -> None:
-        self._prune_alert_state(conn)
         logger.info("Scan initiated.")
         
         # START_TIME/END_TIME are entered in the Settings UI as USER_TIMEZONE wall-clock time (matching the
@@ -885,7 +1078,9 @@ class IntradayOrchestrator:
         
         logger.info("Performing bulk YF 5m fetch for %d assets & macro benchmarks.", len(download_list))
         ticker_dfs = yahoo_engine.get_intraday(download_list, period="1d", interval="5m")
-        self._record_price_coverage(tickers + target_only_tickers, ticker_dfs, metadata, bool(holding_limits_by_ticker), conn)
+        backups = self._record_price_coverage(tickers + target_only_tickers, held_set, ticker_dfs, metadata, bool(holding_limits_by_ticker), conn)
+        if backups:
+            self._evaluate_on_backup(backups, held_set, metadata, holding_limits_by_ticker, account_names, conn)
         if not ticker_dfs:
             logger.warning("Bulk intraday download returned no data.")
             return
@@ -979,11 +1174,8 @@ class IntradayOrchestrator:
         self.crash_engine.benchmark_changes = benchmark_changes
         self.crash_engine.peer_changes = peer_changes
 
-        crash_alerts_to_send = []
-        moonshot_alerts_to_send = []
-        anomaly_alerts_to_send = []
-        holding_limit_alerts_to_send = []
-        atr_stop_breach_alerts_to_send = []
+        found = _FoundAlerts([], [], [], [], [])
+        crash_alerts_to_send, moonshot_alerts_to_send, anomaly_alerts_to_send, atr_stop_breach_alerts_to_send, holding_limit_alerts_to_send = found
 
         # Check correct config paths for enablement (SCHEDULING, not NOTIFICATIONS)
         crash_enabled = self.config.get("SCHEDULING", {}).get("CRASH_ALERTS", {}).get("ENABLED", False)
@@ -1178,76 +1370,7 @@ class IntradayOrchestrator:
             except Exception:
                 logger.error("Error processing target-only ticker %s", ticker, exc_info=True)
 
-        self._dispatch_alerts(
-            "Crash",
-            crash_alerts_to_send,
-            conn,
-            lambda t, p, a, ml, v, s, u: (
-                f"🚨 **INTRADAY CRASH ALERT: {t}** 🚨\n\n"
-                f"**Price:** {p}\n"
-                f"**Trigger:** {a['reason']}\n\n"
-                f"📊 **Context:**\n"
-                f"• ML Confidence (not proven): {ml}\n"
-                f"• Downside Log-Return VaR: {v}\n"
-                f"• NLP Sentiment: {s}\n\n"
-                f"🔗 [View Breakdown]({u})"
-            ),
-            lambda t, p, a: (
-                f"**Price:** {p} | Intraday Alert triggered for {t}. Reason: {a['reason']}"
-            ),
-        )
-        self._dispatch_alerts(
-            "Moonshot",
-            moonshot_alerts_to_send,
-            conn,
-            lambda t, p, a, ml, v, s, u: (
-                f"🚀 **MOONSHOT ALERT: {t}** 🚀\n\n"
-                f"**Price:** {p}\n"
-                f"**Trigger:** {a['reason']}\n\n"
-                + "".join(f"⚠️ *{c}*\n" for c in a.get('cautions', []))
-                + f"\n📊 **Context:**\n"
-                f"• ML Confidence (not proven): {ml}\n"
-                f"• Value at Risk (95%): {v}\n"
-                f"• NLP Sentiment: {s}\n\n"
-                f"🔗 [View Breakdown]({u})"
-            ),
-            lambda t, p, a: (
-                f"**Price:** {p} | Moonshot triggered for {t}. Reason: {a['reason']}"
-            ),
-        )
-        self._dispatch_alerts(
-            "Anomaly",
-            anomaly_alerts_to_send,
-            conn,
-            lambda t, p, a, ml, v, s, u: (
-                f"⚠️ **ANOMALY ALERT: {t}** ⚠️\n\n"
-                f"**Price:** {p}\n"
-                f"**Anomaly Score:** {a['reason']}\n\n"
-                f"📊 **Context:**\n"
-                f"• ML Confidence (not proven): {ml}\n"
-                f"• Downside Log-Return VaR: {v}\n"
-                f"• NLP Sentiment: {s}\n\n"
-                f"🔗 [View Breakdown]({u})"
-            ),
-            lambda t, p, a: (
-                f"{t} at {p}: {a['reason']}"
-            ),
-        )
-        self._dispatch_alerts(
-            "AtrStopBreach",
-            atr_stop_breach_alerts_to_send,
-            conn,
-            lambda t, p, a, ml, v, s, u: (
-                f"🛑 **ATR STOP BREACHED: {t}** 🛑\n\n"
-                f"**Price:** {p}\n"
-                f"**Stop:** {a['formatted_atr_stop']}\n\n"
-                f"🔗 [View Position]({u})"
-            ),
-            lambda t, p, a: (
-                f"{t}: ATR stop of {a['formatted_atr_stop']} breached — current price {p}."
-            ),
-        )
-        self._dispatch_holding_limit_alerts(holding_limit_alerts_to_send, conn)
+        self._dispatch_all(found, conn)
 
         self._refresh_account_performance_cache()
 

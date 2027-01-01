@@ -229,17 +229,19 @@ scheduler job (default Mon-Fri 23:20 local, ten minutes after `risk_orchestrator
 
 **Content.** Reads only already-persisted data — it does not recompute anything:
 - Current PHI (score + tier) and VaR% of equity per account scope, from `portfolio_heat_index`.
-- Any held or watched ticker (`db.helpers.get_portfolio_watchlist_tickers()`) whose `atr_stop_loss` rose since the prior trading day. `atr_stop_history` holds the whole scored universe, and a stop (`price − k·ATR`) rises with the price, so an unscoped comparison lists thousands of tickers on a rising day.
+- Any held or watched ticker (`db.helpers.get_portfolio_watchlist_tickers()`) whose `atr_stop_loss` rose against its own previous stored stop. `atr_stop_history` holds the whole scored universe, and a stop (`price − k·ATR`) rises with the price, so an unscoped comparison lists thousands of tickers on a rising day.
 
 **Two texts.** `build_daily_digest()` returns the full `message` (every rising stop, stored as the in-app row and logged) and a short `talk_message` (the Portfolio Heat Index lines, the number of rising stops and the `RISK_DIGEST_TALK_TOP_MOVERS` largest by percentage rise). The job passes the short one to `notify()` as `nextcloud_text`, so the Nextcloud Talk copy stays under Talk's 32,000-character limit.
 
 **"Since the last rollup" without depending on the rollup having run.** `stock_signals.atr_stop_loss`
 is latest-value-only, so a separate table, `atr_stop_history` (`ticker`, `date`, `atr_stop_loss`,
 composite PK), is written alongside it in `quant/quant_signals.py`'s `save_to_db()` on every quant scan.
-`risk.risk_orchestrator_engine._tickers_with_rising_stop()` compares the two most recent **distinct
-dates present in the table** (not "yesterday" by wall-clock date, and not "the last time this job
-ran") — so a missed scan or a missed digest run never permanently hides a stop move; the next
-successful comparison always uses whatever two most-recent snapshots actually exist.
+`risk.risk_orchestrator_engine._tickers_with_rising_stop()` compares **each ticker's own two newest
+rows** (not "yesterday" by wall-clock date, and not "the last time this job ran"), so a missed scan or
+digest run does not hide a stop move. A ticker counts only when its newest row is dated yesterday or
+later (UTC). A row is written only from a current daily bar. When the held and watched tickers have rows
+but none is that new, the digest says the stops that moved up are **not known**, instead of repeating an
+earlier digest or claiming that none moved.
 
 **No data yet.** If `portfolio_heat_index` is empty (the Risk Orchestrator Scan hasn't run yet),
 `build_daily_digest()` returns `{"message": None, ...}` and the job logs an informational

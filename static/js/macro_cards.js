@@ -189,6 +189,12 @@ function renderMacroCards(data) {
     });
 }
 
+// A missing day change is neither a rise nor a fall.
+function trendClass(isPositive) {
+    if (isPositive === null || isPositive === undefined) return '';
+    return isPositive ? 'trend-up' : 'trend-down';
+}
+
 function updateAssetPrices(assets) {
     assets.forEach(asset => {
         const priceEl = document.getElementById('price-' + asset.ticker);
@@ -245,7 +251,7 @@ function updateAssetPrices(assets) {
             // need a fresh fetch.
             if (rowEl) {
                 rowEl.setAttribute('data-live-price', asset.price);
-                rowEl.setAttribute('data-day1-change-pct', asset.change_pct);
+                rowEl.setAttribute('data-day1-change-pct', asset.change_pct ?? '');
                 rowEl.setAttribute('data-day1-is-positive', asset.is_positive ? '1' : '0');
                 // The anchors move with the session the new price is from; a stale quote brings none.
                 Object.entries(asset.period_anchors || {}).forEach(([period, close]) => {
@@ -258,18 +264,19 @@ function updateAssetPrices(assets) {
 
             if (rowEl && activePeriod && activePeriod !== '1d' && typeof window._applyChangeCell === 'function') {
                 const pct = window._pctFromAnchor(asset.price, rowEl.dataset['close' + activePeriod]);
-                isPositive = pct !== null && pct >= 0;
-                window._applyChangeCell(rowEl, pct, isPositive, asset.is_stale);
+                isPositive = pct === null ? null : pct >= 0;
+                window._applyChangeCell(rowEl, pct, isPositive === true, asset.is_stale);
             } else {
                 // 1D and Stock Detail (no Change Period control there) — unchanged rendering.
+                const known = asset.change_pct !== null && asset.change_pct !== undefined;
                 const formattedChange = Number(asset.change_pct).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                 const sign = asset.is_positive ? '+' : '';
-                changeEl.innerText = `${sign}${formattedChange}%`;
-                if (rowEl) rowEl.setAttribute('data-change-pct', asset.change_pct);
-                changeEl.className = asset.is_stale ? 'stale-text' : (asset.is_positive ? 'trend-up' : 'trend-down');
+                changeEl.innerText = known ? `${sign}${formattedChange}%` : 'N/A';
+                if (rowEl) rowEl.setAttribute('data-change-pct', known ? asset.change_pct : '');
+                changeEl.className = asset.is_stale ? 'stale-text' : trendClass(known ? asset.is_positive : null);
             }
 
-            priceEl.className = asset.is_stale ? 'stale-text' : (isPositive ? 'trend-up' : 'trend-down');
+            priceEl.className = asset.is_stale ? 'stale-text' : trendClass(isPositive);
 
             if (rowEl && typeof window._updateRowPnl === 'function') {
                 window._updateRowPnl(rowEl, asset.price);
