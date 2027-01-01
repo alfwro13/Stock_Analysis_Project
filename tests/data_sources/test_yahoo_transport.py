@@ -950,6 +950,14 @@ class TestWhatCountsAsASuccess:
             setattr(data, name, value)
         data.cache_get.cache_clear()
 
+    @pytest.mark.parametrize("status_code, answer", [(403, None), (200, {})], ids=["refused", "none"])
+    def test_a_statement_asked_for_twice_keeps_a_refusal_apart_from_none(self, status_code, answer):
+        engine = yahoo_engine.YahooEngine()
+        reply = lambda url: (status_code, '{"timeseries": {"result": []}}') if "/timeseries/" in url else (200, "crumb")
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(reply)):
+            assert [engine.get_trailing_cash_flow("AAA") for _ in range(2)] == [answer, answer]
+
     @pytest.mark.parametrize("call", ["download", "history"])
     @pytest.mark.parametrize("answer, status, problem", [
         (lambda url: (403, "Forbidden"), "failed", "HTTP 403"),
