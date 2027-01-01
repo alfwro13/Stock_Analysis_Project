@@ -78,7 +78,8 @@ The Data Sources card lists Yahoo Finance (always on), Yahoo Finance (signed in)
 | Futures and currency tiles | Finviz, following their own trading hours; a futures price is converted onto the contract month Yahoo quotes. When neither Yahoo's live quote nor Finviz prices a future, Yahoo's hourly price is shown with its own time and no day change. |
 | Past US and UK economic releases, up to 3 years, for the release history (added once) | LSE Data |
 | Exchange rates | LSE Data, else the last saved rate for up to 7 days; the Watchlist's exchange rate panel names the source |
-| Daily bars of settled US sessions for Portfolio and Watchlist tickers | The Finviz page the Collector already read, converted to Yahoo's adjusted prices, never for SPY |
+| Daily bars of settled US sessions for Portfolio and Watchlist tickers | The Finviz page the Collector already read, converted to Yahoo's adjusted prices |
+| Daily bars of SPY, the base of relative strength and the US market regimes | Finviz, only in a Yahoo Outage and only for days whose close LSE Data confirms within 1% (LSE Data must be on) |
 | UK daily bars | LSE Data, sometimes a day or more later. Yahoo's own bar replaces it as soon as it exists, and model training leaves filled bars out. |
 
 The next earnings date does not wait for Yahoo Finance to be blank: it is the first upcoming date from Finviz (US), Yahoo Finance and LSE Data.

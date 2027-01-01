@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
+from data_sources import bar_fills
 from db.database import get_connection
 
 logger = logging.getLogger(__name__)
@@ -183,13 +184,13 @@ class AIRegimePromptEngine:
         days_stable_str = str(days_stable) if days_stable is not None else "N/A"
 
         data_block = f"""=== MARKET REGIME SNAPSHOT ===
-Date: {cur_date}
+Date: {cur_date}{bar_fills.benchmark_note(regime.get('date'))}
 Current HMM Regime: {cur_state}
 Regime Confidence: {cur_prob}
 Days in Current Regime: {days_stable_str}
 VIX (Fear Gauge): {vix}
 SPY Annualised Volatility: {spy_vol}
-Date of VIX and SPY Volatility: {volatility_date}
+Date of VIX and SPY Volatility: {volatility_date}{bar_fills.benchmark_note(volatility.get('date'))}
 
 === EMPIRICAL REGIME TRANSITION PROBABILITIES ===
 (Probability of moving FROM each state TO each state, based on 5-year daily history)

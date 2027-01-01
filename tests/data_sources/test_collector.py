@@ -1091,7 +1091,7 @@ class TestAnnualStatements:
 
 def test_dividends_are_collected_for_verified_uk_tickers_and_a_failure_is_trouble(monkeypatch):
     monkeypatch.setattr(dividends, "collectable", lambda ticker: ticker.endswith(".L"))
-    monkeypatch.setattr(collector, "_lsedata_unavailable", lambda: None)
+    monkeypatch.setattr(collector, "lsedata_unavailable", lambda: None)
     monkeypatch.setattr(dividends, "collect", lambda ticker: None if ticker == "BBB.L" else 3)
     counts = {**collector.empty_counts(), "ran": True, "lsedata_tickers": 3, "lsedata_stored": 3}
     collector._collect_dividends(["AAA", "AAA.L", "BBB.L"], counts)

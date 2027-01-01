@@ -186,6 +186,7 @@ def histories(monkeypatch):
     monkeypatch.setattr(engine, "download_spy_benchmark", lambda: spy_until(state.spy_missing))
     monkeypatch.setattr(engine, "load_or_fetch_daily_history", lambda ticker, **kw: ohlcv(SESSIONS) if ticker == "ZZFILL" else None)
     monkeypatch.setattr(engine, "get_stock_signal_tickers", lambda: ["ZZFILL", "ZZNOFILE"])
+    monkeypatch.setattr("macro.regime_engine.recompute_us_regimes", lambda since, through: 0)
     monkeypatch.setattr(engine, "RELATIVE_STRENGTH_REFILL_DAYS", (datetime.now(timezone.utc).date() - date(2026, 12, 1)).days)
     run_sql("DELETE FROM quant_signals WHERE ticker = ?", [("ZZFILL",)])
     return state
@@ -286,7 +287,7 @@ class TestCatchUp:
         monkeypatch.setattr(histories.engine, "_PROGRESS_EVERY", 1)
         with caplog.at_level("INFO", logger=histories.engine.logger.name):
             histories.engine.add_missed_days()
-        assert "Days of the Yahoo outage: 2 of 2 ticker(s) done." in caplog.text
+        assert "Days of the Yahoo outage: 3 of 3 ticker(s) done." in caplog.text
 
 
 class TestMarketLeader:

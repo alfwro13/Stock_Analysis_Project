@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Dict
 
+from data_sources import bar_fills
 from db.database import get_connection
 import time_engine
 from constants import MACRO_HIGH_IMPACT
@@ -246,7 +247,7 @@ class AISentimentPromptEngine:
 
         return f"""=== US MARKET DATA ===
 Market Volatility (Normal, Raised or Extreme): {regime.get('us_regime_label') or 'N/A'}
-Market Volatility, as of: {regime.get('date') or 'N/A'}
+Market Volatility, as of: {regime.get('date') or 'N/A'}{bar_fills.benchmark_note(regime.get('date'))}
 Market Volatility, yearly rate: {self._fmt(regime.get('us_turbulence'), 2, '%')}
 VIX (Fear Gauge): {self._fmt(regime.get('vix_close'), 2)}
 

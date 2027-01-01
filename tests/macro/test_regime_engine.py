@@ -825,7 +825,7 @@ class TestRunPriceRegimeHmm:
                    return_value={"SPY": spy_df}), \
              patch("macro.regime_engine._HMM_CACHE_PATH", new=tmp):
             result = run_price_regime_hmm()
-        assert set(result.keys()) == {"state", "label", "probability", "previous_state", "previous_label", "date", "mean_return"}
+        assert set(result.keys()) == {"state", "label", "probability", "previous_state", "previous_label", "date", "mean_return", "price_source"}
 
     def test_state_is_valid(self):
         spy_df = _make_spy_df(n=300)

@@ -434,6 +434,26 @@ class _BackgroundStep(_threading.Thread):
             clear_job_source()
 
 
+def _alert_hmm_change(hmm: dict | None) -> None:
+    if not hmm or hmm.get("state") is None or hmm.get("previous_state") is None or hmm["state"] == hmm["previous_state"]:
+        return
+    msg = f"HMM REGIME CHANGE: {hmm['previous_label']} → {hmm['label']} (confidence: {hmm['probability']:.0%}) | {hmm['date']}"
+    if hmm.get("price_source"):
+        msg += " | The SPY price comes from Finviz, filled during a Yahoo outage and checked against LSE Data"
+    orch = IntradayOrchestrator()
+    conn_alert = None
+    try:
+        conn_alert = get_connection()
+        if not orch._evaluate_alert_gate("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert):
+            notify("hmm_regime_alert", "HMM Regime", msg, conn=conn_alert)
+            orch.record_alert_fired("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert)
+    except Exception as _e:
+        logger.error("HMM alert gate error: %s", _e)
+    finally:
+        if conn_alert:
+            conn_alert.close()
+
+
 def run_update_pipeline():
     universe_refreshed = False
     _mark_job_started(job_label("quant_analysis_job"))
@@ -459,30 +479,7 @@ def run_update_pipeline():
             logger.info("Background update complete.")
             log_sched_notification("Success", f"{job_label('quant_analysis_job')} completed successfully.")
 
-            # Fire Nextcloud alert when HMM regime transitions to a new state
-            hmm = (regime_result or {}).get("hmm", {})
-            if (
-                hmm
-                and hmm.get("state") is not None
-                and hmm.get("previous_state") is not None
-                and hmm["state"] != hmm["previous_state"]
-            ):
-                msg = (
-                    f"HMM REGIME CHANGE: {hmm['previous_label']} → {hmm['label']} "
-                    f"(confidence: {hmm['probability']:.0%}) | {hmm['date']}"
-                )
-                orch = IntradayOrchestrator()
-                conn_alert = None
-                try:
-                    conn_alert = get_connection()
-                    if not orch._evaluate_alert_gate("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert):
-                        notify("hmm_regime_alert", "HMM Regime", msg, conn=conn_alert)
-                        orch.record_alert_fired("HMM", "SPY", None, f"REGIME_{hmm['label']}", conn_alert)
-                except Exception as _e:
-                    logger.error("HMM alert gate error: %s", _e)
-                finally:
-                    if conn_alert:
-                        conn_alert.close()
+            _alert_hmm_change((regime_result or {}).get("hmm"))
 
             vix = (regime_result or {}).get("vix", {})
             if vix.get("alert"):
@@ -1499,6 +1496,7 @@ def run_data_source_collector_job():
             raise RuntimeError("the collector process finished without sending its result")
         ran = counts["ran"]
         log_sched_notification("Warning" if trouble(counts) else "Success", summary(counts))
+        _alert_hmm_change(counts["hmm"])
     except Exception as e:
         logger.exception("Data Source Collector failed: %s", e)
         log_sched_notification("Error", f"Data Source Collector failed: {e}")
@@ -1718,7 +1716,8 @@ def run_market_regime_hmm_job():
     try:
         result = run_price_regime_hmm()
         if result:
-            log_sched_notification("Success", f"Market Regime (HMM): {result['label']} as of {result['date']}.")
+            source = " The SPY price comes from Finviz, filled during a Yahoo outage." if result.get("price_source") else ""
+            log_sched_notification("Success", f"Market Regime (HMM): {result['label']} as of {result['date']}.{source}")
         else:
             log_sched_notification("Error", "Market Regime (HMM) produced no result — see the application log.")
     except Exception as e:

@@ -3,6 +3,7 @@ from typing import Any
 from db.helpers import get_ticker_registry
 from markets.market_pulse import get_all_cached_pulse, get_pulse_index_tickers
 from markets.market_session_helpers import POST_MARKET_STATES, PRE_MARKET_STATES
+from data_sources import bar_fills
 from macro.regime_engine import current_hmm_regime, latest_volatility_levels, macro_conditions_snapshot
 from macro.vix_percentile import vix_snapshot
 from macro.treasury_auction_engine import feed_status as auction_feed_status
@@ -69,6 +70,7 @@ def _regime_part(missing, epochs):
         "market_volatility": {market: part and part["label"] for market, part in volatility.items()},
         "market_volatility_as_of": {market: part and part["as_of"] for market, part in volatility.items()},
         "last_change": hmm["last_change"],
+        **({"price_note": "the newest SPY close was filled from Finviz during a Yahoo outage, checked against LSE Data; the US figures are calculated again from Yahoo's prices after the outage"} if bar_fills.benchmark_source(current["as_of"]) else {}),
     }, as_of=current["as_of"])
 
 

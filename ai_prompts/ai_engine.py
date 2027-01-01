@@ -15,6 +15,7 @@ from db.database import get_connection
 from db.helpers import get_dividend_yields, get_latest_sentiment_scores, get_latest_var, get_upcoming_macro_events, macro_event_value, ml_fresh_since
 from helpers.portfolio_service import get_rate_to_base, risk_currency
 from time_engine import now_local, parse_stored_utc
+from data_sources import bar_fills
 from macro.regime_engine import latest_volatility_levels
 from utils import contained_ticker_path, is_iso_date, upcoming_iso_date
 
@@ -295,7 +296,7 @@ class AIPromptEngine:
                     level = levels[key]
                     rate = self._fmt_float(level["yearly_rate"]) if level else "N/A"
                     unit = "" if rate == "N/A" else "%"
-                    as_of = f", {level['as_of']}" if level else ""
+                    as_of = f", {level['as_of']}{bar_fills.benchmark_note(level['as_of']) if key == 'us' else ''}" if level else ""
                     markets.append(f"{market}: {level['label'] if level else 'Unknown'} (yearly rate {rate}{unit}{as_of})")
                 lines.append("Market Volatility — " + " | ".join(markets))
         except Exception as e:

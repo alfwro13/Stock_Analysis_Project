@@ -14,7 +14,7 @@ from macro.vix_percentile import update_vix_percentile
 from markets.gilt_engine import GiltDataService
 from news.sentiment_engine import get_latest_fear_greed
 from utils import write_parquet_atomic
-from data_sources import lsedata, provenance, yields
+from data_sources import bar_fills, lsedata, provenance, yields
 from data_sources.types import Dataset, Fetched
 from data_sources.yahoo_engine import yahoo_engine
 from constants import (
@@ -90,10 +90,7 @@ def _load_hmm_close() -> Optional[pd.DataFrame]:
 
 
 def run_price_regime_hmm() -> dict:
-    # 3-state GaussianHMM on SPY log-returns + EWMA vol; incremental Parquet cache; returns {state, label, probability, previous_state, previous_label, date}
-    from hmmlearn import hmm as hmmlib
-    from sklearn.preprocessing import StandardScaler
-
+    # 3-state GaussianHMM on SPY log-returns + EWMA vol; incremental Parquet cache of Yahoo's closes; returns {state, label, probability, previous_state, previous_label, date, price_source}
     try:
         df_spy = _load_hmm_close()
         if df_spy is None:
@@ -102,6 +99,15 @@ def run_price_regime_hmm() -> dict:
     except Exception as e:
         logger.error("HMM: Parquet cache update failed: %s", e)
         return {}
+
+    # After the write: a filled close is for the current regime only and never enters the five-year file.
+    return _fit_and_store_hmm(bar_fills.with_filled_benchmark(df_spy["Close"]).to_frame())
+
+
+def _fit_and_store_hmm(df_spy: pd.DataFrame) -> dict:
+    """Fits the HMM on the closes and stores the state of their last day; earlier days keep the state stored at the time."""
+    from hmmlearn import hmm as hmmlib
+    from sklearn.preprocessing import StandardScaler
 
     log_returns = np.log(df_spy["Close"] / df_spy["Close"].shift(1))
     ewma_vol = (log_returns ** 2).ewm(
@@ -221,7 +227,81 @@ def run_price_regime_hmm() -> dict:
         "previous_state": prev_state,
         "previous_label": prev_label,
         "date": today_date,
+        "price_source": bar_fills.benchmark_source(today_date),
     }
+
+
+def update_us_regimes_on_fill() -> dict:
+    """US Market Volatility and the HMM on a SPY history that ends in filled closes; returns the HMM result. The VIX of the day is unknown then."""
+    closes = bar_fills.with_filled_benchmark(pd.Series(dtype=float))
+    _store_us_days(closes, [closes.index[-1]] if len(closes) else [], pd.Series(dtype=float))
+    return run_price_regime_hmm()
+
+
+def recompute_us_regimes(since: str, through: str) -> int:
+    """After an outage: both US regimes of every session from `since` on, from Yahoo's closes alone, each as its own evening would have seen it; returns the number of days. Raises when Yahoo gives no history that reaches `through`: a failed fetch falls back to a stored file that may end before the outage."""
+    frames = yahoo_engine.get_price_history(["SPY", "^VIX"], period="1y", interval="1d") or {}
+    if "SPY" not in frames or frames["SPY"].empty:
+        raise RuntimeError("no SPY history to recompute the US regimes from")
+    df_hmm = _load_hmm_close()
+    if df_hmm is None:
+        raise RuntimeError("no five-year SPY history to recompute the Market Regime (HMM) from")
+    closes = frames["SPY"]["Close"].dropna()
+    if min(closes.index[-1], df_hmm.index[-1]).strftime("%Y-%m-%d") < through:
+        raise RuntimeError(f"the SPY history ends before {through}, so the US regimes wait")
+    vix = frames["^VIX"]["Close"].dropna() if "^VIX" in frames else pd.Series(dtype=float)
+    days = [at for at in closes.index if at.strftime("%Y-%m-%d") >= since]
+    _store_us_days(closes, days, vix)
+    for at in df_hmm.index[df_hmm.index.strftime("%Y-%m-%d") >= since]:
+        if not _fit_and_store_hmm(df_hmm.loc[:at]):
+            _forget_hmm_day(at.strftime("%Y-%m-%d"))
+    _forget_days_without_a_close(since, through, closes)
+    return len(days)
+
+
+def _forget_days_without_a_close(since: str, through: str, closes: pd.Series) -> None:
+    """A filled day Yahoo never supplied has nothing to be recomputed from; its US readings would stay the filled close's with no source named. The UK reading of the day stays."""
+    own = set(closes.index.strftime("%Y-%m-%d"))
+    conn = None
+    try:
+        conn = get_connection()
+        stored = {row["date"] for row in conn.execute(
+            "SELECT date FROM market_regimes WHERE date BETWEEN ? AND ? UNION SELECT date FROM price_hmm_states WHERE date BETWEEN ? AND ?", (since, through, since, through))}
+        lacking = [(day,) for day in sorted(stored - own)]
+        conn.executemany("UPDATE market_regimes SET vix_close = NULL, spy_volatility = NULL, us_turbulence = NULL, us_regime_label = NULL WHERE date = ?", lacking)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    for (day,) in lacking:
+        _forget_hmm_day(day)
+
+
+def _store_us_days(closes: pd.Series, days: list, vix: pd.Series) -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        for at in days:
+            volatility = _ewma_volatility(closes.loc[:at])
+            if volatility is not None:
+                _store_us_regime(conn.cursor(), at.strftime("%Y-%m-%d"), volatility, vix)
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _forget_hmm_day(day: str) -> None:
+    """A day whose model does not fit has no state, rather than the one a filled close gave it."""
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("DELETE FROM price_hmm_states WHERE date = ?", (day,))
+        conn.execute("UPDATE market_regimes SET price_hmm_state = NULL, price_hmm_label = NULL, price_hmm_prob = NULL, price_hmm_mean_return = NULL WHERE date = ?", (day,))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
 
 
 def _ewma_volatility(closes: pd.Series) -> Optional[float]:
@@ -269,6 +349,7 @@ def calculate_market_regime() -> Optional[dict]:
     try:
         ticker_dfs = yahoo_engine.get_price_history(["SPY", "^VIX", "^FTSE"], period="1y", interval="1d") or {}
         spy, vix, ftse = (ticker_dfs[t]["Close"].dropna() if t in ticker_dfs and "Close" in ticker_dfs[t].columns else pd.Series(dtype=float) for t in ("SPY", "^VIX", "^FTSE"))
+        spy = bar_fills.with_filled_benchmark(spy)
         conn = None
         try:
             conn = get_connection()

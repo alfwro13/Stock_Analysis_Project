@@ -3643,7 +3643,7 @@ holiday in one country puts the two markets on different days.
 
 Returns full Viterbi history, empirical transition matrix, and per-regime return/vol statistics.
 
-**Response fields:** `current`, `last_change`, `history` (array of `{date, state, label, probability}`), `transition_matrix` (3×3 array), `regime_stats` (`{Bull, Chop, High Volatility}` each with `days`, `mean_daily_return`, `mean_vol`).
+**Response fields:** `current` (with `price_source`: `finviz` when the SPY close of that day was filled during a Yahoo outage, else null), `last_change`, `history` (array of `{date, state, label, probability}`), `transition_matrix` (3×3 array), `regime_stats` (`{Bull, Chop, High Volatility}` each with `days`, `mean_daily_return`, `mean_vol`).
 
 ### `POST /api/market-regime/run`
 
