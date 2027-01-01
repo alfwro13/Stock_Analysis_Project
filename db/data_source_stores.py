@@ -10,8 +10,9 @@ def payload_hash(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _save_snapshot(conn, ticker: str, source: str, as_of_date: str, payload: dict, seen_at: str) -> bool:
-    """True when a new point-in-time row was written; an unchanged payload only moves the newest row's last_seen_at."""
+def _save_snapshot(conn, ticker: str, source: str, as_of_date: str, payload: dict, seen_at: str, events_stored: bool) -> bool:
+    """True when a new point-in-time row was written; an unchanged payload only moves the newest row's last_seen_at. events_seen_at moves only with a page whose analyst and insider tables were stored too; the first such page also sets fetched_at, from which late_insider_trades() tells the first answer's rows."""
+    events_seen_at = seen_at if events_stored else None
     digest = payload_hash(payload)
     newest = conn.execute(
         "SELECT as_of_date, payload_hash FROM fundamentals_snapshots WHERE ticker = ? AND source = ? ORDER BY as_of_date DESC LIMIT 1",
@@ -19,15 +20,16 @@ def _save_snapshot(conn, ticker: str, source: str, as_of_date: str, payload: dic
     ).fetchone()
     if newest is not None and newest["payload_hash"] == digest:
         conn.execute(
-            "UPDATE fundamentals_snapshots SET last_seen_at = ? WHERE ticker = ? AND source = ? AND as_of_date = ?",
-            (seen_at, ticker, source, newest["as_of_date"]),
+            "UPDATE fundamentals_snapshots SET last_seen_at = ?, fetched_at = CASE WHEN events_seen_at IS NULL THEN COALESCE(?, fetched_at) ELSE fetched_at END, "
+            "events_seen_at = COALESCE(?, events_seen_at) WHERE ticker = ? AND source = ? AND as_of_date = ?",
+            (seen_at, events_seen_at, events_seen_at, ticker, source, newest["as_of_date"]),
         )
         return False
     conn.execute(
-        "INSERT INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at, events_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(ticker, source, as_of_date) DO UPDATE SET payload_json = excluded.payload_json, payload_hash = excluded.payload_hash, "
-        "fetched_at = excluded.fetched_at, last_seen_at = excluded.last_seen_at",
-        (ticker, source, as_of_date, json.dumps(payload, sort_keys=True, separators=(",", ":")), digest, seen_at, seen_at),
+        "fetched_at = excluded.fetched_at, last_seen_at = excluded.last_seen_at, events_seen_at = COALESCE(excluded.events_seen_at, fundamentals_snapshots.events_seen_at)",
+        (ticker, source, as_of_date, json.dumps(payload, sort_keys=True, separators=(",", ":")), digest, seen_at, seen_at, events_seen_at),
     )
     return True
 
@@ -70,13 +72,13 @@ _CALENDAR_SQL = (
 
 
 def save_page(ticker: str, source: str, as_of_date: str, seen_at: str, snapshot: dict,
-              analyst_rows: list[tuple], insider_rows: list[tuple], earnings_rows: list[tuple]) -> dict:
-    """Writes one source page's datasets in one transaction (rows in the column order of the INSERTs above, without ticker and source); returns what was new."""
+              analyst_rows: list[tuple], insider_rows: list[tuple], earnings_rows: list[tuple], events_stored: bool = True) -> dict:
+    """Writes one source page's datasets in one transaction (rows in the column order of the INSERTs above, without ticker and source); returns what was new. events_stored=False marks a page stored without its analyst and insider rows, so their readers keep their preferred source."""
     conn = None
     try:
         conn = get_connection()
         result = {
-            "snapshot": _save_snapshot(conn, ticker, source, as_of_date, snapshot, seen_at),
+            "snapshot": _save_snapshot(conn, ticker, source, as_of_date, snapshot, seen_at, events_stored),
             "analyst_actions": _upsert_rows(conn, "analyst_actions", ticker, source, _ANALYST_SQL,
                                             ((ticker, source, *row, seen_at) for row in analyst_rows)),
             "insider_transactions": _upsert_rows(conn, "insider_transactions", ticker, source, _INSIDER_SQL,
@@ -213,13 +215,14 @@ def save_insider_feed(source: str, seen_at: str, rows: list[tuple]) -> int:
             conn.close()
 
 
-def page_seen_since(ticker: str, source: str, seen_since: str) -> bool:
-    """Whether the source's quote page for the ticker was fetched at or after seen_since (UTC stamp): a page fetch stores its insider table, even an empty one."""
+def page_seen_since(ticker: str, source: str, seen_since: str, events: bool = True) -> bool:
+    """Whether the source's quote page for the ticker was stored at or after seen_since (UTC stamp), with its analyst and insider tables (even empty ones) unless events is False."""
+    column = "events_seen_at" if events else "last_seen_at"
     conn = None
     try:
         conn = get_connection()
         return conn.execute(
-            "SELECT 1 FROM fundamentals_snapshots WHERE ticker = ? AND source = ? AND last_seen_at >= ? LIMIT 1", (ticker, source, seen_since),
+            f"SELECT 1 FROM fundamentals_snapshots WHERE ticker = ? AND source = ? AND {column} >= ? LIMIT 1", (ticker, source, seen_since),
         ).fetchone() is not None
     finally:
         if conn:
@@ -245,7 +248,7 @@ def insider_trades(ticker: str, source: str, since_date: str) -> list[dict]:
 def late_insider_trades(ticker: str, source: str, since_date: str, oldest_date: str, first_page_only: bool) -> list[dict]:
     """Trades dated from oldest_date to before since_date that the source first listed on or after since_date, oldest first. Left out: the source's first answer for the ticker (its whole history is new then; with first_page_only the first quote page, since market-wide lists may have stored rows before it), and a trade of the same date, type and share count stored earlier from another source or under another spelling of the name."""
     baseline = (
-        "SELECT MIN(fetched_at) FROM fundamentals_snapshots WHERE ticker = t.ticker AND source = t.source" if first_page_only
+        "SELECT MIN(fetched_at) FROM fundamentals_snapshots WHERE ticker = t.ticker AND source = t.source AND events_seen_at IS NOT NULL" if first_page_only
         else "SELECT MIN(first_seen_at) FROM insider_transactions WHERE ticker = t.ticker AND source = t.source"
     )
     conn = None

@@ -2,7 +2,7 @@ import html
 import os
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional, Tuple
 
 import numpy as np
@@ -22,7 +22,10 @@ from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
 from utils import age_bounded_info, contained_ticker_path, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
+from data_sources import outage
+from time_engine import first_missing_session
 from constants import (
+    PRICE_BEHIND_GRACE_HOURS,
     DAILY_BAR_COLUMNS, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
     COMPOSITE_SCORE_MAX,
@@ -491,7 +494,10 @@ class QuantEngine:
                 is_vcp_base, is_confirmed_breakout, has_prior_uptrend = self.calculate_vcp_breakout(df)
                 is_bearish_divergence = self.detect_bearish_divergence(df)
 
-                if df_baseline is not None and not df_baseline.empty:
+                # Against an index that stopped in an outage, every share that kept rising would look like a leader.
+                if df_baseline is not None and not df_baseline.empty and (first_missing_session(
+                        "LSE" if is_uk_asset else "NYSE", df_baseline.index[-1].date(), df.index[-1].date(), timedelta(hours=PRICE_BEHIND_GRACE_HOURS)) is None
+                        or outage.current() is None):
                     baseline_aligned = df_baseline['Close'].reindex(df.index, method='ffill')
                     df['RS_Line'] = df['Close'] / baseline_aligned
                     

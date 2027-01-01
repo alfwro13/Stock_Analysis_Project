@@ -5,9 +5,10 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional
 
 from config import load_config
-from constants import PRICE_BEHIND_GRACE_HOURS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import PRICE_BEHIND_GRACE_HOURS, QUOTE_CLOSE_GRACE_SECONDS, REPORT_QUANT_MAX_AGE_TRADING_DAYS
+from data_sources import outage
 from db.database import get_connection
-from db.helpers import get_mutual_fund_tickers, get_portfolio_tickers, parse_utc_epoch
+from db.helpers import get_mutual_fund_tickers, get_portfolio_tickers, newest_quant_dates_by_exchange, parse_utc_epoch
 from markets.market_session_helpers import cached_registry_exchange_map, reported_session, resolve_ticker_exchange
 from time_engine import last_session_open_utc, reported_session_end_utc, session_close_utc, utc_to_exchange_local
 from utils import is_synthetic_ticker
@@ -171,6 +172,19 @@ def bar_is_current(exchange: str, bar_date: str) -> bool:
 def held_risk_note() -> Optional[str]:
     """risk_price_note() of the held tickers; None when they are current or cannot be judged."""
     return _held_note(risk_price_note)
+
+
+def limited_us_list() -> Optional[str]:
+    """One sentence while a Yahoo outage leaves only part of the scored US shares with a price from the last session; None otherwise. M counts every scored share, also those the screener has dropped for their age."""
+    if outage.current() is None:
+        return None
+    newest = newest_quant_dates_by_exchange().get("NYSE", [])
+    due = utc_to_exchange_local(datetime.fromtimestamp(due_close_epoch("NYSE"), timezone.utc), "NYSE").date().isoformat()
+    current = sum(day >= due for day in newest)
+    if current == len(newest):
+        return None
+    return (f"Limited US list: {current} of {len(newest)} US shares have prices from the last session, because Yahoo Finance is not answering and the backup source covers the most traded ones only. "
+            f"The screener and reports leave out a share after {REPORT_QUANT_MAX_AGE_TRADING_DAYS} trading days without new prices.")
 
 
 def scan_date_behind(newest: Optional[str]) -> Optional[str]:

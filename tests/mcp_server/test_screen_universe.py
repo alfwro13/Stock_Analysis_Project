@@ -36,6 +36,15 @@ def _tickers(client, **arguments):
     return [row["ticker"] for row in _screen(client, **arguments)["rows"]]
 
 
+@pytest.mark.usefixtures("offline_yahoo")
+@pytest.mark.parametrize("tool, arguments", [("screen_universe", {}), ("get_market_report", {"report": "mean_reversion"}), ("find_candidates", {"goal": "add_to_watchlist"})])
+def test_a_limited_us_list_is_the_freshness_reason_of_every_discovery_tool(mcp_client, monkeypatch, tool, arguments):
+    for module in ("screen_universe", "get_market_report", "find_candidates"):
+        monkeypatch.setattr(f"mcp_server.tools.{module}.limited_us_list", lambda: "Limited US list: 1 of 3 US shares")
+    answer = tool_data(call(mcp_client, tool, arguments))
+    assert answer["stale"] is True and answer["freshness"]["reason"] == "Limited US list: 1 of 3 US shares"
+
+
 def test_schema(mcp_client):
     tool = {t["name"]: t for t in rpc(mcp_client, "tools/list").json()["result"]["tools"]}["screen_universe"]
     assert tool["inputSchema"].get("required", []) == []

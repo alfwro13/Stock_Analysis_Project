@@ -2,7 +2,7 @@
 from db import database as _db_module, schema as _db_schema
 
 _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols",
-           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills")
+           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills", "data_source_outages")
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at",
                           "consecutive_failures", "last_failure_at", "last_failure"},
@@ -10,7 +10,8 @@ _COLUMNS = {
     "data_source_call_log": {"id", "call_time", "date", "source", "interface", "status", "job_id", "action_context", "dataset", "lib_logged_errors", "rows"},
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
     "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at", "redirected_at"},
-    "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at"},
+    "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at", "events_seen_at"},
+    "data_source_outages": {"source", "started_at", "declared_at", "good_checks", "ended_at", "repaired_at", "signals_rebuilt_at"},
     "analyst_actions": {"ticker", "source", "action_date", "firm", "action", "rating_from", "rating_to", "pt_from", "pt_to", "first_seen_at"},
     "insider_transactions": {"ticker", "source", "trade_date", "insider", "txn_type", "shares", "relationship", "price", "value", "shares_after", "filed_at", "filing_url", "first_seen_at"},
     "data_source_check_runs": {"run_id", "started_at", "checked_on", "finished_at", "tickers", "compared", "agreed", "disagreed", "not_compared", "opened", "stopped"},
@@ -83,6 +84,25 @@ def test_an_old_call_stats_table_without_rows_gains_the_column():
     finally:
         conn.execute("DROP TABLE IF EXISTS data_source_call_stats")
         conn.execute("ALTER TABLE data_source_call_stats_keep RENAME TO data_source_call_stats")
+        conn.commit()
+        conn.close()
+
+
+def test_old_snapshot_and_outage_tables_gain_their_columns():
+    conn = _db_module.get_connection()
+    try:
+        conn.execute("DELETE FROM fundamentals_snapshots WHERE ticker = 'ZZOLD'")
+        conn.execute("INSERT INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
+                     "VALUES ('ZZOLD', 'finviz', '2031-01-02', '{}', 'h', '2031-01-02 10:00:00', '2031-01-03 10:00:00')")
+        conn.execute("ALTER TABLE fundamentals_snapshots DROP COLUMN events_seen_at")
+        conn.execute("ALTER TABLE data_source_outages DROP COLUMN signals_rebuilt_at")
+        conn.commit()
+
+        _db_schema.migrate_db(conn, conn.cursor())
+        assert "signals_rebuilt_at" in _columns(conn, "data_source_outages")
+        assert conn.execute("SELECT events_seen_at FROM fundamentals_snapshots WHERE ticker = 'ZZOLD'").fetchone()[0] == "2031-01-03 10:00:00"
+    finally:
+        conn.execute("DELETE FROM fundamentals_snapshots WHERE ticker = 'ZZOLD'")
         conn.commit()
         conn.close()
 

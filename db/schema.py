@@ -1986,6 +1986,7 @@ def init_db() -> None:
                 good_checks INTEGER NOT NULL DEFAULT 0,
                 ended_at    TEXT,
                 repaired_at TEXT,
+                signals_rebuilt_at TEXT,
                 PRIMARY KEY (source, started_at)
             )
         ''')
@@ -2052,6 +2053,7 @@ def init_db() -> None:
                 payload_hash TEXT NOT NULL,
                 fetched_at   TEXT NOT NULL,
                 last_seen_at TEXT NOT NULL,
+                events_seen_at TEXT,
                 PRIMARY KEY (ticker, source, as_of_date)
             )
         ''')
@@ -2908,6 +2910,23 @@ def migrate_db(conn, cursor) -> None:
         except Exception as e:
             logger.error("[MIGRATION ERROR] Failed on data_source_symbols.redirected_at: %s", e)
 
+    cursor.execute("PRAGMA table_info(fundamentals_snapshots)")
+    if "events_seen_at" not in {info['name'] for info in cursor.fetchall()}:
+        try:
+            logger.info("[MIGRATION] Adding column: events_seen_at to fundamentals_snapshots...")
+            cursor.execute("ALTER TABLE fundamentals_snapshots ADD COLUMN events_seen_at TEXT")
+            cursor.execute("UPDATE fundamentals_snapshots SET events_seen_at = last_seen_at")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on fundamentals_snapshots.events_seen_at: %s", e)
+
+    cursor.execute("PRAGMA table_info(data_source_outages)")
+    if "signals_rebuilt_at" not in {info['name'] for info in cursor.fetchall()}:
+        try:
+            logger.info("[MIGRATION] Adding column: signals_rebuilt_at to data_source_outages...")
+            cursor.execute("ALTER TABLE data_source_outages ADD COLUMN signals_rebuilt_at TEXT")
+        except Exception as e:
+            logger.error("[MIGRATION ERROR] Failed on data_source_outages.signals_rebuilt_at: %s", e)
+
     cursor.execute("PRAGMA table_info(data_source_call_log)")
     call_log_columns = {info['name'] for info in cursor.fetchall()}
     if call_log_columns and "rows" not in call_log_columns:
@@ -3705,6 +3724,7 @@ def migrate_db(conn, cursor) -> None:
                 good_checks INTEGER NOT NULL DEFAULT 0,
                 ended_at    TEXT,
                 repaired_at TEXT,
+                signals_rebuilt_at TEXT,
                 PRIMARY KEY (source, started_at)
             )
         """)
@@ -3771,6 +3791,7 @@ def migrate_db(conn, cursor) -> None:
                 payload_hash TEXT NOT NULL,
                 fetched_at   TEXT NOT NULL,
                 last_seen_at TEXT NOT NULL,
+                events_seen_at TEXT,
                 PRIMARY KEY (ticker, source, as_of_date)
             )
         """)

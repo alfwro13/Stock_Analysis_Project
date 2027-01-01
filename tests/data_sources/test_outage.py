@@ -145,6 +145,16 @@ class TestRepair:
         assert not get_history_state(before)["rebuild_due"] and not get_history_state(house)["rebuild_due"]
         assert store.unrepaired_outages("yahoo") == []
 
+    def test_it_waits_while_a_held_ticker_rests_on_a_filled_bar(self, world):
+        touched = self._account(0)
+        self._ended(world)
+        with patch("db.helpers.get_portfolio_tickers", return_value=["ZZHELD"]), patch("data_sources.bar_fills.first_open_days", return_value={"ZZHELD": "2026-12-09", "ZZOTHER": "2026-12-09"}) as fills:
+            outage.check()
+            assert not get_history_state(touched)["rebuild_due"]
+            fills.return_value = {"ZZOTHER": "2026-12-09"}
+            outage.check()
+        assert get_history_state(touched)["rebuild_due"]
+
     def test_one_lasting_gap_does_not_hold_it_back_for_ever(self, world):
         touched = self._account(0)
         self._ended(world, YAHOO_OUTAGE_REPAIR_WAIT_DAYS + 1)

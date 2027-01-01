@@ -143,7 +143,7 @@ class TestAfterCollector:
     ])
     def test_the_collector_queues_the_check_only_when_it_ran(self, counts_update, chained):
         from data_sources import collector
-        counts = {**collector._empty_counts(), **counts_update}
+        counts = {**collector.empty_counts(), **counts_update}
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), patch("scheduling.scheduler_jobs.log_sched_notification"), \
              patch("scheduling.scheduler_jobs.record_job_run"), patch("scheduling.scheduler_jobs.chain_after_run") as chain:
             scheduler_jobs.run_data_source_collector_job()

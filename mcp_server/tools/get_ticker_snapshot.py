@@ -22,6 +22,7 @@ from scheduling.scheduler_manifest import job_label
 from universe.reverse_dcf_engine import get_reverse_dcf_values, reading
 from utils import cached_fundamentals_extra, clean_display_text, is_iso_date, is_missing_sector, normalize_ticker, upcoming_iso_date
 from data_sources import analyst, insider, provenance, router
+from data_sources.outage import too_few_prices
 from data_sources.types import Dataset
 
 from .. import freshness, research
@@ -402,7 +403,7 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
                 ml_gaps.append(_MISSING_ML_CONFIDENCE)
             if (row["price_q10"] is None or row["price_q90"] is None) and not freshness.pending("ml_price_band"):
                 ml_gaps.append(_MISSING_ML_BAND)
-            reason = _unscored_by_design(ticker) if ml_gaps else None
+            reason = (too_few_prices() or _unscored_by_design(ticker)) if ml_gaps else None
             missing.extend(ExpectedGap(f"{line}; {reason}") if reason else line for line in ml_gaps)
     else:
         missing.append("No stock_signals or quant_signals data yet: trend, technicals, signals, valuation, fundamentals, reverse DCF, forensic scores, ML values and earnings are null")

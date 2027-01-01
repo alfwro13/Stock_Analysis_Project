@@ -16,6 +16,7 @@ from constants import (
     QUOTE_CLOSE_GRACE_SECONDS,
 )
 from data_sources import lsedata
+from data_sources.outage import too_few_prices
 from db.database import get_watchlist_tickers
 from db.account_store import get_all_holding_price_limits, get_watchlist_account
 from db.helpers import get_mutual_fund_tickers, get_next_earnings_dates, parse_utc_epoch
@@ -262,13 +263,14 @@ def get_watchlist(
                 f"(it needs {WEEK52_MIN_BARS} daily bars)" + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
             ))
     if no_ml and not freshness.pending("ml_confidence"):
-        short = short_history_tickers(no_ml, ML_MIN_BARS)
+        no_prices = too_few_prices()
+        short = no_ml if no_prices else short_history_tickers(no_ml, ML_MIN_BARS)
         for group, gap in (([t for t in no_ml if t not in short], str), ([t for t in no_ml if t in short], ExpectedGap)):
             if group:
                 missing.append(gap(
                     f"{len(group)} Watchlist ticker(s) have no ML Confidence score from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days, "
                     f"so ml_confidence is null (Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none)"
-                    + ("; these have fewer stored bars" if gap is ExpectedGap else "") + ": " + ", ".join(group)
+                    + (f"; {no_prices or 'these have fewer stored bars'}" if gap is ExpectedGap else "") + ": " + ", ".join(group)
                 ))
     if not targets_view:
         missing += freshness.missed_lines({"reverse_dcf": [(reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr") for ticker in page]})

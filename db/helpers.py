@@ -454,8 +454,8 @@ def get_universe_tickers(include_non_freetrade: bool = False) -> List[str]:
             conn.close()
 
 
-def get_latest_quant_date() -> Optional[str]:
-    """Date (YYYY-MM-DD) of the price-and-technicals screens: the newest day that at least half of the scored New York shares, or half of those of HOME_EXCHANGE, have reached, counting only shares with a priced quant_signals row. Other markets, indexes, currencies and futures never count, so a failed nightly scan shows."""
+def newest_quant_dates_by_exchange() -> Dict[str, List[str]]:
+    """{exchange: newest priced quant_signals date of each of its scored tickers}; indexes, currencies and futures left out."""
     conn = None
     try:
         conn = get_connection()
@@ -474,6 +474,12 @@ def get_latest_quant_date() -> Optional[str]:
         exchange = ticker_exchange_or_none(row["ticker"]) if "." in row["ticker"] else "NYSE"
         if row["newest"] and exchange:
             by_exchange.setdefault(exchange, []).append(row["newest"])
+    return by_exchange
+
+
+def get_latest_quant_date() -> Optional[str]:
+    """Date (YYYY-MM-DD) of the price-and-technicals screens: the newest day that at least half of the scored New York shares, or half of those of HOME_EXCHANGE, have reached, counting only shares with a priced quant_signals row. Other markets, indexes, currencies and futures never count, so a failed nightly scan shows."""
+    by_exchange = newest_quant_dates_by_exchange()
     reached = []
     for exchange in {"NYSE", load_config().get("HOME_EXCHANGE", "NYSE")}:
         dates = sorted(by_exchange.get(exchange, []), reverse=True)
@@ -2242,6 +2248,16 @@ def record_fundamentals_refresh_run(started_at: str, due: Optional[int], refresh
                 conn.close()
 
     write_or_defer("Fundamentals refresh run record", write)
+
+
+def get_index_member_tickers() -> set:
+    conn = None
+    try:
+        conn = get_connection()
+        return {row["ticker"] for row in conn.execute("SELECT ticker FROM market_universe WHERE is_index = 1").fetchall()}
+    finally:
+        if conn:
+            conn.close()
 
 
 def get_index_tickers_added_after_refresh(max_days: int) -> set:

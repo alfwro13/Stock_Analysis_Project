@@ -163,8 +163,8 @@ class TestDigest:
         conn = get_connection()
         try:
             stamp = store.utc_stamp(NOW)
-            conn.execute("INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
-                         "VALUES ('AAPL', 'finviz', ?, '{}', 'h', ?, ?)", (_day(0), stamp, stamp))
+            conn.execute("INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at, events_seen_at) "
+                         "VALUES ('AAPL', 'finviz', ?, '{}', 'h', ?, ?, ?)", (_day(0), stamp, stamp, stamp))
             conn.commit()
         finally:
             conn.close()

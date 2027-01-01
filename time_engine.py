@@ -484,6 +484,14 @@ def session_open_utc(exchange: str, session_date) -> datetime:
     return localize_naive_to_utc(datetime.combine(session_date, _parse_hm(info["open"])), exchange)
 
 
+def first_missing_session(exchange: str, last_day, through, grace: timedelta):
+    """Date of the first session of *exchange* after *last_day* and up to *through* that closed more than *grace* ago, else None: the first day a series ending on *last_day* should have by now."""
+    settled_by = datetime.now(timezone.utc) - grace
+    for day in exchange_sessions(exchange, last_day + timedelta(days=1), through):
+        return day if session_close_utc(exchange, day) <= settled_by else None
+    return None
+
+
 def session_close_utc(exchange: str, session_date) -> datetime:
     """Tz-aware UTC close of *exchange*'s session on *session_date*, honouring early closes; static hours when the calendar has no such session."""
     override = _session_window_override(exchange, session_date)

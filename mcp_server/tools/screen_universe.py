@@ -5,7 +5,7 @@ from pydantic import Field
 
 from constants import MCP_DISCOVERY_DEFAULT_ROWS
 from db.helpers import get_latest_quant_date, get_split_suspect_tickers
-from markets.price_age import scan_date_behind
+from markets.price_age import limited_us_list, scan_date_behind
 from reports.reports_engine import get_screener_rows
 
 from ..discovery import GRADE_RANK, OMITTED_WHEN_NULL, CompositeScore, GradeArg, LimitArg, MarketCapArg, PriceFloorArg, ScopeArg, Score, TextArg, identity, market_cap_reader, page, policy_floors, rounded_discovery_row, scoped_rows, tie_break
@@ -144,7 +144,7 @@ def screen_universe(
     rows = get_screener_rows(freetrade_only=False)
     newest = get_latest_quant_date() if rows else None
     epoch = date_epoch(newest)
-    price_note = scan_date_behind(newest)
+    price_note = limited_us_list() or scan_date_behind(newest)
     kept, excluded = scoped_rows(rows, scope)
     verdicts = [
         (row, _matches(

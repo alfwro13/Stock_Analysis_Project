@@ -341,7 +341,7 @@ def declare_outage(source: str, started_at: str, declared_at: str) -> bool:
         conn = get_connection()
         opened = conn.execute(
             "INSERT INTO data_source_outages (source, started_at, declared_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(source, started_at) DO UPDATE SET ended_at = NULL, repaired_at = NULL, good_checks = 0 WHERE ended_at IS NOT NULL",
+            "ON CONFLICT(source, started_at) DO UPDATE SET ended_at = NULL, repaired_at = NULL, signals_rebuilt_at = NULL, good_checks = 0 WHERE ended_at IS NOT NULL",
             (source, started_at, declared_at)).rowcount
         conn.commit()
         return opened == 1
@@ -351,13 +351,13 @@ def declare_outage(source: str, started_at: str, declared_at: str) -> bool:
 
 
 def update_outage(outage: dict, **fields) -> None:
-    """Sets good_checks, ended_at or repaired_at of one outage row."""
-    columns = [c for c in ("good_checks", "ended_at", "repaired_at") if c in fields]
+    """Sets good_checks, ended_at, repaired_at or signals_rebuilt_at of one outage row, unless it ended or opened again since `outage` was read: a long repair must not mark a reopened outage as done."""
+    columns = [c for c in ("good_checks", "ended_at", "repaired_at", "signals_rebuilt_at") if c in fields]
     conn = None
     try:
         conn = get_connection()
-        conn.execute(f"UPDATE data_source_outages SET {', '.join(f'{c} = ?' for c in columns)} WHERE source = ? AND started_at = ?",
-                     (*(fields[c] for c in columns), outage["source"], outage["started_at"]))
+        conn.execute(f"UPDATE data_source_outages SET {', '.join(f'{c} = ?' for c in columns)} WHERE source = ? AND started_at = ? AND ended_at IS ?",
+                     (*(fields[c] for c in columns), outage["source"], outage["started_at"], outage["ended_at"]))
         conn.commit()
     finally:
         if conn:
@@ -366,10 +366,19 @@ def update_outage(outage: dict, **fields) -> None:
 
 def unrepaired_outages(source: str) -> list:
     """Ended outages whose stored account values still wait for their repair, oldest first."""
+    return _ended_outages(source, "repaired_at")
+
+
+def outages_missing_signals(source: str) -> list:
+    """Ended outages whose days still lack quant_signals rows, oldest first."""
+    return _ended_outages(source, "signals_rebuilt_at")
+
+
+def _ended_outages(source: str, pending: str) -> list:
     conn = None
     try:
         conn = get_connection()
-        return [dict(row) for row in conn.execute("SELECT * FROM data_source_outages WHERE source = ? AND ended_at IS NOT NULL AND repaired_at IS NULL ORDER BY started_at", (source,)).fetchall()]
+        return [dict(row) for row in conn.execute(f"SELECT * FROM data_source_outages WHERE source = ? AND ended_at IS NOT NULL AND {pending} IS NULL ORDER BY started_at", (source,)).fetchall()]
     finally:
         if conn:
             conn.close()

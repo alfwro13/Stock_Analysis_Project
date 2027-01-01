@@ -846,6 +846,12 @@ class TestMissingMl:
         assert all(line.endswith("this ticker is in none of them") for line in lines) is by_design
         assert data["incomplete"] is not by_design
 
+    def test_in_a_yahoo_outage_the_gap_is_expected_and_names_it(self, mcp_client, book, monkeypatch):
+        monkeypatch.setattr(get_ticker_snapshot, "too_few_prices", lambda: "Yahoo Finance has not answered since 1 Jan")
+        _update_quant(HELD, "ml_confidence_score = NULL")
+        data = _snapshot(mcp_client)
+        assert [line.endswith("; Yahoo Finance has not answered since 1 Jan") for line in data["expected"]] == [True] and data["incomplete"] is False
+
     def test_a_score_older_than_the_freshness_window_counts_as_null(self, mcp_client, book):
         _update_quant(HELD, "ml_scored_at = datetime('now', '-60 days')")
         data = _snapshot(mcp_client)

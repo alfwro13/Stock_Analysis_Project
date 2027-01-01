@@ -9,6 +9,7 @@ from constants import (
     MCP_CANDIDATE_MIN_RECENT_VOLATILITY_SHARE, MCP_CANDIDATE_MIN_VOLATILITY, MCP_CANDIDATE_POOL_ROWS, MCP_DISCOVERY_DEFAULT_ROWS, REPORT_LIQUIDITY_WINDOW_ROWS,
     REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_PRICE,
 )
+from markets.price_age import limited_us_list
 from db.helpers import get_latest_quant_date, report_liquid_tickers, report_quant_fresh_since
 from helpers.portfolio_service import persisted_fx_reads
 from helpers.price_history_helpers import short_history_tickers
@@ -248,12 +249,13 @@ def find_candidates(
     epochs = [date_epoch(report["risk_metrics"]["cache_date"]), date_epoch(get_latest_quant_date()), date_epoch(returns.through.strftime("%Y-%m-%d")) if returns is not None else None]
     known = [e for e in epochs if e is not None]
     epoch = min(known) if known else None
+    limited = limited_us_list()
     one_pool = len(risk_goals) in (0, len(goals))
     data = {
         "goal": goals[0] if len(goals) == 1 else goals, "scope_id": scope_id, "scope": scope, **(pools[goals[0]] if one_pool else {"pools": pools}),
-        **dated_part(epoch, {**({"rankings": {name: [row["ticker"] for row in of_goal] for name, of_goal in ranked.items()}} if len(goals) > 1 else {}), "rows": rows}, stale_after=NIGHTLY_STALE_AFTER_SECONDS),
+        **dated_part(epoch, {**({"rankings": {name: [row["ticker"] for row in of_goal] for name, of_goal in ranked.items()}} if len(goals) > 1 else {}), "rows": rows}, stale_after=NIGHTLY_STALE_AFTER_SECONDS, behind_reason=limited),
     }
     return envelope(
-        data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS,
+        data, as_of=epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=NIGHTLY_STALE_AFTER_SECONDS, behind=True if limited else None, behind_reason=limited,
         features=("reverse_dcf", "ml_confidence", *(("candidate_returns",) if risk_goals else ())),
     )

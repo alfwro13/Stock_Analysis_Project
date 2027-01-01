@@ -284,8 +284,8 @@ class TestFinvizTradesAndMessage:
         conn = get_connection()
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
-                "VALUES (?, 'finviz', ?, '{}', 'h', ?, ?)", (ticker, _day(0), stamp, stamp))
+                "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at, events_seen_at) "
+                "VALUES (?, 'finviz', ?, '{}', 'h', ?, ?, ?)", (ticker, _day(0), stamp, stamp, stamp))
             conn.commit()
         finally:
             conn.close()
@@ -396,8 +396,8 @@ class TestTradesListedLate:
         conn = get_connection()
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
-                "VALUES ('AAPL', 'finviz', ?, '{}', 'h', ?, ?)", (_day(first_page_days_ago), fetched, store.utc_stamp(NOW)))
+                "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at, events_seen_at) "
+                "VALUES ('AAPL', 'finviz', ?, '{}', 'h', ?, ?, ?)", (_day(first_page_days_ago), fetched, store.utc_stamp(NOW), store.utc_stamp(NOW)))
             conn.commit()
         finally:
             conn.close()

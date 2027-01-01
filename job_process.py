@@ -57,6 +57,17 @@ def _scan_tail_risk(tickers: list, scan_type: str | None, stored_only: bool = Fa
     return True
 
 
+def _bring_rows_up_to_date() -> None:
+    """The universe's rows left behind by an outage; the steps before this process saw only Portfolio and Watchlist bars."""
+    from ml.ml_backfill_engine import add_missed_days, rebuild_replaced_fills, refill_relative_strength
+
+    for step in (rebuild_replaced_fills, add_missed_days, refill_relative_strength):
+        try:
+            step()
+        except Exception:
+            logger.exception("Bringing the stored indicator rows up to date failed (%s)", step.__name__)
+
+
 def _update_universe() -> bool:
     from data_engine import DataEngine
     from quant.quant_signals import QuantEngine
@@ -66,6 +77,7 @@ def _update_universe() -> bool:
     data_engine = DataEngine()
     universe_pool = data_engine.get_universe_history_pool()
     data_engine.bulk_download_historical([], universe=universe_pool)
+    _bring_rows_up_to_date()
     refresh_due_fundamentals()
     QuantEngine().run_all(only=set(universe_pool))
     run_reverse_dcf()
