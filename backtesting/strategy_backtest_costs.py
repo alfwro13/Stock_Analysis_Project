@@ -7,7 +7,8 @@ import time_engine
 from accounts.accounts_engine import native_currencies
 from config import BASE_CURRENCY
 from db.database import get_connection
-from utils import normalize_currency_bucket, price_in_major_unit
+from data_sources.yahoo_engine import yahoo_engine
+from utils import is_excluded_from_yahoo_fetch, normalize_currency_bucket, price_in_major_unit
 
 COST_PRESETS = {
     "none": {"label": "None (also no stamp duty or FX fee)", "commission_bps": 0.0, "spread_bps": 0.0, "slippage_bps": 0.0},
@@ -55,8 +56,18 @@ def _classify(row, answer: Optional[bool], ledger_isin: Optional[str], paid_duty
     return _duty(True, "a UK company; AIM and new listings are exempt", assumed=True)
 
 
-def stamp_duty_status(tickers: List[str]) -> Dict[str, Dict]:
-    """Whether buying each ticker is charged stamp duty and why; `assumed` marks one the stored data cannot settle (nothing stored says AIM or newly listed)."""
+def _with_yahoo_profile(row, ledger_isin: Optional[str]) -> Dict:
+    """The row with Yahoo's quote type and country where nothing is stored; unchanged when the stored data says as much as Yahoo could, the ticker is excluded from Yahoo, or Yahoo does not answer."""
+    row = dict(row)
+    settled = row["quote_type"] and (row["country"] or row["isin"] or ledger_isin)
+    if settled or is_excluded_from_yahoo_fetch(row["ticker"]):
+        return row
+    info = yahoo_engine.get_ticker_info(row["ticker"]) or {}
+    return {**row, "quote_type": row["quote_type"] or info.get("quoteType"), "country": row["country"] or info.get("country")}
+
+
+def stamp_duty_status(tickers: List[str], ask_yahoo: bool = False) -> Dict[str, Dict]:
+    """Whether buying each ticker is charged stamp duty and why; `assumed` marks one the stored data cannot settle (nothing stored says AIM or newly listed). ask_yahoo looks up what an assumed ticker lacks, one blocking call each."""
     london = [t for t in dict.fromkeys(tickers) if time_engine.ticker_exchange_or_none(t) == "LSE"]
     out = {t: _duty(False, "not listed in London") for t in tickers}
     if not london:
@@ -94,6 +105,8 @@ def stamp_duty_status(tickers: List[str]) -> Dict[str, Dict]:
     for row in rows:
         ticker = row["ticker"]
         out[ticker] = _classify(row, answers.get(ticker), isins.get(ticker), ticker in paid)
+        if ask_yahoo and out[ticker]["assumed"]:
+            out[ticker] = _classify(_with_yahoo_profile(row, isins.get(ticker)), None, isins.get(ticker), False)
     return out
 
 
@@ -114,7 +127,7 @@ def save_stamp_duty_answer(ticker: str, charged: Optional[bool]) -> Dict:
     finally:
         if conn:
             conn.close()
-    return stamp_duty_status([ticker])[ticker]
+    return stamp_duty_status([ticker], ask_yahoo=True)[ticker]
 
 
 def cost_settings(req: Dict, tickers: List[str], benchmark: Optional[str], benchmark_currency: Optional[str] = None) -> Dict:
@@ -123,15 +136,17 @@ def cost_settings(req: Dict, tickers: List[str], benchmark: Optional[str], bench
     source = req if preset == "custom" else COST_PRESETS[preset]
     out = {
         "cost_preset": preset, **{k: source[k] for k in ("commission_bps", "spread_bps", "slippage_bps")},
-        "stamp_duty_bps": {}, "stamp_duty_assumed": [], "fx_fee_bps": {}, "fx_fee_rate_bps": 0.0,
+        "stamp_duty_bps": {}, "stamp_duty_assumed": [], "stamp_duty_assumed_benchmark": None, "fx_fee_bps": {}, "fx_fee_rate_bps": 0.0,
     }
     if preset == "none":
         return out
     priced = list(dict.fromkeys(tickers + ([benchmark] if benchmark else [])))
     if req["stamp_duty"]:
-        status = stamp_duty_status(priced)
+        status = stamp_duty_status(priced, ask_yahoo=True)
         out["stamp_duty_bps"] = {t: STAMP_DUTY_BPS for t in priced if status[t]["charged"]}
-        out["stamp_duty_assumed"] = [t for t in tickers if status[t]["assumed"]]  # the page asks only about basket tickers
+        out["stamp_duty_assumed"] = [t for t in tickers if status[t]["assumed"]]
+        if benchmark and benchmark not in tickers and status[benchmark]["assumed"]:
+            out["stamp_duty_assumed_benchmark"] = benchmark
     rate = req["fx_fee_bps"] if req["fx_fee_plan"] == "custom" else FX_FEE_PLANS[req["fx_fee_plan"]]["bps"]
     if rate:
         base = normalize_currency_bucket(BASE_CURRENCY)

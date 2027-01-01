@@ -54,9 +54,10 @@ var SB_DUTY_ANSWERS = [["", "Not answered"], ["yes", "Pays stamp duty"], ["no", 
 
 function sbRenderDuty() {
     var selected = new Set(sbSelectedTickers());
-    var rows = sbState.candidates.filter(function (c) {
-        return selected.has(c.symbol) && (c.stamp_duty.charged || c.stamp_duty.answer !== null);
-    });
+    var shown = sbState.candidates.filter(function (c) { return selected.has(c.symbol); });
+    var benchmark = sbState.benchmarkDuty;
+    if (benchmark && !selected.has(benchmark.symbol)) shown.push(benchmark);
+    var rows = shown.filter(function (c) { return c.stamp_duty.charged || c.stamp_duty.answer !== null; });
     var on = sbEl("sb-stamp-duty").checked && sbEl("sb-cost-preset").value !== "none";
     sbShow("sb-duty-box", on && rows.length > 0);
     var charged = rows.filter(function (c) { return c.stamp_duty.charged; }).length;
@@ -68,7 +69,7 @@ function sbRenderDuty() {
         var row = document.createElement("div");
         row.className = "d-flex justify-content-between align-items-center gap-2 mb-1 small";
         var text = document.createElement("span");
-        text.textContent = c.symbol + ": " + (c.stamp_duty.charged ? (c.stamp_duty.assumed ? "assumed" : "charged") : "exempt") + " (" + c.stamp_duty.reason + ")";
+        text.textContent = c.symbol + (c === benchmark ? " (benchmark)" : "") + ": " + (c.stamp_duty.charged ? (c.stamp_duty.assumed ? "assumed" : "charged") : "exempt") + " (" + c.stamp_duty.reason + ")";
         var select = document.createElement("select");
         select.className = "form-select form-select-sm w-auto";
         select.dataset.ticker = c.symbol;
@@ -82,15 +83,36 @@ function sbRenderDuty() {
 
 function sbSaveDutyAnswer(select) {
     var ticker = select.dataset.ticker;
+    var save = sbState.dutySaves[ticker] = (sbState.dutySaves[ticker] || 0) + 1;
     sbShowError("");
     sbFetchJson("/api/strategy-backtester/stamp-duty", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ticker: ticker, charged: select.value === "" ? null : select.value === "yes" }),
     }).then(function (data) {
         if (data.status !== "success") throw new Error(data.message || "The answer could not be saved.");
+        if (sbState.dutySaves[ticker] !== save) return;  // a slow Yahoo lookup can answer after a later save
         sbState.candidates.forEach(function (c) { if (c.symbol === ticker) c.stamp_duty = data.stamp_duty; });
+        if (sbTypedBenchmark() === ticker) sbState.benchmarkDuty = { symbol: ticker, stamp_duty: data.stamp_duty };
         sbRenderDuty();
     }).catch(function (err) { sbShowError(err.message); sbRenderDuty(); });
+}
+
+function sbTypedBenchmark() {
+    var typed = sbEl("sb-benchmark").value.trim();
+    return ["", "auto", "none"].indexOf(typed.toLowerCase()) === -1 ? typed : "";
+}
+
+function sbRefreshBenchmarkDuty() {
+    var symbol = sbTypedBenchmark();
+    sbState.benchmarkDuty = null;
+    sbRenderDuty();
+    if (!symbol) return;
+    var saves = sbState.dutySaves[symbol];
+    sbFetchJson("/api/strategy-backtester/stamp-duty?ticker=" + encodeURIComponent(symbol)).then(function (data) {
+        if (data.status !== "success" || sbTypedBenchmark() !== symbol || sbState.dutySaves[symbol] !== saves) return;
+        sbState.benchmarkDuty = { symbol: symbol, stamp_duty: data.stamp_duty };
+        sbRenderDuty();
+    }).catch(function () {});
 }
 
 function sbRefreshCurrencyOptions(options) {

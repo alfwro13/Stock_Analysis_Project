@@ -48,7 +48,7 @@ def currency_buckets(tickers: List[str]) -> Dict[str, Optional[str]]:
 
 def benchmark_bucket(symbol: str) -> Optional[str]:
     bucket = currency_buckets([symbol])[symbol]
-    if bucket:
+    if bucket or is_excluded_from_yahoo_fetch(symbol):
         return bucket
     return normalize_currency_bucket((yahoo_engine.get_ticker_info(symbol) or {}).get("currency"))
 

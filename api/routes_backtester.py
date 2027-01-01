@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from accounts.accounts_engine import list_scope_accounts_with_values
 from api.deps import FiniteModel, _error_500, limiter, refuse_writes_during_restore
 from config import BASE_CURRENCY
-from backtesting.strategy_backtest_costs import COST_PRESETS, FX_FEE_PLANS, STAMP_DUTY_BPS, save_stamp_duty_answer
+from backtesting.strategy_backtest_costs import COST_PRESETS, FX_FEE_PLANS, STAMP_DUTY_BPS, save_stamp_duty_answer, stamp_duty_status
 from backtesting.strategy_backtest_data import (
     DEFAULT_BENCHMARKS,
     EXTENDED_PERIOD,
@@ -124,6 +124,19 @@ async def api_backtester_prepare_history(request: Request, req: PrepareHistoryRe
     """Starts the background download of extended daily history (separate cache) for the given tickers."""
     try:
         return JSONResponse(content=await run_in_threadpool(request_history_preparation, req.tickers, req.convert_currency))
+    except Exception as e:
+        return _error_500(e)
+
+
+@backtester_router.get("/strategy-backtester/stamp-duty")
+@limiter.limit("30/minute")
+async def api_backtester_stamp_duty_status(request: Request, ticker: str = Query(..., max_length=20)):
+    """Whether buying one share is charged stamp duty, for a benchmark that is not among the candidates."""
+    if not is_valid_ticker(ticker):
+        return JSONResponse(status_code=422, content={"status": "error", "message": INVALID_TICKER_MESSAGE})
+    try:
+        status = await run_in_threadpool(stamp_duty_status, [ticker], True)
+        return JSONResponse(content={"status": "success", "stamp_duty": status[ticker]})
     except Exception as e:
         return _error_500(e)
 

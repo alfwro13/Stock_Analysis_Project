@@ -100,9 +100,10 @@ def create_run(req: Dict) -> Dict:
     except BasketError as e:
         return {"status": "error", "message": str(e)}
     config = build_config({**req, "benchmark": benchmark}, basket)
-    if config["stamp_duty_assumed"]:
+    assumed = config["stamp_duty_assumed"] + ([f"{benchmark} (the benchmark)"] if config["stamp_duty_assumed_benchmark"] else [])
+    if assumed:
         basket["warnings"].append(
-            f"Stamp duty is assumed for {', '.join(config['stamp_duty_assumed'])}. AIM shares and shares newly listed since 27 November 2025 are exempt: "
+            f"Stamp duty is assumed for {', '.join(assumed)}. AIM shares and shares newly listed since 27 November 2025 are exempt: "
             "answer for each share under Stamp Duty per Share, then run again."
         )
 

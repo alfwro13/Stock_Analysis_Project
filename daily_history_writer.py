@@ -47,6 +47,8 @@ _PRICE_COLUMNS = ("Open", "High", "Low", "Close")
 _session_lookup_failed: Dict[str, float] = {}
 # Every write reads the stored file first; two interleaved writers would drop the other's bars.
 _history_write_lock = threading.Lock()
+# File name without suffix -> when an answer for it was last held back; such an answer leaves the file's own time alone.
+_held_back_at: Dict[str, float] = {}
 
 
 def history_exchange(ticker: str) -> str:
@@ -567,6 +569,11 @@ def _held_back(ticker: str, df: pd.DataFrame, path, fills: Optional[Dict[str, Op
     return None
 
 
+def held_back_at(safe_ticker: str) -> float:
+    """When this process last held back Yahoo's answer for the ticker; 0.0 when it never did."""
+    return _held_back_at.get(safe_ticker, 0.0)
+
+
 def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = ()) -> pd.DataFrame:
     """Stores one Yahoo answer: marks the fallback fills it replaces and keeps the ones it still lacks. repaired_days are the days yfinance's repair marked (REPAIRED_DAYS_ATTR). Returns the frame written, or the stored one when the answer is held back."""
     ticker = os.path.basename(path)[:-len(".parquet")]
@@ -574,6 +581,7 @@ def write_daily_history(df: pd.DataFrame, path, repaired_days: Sequence[str] = (
         fills = _open_fills(ticker)
         held = _held_back(ticker, df, path, fills)
         if held is not None:
+            _held_back_at[ticker] = time.time()
             return held
         written = _merge_and_write(ticker, df, path, fills, repaired_days)
         if fills:
