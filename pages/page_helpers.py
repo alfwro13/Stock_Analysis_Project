@@ -165,6 +165,8 @@ def _format_fundamentals_extra(raw: dict, quote_currency: Optional[str] = None) 
         "earnings_growth": raw.get("earnings_growth"),
         "free_cash_flow_fmt": _fmt_currency(raw.get("free_cash_flow"), reporting),
         "operating_cash_flow_fmt": _fmt_currency(raw.get("operating_cash_flow"), reporting),
+        "stock_compensation_fmt": _fmt_currency(raw.get("stock_compensation"), reporting),
+        "cash_flow_as_of": raw.get("cash_flow_as_of"),
         "total_debt_fmt": _fmt_currency(raw.get("total_debt"), reporting),
         "total_cash_fmt": _fmt_currency(raw.get("total_cash"), reporting),
         "net_cash_fmt": _fmt_currency(raw.get("net_cash"), reporting),

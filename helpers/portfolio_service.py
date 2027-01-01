@@ -67,6 +67,15 @@ def get_rate_to_base(stock_currency: Optional[str], *, cache_only: bool = False)
     return _fx_rate(f"{stock_currency}{BASE_CURRENCY}=X", cache_only=cache_only)
 
 
+def currency_factor(quote_currency: str, reporting_currency: str) -> Optional[float]:
+    """What turns an amount in the quote currency's major unit into the reporting currency; None without a usable exchange rate."""
+    quote, reporting = normalize_currency_bucket(quote_currency), normalize_currency_bucket(reporting_currency)
+    if quote == reporting:
+        return 1.0
+    quote_rate, reporting_rate = get_rate_to_base(quote), get_rate_to_base(reporting)
+    return quote_rate / reporting_rate if quote_rate is not None and reporting_rate else None
+
+
 def get_rate_from_base(stock_currency: str, *, cache_only: bool = False):
     if cache_only:
         pair = fx_pair(stock_currency, from_base=True)

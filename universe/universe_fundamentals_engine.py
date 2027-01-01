@@ -22,13 +22,13 @@ from markets.price_age import quote_price_time
 from notifications.notification_engine import notify
 from universe.profile_engine import load_blacklist
 from time_engine import fmt_stored_utc, parse_stored_utc
-from data_sources import provenance
+from data_sources import provenance, trailing_cash_flow
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
-    load_fundamentals_dump, normalize_currency_bucket, normalize_ticker, save_fundamentals_dump,
+    load_fundamentals_dump, normalize_currency_bucket, normalize_ticker,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,17 +52,17 @@ def _fetch_info(ticker: str) -> dict:
         except Exception:
             logger.warning("Corrupted fundamentals cache for %s, re-fetching", ticker, exc_info=True)
         age = fundamentals_dump_age(cache_path)
-        if cached and age <= timedelta(days=FUNDAMENTALS_REFRESH_DAYS):
+        if cached and age <= timedelta(days=FUNDAMENTALS_REFRESH_DAYS) and not trailing_cash_flow.missing(cached):
             return cached
     try:
-        info = yahoo_engine.get_ticker_info(ticker) or {}
+        info = trailing_cash_flow.fetch_dump(ticker)
     except Exception as e:
         logger.warning("[%s] yfinance fetch failed: %s", ticker, e)
-        info = {}
-    if save_fundamentals_dump(ticker, info):
+        info = None
+    if info:
         return info
     if not cached:
-        return info
+        return {}
     return cached if age <= timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS) else {}
 
 
@@ -74,12 +74,12 @@ def _identity_for_replacement(ticker: str) -> dict:
 
 
 def _due_fundamentals_tickers(scope: set) -> list:
-    """Scan-scope tickers whose dump is older than FUNDAMENTALS_REFRESH_DAYS plus in-scope index, Portfolio and Watchlist stocks with none; missing first, then oldest."""
+    """Scan-scope tickers whose dump is older than FUNDAMENTALS_REFRESH_DAYS or never had its cash flow statement asked for, plus in-scope index, Portfolio and Watchlist stocks with none; missing first, then oldest."""
     due = {}
     for path in FUNDAMENTALS_DIR.glob("*.json"):
         if normalize_ticker(path.stem) in scope:
             age = fundamentals_dump_age(path)
-            if age > timedelta(days=FUNDAMENTALS_REFRESH_DAYS):
+            if age > timedelta(days=FUNDAMENTALS_REFRESH_DAYS) or trailing_cash_flow.missing(trailing_cash_flow.stored_dump(path.stem)):
                 due[path.stem] = age
     for ticker in {t for t in _get_universe_target_tickers(freetrade_firewall=False) if normalize_ticker(t) in scope} | set(get_portfolio_watchlist_tickers()):
         path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
@@ -114,9 +114,9 @@ def refresh_due_fundamentals() -> None:
     stopped_early = False
     for ticker in due:
         try:
-            _fetch_info(ticker)
+            info = _fetch_info(ticker)
             path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
-            if path and os.path.exists(path) and fundamentals_dump_age(path) <= timedelta(days=FUNDAMENTALS_REFRESH_DAYS):
+            if path and os.path.exists(path) and fundamentals_dump_age(path) <= timedelta(days=FUNDAMENTALS_REFRESH_DAYS) and not trailing_cash_flow.missing(info):
                 refreshed += 1
         except Exception as e:
             logger.warning("[%s] Fundamentals refresh failed: %s", ticker, e)

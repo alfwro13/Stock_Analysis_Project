@@ -2066,6 +2066,35 @@ class TestGetAnnualFinancials:
         assert result == (None, None, None)
 
 
+# ─── TestGetTrailingCashFlow ──────────────────────────────────────────────────
+
+class TestGetTrailingCashFlow:
+
+    def _get(self, frame=None, *, error=None, failed=False):
+        ticker = MagicMock()
+        ticker.ttm_cash_flow = frame
+        with patch("data_sources.yahoo_engine.yahoo_connection_boundary") as boundary, \
+             patch("data_sources.yahoo_engine.yf.Ticker", return_value=ticker, side_effect=error), \
+             patch("data_sources.yahoo_engine.last_call_failed", return_value=failed):
+            boundary.return_value.__enter__ = lambda s: MagicMock()
+            boundary.return_value.__exit__ = MagicMock(return_value=False)
+            return YahooEngine().get_trailing_cash_flow("ZZCASH")
+
+    def test_the_lines_of_the_one_column_and_its_end_date(self):
+        frame = pd.DataFrame({pd.Timestamp("2026-06-30"): [80, 100.0, np.nan]},
+                             index=["Free Cash Flow", "Operating Cash Flow", "Capital Expenditure"])
+        assert self._get(frame) == {"as_of": "2026-06-30", "Free Cash Flow": 80.0, "Operating Cash Flow": 100.0}
+
+    def test_an_empty_frame_means_yahoo_has_none(self):
+        assert self._get(pd.DataFrame()) == {}
+
+    def test_an_empty_frame_of_a_failed_request_is_a_failed_call(self):
+        assert self._get(pd.DataFrame(), failed=True) is None
+
+    def test_an_exception_is_a_failed_call(self):
+        assert self._get(error=RuntimeError("network")) is None
+
+
 # ─── TestSearchTicker ─────────────────────────────────────────────────────────
 
 class TestSearchTicker:

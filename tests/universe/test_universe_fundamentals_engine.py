@@ -483,6 +483,10 @@ def _write_aged_dump(directory, ticker, payload, days_old):
     return path
 
 
+_STATEMENT = {"fetched_at": "2026-06-30 00:00:00", "quarter": None, "as_of": "2026-06-30",
+              "free_cash_flow": 80.0, "operating_cash_flow": 100.0, "capital_expenditure": -20.0, "stock_compensation": None}
+
+
 class TestFetchInfoRefreshesAnAgedDump:
     """The Universe Deep Sync read data/fundamentals/{ticker}.json whatever its age, so universe-only
     tickers carried a six-month-old `.info` quote (CCEP.L at 6925 GBp against an 8875 close) and
@@ -496,8 +500,8 @@ class TestFetchInfoRefreshesAnAgedDump:
     def test_a_young_dump_is_used_without_a_lookup(self, tmp_path):
         import universe.universe_fundamentals_engine as engine
 
-        self._write_dump(tmp_path, {"quoteType": "EQUITY", "regularMarketPrice": 8890.0}, days_old=1)
-        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
+        self._write_dump(tmp_path, {"quoteType": "EQUITY", "regularMarketPrice": 8890.0, "trailingCashFlowStatement": _STATEMENT}, days_old=1)
+        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
              patch.object(engine.yahoo_engine, "get_ticker_info") as lookup:
             assert engine._fetch_info(self.TICKER)["regularMarketPrice"] == 8890.0
         lookup.assert_not_called()
@@ -508,9 +512,22 @@ class TestFetchInfoRefreshesAnAgedDump:
         path = self._write_dump(tmp_path, {"quoteType": "EQUITY", "regularMarketPrice": 6925.0}, days_old=FUNDAMENTALS_REFRESH_DAYS + 1)
         fresh = {"quoteType": "EQUITY", "regularMarketPrice": 8890.0}
         with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
-             patch.object(engine.yahoo_engine, "get_ticker_info", return_value=fresh):
+             patch.object(engine.yahoo_engine, "get_ticker_info", return_value=fresh), \
+             patch.object(engine.yahoo_engine, "get_trailing_cash_flow", return_value=None):
             assert engine._fetch_info(self.TICKER) == fresh
         assert json.loads(path.read_text()) == fresh
+
+    def test_a_young_dump_without_the_cash_flow_statement_is_fetched_again(self, tmp_path):
+        import universe.universe_fundamentals_engine as engine
+
+        info = {"quoteType": "EQUITY", "regularMarketPrice": 8890.0}
+        path = self._write_dump(tmp_path, info, days_old=1)
+        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
+             patch.object(engine.yahoo_engine, "get_ticker_info", return_value=info) as lookup, \
+             patch.object(engine.yahoo_engine, "get_trailing_cash_flow", return_value={"Free Cash Flow": 5.0}):
+            assert engine._fetch_info(self.TICKER)["trailingCashFlowStatement"]["free_cash_flow"] == 5.0
+        lookup.assert_called_once()
+        assert json.loads(path.read_text())["trailingCashFlowStatement"]["free_cash_flow"] == 5.0
 
     @pytest.mark.parametrize("days_old", [FUNDAMENTALS_REFRESH_DAYS + 1, FUNDAMENTALS_MAX_AGE_DAYS - 1])
     def test_a_failed_fetch_keeps_the_aged_dump(self, tmp_path, days_old):
@@ -582,6 +599,24 @@ class TestAnOverAgeDumpWithAReplacement:
 
 
 class TestDueFundamentalsTickers:
+    def test_a_fresh_equity_dump_that_never_had_its_statement_asked_for_is_due(self, tmp_path):
+        import universe.universe_fundamentals_engine as engine
+
+        dumps = {
+            "ZZNOBLOCK": {"quoteType": "EQUITY"},
+            "ZZBLOCK": {"quoteType": "EQUITY", "trailingCashFlowStatement": _STATEMENT},
+            "ZZFUND": {"quoteType": "ETF"},
+            "ZZLENDER": {"quoteType": "EQUITY", "sector": "Financial Services"},
+        }
+        for ticker, info in dumps.items():
+            _write_aged_dump(tmp_path, ticker, info, 1)
+        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
+             patch.object(engine, "_get_universe_target_tickers", return_value=[]), \
+             patch.object(engine, "get_portfolio_watchlist_tickers", return_value=[]), \
+             patch.object(engine, "load_blacklist", return_value=set()), \
+             patch.object(engine, "ignored_tickers_set", return_value=set()):
+            assert engine._due_fundamentals_tickers(set(dumps)) == ["ZZNOBLOCK"]
+
     def test_missing_index_dumps_come_first_then_the_oldest_in_scope_dumps(self, tmp_path):
         import universe.universe_fundamentals_engine as engine
 
@@ -590,11 +625,11 @@ class TestDueFundamentalsTickers:
             ("AGED", aged), ("OLDEST", old), ("YOUNG", FUNDAMENTALS_REFRESH_DAYS - 1),
             ("OUTSIDE", old), ("BLACKAGED", old), ("IGNAGED", old),
         ):
-            _write_aged_dump(tmp_path, ticker, {"quoteType": "EQUITY"}, days_old)
+            _write_aged_dump(tmp_path, ticker, {"quoteType": "EQUITY", "trailingCashFlowStatement": _STATEMENT}, days_old)
         scope = {"AGED", "OLDEST", "YOUNG", "BLACKAGED", "IGNAGED", "NODUMP", "BLACKNEW", "IGNNEW", "SCOPEDNODUMP"}
         index = ["AGED", "BLACKNEW", "IGNNEW", "NODUMP", "YOUNG"]
 
-        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), \
+        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
              patch.object(engine, "_get_universe_target_tickers", return_value=index) as targets, \
              patch.object(engine, "load_blacklist", return_value={"BLACKAGED", "BLACKNEW"}), \
              patch.object(engine, "ignored_tickers_set", return_value={"IGNAGED", "IGNNEW"}):
@@ -996,7 +1031,7 @@ class TestRefreshDueFundamentals:
         import universe.universe_fundamentals_engine as engine
 
         _write_aged_dump(tmp_path, "AGED", {"quoteType": "EQUITY", "beta": 1.0}, FUNDAMENTALS_MAX_AGE_DAYS + 1)
-        young = _write_aged_dump(tmp_path, "YOUNG", {"quoteType": "EQUITY", "beta": 1.0}, 1)
+        young = _write_aged_dump(tmp_path, "YOUNG", {"quoteType": "EQUITY", "beta": 1.0, "trailingCashFlowStatement": _STATEMENT}, 1)
         fresh = {"quoteType": "EQUITY", "beta": 2.0}
         with patch("quant.quant_signals.QuantEngine._scan_scope", return_value={"AGED", "YOUNG", "NODUMP"}), \
              patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
@@ -1004,15 +1039,16 @@ class TestRefreshDueFundamentals:
              patch.object(engine, "load_blacklist", return_value=set()), \
              patch.object(engine, "ignored_tickers_set", return_value=set()), \
              patch.object(engine.yahoo_engine, "get_ticker_info", return_value=fresh) as lookup, \
+             patch.object(engine.yahoo_engine, "get_trailing_cash_flow", side_effect=[None, {"Free Cash Flow": 5.0}]), \
              patch.object(engine, "time"), \
              caplog.at_level("INFO", logger="universe.universe_fundamentals_engine"):
             engine.refresh_due_fundamentals()
 
-        assert lookup.call_args_list == [call("NODUMP"), call("AGED")]
-        assert json.loads((tmp_path / "AGED.json").read_text()) == fresh
+        assert lookup.call_args_list == [call("NODUMP", retry_rate_limit=False), call("AGED", retry_rate_limit=False)]
+        assert json.loads((tmp_path / "AGED.json").read_text())["trailingCashFlowStatement"]["free_cash_flow"] == 5.0
         assert json.loads((tmp_path / "NODUMP.json").read_text()) == fresh
         assert json.loads(young.read_text())["beta"] == 1.0
-        assert "2 of 2 due dump(s) refreshed" in caplog.text
+        assert "1 of 2 due dump(s) refreshed" in caplog.text, "a dump stored without its cash flow statement stays due"
 
     def test_the_degraded_check_runs_after_the_loop_and_when_nothing_is_due(self, run):
         with patch.object(run.engine, "check_fundamentals_refresh_degraded") as degraded:
@@ -1105,6 +1141,7 @@ class TestRefreshDueFundamentals:
             if ticker == "CCC":
                 raise OSError("disk full")
             _write_aged_dump(tmp_path, ticker, {}, 0)
+            return {}
 
         run.fetch.side_effect = fetch
         with patch.object(run.engine, "FUNDAMENTALS_DIR", tmp_path):
@@ -1119,6 +1156,7 @@ class TestRefreshDueFundamentals:
         def fetch(ticker):
             run.state["trips"] += 1
             _write_aged_dump(tmp_path, ticker, {}, 0)
+            return {}
 
         run.fetch.side_effect = fetch
         with patch.object(run.engine, "FUNDAMENTALS_DIR", tmp_path):

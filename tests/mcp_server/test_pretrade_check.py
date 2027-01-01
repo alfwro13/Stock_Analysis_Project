@@ -195,6 +195,15 @@ class TestReverseDcf:
         assert body["reverse_dcf"] == {"implied_fcf_cagr": 0.2, "expectation_gap": 0.08, "verdict": recent, "status": "ok", "long_term_verdict": long_term}
         assert body["reverse_dcf_note"] is None if phrase is None else phrase in body["reverse_dcf_note"]
 
+    @pytest.mark.parametrize("verdict, implied, gap, phrase", [
+        ("Reasonable", 0.03, 0.30, "has been shrinking"), ("Priced for Perfection", 0.12, 0.30, "has been shrinking"),
+        ("Priced for Decline", -0.02, 0.10, None), ("Reasonable", 0.05, 0.05, None),
+    ])
+    def test_a_shrinking_record_is_named_instead_of_high_growth(self, mcp_client, verdict, implied, gap, phrase):
+        self._store(verdict, implied=implied, gap=gap)
+        note = self._buy(mcp_client)["data"]["reverse_dcf_note"]
+        assert note is None if phrase is None else phrase in note
+
     def test_no_stored_row_gives_null_context_and_the_verdict_is_unchanged(self, mcp_client):
         body = self._buy(mcp_client)["data"]
         assert body["reverse_dcf"] is None and body["reverse_dcf_note"] is None and body["verdict"] == "warn"

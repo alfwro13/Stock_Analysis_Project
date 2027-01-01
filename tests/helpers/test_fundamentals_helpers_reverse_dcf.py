@@ -140,7 +140,7 @@ class TestExpectationVerdict:
         (-0.01, 0.5, fh.VERDICT_DECLINE),
         (0.26, None, fh.VERDICT_PERFECTION),
         (0.25, None, fh.VERDICT_STRETCHED),
-        (0.10, 0.11, fh.VERDICT_PERFECTION),
+        (0.12, 0.11, fh.VERDICT_PERFECTION),
         (0.10, 0.10, fh.VERDICT_STRETCHED),
         (0.19, None, fh.VERDICT_STRETCHED),
         (0.18, None, fh.VERDICT_REASONABLE),
@@ -152,9 +152,21 @@ class TestExpectationVerdict:
         (0.10, -0.03, fh.VERDICT_LOW_HURDLE),
         (0.10, -0.0299, fh.VERDICT_REASONABLE),
         (0.10, 0.0, fh.VERDICT_REASONABLE),
+        (0.0, 0.30, fh.VERDICT_REASONABLE),
+        (0.02, 0.021, fh.VERDICT_REASONABLE),
+        (0.05, 0.30, fh.VERDICT_REASONABLE),
+        (0.051, 0.30, fh.VERDICT_STRETCHED),
+        (0.10, 0.30, fh.VERDICT_STRETCHED),
+        (0.101, 0.30, fh.VERDICT_PERFECTION),
+        (0.02, 0.02, fh.VERDICT_LOW_HURDLE),
     ])
     def test_tiers(self, growth, gap, expected):
         assert fh.expectation_verdict(growth, gap) == expected
+
+    def test_the_verdict_never_falls_as_the_price_of_a_shrinking_company_rises(self):
+        order = [fh.VERDICT_REASONABLE, fh.VERDICT_STRETCHED, fh.VERDICT_PERFECTION]
+        tiers = [order.index(fh.expectation_verdict(g / 1000, g / 1000 + 0.20)) for g in range(0, 300)]
+        assert tiers == sorted(tiers) and set(tiers) == {0, 1, 2}
 
     def test_custom_terminal_growth_moves_low_hurdle_edge(self):
         assert fh.expectation_verdict(0.04, None, terminal_growth=0.04) == fh.VERDICT_LOW_HURDLE
@@ -215,7 +227,10 @@ class TestLongTermCagr:
     (0.07, -0.05, 0.08, fh.READING_RECOVERY),
     (0.07, 0.08, -0.05, fh.READING_SURGE),
     (0.07, 0.08, 0.08, fh.READING_NEITHER),
-    (0.01, 0.07, 0.04, fh.READING_NEITHER),
+    (0.01, 0.07, 0.04, fh.READING_RECOVERY),
+    (0.05, 0.07, 0.30, fh.READING_RECOVERY),
+    (0.051, 0.07, 0.30, fh.READING_NEITHER),
+    (0.04, 0.0, 0.30, fh.READING_RECOVERY),
     (0.01, 0.07, 0.01, fh.READING_SURGE),
     (0.20, -0.05, -0.05, fh.READING_NEITHER),
     (None, 0.0, 0.0, None),

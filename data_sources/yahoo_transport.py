@@ -376,6 +376,11 @@ def last_call_interrupted() -> bool:
     return getattr(_last_call, "interrupted", False)
 
 
+def last_call_failed() -> bool:
+    """last_call_interrupted(), or a request that Yahoo refused and yfinance swallowed: an empty answer is not Yahoo saying that it has nothing."""
+    return last_call_interrupted() or getattr(_last_call, "refused", False)
+
+
 def start_call() -> None:
     _last_call.brought_data = None
 
@@ -460,6 +465,7 @@ def yahoo_connection_boundary(action_context: str, raise_on_transient: bool = Fa
             elif call_brought_data() is False:
                 stat_status = "empty"
         _last_call.interrupted = stat_status == "429" or network_failed
+        _last_call.refused = stat_status == "error"
         problem = unanswered[-1][0] if stat_status == "error" and unanswered else None
         yf_errors = _yf_logged_error_local.count
         _yf_logged_error_local.count = None

@@ -3,9 +3,8 @@ import math
 from datetime import date
 from typing import Optional
 
-from helpers.fundamentals_helpers import yahoo_sector_name
+from helpers.fundamentals_helpers import FINANCIAL_SECTOR, yahoo_sector_name
 
-FINANCIAL_SECTOR = "Financial Services"
 QUARTER_MATCH_DAYS = 7          # two sources' period ends of the same quarter (52/53-week years end a few days off the calendar quarter)
 YEAR_MATCH_DAYS = 20
 SAME_QUARTER_BOOK_TOLERANCE = 0.03

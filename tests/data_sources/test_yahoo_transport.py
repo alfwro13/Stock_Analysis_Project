@@ -766,6 +766,19 @@ class TestGateAccounting:
         assert _rows("SELECT calls, failed FROM data_source_call_stats WHERE source = 'yahoo'") == [{"calls": 4, "failed": 4}]
         assert _rows("SELECT consecutive_failures FROM data_source_state WHERE source = 'yahoo'") == [{"consecutive_failures": 1}]
 
+    @pytest.mark.parametrize("answer, status, interrupted, failed", [
+        ({}, 500, False, True), ({}, 200, False, False), ({"a": 1}, 500, False, False),
+    ], ids=["refused and empty", "answered and empty", "data beside a refusal"])
+    def test_an_empty_answer_of_a_refused_request_is_a_failed_call(self, empty_stat_tables, offline_session, answer, status, interrupted, failed):
+        session = MagicMock(_transient_failures=0)
+        session.__dict__["_faults"] = yt._Faults()
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport._cached_plain_session", return_value=session):
+            with yt.yahoo_connection_boundary("Trailing Cash Flow: AAA"):
+                session._faults.answered("https://q.example/timeseries/AAA", status)
+                yt.note_answer(bool(answer))
+        assert (yt.last_call_interrupted(), yt.last_call_failed()) == (interrupted, failed)
+
     def test_a_404_is_counted_as_failed_but_not_toward_the_failure_streak(self, empty_stat_tables, offline_session):
         error = requests.HTTPError("unknown symbol", response=MagicMock(status_code=404))
         with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG):
@@ -936,6 +949,14 @@ class TestWhatCountsAsASuccess:
         for name, value in before.items():
             setattr(data, name, value)
         data.cache_get.cache_clear()
+
+    @pytest.mark.parametrize("status_code, answer", [(403, None), (200, {})], ids=["refused", "none"])
+    def test_a_statement_asked_for_twice_keeps_a_refusal_apart_from_none(self, status_code, answer):
+        engine = yahoo_engine.YahooEngine()
+        reply = lambda url: (status_code, '{"timeseries": {"result": []}}') if "/timeseries/" in url else (200, "crumb")
+        with patch("data_sources.yahoo_transport.load_config", return_value=_IPV4_CFG), \
+             patch("data_sources.yahoo_transport.cffi_requests.Session", side_effect=lambda **kwargs: _Yahoo(reply)):
+            assert [engine.get_trailing_cash_flow("AAA") for _ in range(2)] == [answer, answer]
 
     @pytest.mark.parametrize("call", ["download", "history"])
     @pytest.mark.parametrize("answer, status, problem", [

@@ -190,9 +190,15 @@
         </div>
         {% if fundamentals_extra.free_cash_flow_fmt %}
         <div class="data-row">
-            <span class="data-label"><abbr title="Cash remaining after capital expenditures. The purest measure of profitability.">Free Cash Flow:</abbr></span>
+            <span class="data-label"><abbr title="Operating cash flow minus capital spending, from the cash flow statement of the 12 months to {{ fundamentals_extra.cash_flow_as_of or 'the last report' }}.">Free Cash Flow:</abbr></span>
             <span class="data-value">{{ fundamentals_extra.free_cash_flow_fmt }}</span>
         </div>
+        {% if fundamentals_extra.stock_compensation_fmt %}
+        <div class="data-row">
+            <span class="data-label"><abbr title="Pay given in shares over the same 12 months. Free cash flow does not count it as a cost, although it dilutes shareholders.">Stock-Based Compensation:</abbr></span>
+            <span class="data-value">{{ fundamentals_extra.stock_compensation_fmt }}</span>
+        </div>
+        {% endif %}
         {% endif %}
         {% if fundamentals_extra.total_debt_fmt or fundamentals_extra.total_cash_fmt %}
         <div class="divider-line"></div>

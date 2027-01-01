@@ -394,21 +394,26 @@ def _dcf_horizon(cagr, anchor_type, gap, verdict, first_period, last_period):
 
 def _dcf_reading_text(row, label):
     """The sentence after the reading label, worded from the figures: a horizon can fail on its gap while the company still grew."""
-    growth, long_gap = row["implied_fcf_cagr"], row["long_term_gap"]
+    growth, long_gap, gap = row["implied_fcf_cagr"], row["long_term_gap"], row["expectation_gap"]
     if label == fh.READING_DECLINE:
+        if gap > fh.VERDICT_STRETCHED_GAP and row["historical_cagr"] < 0:
+            return "the price assumes cash flow will fall, but by clearly less a year than the company's recent record."
         return "the price assumes cash flow will fall, whatever the company has delivered."
+    long_shrinking = fh.record_shrinking(growth, long_gap)
+    if label == fh.READING_NEITHER and growth > fh.VERDICT_STRETCHED_GROWTH:
+        return f"the price needs {_dcf_pct(growth)} growth a year for ten years, which few companies sustain."
+    if label in (fh.READING_NEITHER, fh.READING_RECOVERY) and long_shrinking and fh.record_shrinking(growth, gap):
+        long_measure, measure = ("cash flow" if row[key] == ANCHOR_FCF else "revenue" for key in ("long_term_anchor_type", "anchor_type"))
+        shrinking = f"{measure} has been shrinking over the long term and lately" if long_measure == measure \
+            else f"{long_measure} has been shrinking over the long term and its {measure} lately"
+        return f"the price needs cash flow to hold up or grow, but the company's {shrinking}."
     if label == fh.READING_NEITHER:
-        if growth > fh.VERDICT_STRETCHED_GROWTH:
-            return f"the price needs {_dcf_pct(growth)} growth a year for ten years, which few companies sustain."
-        if long_gap > growth and row["expectation_gap"] > growth:
-            long_measure, measure = ("cash flow" if row[key] == ANCHOR_FCF else "revenue" for key in ("long_term_anchor_type", "anchor_type"))
-            shrinking = f"{measure} has been shrinking over the long term and lately" if long_measure == measure \
-                else f"{long_measure} has been shrinking over the long term and its {measure} lately"
-            return f"the price needs cash flow to hold up or grow, but the company's {shrinking}."
         return "the price asks for clearly more growth than the company has delivered, over the long term or lately."
     if label == fh.READING_BOTH:
         return "the price asks for growth close to or below what the company has delivered, over the long term and lately."
     if label == fh.READING_SURGE:
+        if long_shrinking:
+            return f"the company's {'cash flow' if row['long_term_anchor_type'] == ANCHOR_FCF else 'revenue'} has been shrinking over the long term, and only its recent record supports the price."
         return "the price asks for clearly more than the company's long-term pace, and only its recent record supports that."
     pace = "less than" if long_gap < 0 else "about"
     measure = "cash flow" if row["anchor_type"] == ANCHOR_FCF else "revenue"

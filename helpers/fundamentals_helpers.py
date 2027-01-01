@@ -16,6 +16,11 @@ from utils import upcoming_iso_date
 
 logger = logging.getLogger(__name__)
 
+FINANCIAL_SECTOR = "Financial Services"
+_CAPITAL_HEAVY_SECTORS = ("Real Estate", "Utilities")
+# The cash flow statement that data_sources.trailing_cash_flow adds to a `.info` dump.
+TRAILING_CASH_FLOW_KEY = "trailingCashFlowStatement"
+
 
 def dividend_yield_fraction(info: dict) -> Optional[float]:
     """Yahoo's `dividendYield` is a percent (2.21 = 2.21%) for every listing; stored as a fraction."""
@@ -677,7 +682,7 @@ def is_dividend_harvest_candidate(
     return yield_ >= min_yield and score >= min_score
 
 
-# Reverse DCF: equity-based, because Yahoo's TTM freeCashflow is levered (after interest), so it is
+# Reverse DCF: equity-based, because operating cash flow is counted after interest, so free cash flow is
 # priced against market cap at the cost of equity rather than against EV at a WACC.
 REVERSE_DCF_YEARS = 10
 REVERSE_DCF_TERMINAL_GROWTH = 0.025
@@ -798,12 +803,19 @@ def long_term_cagr(values: list) -> Optional[float]:
     return (last / first) ** (1 / (len(values) - LONG_TERM_AVERAGED_YEARS)) - 1
 
 
-def usable_ttm_fcf(info: dict) -> Optional[float]:
-    """Yahoo's TTM free cash flow, or None when it is positive and above the operating cash flow: it is operating cash flow minus capital spending, so one of the two is wrong and nothing says which."""
-    fcf, operating = info.get("freeCashflow"), info.get("operatingCashflow")
-    if fcf is not None and fcf > 0 and operating is not None and fcf > operating:
+def capital_spending_unreported(sector: Optional[str], free: Optional[float], operating: Optional[float], spending: Optional[float]) -> bool:
+    """True when a statement's free cash flow is only its operating cash flow because the capital spending line is missing, for a company that spends heavily or whose kind is not known; elsewhere such a company spends little and the figure stands."""
+    return spending is None and free == operating and (not sector or sector in _CAPITAL_HEAVY_SECTORS)
+
+
+def trailing_free_cash_flow(info: dict) -> Optional[float]:
+    """Operating cash flow minus capital spending of the last 12 months, from the cash flow statement in the dump, never the dump's own `freeCashflow` estimate. None without a statement, for a lender, and where capital_spending_unreported()."""
+    statement, sector = info.get(TRAILING_CASH_FLOW_KEY), info.get("sector")
+    if not statement or sector == FINANCIAL_SECTOR:
         return None
-    return fcf
+    if capital_spending_unreported(sector, statement["free_cash_flow"], statement["operating_cash_flow"], statement["capital_expenditure"]):
+        return None
+    return statement["free_cash_flow"]
 
 
 def choose_fcf_base(ttm_fcf: Optional[float], revenue: Optional[float], margins: list) -> tuple:
@@ -823,34 +835,46 @@ def choose_fcf_base(ttm_fcf: Optional[float], revenue: Optional[float], margins:
     return None, None
 
 
+def record_shrinking(growth: Optional[float], gap: Optional[float]) -> bool:
+    """Whether the company's own growth (implied growth minus the gap) is below zero."""
+    return growth is not None and gap is not None and gap > growth
+
+
 def expectation_verdict(growth: Optional[float], gap: Optional[float],
                         terminal_growth: float = REVERSE_DCF_TERMINAL_GROWTH) -> Optional[str]:
+    """A shrinking record counts as zero growth, so the verdict rises in steps from an implied growth of 0 instead of jumping to the harshest one; it is never a low hurdle, since the company has to stop shrinking first."""
     if growth is None:
         return None
     if growth < 0:
         return VERDICT_DECLINE
+    shrinking = record_shrinking(growth, gap)
+    if shrinking:
+        gap = growth
     if growth > VERDICT_PERFECTION_GROWTH or (gap is not None and gap > VERDICT_PERFECTION_GAP):
         return VERDICT_PERFECTION
     if growth > VERDICT_STRETCHED_GROWTH or (gap is not None and gap > VERDICT_STRETCHED_GAP):
         return VERDICT_STRETCHED
-    if growth <= terminal_growth or (gap is not None and gap <= VERDICT_LOW_HURDLE_GAP):
+    if not shrinking and (growth <= terminal_growth or (gap is not None and gap <= VERDICT_LOW_HURDLE_GAP)):
         return VERDICT_LOW_HURDLE
     return VERDICT_REASONABLE
 
 
 def horizon_reading(growth: Optional[float], long_term_gap: Optional[float], recent_gap: Optional[float]) -> Optional[str]:
-    """One of REVERSE_DCF_READINGS from the verdicts of the two horizons; None unless both have a gap."""
+    """One of REVERSE_DCF_READINGS from the verdicts of the two horizons; None unless both have a gap. A shrinking record never supports the price."""
     if growth is None or long_term_gap is None or recent_gap is None:
         return None
     if growth < 0:
         return READING_DECLINE
-    supports = (VERDICT_LOW_HURDLE, VERDICT_REASONABLE)
-    long_term = expectation_verdict(growth, long_term_gap) in supports
-    recent = expectation_verdict(growth, recent_gap) in supports
-    if long_term:
-        return READING_BOTH if recent else READING_RECOVERY
-    recently_shrinking = recent_gap > growth
-    return READING_SURGE if recent and not recently_shrinking else READING_NEITHER
+
+    def supports(gap: float) -> bool:
+        return not record_shrinking(growth, gap) and expectation_verdict(growth, gap) in (VERDICT_LOW_HURDLE, VERDICT_REASONABLE)
+
+    if supports(long_term_gap):
+        return READING_BOTH if supports(recent_gap) else READING_RECOVERY
+    if supports(recent_gap):
+        return READING_SURGE
+    both_shrinking = record_shrinking(growth, long_term_gap) and record_shrinking(growth, recent_gap)
+    return READING_RECOVERY if both_shrinking and growth <= VERDICT_STRETCHED_GAP else READING_NEITHER
 
 
 def reverse_dcf_sensitivity(market_cap: float, fcf_base: float, discount_rate: float, terminal_growth: float) -> list:

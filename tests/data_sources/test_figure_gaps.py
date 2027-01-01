@@ -251,22 +251,17 @@ class TestYahooAgainstItself:
                           "2029-12-31": {"Total Equity Gross Minority Interest": 80.0}},
         "financials": {"2030-12-31": {"Total Revenue": 200.0, "Net Income Common Stockholders": 18.0, "Net Income Including Noncontrolling Interests": 20.0}},
         "cashflow": {"2030-12-31": {"Operating Cash Flow": 40.0, "Capital Expenditure": -10.0}}}
-    FIGURES = {"operatingCashflow": 40.0, "profitMargins": 0.09, "returnOnEquity": 0.2, "debtToEquity": 50.0, "currentRatio": 1.5, "freeCashflow": 11.0}
+    FIGURES = {"operatingCashflow": 40.0, "profitMargins": 0.09, "returnOnEquity": 0.2, "debtToEquity": 50.0, "currentRatio": 1.5}
 
     def test_the_formulas_give_yahoos_own_figures(self, folders):
         company(folders, "ZZA", self.SECTIONS, **self.FIGURES)
         _, rows = measured()
         shares = {key[0]: row["typical"] for key, row in rows.items() if key[1] == YAHOO}
-        assert shares == {"operating_cash_flow": 1.0, "profit_margin": 1.0, "roe": 1.0, "debt_to_equity": 1.0, "current_ratio": 1.0, "free_cash_flow": 0.0}
+        assert shares == {"operating_cash_flow": 1.0, "profit_margin": 1.0, "roe": 1.0, "debt_to_equity": 1.0, "current_ratio": 1.0}
 
     def test_a_newer_quarter_than_the_fiscal_year_is_left_out(self, folders):
         company(folders, "ZZA", self.SECTIONS, **self.FIGURES, mostRecentQuarter=INFO_2030 + 90 * 86400)
         assert not measured()[1]
-
-    def test_free_cash_flow_is_never_reported_since_yahoos_formula_is_unknown(self, folders):
-        for i in range(40):
-            company(folders, f"ZZ{i:02}", self.SECTIONS, **self.FIGURES)
-        assert measured()[0]["new_over"] == []
 
 
 def test_figures_outside_the_pairs_come_from_the_newest_finished_nightly_check():

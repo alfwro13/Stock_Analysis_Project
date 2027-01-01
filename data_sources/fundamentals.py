@@ -16,7 +16,7 @@ from db.data_source_stores import newest_statement_row, newest_sweep_row, paired
 from db.helpers import get_portfolio_watchlist_tickers
 from helpers.fundamentals_helpers import (
     analyst_rating_from_mean, calculate_peter_lynch_peg, currency_safe_price_ratios, debt_to_equity_percent_scale, dividend_yield_fraction,
-    fund_expense_ratio_fraction, usable_ttm_fcf,
+    fund_expense_ratio_fraction, trailing_free_cash_flow,
 )
 from time_engine import parse_stored_utc
 from utils import contained_ticker_path, ex_dividend_iso_date
@@ -78,7 +78,7 @@ def yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency: 
         "forward_pe": info.get("forwardPE"),
         "price_to_book": price_to_book,
         "price_to_sales": price_to_sales,
-        "free_cash_flow": usable_ttm_fcf(info),
+        "free_cash_flow": trailing_free_cash_flow(info),
         "market_cap": info.get("marketCap"),
         "profit_margin": info.get("profitMargins"),
         "roe": info.get("returnOnEquity"),

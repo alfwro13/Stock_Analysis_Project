@@ -10,7 +10,7 @@ from typing import Callable, Optional
 from helpers import fundamentals_helpers as fh
 from config import FUNDAMENTALS_DIR, load_config
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
-from data_sources import statements, yields
+from data_sources import statements, trailing_cash_flow, yields
 from data_sources.yahoo_transport import yahoo_rate_limit_trips
 from db.database import get_connection
 from db.helpers import get_portfolio_watchlist_tickers
@@ -41,8 +41,6 @@ STATUS_REASONS = {
     STATUS_FX_UNAVAILABLE: "No usable exchange rate between the quote and reporting currencies.",
     STATUS_OUT_OF_RANGE: "The price implies growth outside -50% to +150% a year.",
 }
-
-FCF_CONTRADICTED = "Yahoo's free cash flow is higher than its operating cash flow, which cannot be right, and the annual statements give no usable three-year average to use instead."
 
 ANCHOR_FCF = "fcf_cagr"
 ANCHOR_REVENUE = "revenue_cagr"
@@ -104,29 +102,22 @@ def risk_free_rate(currency: Optional[str]) -> tuple:
     return float(load_config().get("RISK_FREE_RATE", 0.045)), "config"
 
 
-def _currency_factor(quote_bucket: str, financial_bucket: str) -> Optional[float]:
-    from helpers.portfolio_service import get_rate_to_base
-
-    if quote_bucket == financial_bucket:
-        return 1.0
-    quote_rate = get_rate_to_base(quote_bucket)
-    financial_rate = get_rate_to_base(financial_bucket)
-    if quote_rate is None or not financial_rate:
-        return None
-    return quote_rate / financial_rate
-
-
-def _annual_series(data: dict) -> tuple:
+def _annual_series(data: dict, sector: Optional[str]) -> tuple:
     """({period end: free cash flow}, {period end: revenue}) of a statements file, missing years left out."""
-    def _series(statement: dict, line: str) -> dict:
-        values = {}
-        for period, items in statement.items():
-            value = (items or {}).get(line)
-            if isinstance(value, (int, float)) and value == value:
-                values[period[:10]] = float(value)
-        return values
+    def _number(items: Optional[dict], line: str) -> Optional[float]:
+        value = (items or {}).get(line)
+        return float(value) if isinstance(value, (int, float)) and value == value else None
 
-    return _series(data.get("cashflow") or {}, "Free Cash Flow"), _series(data.get("financials") or {}, "Total Revenue")
+    fcf, revenue = {}, {}
+    for period, items in (data.get("cashflow") or {}).items():
+        free = _number(items, "Free Cash Flow")
+        if free is not None and not fh.capital_spending_unreported(sector, free, _number(items, "Operating Cash Flow"), _number(items, "Capital Expenditure")):
+            fcf[period[:10]] = free
+    for period, items in (data.get("financials") or {}).items():
+        value = _number(items, "Total Revenue")
+        if value is not None:
+            revenue[period[:10]] = value
+    return fcf, revenue
 
 
 def _history(fcf: dict, revenue: dict) -> dict:
@@ -137,11 +128,11 @@ def _history(fcf: dict, revenue: dict) -> dict:
     }
 
 
-def _yahoo_series(ticker: str) -> tuple:
+def _yahoo_series(ticker: str, sector: Optional[str]) -> tuple:
     from universe.forensic_engine import load_yahoo_statements
 
     data = load_yahoo_statements(ticker)
-    return _annual_series(data) if data else ({}, {})
+    return _annual_series(data, sector) if data else ({}, {})
 
 
 def _unbroken(series: dict) -> dict:
@@ -167,7 +158,7 @@ def sector_target_margins(infos: dict) -> dict:
     for info in infos.values():
         if _not_applicable(info):
             continue
-        fcf, revenue, sector = fh.usable_ttm_fcf(info), info.get("totalRevenue"), info.get("sector")
+        fcf, revenue, sector = fh.trailing_free_cash_flow(info), info.get("totalRevenue"), info.get("sector")
         if sector and fcf and revenue and fcf > 0 and revenue > 0:
             margins.setdefault(sector, []).append(fcf / revenue)
     return {s: statistics.median(m) for s, m in margins.items() if len(m) >= fh.REVERSE_DCF_MIN_SECTOR_PEERS}
@@ -220,18 +211,17 @@ def evaluate(
     elif revenue_cagr is not None:
         row["historical_cagr"], row["anchor_type"] = revenue_cagr, ANCHOR_REVENUE
 
-    ttm_fcf, ttm_revenue = fh.usable_ttm_fcf(info), info.get("totalRevenue")
-    contradicted = ttm_fcf is None and info.get("freeCashflow") is not None
+    ttm_fcf, ttm_revenue = fh.trailing_free_cash_flow(info), info.get("totalRevenue")
     if ttm_fcf is not None and ttm_revenue:
         row["current_margin"] = ttm_fcf / ttm_revenue
-    elif contradicted and history["margins"]:
+    elif ttm_fcf is None and history["margins"]:
         row["current_margin"] = history["margins"][-1]
     statement_revenue = history["revenue"][-1] if history["revenue"] and history["revenue"][-1] > 0 else ttm_revenue
     fcf_base, base_type = fh.choose_fcf_base(ttm_fcf, statement_revenue, history["margins"])
     if fcf_base is None:
-        negative = row["current_margin"] <= 0 if contradicted and history["margins"] else ttm_fcf is not None
+        negative = row["current_margin"] <= 0 if ttm_fcf is None and history["margins"] else ttm_fcf is not None
         row["status"] = STATUS_NEGATIVE_FCF if negative else STATUS_INSUFFICIENT
-        row["na_reason"] = FCF_CONTRADICTED if contradicted and not negative else STATUS_REASONS[row["status"]]
+        row["na_reason"] = STATUS_REASONS[row["status"]]
         _revenue_fallback(row, history, market_cap, ttm_revenue, sector_margin)
         return row
 
@@ -277,14 +267,14 @@ def _sources_differ(long_series: dict, yahoo_series: dict) -> bool:
     return False
 
 
-def long_term_view(growth: float, currency: str, data: Optional[dict], yahoo_series: tuple) -> dict:
+def long_term_view(growth: float, currency: str, data: Optional[dict], yahoo_series: tuple, sector: Optional[str]) -> dict:
     """The long_term_* columns: `growth` (the one implied growth) against LSE Data's averaged growth, or only the reason there is none. Figures the two sources disagree on end the search: revenue must not stand in for a doubtful cash flow."""
     if data is None:
         return {"long_term_na_reason": LONG_TERM_NO_STATEMENTS}
     if normalize_currency_bucket(data["currency"]) != currency:
         return {"long_term_na_reason": LONG_TERM_OTHER_CURRENCY}
     longest = 0
-    for anchor_type, raw, yahoo in zip((ANCHOR_FCF, ANCHOR_REVENUE), _annual_series(data), yahoo_series):
+    for anchor_type, raw, yahoo in zip((ANCHOR_FCF, ANCHOR_REVENUE), _annual_series(data, sector), yahoo_series):
         series = _unbroken(raw)
         longest = max(longest, len(series))
         if _sources_differ(series, yahoo):
@@ -303,7 +293,7 @@ def long_term_view(growth: float, currency: str, data: Optional[dict], yahoo_ser
     return {"long_term_na_reason": LONG_TERM_NO_GROWTH}
 
 
-def _horizon_columns(ticker: str, row: dict, yahoo_series: tuple, covered: Optional[set]) -> dict:
+def _horizon_columns(ticker: str, row: dict, yahoo_series: tuple, covered: Optional[set], sector: Optional[str]) -> dict:
     """The period columns of the recent trend and the long-term columns of a solved row; `covered` is None while LSE Data is off."""
     columns: dict = {}
     recent = dict(zip((ANCHOR_FCF, ANCHOR_REVENUE), yahoo_series)).get(row["anchor_type"])
@@ -316,7 +306,7 @@ def _horizon_columns(ticker: str, row: dict, yahoo_series: tuple, covered: Optio
     if ticker not in covered:
         return {**columns, "long_term_na_reason": LONG_TERM_NOT_COVERED}
     try:
-        return {**columns, **long_term_view(row["implied_fcf_cagr"], row["currency"], statements.load(ticker), yahoo_series)}
+        return {**columns, **long_term_view(row["implied_fcf_cagr"], row["currency"], statements.load(ticker), yahoo_series, sector)}
     except Exception as e:
         logger.warning("Long-term Reverse DCF failed for %s: %s", ticker, e)
         return {**columns, "long_term_na_reason": LONG_TERM_FAILED}
@@ -339,12 +329,17 @@ def _load_infos(scope) -> tuple:
         if fundamentals_dump_age(path) > timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS):
             stale.append(ticker)
             continue
-        infos[ticker] = load_fundamentals_dump(ticker)
+        info = load_fundamentals_dump(ticker)
+        # Without its statement the verdict would rest on other figures until the next fetch.
+        if trailing_cash_flow.missing(info):
+            stale.append(ticker)
+        else:
+            infos[ticker] = info
     return infos, stale
 
 
 def _refresh_statements(infos: dict) -> None:
-    """Fetches the annual statements the normalised base needs where the TTM free cash flow is unusable, and keeps those files fresh. Tickers of the nightly set belong to the Forensic Quarterly Data Fetch once they have a file, except while its statements end in different fiscal years; a fetched one is scored again (the alert stays in the monthly job). Stops at the first Yahoo rate limit; the rest stay due for the next run."""
+    """Fetches the annual statements the normalised base needs where the cash flow statement of the last 12 months gives no free cash flow, and keeps those files fresh. Tickers of the nightly set belong to the Forensic Quarterly Data Fetch once they have a file, except while its statements end in different fiscal years; a fetched one is scored again (the alert stays in the monthly job). Stops at the first Yahoo rate limit; the rest stay due for the next run."""
     from data_engine import DataEngine
     from universe import forensic_engine
     from universe.profile_engine import load_blacklist
@@ -355,8 +350,8 @@ def _refresh_statements(infos: dict) -> None:
     due = []
     for ticker, info in infos.items():
         stored = forensic_engine.has_yahoo_statements(ticker)
-        contradicted = info.get("freeCashflow") is not None and fh.usable_ttm_fcf(info) is None
-        if _not_applicable(info) or not (contradicted or stored) or (stored and ticker in nightly and not forensic_engine.statements_mismatched(ticker)):
+        without_cash_flow = fh.TRAILING_CASH_FLOW_KEY in info and fh.trailing_free_cash_flow(info) is None
+        if _not_applicable(info) or not (without_cash_flow or stored) or (stored and ticker in nightly and not forensic_engine.statements_mismatched(ticker)):
             continue
         if ticker in blacklist or is_excluded_from_yahoo_fetch(ticker, ignored) or forensic_engine.statements_are_fresh(ticker, now_utc):
             continue
@@ -380,7 +375,7 @@ def _refresh_statements(infos: dict) -> None:
 
 
 def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
-    """Recompute every ticker with a dump; a dump past FUNDAMENTALS_MAX_AGE_DAYS leaves its stored row untouched, and rows for tickers out of scope are deleted. Given tickers, only their rows are written, against sector medians over the whole scope."""
+    """Recompute every ticker with a dump; a dump past FUNDAMENTALS_MAX_AGE_DAYS or whose cash flow statement was never fetched leaves its stored row untouched, and rows for tickers out of scope are deleted. Given tickers, only their rows are written, against sector medians over the whole scope."""
     infos, stale = _load_infos(tickers if tickers is not None else _scope())
     if tickers is None:
         try:
@@ -388,6 +383,8 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
         except Exception:
             logger.error("Reverse DCF: could not refresh the annual statements.", exc_info=True)
     sector_infos = infos if tickers is None else {**_load_infos(_scope())[0], **infos}
+
+    from helpers.portfolio_service import currency_factor
 
     sector_margins = sector_target_margins(sector_infos)
     rates: dict = {}
@@ -401,7 +398,7 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
     def fx_lookup(quote_bucket: str, financial_bucket: str) -> Optional[float]:
         key = (quote_bucket, financial_bucket)
         if key not in factors:
-            factors[key] = _currency_factor(quote_bucket, financial_bucket)
+            factors[key] = currency_factor(quote_bucket, financial_bucket)
         return factors[key]
 
     computed_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -410,12 +407,12 @@ def run_reverse_dcf(tickers: Optional[list] = None) -> dict:
     for ticker, info in infos.items():
         sector_margin = sector_margins.get(info.get("sector"))
         try:
-            yahoo_series = _yahoo_series(ticker)
+            yahoo_series = _yahoo_series(ticker, info.get("sector"))
             row = evaluate(info, _history(*yahoo_series), rate_lookup, fx_lookup, sector_margin)
         except Exception as e:
             logger.warning("Reverse DCF failed for %s: %s", ticker, e)
             continue
-        row.update(_horizon_columns(ticker, row, yahoo_series, covered), ticker=ticker, computed_at=computed_at)
+        row.update(_horizon_columns(ticker, row, yahoo_series, covered, info.get("sector")), ticker=ticker, computed_at=computed_at)
         rows.append(tuple(row[c] for c in _COLUMNS))
 
     conn = None

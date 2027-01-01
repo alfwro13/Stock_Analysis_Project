@@ -24,8 +24,8 @@ import pandas as pd
 from data_sources import yahoo_account
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
-    _RateLimitedError, last_call_interrupted, note_answer, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
-    yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited,
+    _RateLimitedError, last_call_failed, last_call_interrupted, note_answer, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
+    yahoo_rate_limit_trips, yahoo_rate_limit_trips_since_ok, yahoo_rate_limited, yfinance_state,
 )
 from tools.network_engine import TRANSIENT_MAX_RETRIES, _TransientHTTPError, _TransientNetworkError, transient_backoff_seconds
 from notifications.notification_engine import notify
@@ -1201,6 +1201,24 @@ class YahooEngine:
         except Exception:
             logger.error("get_annual_financials failed for %s", ticker, exc_info=True)
         return (None, None, None)
+
+    def get_trailing_cash_flow(self, ticker: str, *, retry_rate_limit: bool = False) -> Optional[dict]:
+        """{line label: value} of the last 12 months' cash flow statement with its end date under "as_of"; {} when Yahoo has none, None on a failed call. Not cached: data_sources.trailing_cash_flow keeps it."""
+        def fetch(session):
+            # yfinance also caches a refused answer: asking again would send nothing, and the empty result would pass for "Yahoo has none".
+            yfinance_state().cache_get.cache_clear()
+            return yf.Ticker(ticker, session=session).ttm_cash_flow
+
+        try:
+            frame = _yahoo_call(f"Trailing Cash Flow: {ticker}", fetch,
+                                dataset=Dataset.STATEMENTS.value, retry_rate_limit=retry_rate_limit, ticker=ticker)
+        except Exception:
+            logger.error("get_trailing_cash_flow failed for %s", ticker, exc_info=True)
+            return None
+        if frame is None or frame.empty:
+            return None if last_call_failed() else {}
+        newest = frame.iloc[:, 0].dropna()
+        return {"as_of": frame.columns[0].date().isoformat(), **{str(line): float(value) for line, value in newest.items()}}
 
     def get_cached_fx_rate(self, pair: str, *, refresh=True, max_age=None) -> dict:
         from config import load_config

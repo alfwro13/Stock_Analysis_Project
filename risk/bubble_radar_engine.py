@@ -9,10 +9,12 @@ import pandas as pd
 import time_engine
 from config import HISTORICAL_DIR, load_config
 from data_sources import provenance
+from data_sources.trailing_cash_flow import stored_dump
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection
 from db.helpers import outcome_close_on_logged_scale
 from helpers.macro_indicator_helpers import latest_macro_values
+from helpers.portfolio_service import currency_factor
 
 logger = logging.getLogger(__name__)
 
@@ -134,15 +136,16 @@ def _get_quant_signals(ticker: str, conn) -> tuple[Optional[float], Optional[flo
     return sma_ext, rsi_avg
 
 
-def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
+def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[float], Optional[float], Optional[float], Optional[str]]:
+    """(P/S, free cash flow in the reporting currency as a percent of the market cap in the quote currency, PEG, price, quote currency); _in_one_currency() makes the yield comparable."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT price_to_sales, free_cash_flow, market_cap, peter_lynch_peg, current_price FROM stock_signals WHERE ticker=?",
+        "SELECT price_to_sales, free_cash_flow, market_cap, peter_lynch_peg, current_price, currency FROM stock_signals WHERE ticker=?",
         (ticker,),
     )
     row = cursor.fetchone()
     if not row:
-        return None, None, None, None
+        return None, None, None, None, None
     ps = row["price_to_sales"]
     fcf = row["free_cash_flow"]
     peg = row["peter_lynch_peg"]
@@ -153,7 +156,18 @@ def _get_fundamentals(ticker: str, conn) -> tuple[Optional[float], Optional[floa
     if fcf is not None and market_cap and market_cap > 0:
         fcf_yield_pct = (fcf / market_cap) * 100
 
-    return ps, fcf_yield_pct, peg, price
+    return ps, fcf_yield_pct, peg, price, row["currency"]
+
+
+def _in_one_currency(ticker: str, fcf_yield_pct: Optional[float], quote_currency: Optional[str], factors: dict) -> Optional[float]:
+    """The yield with the market cap converted to the currency the company reports in; None without an exchange rate. `factors` keeps the factor of each currency pair for the scan."""
+    if fcf_yield_pct is None or not quote_currency:
+        return None
+    pair = quote_currency, stored_dump(ticker).get("financialCurrency") or quote_currency
+    if pair not in factors:
+        factors[pair] = currency_factor(*pair)
+    factor = factors[pair]
+    return fcf_yield_pct / factor if factor else None
 
 
 def _get_real_yield(conn) -> Optional[float]:
@@ -291,12 +305,12 @@ def run_bubble_scan(tickers: list[str]) -> dict:
         for ticker in tickers:
             try:
                 sma_ext, rsi_avg = _get_quant_signals(ticker, conn)
-                ps, fcf_yield_pct, peg, price = _get_fundamentals(ticker, conn)
+                ps, fcf_yield_pct, peg, price, currency = _get_fundamentals(ticker, conn)
                 is_us = _is_us_ticker(ticker, conn)
                 ticker_data[ticker] = {
                     "sma_ext": sma_ext, "rsi_avg": rsi_avg,
                     "ps": ps, "fcf_yield_pct": fcf_yield_pct,
-                    "peg": peg, "price": price, "is_us": is_us,
+                    "peg": peg, "price": price, "currency": currency, "is_us": is_us,
                 }
             except Exception as e:
                 logger.error("Bubble scan read failed for %s: %s", ticker, e)
@@ -305,8 +319,10 @@ def run_bubble_scan(tickers: list[str]) -> dict:
         logger.error("Bubble radar read phase aborted: %s", e)
         return {}
 
-    # Phase 3: network I/O — options chain fetches — no DB connection held.
+    # Phase 3: network I/O — exchange rates and options chain fetches — no DB connection held.
+    factors: dict = {}
     for ticker, data in ticker_data.items():
+        data["fcf_yield_pct"] = _in_one_currency(ticker, data["fcf_yield_pct"], data["currency"], factors)
         data["iv_fetched"] = _compute_iv_skew(ticker, data.get("price")) if data.get("is_us") else None
         data["iv_skew"] = data["iv_fetched"].value if data["iv_fetched"] else None
 
