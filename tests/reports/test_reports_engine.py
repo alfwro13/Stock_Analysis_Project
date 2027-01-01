@@ -6,6 +6,7 @@ Focus on Python-side logic that the SQL cannot enforce:
   - Empty-DB guard paths for all public functions.
   - A database error propagates (it is never reported as an empty screen) and the connection is closed.
 """
+import re
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
@@ -17,6 +18,7 @@ from db import database
 from db.helpers import trading_day_cutoff_date
 from mcp_server.discovery import market_cap_reader, policy_floors
 from reports.reports_engine import (
+    fundamentals_coverage_sentence,
     get_dividend_harvest_setups,
     get_mean_reversion_setups,
     get_sector_trends,
@@ -666,3 +668,24 @@ class TestLiquidityFloor:
         rows = [{"ticker": f"TSTLIQ_NONE{i}", "close_price": 100.0, "currency": "USD"} for i in range(2000)]
         rows.append({"ticker": "TSTLIQ_OK", "close_price": 100.0, "currency": "USD"})
         assert report_liquid_tickers(rows, report_quant_fresh_since()) == {"TSTLIQ_OK"}
+
+
+def test_fundamentals_coverage_counts_current_equities_with_a_core_ratio():
+    """A stock Yahoo was never asked for has a row with a beta or a market cap and no core ratio: counted in the total, not as covered."""
+    def counts():
+        sentence = fundamentals_coverage_sentence()
+        return tuple(int(part.replace(",", "")) for part in re.findall(r"\d[\d,]*", sentence))
+
+    covered, total = counts()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    conn = database.get_connection()
+    try:
+        conn.executemany(
+            "INSERT INTO stock_signals (ticker, quote_type, last_updated, roe, beta, market_cap) VALUES (?, ?, ?, ?, ?, ?)",
+            [("TSTCOV_HAS", "EQUITY", now, 0.2, None, None), ("TSTCOV_NONE", "EQUITY", now, None, 1.1, 5e9),
+             ("TSTCOV_FUND", "ETF", now, 0.2, None, None), ("TSTCOV_OLD", "EQUITY", "2000-01-01 00:00:00", 0.2, None, None)],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert counts() == (covered + 1, total + 2)

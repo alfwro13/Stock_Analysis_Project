@@ -105,6 +105,7 @@ from data_sources import gate as _gate_module  # noqa: E402
 from data_sources import health as _health_module  # noqa: E402
 from data_sources import providers as _providers_module  # noqa: E402
 _fundamentals_module.HISTORICAL_DIR = _db_schema_module.HISTORICAL_DIR
+_fundamentals_module.FUNDAMENTALS_DIR = TEST_DB_PATH.with_suffix(".fundamentals")
 # migrate_db() deletes persisted models (macro, retired Alert Confidence Referee) once; it must never touch the real models/ in a test run.
 _db_schema_module.MODELS_DIR = TEST_DB_PATH.with_suffix(".models")
 

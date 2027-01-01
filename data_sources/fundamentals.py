@@ -1,15 +1,19 @@
 """The fundamental columns of stock_signals: both writers (Quantamental Analysis Engine and Universe Deep Sync) read them through resolve_fundamentals()."""
 from datetime import datetime, timedelta, timezone
+import os
 from typing import Any, Dict, Optional
 
 import pandas as pd
 
-from config import HISTORICAL_DIR
-from constants import EX_DIVIDEND_STALE_DAYS
+from config import FUNDAMENTALS_DIR, HISTORICAL_DIR
+from constants import EX_DIVIDEND_STALE_DAYS, FUNDAMENTALS_SWEEP_MAX_AGE_DAYS, FUNDAMENTALS_SWEEP_PAIRS_READ
 from data_sources import dividends, finviz
 from data_sources.registry import FUNDAMENTALS_ORDER, market_of
-from data_sources.types import Fetched
+from data_sources.types import Fetched, Market
+from data_sources.yahoo_equivalents import to_yahoo_definitions
 from db.data_source_checks import newest_snapshot
+from db.data_source_stores import newest_statement_row, newest_sweep_row, paired_sweep_rows
+from db.helpers import get_portfolio_watchlist_tickers
 from helpers.fundamentals_helpers import (
     analyst_rating_from_mean, calculate_peter_lynch_peg, currency_safe_price_ratios, debt_to_equity_percent_scale, dividend_yield_fraction,
     fund_expense_ratio_fraction, usable_ttm_fcf,
@@ -24,7 +28,7 @@ _FUND_TYPES = ("ETF", "MUTUALFUND")
 # Filled whenever Yahoo leaves them blank.
 GAP_FIELDS = ("beta", "ex_dividend_date", "analyst_rating", "short_interest", "expense_ratio")
 # Filled only when Yahoo gives no figure at all (dump missing or over age): a single blank among current figures is usually Yahoo's own
-# judgement that the ratio means nothing (a tiny equity base, a bank's leverage), and another source's number would distort reports and ML inputs.
+# judgement that the ratio means nothing (a tiny equity base, a bank's leverage), and another source's number would distort reports.
 WHOLE_DUMP_FIELDS = (
     "trailing_pe", "forward_pe", "price_to_book", "price_to_sales", "market_cap", "profit_margin", "roe", "revenue_growth", "current_ratio",
     "debt_to_equity", "target_price", "dividend_yield", "institutional_ownership", "fifty_two_week_high", "fifty_two_week_low",
@@ -62,11 +66,14 @@ def _checked_range(ticker: str, low: Optional[float], high: Optional[float]) -> 
 
 
 def _yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Any]:
-    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
     year_low, year_high = _checked_range(ticker, info.get("fiftyTwoWeekLow"), info.get("fiftyTwoWeekHigh"))
+    return {"fifty_two_week_low": year_low, "fifty_two_week_high": year_high, **yahoo_columns(ticker, info, quote_type, currency)}
+
+
+def yahoo_columns(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Any]:
+    """Yahoo's info dict in stock_signals units, without the 52-week range, which is checked against the daily bars."""
+    price_to_book, price_to_sales = currency_safe_price_ratios(info, currency, ticker)
     return {
-        "fifty_two_week_low": year_low,
-        "fifty_two_week_high": year_high,
         "trailing_pe": None if quote_type in _FUND_TYPES else info.get("trailingPE"),
         "forward_pe": info.get("forwardPE"),
         "price_to_book": price_to_book,
@@ -127,20 +134,55 @@ def _blank(field: str, value: Any) -> bool:
     return value is None or (field == "analyst_rating" and value == NO_RATING)
 
 
+def _asked_of_yahoo(ticker: str) -> bool:
+    """A stock Yahoo is not asked for stays without fundamentals, whatever other sources store; told by the dump file, since an over-age dump and a missing one both read as blank."""
+    path = contained_ticker_path(FUNDAMENTALS_DIR, ticker, ".json")
+    if path is not None and os.path.exists(path):
+        return True
+    return finviz.stored_page_current(ticker, events=False) and ticker in get_portfolio_watchlist_tickers()
+
+
+def _stored_payload(ticker: str, whole_dump: bool) -> Optional[tuple[dict, str]]:
+    """(finviz payload, its time): the quote page while current, else for a whole missing dump the newest weekly row."""
+    if finviz.SOURCE not in FUNDAMENTALS_ORDER[market_of(ticker)]:
+        return None
+    if finviz.stored_page_current(ticker, events=False):
+        snapshot = newest_snapshot(ticker, finviz.SOURCE)
+        return snapshot["payload"], snapshot["last_seen_at"]
+    if not whole_dump or market_of(ticker) is not Market.US or not finviz.limits()["enabled"]:
+        return None
+    row = newest_sweep_row(ticker, FUNDAMENTALS_SWEEP_MAX_AGE_DAYS)
+    return (row["payload"], row["fetched_at"]) if row else None
+
+
+def replacement_ready(ticker: str) -> bool:
+    """Whether another source's figures can stand in for the ticker's whole missing or over-age Yahoo dump."""
+    return _asked_of_yahoo(ticker) and _stored_payload(ticker, True) is not None
+
+
+def _converted(ticker: str, payload: dict, sector: Optional[str]) -> dict:
+    statement = newest_statement_row(ticker, FUNDAMENTALS_SWEEP_MAX_AGE_DAYS)
+    return to_yahoo_definitions(payload, statement and statement["statement"], paired_sweep_rows(ticker, FUNDAMENTALS_SWEEP_PAIRS_READ), sector)
+
+
 def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], currency: Optional[str]) -> Dict[str, Fetched]:
-    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz quote page (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow and for Yahoo's 0 profit margin, and the stored LSE Data dividends for a UK ticker's blank ex-dividend date. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
+    """{stock_signals column: value with its source}: Yahoo's info dict first, then a US ticker's stored finviz figures (never a fetch) for what GAP_FIELDS and WHOLE_DUMP_FIELDS allow, the latter recalculated to Yahoo's definitions, and for Yahoo's 0 profit margin, and the stored LSE Data dividends for a UK ticker's blank ex-dividend date. Every column is returned, so provenance.record() clears the source of one that is Yahoo's again."""
     now = datetime.now(timezone.utc)
     values = _yahoo_columns(ticker, info, quote_type, currency)
     resolved = {field: Fetched(value=value, source=YAHOO, fetched_at=now.timestamp()) for field, value in values.items()}
     fillable = [field for field in GAP_FIELDS if _blank(field, values[field])]
     if values["profit_margin"] == 0:
         fillable.append("profit_margin")  # Yahoo's 0 stands for a margin it does not publish (losses many times revenue), not a real 0
-    if all(_blank(field, value) for field, value in values.items()):
+    whole_dump = all(_blank(field, value) for field, value in values.items()) and _asked_of_yahoo(ticker)
+    if whole_dump:
         fillable += WHOLE_DUMP_FIELDS
-    if fillable and finviz.SOURCE in FUNDAMENTALS_ORDER[market_of(ticker)] and finviz.stored_page_current(ticker, events=False):
-        snapshot = newest_snapshot(ticker, finviz.SOURCE)
-        stored = _finviz_columns(ticker, snapshot["payload"], info, quote_type, currency, now.date())
-        fetched_at = parse_stored_utc(snapshot["last_seen_at"]).timestamp()
+    found = _stored_payload(ticker, whole_dump) if fillable else None
+    if found:
+        payload, seen_at = found
+        if whole_dump:
+            payload = _converted(ticker, payload, info.get("sector"))
+        stored = _finviz_columns(ticker, payload, info, quote_type, currency, now.date())
+        fetched_at = parse_stored_utc(seen_at).timestamp()
         resolved.update({
             field: Fetched(value=stored[field], source=finviz.SOURCE, fetched_at=fetched_at) for field in fillable if stored[field] is not None
         })

@@ -1507,6 +1507,23 @@ def run_data_source_collector_job():
         chain_after_run(_run_chained_data_source_check)
 
 
+def run_weekly_us_fundamentals_job():
+    """Weekly US Fundamentals: finviz's figures of every US stock in the universe and quarterly statements of the companies that need them, in a child process."""
+    from data_sources.fundamentals_sweep import summary, trouble
+    _mark_job_started(job_label("weekly_us_fundamentals_job"))
+    try:
+        counts = run_child_job("weekly_us_fundamentals")
+        if counts is None:
+            raise RuntimeError("the sweep process finished without sending its result")
+        log_sched_notification("Warning" if trouble(counts) else "Success", summary(counts))
+    except Exception as e:
+        logger.exception("Weekly US Fundamentals failed: %s", e)
+        log_sched_notification("Error", "Weekly US Fundamentals failed; the log file has the details. Companies already stored are kept.")
+    finally:
+        _mark_job_done(job_label("weekly_us_fundamentals_job"))
+        record_job_run("weekly_us_fundamentals_job")
+
+
 def _run_chained_data_source_check(trigger_source: str):
     """Runs only while the check is in chained mode, so a collector Run Now never adds a second run to a check that keeps its own time."""
     from scheduling.scheduler_manifest import chained_parent

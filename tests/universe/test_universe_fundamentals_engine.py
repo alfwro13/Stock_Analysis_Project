@@ -536,6 +536,51 @@ class TestFetchInfoRefreshesAnAgedDump:
         assert json.loads(path.read_text()) == old
 
 
+class TestAnOverAgeDumpWithAReplacement:
+    TICKER = "ZZREPL"
+
+    def _sync(self, tmp_path, ready):
+        import universe.universe_fundamentals_engine as engine
+
+        old = {"quoteType": "EQUITY", "currency": "USD", "shortName": "Repl Co", "returnOnEquity": 0.9}
+        _write_aged_dump(tmp_path, self.TICKER, old, FUNDAMENTALS_MAX_AGE_DAYS + 1)
+        with patch.object(engine, "FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path), \
+             patch.object(engine.yahoo_engine, "get_ticker_info", return_value=None), patch("data_sources.fundamentals.replacement_ready", return_value=ready), \
+             patch.object(engine, "_get_pending_tickers", return_value=[self.TICKER]), patch.object(engine.time, "sleep"), \
+             patch.object(engine, "_upsert_fundamentals") as write:
+            engine.run_universe_fundamentals_sync()
+        return write
+
+    def test_the_row_is_written_from_the_identity_keys(self, tmp_path):
+        self._sync(tmp_path, True).assert_called_once_with(self.TICKER, {"quoteType": "EQUITY", "currency": "USD", "shortName": "Repl Co"})
+
+    def test_without_one_the_stored_row_is_left_alone(self, tmp_path):
+        self._sync(tmp_path, False).assert_not_called()
+
+    @pytest.mark.restore_tables("stock_signals", "data_provenance")
+    def test_the_score_rests_on_the_figures_that_are_stored(self):
+        from data_sources.fundamentals import resolve_fundamentals
+        import universe.universe_fundamentals_engine as engine
+        from data_sources.types import Fetched
+
+        def resolved(ticker, info, quote_type, currency):
+            return {**resolve_fundamentals(ticker, info, quote_type, currency), "roe": Fetched(value=0.35, source="finviz", fetched_at=0.0)}
+
+        with patch("data_sources.fundamentals.resolve_fundamentals", resolved), patch.object(engine, "_compute_fundamental_score", wraps=_compute_fundamental_score) as score:
+            engine._upsert_fundamentals(self.TICKER, {"quoteType": "EQUITY", "currency": "USD"})
+        assert score.call_args.args[0]["returnOnEquity"] == 0.35
+
+    @pytest.mark.restore_tables("stock_signals", "data_provenance")
+    @pytest.mark.parametrize("quote_type", ["EQUITY", "ETF"])
+    def test_a_current_dump_scores_as_yahoos_own_figures_do(self, quote_type):
+        import universe.universe_fundamentals_engine as engine
+
+        info = {"quoteType": quote_type, "currency": "USD", "trailingPE": 18.0, "returnOnEquity": 0.2, "debtToEquity": 30.0}
+        with patch.object(engine, "_compute_fundamental_score", wraps=_compute_fundamental_score) as score:
+            engine._upsert_fundamentals(self.TICKER, info)
+        assert _compute_fundamental_score(score.call_args.args[0])[:2] == _compute_fundamental_score(info)[:2]
+
+
 class TestDueFundamentalsTickers:
     def test_missing_index_dumps_come_first_then_the_oldest_in_scope_dumps(self, tmp_path):
         import universe.universe_fundamentals_engine as engine

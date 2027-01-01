@@ -993,6 +993,23 @@ def reload_scheduler():
         except Exception as e:
             logger.error("Failed to schedule Data Source Collector: %s", e)
 
+    if weekly_us_fundamentals_scheduled(config):
+        try:
+            sweep_cfg = scheduling["WEEKLY_US_FUNDAMENTALS"]
+            days = ",".join(sweep_cfg.get("DAYS") or ["sat"])
+            time_str = sweep_cfg.get("TIME") or "17:00"
+            run_h, run_m = map(int, time_str.split(":"))
+            scheduler.add_job(
+                run_weekly_us_fundamentals_job,
+                CronTrigger(day_of_week=days, hour=run_h, minute=run_m, timezone=user_tz),
+                id="weekly_us_fundamentals_job",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            logger.info("Weekly US Fundamentals scheduled for %s at %s.", days, time_str)
+        except Exception as e:
+            logger.error("Failed to schedule Weekly US Fundamentals: %s", e)
+
     check_cfg = scheduling.get("DATA_SOURCE_CHECK", {})
     from data_sources.check import unavailable as data_source_check_unavailable
     check_chained = chained_parent("data_source_check_job", config) is not None
@@ -1508,7 +1525,7 @@ def scheduler_quiesced():
 # import from this module at their top level without a circular-import error.
 from scheduling.scheduler_manifest import (
     JOB_GRAPH, CONFIG_KEY_TO_JOB, job_label, job_id_for_label, display_name_for_config_key,
-    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest, chained_parent, data_source_collector_scheduled, finviz_news_scheduled, sector_performance_scheduled,
+    scheduler_display_names, _DYNAMIC_ETF_RE, _resolve_manifest, chained_parent, data_source_collector_scheduled, finviz_news_scheduled, sector_performance_scheduled, weekly_us_fundamentals_scheduled,
 )
 from scheduling.scheduler_monitor import build_schedule_timeline, build_workflow_graph, detect_workflow_conflicts, timeline_days, timeline_window_start, _job_status
 from scheduling.scheduler_jobs import (
@@ -1524,7 +1541,7 @@ from scheduling.scheduler_jobs import (
     run_intraday_dip_reset, _build_contagion_feed_text, _build_contagion_message,
     run_ai_contagion_job, run_trap_monitor_job, run_trap_accuracy_fill_job,
     run_bubble_radar_job, run_pairs_spread_monitor_job, run_pairs_spread_universe_scan,
-    run_sector_relative_momentum_job, run_candidate_returns_job, run_seasonality_job, run_gfetcher_job, run_gfetcher_probe, run_finviz_news_job, run_sector_performance_job, run_data_source_collector_job, run_data_source_check_job,
+    run_sector_relative_momentum_job, run_candidate_returns_job, run_seasonality_job, run_gfetcher_job, run_gfetcher_probe, run_finviz_news_job, run_sector_performance_job, run_data_source_collector_job, run_data_source_check_job, run_weekly_us_fundamentals_job,
     run_pattern_detection_job, run_pattern_detection_accuracy_fill_job, run_pattern_detection_backfill_job,
     run_market_regime_hmm_job, run_universe_csv_import_scan, run_etf_predictor_job, run_etf_predictor_fill_actuals_job,
     register_etf_predictor_jobs, unregister_etf_predictor_jobs,

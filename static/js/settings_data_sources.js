@@ -394,6 +394,16 @@ async function runDataSourceCollector() {
     }
 }
 
+async function runWeeklyUsFundamentals() {
+    const msgId = 'weekly-us-fundamentals-msg';
+    try {
+        const job = await postJobTrigger('/api/data-sources/weekly-fundamentals/run');
+        _dsShowMessage(msgId, job.ok ? 'success' : 'error', job.message || (job.ok ? 'Started.' : 'The server did not start the job.'));
+    } catch (e) {
+        _dsShowMessage(msgId, 'error', 'Request failed.');
+    }
+}
+
 async function runDataSourceCheck() {
     const msgId = 'data-source-check-msg';
     try {
@@ -422,6 +432,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const collectorRun = document.getElementById('data-source-collector-run');
     if (collectorRun) collectorRun.addEventListener('click', runDataSourceCollector);
+    const sweepRun = document.getElementById('weekly-us-fundamentals-run');
+    if (sweepRun) sweepRun.addEventListener('click', runWeeklyUsFundamentals);
     const checkRun = document.getElementById('data-source-check-run');
     if (checkRun) checkRun.addEventListener('click', runDataSourceCheck);
     const checkAfter = document.getElementById('DATA_SOURCE_CHECK_AFTER_COLLECTOR');

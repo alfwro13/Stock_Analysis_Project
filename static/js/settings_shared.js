@@ -635,6 +635,11 @@ async function saveSettings(silent = false) {
                 "ENABLED": document.getElementById('DATA_SOURCE_COLLECTOR_ENABLED').checked,
                 "TIME": document.getElementById('DATA_SOURCE_COLLECTOR_TIME').value
             },
+            "WEEKLY_US_FUNDAMENTALS": {
+                "ENABLED": document.getElementById('WEEKLY_US_FUNDAMENTALS_ENABLED').checked,
+                "DAYS": ["sat"],
+                "TIME": document.getElementById('WEEKLY_US_FUNDAMENTALS_TIME').value
+            },
             "DATA_SOURCE_CHECK": {
                 "ENABLED": document.getElementById('DATA_SOURCE_CHECK_ENABLED').checked,
                 "AFTER_COLLECTOR": document.getElementById('DATA_SOURCE_CHECK_AFTER_COLLECTOR').checked,

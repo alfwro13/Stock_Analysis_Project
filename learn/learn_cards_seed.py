@@ -3252,6 +3252,18 @@ CARDS = [
         ],
     },
     {
+        "term_key": "weekly-us-fundamentals",
+        "section_id": "workflow-monitor",
+        "term_title": "Weekly US Fundamentals",
+        "question": "When does the app use the Finviz figures that Weekly US Fundamentals stores for a stock?",
+        "answer": "When Yahoo Finance's own figures are missing or over 21 days old",
+        "distractors": [
+            "Whenever Finviz's figures are newer than the ones Yahoo Finance holds",
+            "For every US stock, including those Yahoo Finance is never asked about",
+            "Only when the two sources show the same figures for the same quarter",
+        ],
+    },
+    {
         "term_key": "data-source-check",
         "section_id": "workflow-monitor",
         "term_title": "Data Source Check",

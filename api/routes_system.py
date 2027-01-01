@@ -413,6 +413,7 @@ class SchedulingConfig(FiniteModel):
     SEASONALITY: Optional[SeasonalityScheduleConfig] = None
     DATA_SOURCE_COLLECTOR: Optional[DataSourceCollectorScheduleConfig] = None
     DATA_SOURCE_CHECK: Optional[DataSourceCheckScheduleConfig] = None
+    WEEKLY_US_FUNDAMENTALS: Optional[ScheduleItemConfig] = None
     MACRO_AUCTIONS: Optional[ScheduleItemConfig] = None
     BACKUP: Optional[ScheduleItemConfig] = None
     RISK_ORCHESTRATOR: Optional[RiskOrchestratorScheduleConfig] = None
@@ -1230,6 +1231,25 @@ def trigger_data_source_collector(request: Request, background_tasks: Background
             return JSONResponse(status_code=409, content={"status": "error", "message": reason + "."})
         background_tasks.add_task(run_manual_job, "data_source_collector_job", run_data_source_collector_job)
         return JSONResponse(content={"status": "success", "message": "Data Source Collector started."})
+    except Exception as e:
+        return _error_500(e)
+
+
+@system_router.post("/data-sources/weekly-fundamentals/run")
+@limiter.limit("4/minute")
+def trigger_weekly_us_fundamentals(request: Request, background_tasks: BackgroundTasks):
+    """Runs Weekly US Fundamentals now in the background (up to about 75 minutes of paced finviz requests)."""
+    from data_sources.fundamentals_sweep import unavailable
+    from scheduling.scheduler_engine import run_manual_job, run_weekly_us_fundamentals_job
+    try:
+        busy = job_busy_response("weekly_us_fundamentals_job")
+        if busy:
+            return busy
+        reason = unavailable()
+        if reason:
+            return JSONResponse(status_code=409, content={"status": "error", "message": reason + "."})
+        background_tasks.add_task(run_manual_job, "weekly_us_fundamentals_job", run_weekly_us_fundamentals_job)
+        return JSONResponse(content={"status": "success", "message": "Weekly US Fundamentals started."})
     except Exception as e:
         return _error_500(e)
 

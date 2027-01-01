@@ -1,6 +1,7 @@
-"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, analyst_ratings, eps_quarters, insider_transactions, earnings_events, dividend_events, source_profiles, bond_yields."""
+"""SQL accessors for the Data Sources point-in-time stores: fundamentals_snapshots, analyst_actions, analyst_ratings, eps_quarters, insider_transactions, earnings_events, dividend_events, source_profiles, bond_yields, fundamentals_sweep."""
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from db.database import get_connection
@@ -444,6 +445,96 @@ def bond_yield_closes(series: str, source: str, since: str) -> list[dict]:
         conn = get_connection()
         rows = conn.execute("SELECT date, close FROM bond_yields WHERE series = ? AND source = ? AND date >= ? ORDER BY date", (series, source, since)).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
+def save_sweep_rows(rows: list[tuple]) -> None:
+    """One page of the fundamentals sweep, (ticker, swept_on, fetched_at, payload, yahoo figures or None, yahoo_at), in one transaction; a ticker's row of the same day is replaced, its statement kept."""
+    if not rows:
+        return
+    conn = None
+    try:
+        conn = get_connection()
+        conn.executemany(
+            "INSERT INTO fundamentals_sweep (ticker, swept_on, fetched_at, payload_json, yahoo_json, yahoo_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (ticker, swept_on) DO UPDATE SET fetched_at = excluded.fetched_at, payload_json = excluded.payload_json, "
+            "yahoo_json = excluded.yahoo_json, yahoo_at = excluded.yahoo_at",
+            [(ticker, swept_on, fetched_at, json.dumps(payload, sort_keys=True, allow_nan=False),
+              None if yahoo is None else json.dumps(yahoo, sort_keys=True, allow_nan=False), yahoo_at)
+             for ticker, swept_on, fetched_at, payload, yahoo, yahoo_at in rows],
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _sweep_rows(where: str, params: tuple, limit: int) -> list[dict]:
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute(
+            f"SELECT ticker, swept_on, fetched_at, payload_json, yahoo_json, yahoo_at, statement_json FROM fundamentals_sweep WHERE {where} ORDER BY swept_on DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
+    finally:
+        if conn:
+            conn.close()
+    return [{"ticker": row["ticker"], "swept_on": row["swept_on"], "fetched_at": row["fetched_at"], "payload": json.loads(row["payload_json"]),
+             "yahoo": None if row["yahoo_json"] is None else json.loads(row["yahoo_json"]), "yahoo_at": row["yahoo_at"],
+             "statement": None if row["statement_json"] is None else json.loads(row["statement_json"])} for row in rows]
+
+
+def _newest_sweep(where: str, params: tuple) -> Optional[dict]:
+    return next(iter(_sweep_rows(where, params, 1)), None)
+
+
+def paired_sweep_rows(ticker: str, limit: int) -> list[dict]:
+    """The newest rows that hold Yahoo's figures too, newest first, whatever their age."""
+    return _sweep_rows("ticker = ? AND yahoo_json IS NOT NULL", (ticker,), limit)
+
+
+def newest_sweep_row(ticker: str, max_age_days: int) -> Optional[dict]:
+    since = (datetime.now(timezone.utc).date() - timedelta(days=max_age_days)).isoformat()
+    return _newest_sweep("ticker = ? AND swept_on >= ?", (ticker, since))
+
+
+def newest_paired_sweep_row(ticker: str) -> Optional[dict]:
+    """The newest row that holds Yahoo's figures too, whatever its age."""
+    return _newest_sweep("ticker = ? AND yahoo_json IS NOT NULL", (ticker,))
+
+
+def save_sweep_statement(ticker: str, swept_on: str, statement: dict) -> None:
+    conn = None
+    try:
+        conn = get_connection()
+        conn.execute("UPDATE fundamentals_sweep SET statement_json = ? WHERE ticker = ? AND swept_on = ?",
+                     (json.dumps(statement, sort_keys=True, allow_nan=False), ticker, swept_on))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def newest_statement_row(ticker: str, max_age_days: int) -> Optional[dict]:
+    since = (datetime.now(timezone.utc).date() - timedelta(days=max_age_days)).isoformat()
+    return _newest_sweep("ticker = ? AND swept_on >= ? AND statement_json IS NOT NULL", (ticker, since))
+
+
+def prune_sweep_rows(cutoff: str) -> int:
+    """Deletes rows swept before cutoff, keeping each ticker's newest row that holds Yahoo's figures."""
+    conn = None
+    try:
+        conn = get_connection()
+        deleted = conn.execute(
+            "DELETE FROM fundamentals_sweep WHERE swept_on < ? AND NOT (yahoo_json IS NOT NULL AND swept_on = "
+            "(SELECT MAX(p.swept_on) FROM fundamentals_sweep p WHERE p.ticker = fundamentals_sweep.ticker AND p.yahoo_json IS NOT NULL))",
+            (cutoff,),
+        ).rowcount
+        conn.commit()
+        return deleted
     finally:
         if conn:
             conn.close()

@@ -2058,6 +2058,18 @@ def init_db() -> None:
             )
         ''')
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS fundamentals_sweep (
+                ticker       TEXT NOT NULL,
+                swept_on     TEXT NOT NULL,
+                fetched_at   TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                yahoo_json   TEXT,
+                yahoo_at     TEXT,
+                statement_json TEXT,
+                PRIMARY KEY (ticker, swept_on)
+            )
+        ''')
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS data_source_check_runs (
                 run_id       INTEGER PRIMARY KEY AUTOINCREMENT,
                 started_at   TEXT NOT NULL,
@@ -3793,6 +3805,18 @@ def migrate_db(conn, cursor) -> None:
                 last_seen_at TEXT NOT NULL,
                 events_seen_at TEXT,
                 PRIMARY KEY (ticker, source, as_of_date)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS fundamentals_sweep (
+                ticker       TEXT NOT NULL,
+                swept_on     TEXT NOT NULL,
+                fetched_at   TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                yahoo_json   TEXT,
+                yahoo_at     TEXT,
+                statement_json TEXT,
+                PRIMARY KEY (ticker, swept_on)
             )
         """)
         cursor.execute("""

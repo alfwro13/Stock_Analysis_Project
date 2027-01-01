@@ -2,7 +2,8 @@
 from db import database as _db_module, schema as _db_schema
 
 _TABLES = ("data_source_state", "data_source_call_stats", "data_source_call_log", "data_provenance", "data_source_symbols",
-           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills", "data_source_outages")
+           "fundamentals_snapshots", "analyst_actions", "insider_transactions", "earnings_events", "data_source_check_runs", "data_source_checks", "daily_bar_fills", "data_source_outages",
+           "fundamentals_sweep")
 _COLUMNS = {
     "data_source_state": {"source", "cooldown_until", "reason", "consecutive_refusals", "auth_failed_at", "last_success_at",
                           "consecutive_failures", "last_failure_at", "last_failure"},
@@ -11,6 +12,7 @@ _COLUMNS = {
     "data_provenance": {"dataset", "key", "field", "source", "fetched_at", "as_of"},
     "data_source_symbols": {"ticker", "source", "source_symbol", "currency", "status", "checked_at", "verified_at", "redirected_at"},
     "fundamentals_snapshots": {"ticker", "source", "as_of_date", "payload_json", "payload_hash", "fetched_at", "last_seen_at", "events_seen_at"},
+    "fundamentals_sweep": {"ticker", "swept_on", "fetched_at", "payload_json", "yahoo_json", "yahoo_at", "statement_json"},
     "data_source_outages": {"source", "started_at", "declared_at", "good_checks", "ended_at", "repaired_at", "signals_rebuilt_at"},
     "analyst_actions": {"ticker", "source", "action_date", "firm", "action", "rating_from", "rating_to", "pt_from", "pt_to", "first_seen_at"},
     "insider_transactions": {"ticker", "source", "trade_date", "insider", "txn_type", "shares", "relationship", "price", "value", "shares_after", "filed_at", "filing_url", "first_seen_at"},

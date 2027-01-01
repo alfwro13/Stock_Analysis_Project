@@ -1,12 +1,15 @@
 """The stock_signals fundamentals resolver: what a stored finviz page may fill and when, stored units, both writers' rows and their provenance."""
+import json
+import os
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS
+from constants import DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS, FUNDAMENTALS_MAX_AGE_DAYS, FUNDAMENTALS_SWEEP_MAX_AGE_DAYS
 from data_sources import finviz, provenance
+from data_sources import fundamentals as resolver
 from data_sources.fundamentals import GAP_FIELDS, WHOLE_DUMP_FIELDS, resolve_fundamentals
 from data_sources.types import Dataset
 from db import data_source_stores as stores
@@ -16,7 +19,7 @@ from helpers.fundamentals_helpers import analyst_rating_from_mean
 from quant.quant_signals import QuantEngine
 from universe.universe_fundamentals_engine import _upsert_fundamentals
 
-pytestmark = pytest.mark.restore_tables("stock_signals", "fundamentals_snapshots", "data_provenance", "quant_signals", "atr_stop_history", "score_history")
+pytestmark = pytest.mark.restore_tables("stock_signals", "fundamentals_snapshots", "fundamentals_sweep", "data_provenance", "quant_signals", "atr_stop_history", "score_history")
 
 US, UK, OTHER = "ZZFILL", "ZZFILL.L", "ZZFILL.DE"
 NOW = None
@@ -48,6 +51,18 @@ def finviz_on(monkeypatch):
     monkeypatch.setattr(finviz, "limits", lambda: switch)
     monkeypatch.setattr(finviz, "quote_page", lambda *a, **k: pytest.fail("the writers must never fetch a finviz page"))
     return switch
+
+
+@pytest.fixture(autouse=True)
+def dumps(monkeypatch, tmp_path):
+    """Yahoo was asked for both: an over-age dump file each."""
+    monkeypatch.setattr(resolver, "FUNDAMENTALS_DIR", tmp_path)
+    old = (NOW - timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS + 1)).timestamp()
+    for ticker in (US, UK, OTHER):
+        path = tmp_path / f"{ticker}.json"
+        path.write_text(json.dumps({**CURRENT, "returnOnEquity": 0.9}))
+        os.utime(path, (old, old))
+    return tmp_path
 
 
 def seed(ticker=US, days_ago=0, **changes):
@@ -172,6 +187,60 @@ class TestWhenFinvizIsUsed:
     def test_the_fetch_time_is_the_page_time(self):
         seed(days_ago=2)
         assert resolve(CURRENT)["beta"].fetched_at == pytest.approx((NOW - timedelta(days=2)).timestamp(), abs=1)
+
+
+def sweep(ticker=US, days_ago=0, yahoo=None, statement=None, **changes):
+    swept_on, stamp = (NOW - timedelta(days=days_ago)).date().isoformat(), store.utc_stamp(NOW - timedelta(days=days_ago))
+    stores.save_sweep_rows([(ticker, swept_on, stamp, {**PAGE, "Price": 150.0, "Sector": "Technology", **changes}, yahoo, stamp if yahoo else None)])
+    if statement:
+        stores.save_sweep_statement(ticker, swept_on, statement)
+
+
+class TestTheWeeklyRow:
+    def test_it_stands_in_for_an_over_age_dump(self):
+        sweep(days_ago=3)
+        resolved = resolve(IDENTITY)
+        assert (resolved["roe"].value, resolved["roe"].source) == (0.3, finviz.SOURCE)
+        assert resolved["roe"].fetched_at == pytest.approx((NOW - timedelta(days=3)).timestamp(), abs=1)
+
+    def test_a_current_yahoo_dump_takes_nothing_from_it(self):
+        sweep()
+        assert filled(resolve({**CURRENT, "profitMargins": 0})) == {}
+
+    def test_a_stock_yahoo_was_never_asked_for_stays_blank(self, dumps):
+        (dumps / f"{US}.json").unlink()
+        sweep()
+        assert filled(resolve(IDENTITY)) == {}
+        seed()
+        assert not set(filled(resolve(IDENTITY))) & set(WHOLE_DUMP_FIELDS)
+        assert not resolver.replacement_ready(US)
+
+    def test_a_new_watchlist_stock_without_a_dump_is_filled_from_its_page(self, dumps, monkeypatch):
+        (dumps / f"{US}.json").unlink()
+        monkeypatch.setattr(resolver, "get_portfolio_watchlist_tickers", lambda: [US])
+        seed()
+        assert resolve(IDENTITY)["roe"].value == 0.3
+
+    @pytest.mark.parametrize("age, used", [(FUNDAMENTALS_SWEEP_MAX_AGE_DAYS, True), (FUNDAMENTALS_SWEEP_MAX_AGE_DAYS + 1, False)])
+    def test_an_old_row_is_not_used(self, age, used):
+        sweep(days_ago=age)
+        assert resolver.replacement_ready(US) is used
+        assert (resolve(IDENTITY)["roe"].value is not None) is used
+
+    def test_switched_off_it_is_not_used(self, finviz_on):
+        sweep()
+        finviz_on["enabled"] = False
+        assert filled(resolve(IDENTITY)) == {}
+
+    def test_the_newer_quote_page_is_preferred_and_recalculated_too(self):
+        ends = [day(-60), day(-150), day(-240), day(-335), day(-425)]
+        sweep(ROE=0.5, statement={
+            "income": [{"period_end": e, "bank_revenue": None, "total_revenue": None, "net_income": None, "consolidated_net_income": 1e9, "eps_diluted": None} for e in ends],
+            "balance": [{"period_end": e, "short_term_debt": 1e9, "long_term_debt": 4e9, "total_equity": 1e10, "minority_interest": 0.0} for e in ends]})
+        seed()
+        resolved = resolve(IDENTITY)
+        assert resolved["roe"].value == pytest.approx(0.4) and resolved["debt_to_equity"].value == pytest.approx(50.0)
+        assert resolved["trailing_pe"].value == 25.0
 
 
 class TestUnits:

@@ -90,6 +90,12 @@ def _collect_data_sources() -> dict:
     return run_collector()
 
 
+def _sweep_fundamentals() -> dict:
+    from data_sources.fundamentals_sweep import run_sweep
+
+    return run_sweep()
+
+
 def _build_candidate_returns() -> dict:
     from risk.candidate_returns_engine import build_candidate_returns
 
@@ -105,6 +111,7 @@ CHILD_JOBS = {
     "tail_risk_scan": ("Tail Risk (VaR) Scan", _scan_tail_risk, None),
     "update_pipeline_universe": (job_label("quant_analysis_job"), _update_universe, CHILD_JOB_SILENCE_KILL_SECONDS),
     "data_source_collector": (job_label("data_source_collector_job"), _collect_data_sources, CHILD_JOB_SILENCE_KILL_SECONDS),
+    "weekly_us_fundamentals": (job_label("weekly_us_fundamentals_job"), _sweep_fundamentals, CHILD_JOB_SILENCE_KILL_SECONDS),
     "candidate_returns": (job_label("candidate_returns_job"), _build_candidate_returns, CHILD_JOB_SILENCE_KILL_SECONDS),
 }
 

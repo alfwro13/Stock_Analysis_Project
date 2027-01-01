@@ -131,6 +131,7 @@ TRIGGER_ENDPOINTS = [
     ("/api/macro/init-pipeline",         "Macro Init Pipeline"),
     ("/api/macro/run-pipeline",          "Macro Run Pipeline"),
     ("/api/seasonality/run",            "Seasonal Windows"),
+    ("/api/data-sources/weekly-fundamentals/run", "Weekly US Fundamentals"),
     ("/api/universe/sync-indices",       "Sync Indices"),
     ("/api/universe/sync-profiler",      "Sync Profiler"),
     ("/api/universe/deep-sync",          "Universe Deep Sync"),

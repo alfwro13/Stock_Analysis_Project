@@ -57,7 +57,7 @@ _UNITS = {
     "company_name, sector, exchange": THIRD_PARTY_TEXT_UNITS,
     "close_price": QUOTE_PRICE_UNITS,
     "composite_score": COMPOSITE_SCORE_UNITS, "ml_confidence_score": ML_CONFIDENCE_UNITS,
-    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged); none for ETFs and funds. min_quality_grade B keeps A, B and ETFs; excluded_by_missing_value: stocks it left out for having no grade",
+    "quality_grade": "A (high-quality compounder) to D (loss-making or over-leveraged); none for ETFs and funds. min_quality_grade B keeps A, B and ETFs; excluded_by_missing_value: stocks it left out for having no grade; without it, not_graded counts the stocks with no grade, mostly for lack of fundamentals",
     "min_price_usd, min_price_gbp, min_price_eur, min_market_cap_m": f"{POLICY_FLOOR_UNITS}. diversify and lower_heat apply min_market_cap_m through outside_limits instead",
     "market_cap_m": MARKET_CAP_UNITS,
     "next_earnings_date": NEXT_EARNINGS_UNITS,
@@ -161,8 +161,9 @@ def find_candidates(
         in_scope = [row for row in kept if row["list"] != "portfolio"]
         found = [row for row in in_scope if row["ticker"] in liquid]
         counts = {"excluded_by_freetrade_switch": excluded, "excluded_by_liquidity_floor": len(in_scope) - len(found)}
+        ungraded = sum(not is_fund(row) and row.get("quality_grade") is None for row in found)
+        counts["not_graded" if min_quality_grade is None else "excluded_by_missing_value"] = ungraded
         if min_quality_grade is not None:
-            counts["excluded_by_missing_value"] = sum(not is_fund(row) and row.get("quality_grade") is None for row in found)
             found = [row for row in found if is_fund(row) or GRADE_RANK.get(row.get("quality_grade"), -1) >= GRADE_RANK[min_quality_grade]]
         found, floor_counts = policy_floors(found, market_cap_m, {"USD": min_price_usd, "GBP": min_price_gbp, "EUR": min_price_eur}, cap_floor)
         return found, {**counts, **floor_counts}

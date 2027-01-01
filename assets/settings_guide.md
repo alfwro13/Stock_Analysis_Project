@@ -64,13 +64,15 @@ The Data Sources card lists Yahoo Finance (always on), Yahoo Finance (signed in)
 * the annual statements of UK and US Portfolio and Watchlist companies, while LSE Data is on;
 * Yahoo Finance's analyst ratings and quarterly EPS estimates for every Portfolio and Watchlist share.
 
+**Weekly US Fundamentals** (Saturday 17:00 local time by default, only while Finviz is on, with a Run Now button; a run takes up to about 75 minutes) stores Finviz's figures for every US stock in the universe, and reads quarterly statements for the companies that need them to recalculate a figure to Yahoo Finance's definition. The stored figures are used only where Yahoo Finance's own are missing or over 21 days old, and never for a stock Yahoo Finance is not asked for.
+
 **Data Source Check** (after each Collector run by default, or at its own time, 23:55 local time Mon-Fri by default (a time before noon runs Tue-Sat instead), when "Run after Data Source Collector" is unchecked or the Collector is not scheduled; only while Finviz or LSE Data is on, with a Run Now button) compares the Finviz values and LSE Data UK closes with Yahoo's for every Portfolio and Watchlist ticker. Each comparison is kept for 90 days on the **Data Source Check Log** page, and one **Data Source Disagreement** notification per run lists differences seen on two runs in a row. It never switches a source off by itself.
 
 **What the extra sources fill in** when Yahoo Finance has no value:
 
 | Data | Filled from |
 |---|---|
-| US fundamentals | Finviz: beta, ex-dividend date, analyst rating, short interest and a fund's expense ratio field by field; valuation and quality ratios only when Yahoo has no usable data for the ticker. Stock Detail marks each with a "Finviz" badge. |
+| US fundamentals | Finviz: beta, ex-dividend date, analyst rating, short interest and a fund's expense ratio field by field; valuation and quality ratios only when Yahoo has no usable data for the ticker (missing or over 21 days old), recalculated to Yahoo's definitions (see [Fundamental figures](fundamentals_definitions.md)), from the Finviz quote page or the Weekly US Fundamentals figures. Stock Detail marks each with a "Finviz" badge. |
 | UK ex-dividend date | LSE Data |
 | Sector, industry, country and summary of a share | LSE Data, then Finviz for US shares |
 | Live price of a US Portfolio or Watchlist ticker during the regular session | Finviz, at most every 5 minutes, only for tickers the Collector verified; badged until Yahoo answers again |

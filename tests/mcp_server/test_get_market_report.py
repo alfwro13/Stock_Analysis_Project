@@ -105,6 +105,12 @@ def test_third_party_company_text_is_cleaned_to_one_line(mcp_client):
     assert name.startswith("New Buyable Plc")
 
 
+@pytest.mark.parametrize("report, stated", [("quality_compounders", True), ("quality_on_sale", True), ("mean_reversion", False)])
+def test_only_the_quality_reports_say_that_they_cover_stocks_with_fundamentals(mcp_client, report, stated):
+    criteria = tool_data(call(mcp_client, "get_market_report", {"report": report}))["data"]["criteria"]
+    assert ("covers only stocks with fundamentals: " in criteria) is stated
+
+
 def test_quality_compounders_row_units(mcp_client):
     rows = _by_ticker(_rows(mcp_client, report="quality_compounders", limit=MCP_DISCOVERY_MAX_ROWS))
     row = rows[seed.NEW_BUYABLE]

@@ -224,6 +224,7 @@ UNSET_FIELDS = [
     ("MACRO_ENGINE", "ACTUALS_PM_TIME", "macro_actuals_job", "MACRO_ACTUALS_PM_TIME"),
     ("DATA_SOURCE_COLLECTOR", "TIME", "data_source_collector_job", "DATA_SOURCE_COLLECTOR_TIME"),
     ("DATA_SOURCE_CHECK", "TIME", "data_source_check_job", "DATA_SOURCE_CHECK_TIME"),
+    ("WEEKLY_US_FUNDAMENTALS", "TIME", "weekly_us_fundamentals_job", "WEEKLY_US_FUNDAMENTALS_TIME"),
 ]
 UNSET = ["", None, "missing"]
 

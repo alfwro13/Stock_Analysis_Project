@@ -8,12 +8,13 @@ import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import pandas as pd
 import requests
 from finvizfinance import util as finviz_util
+from finvizfinance.exceptions import FinvizError as LibraryError
 from finvizfinance.forex import Forex
 from finvizfinance.future import Future
 from finvizfinance.group.custom import Custom as GroupCustom
@@ -54,6 +55,23 @@ QUOTE_SCREENS = (Custom.url, f"https://{HOST}/screener/etf")  # the stock screen
 QUOTE_COLUMNS = (1, 65, 66, 81)  # Ticker, Price, Change, Previous Close
 NEWS_VIEW = "321"  # the screener view listing each ticker's 10 newest headlines
 NEWS_PAGE_TICKERS = 5
+SWEEP_DATASET = "fundamentals_sweep"
+BANK_ROWS = ("Net Interest Income After Loan Loss Provision", "Non-Interest Income")  # together they are the revenue Yahoo shows for a lender
+# stored key -> statement row
+INCOME_ROWS = {"total_revenue": "Total Revenue", "net_income": "Net Income", "consolidated_net_income": "Consolidated Net Income"}
+PER_SHARE_ROWS = {"eps_diluted": "EPS (Diluted)"}  # in dollars, every other row in millions
+BALANCE_ROWS = {"short_term_debt": "Short Term Debt Incl. Current Port. of LT Debt", "long_term_debt": "Long Term Debt", "total_equity": "Total Equity",
+                "minority_interest": "Accumulated Minority Interest"}
+STATEMENT_QUARTERS = 8
+SWEEP_COLUMNS = (1, 3, 4, 5, 6, 7, 8, 10, 11, 14, 16, 23, 24, 28, 30, 33, 35, 37, 38, 41, 48, 57, 58, 62, 65, 68, 69)  # the Custom view's column ids of the headers below
+SWEEP_TEXTS = ("Sector", "Industry", "Country")
+# screener header -> the quote-page payload's key
+SWEEP_NUMBERS = {"Market Cap": "Market Cap", "P/E": "P/E", "Fwd P/E": "Forward P/E", "P/S": "P/S", "P/B": "P/B", "Dividend Yield": "Dividend Est. Yield",
+                 "EPS": "EPS (ttm)", "Sales Q/Q": "Sales Q/Q", "Outstanding": "Shs Outstand", "Inst Own": "Inst Own", "Short Float": "Short Float", "ROE": "ROE",
+                 "Curr R": "Current Ratio", "LTDebt/Eq": "LT Debt/Eq", "Debt/Eq": "Debt/Eq", "Profit M": "Profit Margin", "Beta": "Beta", "Recom": "Recom",
+                 "Price": "Price", "Target Price": "Target Price"}
+SWEEP_RANGE = ("52W High", "52W Low")  # the screener gives each as the price's distance from it
+SWEEP_HEADERS = ("Ticker", *SWEEP_TEXTS, *SWEEP_NUMBERS, *SWEEP_RANGE, "Earnings")
 _QUOTE_PATHS = frozenset({"/quote", "/quote.ashx", "/stock"})
 QUOTE_EMPTY_ROUND_TICKERS = 5  # an empty answer for fewer tickers than this may be delistings, for this many it is a changed page
 # Yahoo-style US symbols (class shares as BRK-B); anything else never reaches finviz.
@@ -1096,6 +1114,176 @@ def group_performance(group: str) -> Optional[list[dict]]:
     _record_answered(session, True, "sector_performance")
     health.parse_ok(SOURCE)
     return rows
+
+
+class SweepRead(NamedTuple):
+    pages: int  # pages handed to the caller
+    stopped: Optional[str]  # None when the whole list was read
+
+
+def _stop_reason(error: Exception) -> str:
+    if isinstance(error, BreakerOpenError):
+        return "cooling down"
+    if isinstance(error, GateBusyError):
+        return "finviz busy"
+    if isinstance(error, FinvizError):
+        return f"request failed ({error.reason})"
+    return "page not found" if isinstance(error, FinvizNotListed) else "request failed (refused)"
+
+
+class _SweepScreen(Custom):
+    """Keeps the list's page count of the last answer, which screener_view() does not hand back."""
+
+    pages = 0
+
+    def _get_page(self, soup: Any) -> int:
+        self.pages = super()._get_page(soup)
+        return self.pages
+
+
+def _sweep_payload(row: dict, reference: date) -> dict:
+    payload: dict = {}
+    for header in SWEEP_TEXTS:
+        text = str(row.get(header) or "").strip()
+        payload[header] = text if text not in ("", "-") else None
+    for header, key in SWEEP_NUMBERS.items():
+        payload[key] = _number_or_none(row.get(header))
+    for header in SWEEP_RANGE:
+        price, distance = payload["Price"], _number_or_none(row.get(header))
+        payload[header] = price / (1.0 + distance) if price is not None and distance is not None and 1.0 + distance > 0 else None
+    day, _, tag = str(row.get("Earnings") or "").strip().partition("/")
+    when = nearest_year(day.strip(), "%b %d", reference) if day.strip() else None
+    payload["Earnings"] = when.date().isoformat() if when else None
+    payload["Earnings Timing"] = _CALENDAR_TIMING.get(tag.strip().lower()) if when else None
+    return payload
+
+
+def _sweep_rows(frame: Optional[pd.DataFrame], reference: date) -> list[tuple[str, dict]]:
+    """Raises ValueError when a header is missing or no row has a ticker: column ids are positions finviz may reassign."""
+    missing = [header for header in SWEEP_HEADERS if frame is None or header not in frame.columns]
+    if missing:
+        raise ValueError("missing columns: " + ", ".join(missing))
+    rows = [(str(row.get("Ticker") or "").strip().upper(), row) for row in _records(frame)]
+    found = [(ticker, _sweep_payload(row, reference)) for ticker, row in rows if ticker]
+    if not found:
+        raise ValueError("no readable row")
+    return found
+
+
+def fundamentals_rows(on_page: Callable[[list[tuple[str, dict]]], None]) -> SweepRead:
+    """The stock screener's whole list (ETFs are not in it), 20 rows a request in ticker order, about 280 requests: each page goes to on_page as [(ticker, payload in the quote page's keys and units)] as soon as it is read, and the first failure ends the read. Job threads only."""
+    reference = utc_to_exchange_local(datetime.now(timezone.utc), EXCHANGE).date()
+    screen = _SweepScreen()
+    seen: set[str] = set()
+    number = pages = 1
+    read = 0
+    while number <= pages:
+        with _gate_session() as session:
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", "Limit parameter is ignored", UserWarning)
+                    frame = screen.screener_view(order="Ticker", select_page=number, columns=list(SWEEP_COLUMNS), verbose=0, sleep_sec=0)
+                pages = screen.pages
+                if 1 < number and pages == number - 1:  # the list shrank by a page; a bigger drop is a blank or changed page, whose count reads 0
+                    _record_answered(session, True, SWEEP_DATASET)
+                    break
+                rows = _sweep_rows(frame, reference)
+            except (FinvizError, FinvizNotListed, BreakerOpenError, GateBusyError) as e:
+                logger.info("finviz fundamentals sweep stopped at page %d: %s", number, type(e).__name__)
+                return SweepRead(read, _stop_reason(e))
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                _record_answered(session, False, SWEEP_DATASET)
+                logger.warning("finviz fundamentals sweep: page %d did not parse (%s: %s); finviz may have changed its pages",
+                               number, type(e).__name__, str(e) if type(e) is ValueError else "-")
+                health.parse_failed(SOURCE, LABEL)
+                return SweepRead(read, "page did not parse")
+            except LibraryError as e:  # a wall the library saw itself; its parse errors are caught above
+                logger.info("finviz fundamentals sweep stopped at page %d: %s", number, type(e).__name__)
+                return SweepRead(read, _stop_reason(e))
+            _record_answered(session, True, SWEEP_DATASET)
+        fresh = [(ticker, payload) for ticker, payload in rows if ticker not in seen]
+        if not fresh:
+            if number < pages:
+                logger.warning("finviz fundamentals sweep: page %d of %d repeats earlier rows", number, pages)
+                return SweepRead(read, "repeated page")
+            break
+        seen.update(ticker for ticker, _ in fresh)
+        on_page(fresh)
+        read += 1
+        number += 1
+    health.parse_ok(SOURCE)
+    return SweepRead(read, None)
+
+
+class QuarterlyStatements(NamedTuple):
+    statements: Optional[dict]  # {"income": [...], "balance": [...]}, newest quarter first; None when one of the two could not be read
+    stopped: Optional[str]  # set when finviz must not be asked again in this run
+
+
+def _quarters(frame: pd.DataFrame, rows: dict) -> list[dict]:
+    """Each quarter's period_end and the named rows in plain USD; raises ValueError when the answer is not a quarterly statement."""
+    if "Period End Date" not in frame.index or not len(frame.columns):
+        raise ValueError("no period end dates")
+
+    def usd(row: str, column: Any) -> Optional[float]:
+        value = _number_or_none(frame.at[row, column]) if row in frame.index else None
+        return value if value is None or row in PER_SHARE_ROWS.values() else value * 1e6
+
+    quarters = []
+    for column in frame.columns[:STATEMENT_QUARTERS]:
+        text = frame.at["Period End Date", column]
+        text = "" if pd.isna(text) else str(text).strip()
+        if text in ("", "-"):
+            continue
+        end = datetime.strptime(text, "%m/%d/%Y").date()
+        quarters.append({"period_end": end.isoformat(), **{key: usd(row, column) for key, row in rows.items()}})
+    if not quarters:
+        raise ValueError("no dated quarter")
+    return quarters
+
+
+def _income_quarters(frame: pd.DataFrame) -> list[dict]:
+    """bank_revenue is None for a company whose statement has no interest / non-interest split."""
+    quarters = _quarters(frame, {**{row: row for row in BANK_ROWS}, **INCOME_ROWS, **PER_SHARE_ROWS})
+    for quarter in quarters:
+        interest, fees = (quarter.pop(row) for row in BANK_ROWS)
+        quarter["bank_revenue"] = None if interest is None or fees is None else interest + fees
+    return quarters
+
+
+def _quarterly(ticker: str, kind: str, parse: Callable) -> tuple[Optional[list[dict]], Optional[str]]:
+    """(quarters, why finviz must not be asked again) of one statement, one request."""
+    with _gate_session() as session:
+        try:
+            symbol = check_symbol(ticker)
+            quarters = parse(Statements().get_statements(symbol, statement=kind, timeframe="Q"))
+        except FinvizNotListed:
+            return None, None
+        except (FinvizError, BreakerOpenError, GateBusyError) as e:
+            logger.info("finviz quarterly %s statement for %s: %s", kind, ticker, e)
+            return None, _stop_reason(e)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+            GATE.record_call(session.interface, "failed", dataset="statements", counts=False)
+            logger.warning("finviz quarterly %s statement for %s did not parse (%s)", kind, ticker, type(e).__name__)
+            health.parse_failed(SOURCE, LABEL)
+            return None, None
+        except LibraryError as e:  # a wall the library saw itself; its parse errors are caught above
+            logger.info("finviz quarterly %s statement for %s: %s", kind, ticker, type(e).__name__)
+            return None, _stop_reason(e)
+    GATE.record_call(session.interface, "ok", dataset="statements")
+    health.parse_ok(SOURCE)
+    return quarters, None
+
+
+def quarterly_statements(ticker: str) -> QuarterlyStatements:
+    """Up to STATEMENT_QUARTERS newest quarters of a company's income statement and balance sheet, two requests. Job threads only."""
+    statements = {}
+    for name, kind, parse in (("income", "I", _income_quarters), ("balance", "B", lambda frame: _quarters(frame, BALANCE_ROWS))):
+        quarters, stopped = _quarterly(ticker, kind, parse)
+        if quarters is None:
+            return QuarterlyStatements(None, stopped)
+        statements[name] = quarters
+    return QuarterlyStatements(statements, None)
 
 
 class FinvizAdapter:

@@ -18,7 +18,7 @@ from helpers.fundamentals_helpers import (
 from markets import sector_performance_engine
 from reports.insider_activity import buying_by_ticker
 from reports.reports_engine import (
-    get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_listing_labels, get_mean_reversion_setups,
+    fundamentals_coverage_sentence, get_dividend_harvest_setups, get_garp_tenbaggers, get_leaders_laggards, get_listing_labels, get_mean_reversion_setups,
     get_quality_compounders, get_quality_on_sale, get_sector_trends,
 )
 from quant.sector_relative_momentum_engine import (
@@ -225,7 +225,10 @@ def get_market_report(
         part_age = {"ages": False, "behind_reason": behind_reason}
     elif report == "sector_performance":
         behind, part_age = False, {"ages": False}
-    data = {"report": report, "criteria": _CRITERIA[report], "scope": scope, **dated_part(epoch, total, **part_age)}
+    criteria = _CRITERIA[report]
+    if report in ("quality_compounders", "quality_on_sale"):
+        criteria = f"{criteria}. {fundamentals_coverage_sentence()}"
+    data = {"report": report, "criteria": criteria, "scope": scope, **dated_part(epoch, total, **part_age)}
     if report == "sector_relative_momentum":
         data["window_sessions"] = window or DEFAULT_WINDOW
     if report == "sector_performance":

@@ -28,7 +28,7 @@ from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_
 from universe.universe_deep_sync_engine import _get_universe_target_tickers
 from utils import (
     contained_ticker_path, fundamentals_dump_age, ignored_tickers_set, is_excluded_from_yahoo_fetch, listing_identity, listing_name,
-    normalize_currency_bucket, normalize_ticker, save_fundamentals_dump,
+    load_fundamentals_dump, normalize_currency_bucket, normalize_ticker, save_fundamentals_dump,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,13 @@ def _fetch_info(ticker: str) -> dict:
     if not cached:
         return info
     return cached if age <= timedelta(days=FUNDAMENTALS_MAX_AGE_DAYS) else {}
+
+
+def _identity_for_replacement(ticker: str) -> dict:
+    """The identity keys of an over-age dump when another source's figures can stand in for it, else {}: the stored row then stays as it is."""
+    from data_sources.fundamentals import replacement_ready  # circular at module level, see _upsert_fundamentals
+
+    return (load_fundamentals_dump(ticker) or {}) if replacement_ready(ticker) else {}
 
 
 def _due_fundamentals_tickers(scope: set) -> list:
@@ -465,7 +472,12 @@ def _upsert_fundamentals(ticker: str, info: dict) -> None:
     def figure(column: str):
         return _clean(fundamentals[column].value)
 
-    score, signal, notes_html = _compute_fundamental_score(info)
+    score, signal, notes_html = _compute_fundamental_score({
+        "returnOnEquity": figure("roe"), "profitMargins": figure("profit_margin"), "debtToEquity": figure("debt_to_equity"),
+        "revenueGrowth": figure("revenue_growth"), "currentRatio": figure("current_ratio"),
+        # stock_signals keeps no P/E for a fund, while the score counts the one Yahoo gives it
+        "trailingPE": _clean(info.get("trailingPE")) if quote_type in ('ETF', 'MUTUALFUND') else figure("trailing_pe"),
+    })
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     conn = None
@@ -700,7 +712,7 @@ def run_universe_fundamentals_sync(batch_size: int = 50, freetrade_firewall: boo
 
     for i, ticker in enumerate(tickers):
         try:
-            info = _fetch_info(ticker)
+            info = _fetch_info(ticker) or _identity_for_replacement(ticker)
             if not info:
                 logger.warning("[%s] No data returned, skipping.", ticker)
                 errors += 1
