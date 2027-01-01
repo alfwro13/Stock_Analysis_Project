@@ -261,6 +261,66 @@ class TestDeferredWriteQueue:
         assert [item["description"] for item in deferred_queue] == ["write 0", "write 1"]
         assert any("queue is full" in r.getMessage() and "write 2" in r.getMessage() for r in caplog.records)
 
+    def _price(self, done, label, value_time=None, key="price A"):
+        _conn.defer_write(label, lambda: done.append(label), "database is locked", latest_key=key, value_time=value_time)
+
+    def test_one_write_per_key_waits_and_keeps_its_due_time_with_fresh_retries(self, deferred_queue):
+        done = []
+        self._price(done, "first", 100.0)
+        deferred_queue[0]["retries"] = 4
+        due = deferred_queue[0]["due"]
+        self._price(done, "second", 200.0)
+        self._price(done, "no time", None)
+        self._price(done, "other ticker", 1.0, key="price B")
+        assert [(i["description"], i["retries"]) for i in deferred_queue] == [("no time", 0), ("other ticker", 0)]
+        assert deferred_queue[0]["due"] == due
+        _conn._run_due_deferred(now=_FOREVER)
+        assert done == ["no time", "other ticker"]
+
+    def test_an_older_value_never_replaces_the_waiting_one(self, deferred_queue):
+        done = []
+        self._price(done, "newer quote", 200.0)
+        self._price(done, "older quote", 100.0)
+        assert [i["description"] for i in deferred_queue] == ["newer quote"]
+
+    @pytest.mark.parametrize("arriving_time, kept", [(200.0, "arrived meanwhile"), (50.0, "replayed")])
+    def test_a_failed_retry_meets_a_value_that_arrived_meanwhile(self, deferred_queue, arriving_time, kept):
+        def write():
+            self._price([], "arrived meanwhile", arriving_time)
+            raise _LOCKED
+
+        _conn.defer_write("replayed", write, "database is locked", latest_key="price A", value_time=100.0)
+        _conn._run_due_deferred(now=_FOREVER)
+        assert [i["description"] for i in deferred_queue] == [kept]
+
+    def test_full_queue_gives_up_the_longest_waiting_price_for_another_write(self, deferred_queue, monkeypatch, caplog):
+        monkeypatch.setattr(_conn, "DB_DEFERRED_WRITE_QUEUE_MAX", 3)
+        _conn.defer_write("marker 1", lambda: None, "database is locked")
+        self._price([], "price A", key="A")
+        self._price([], "price B", key="B")
+        with caplog.at_level(logging.WARNING, logger="db.connection"):
+            self._price([], "price C", key="C")
+            for index in (2, 3, 4):
+                _conn.defer_write(f"marker {index}", lambda: None, "database is locked")
+        assert [i["description"] for i in deferred_queue] == ["marker 1", "marker 2", "marker 3"]
+        texts = [r.getMessage() for r in caplog.records]
+        assert [t for t in texts if "gave up" in t] == [
+            "Deferred-write queue is full; gave up price A for: marker 2", "Deferred-write queue is full; gave up price B for: marker 3"]
+        assert [t for t in texts if "dropped" in t] == [
+            "Deferred-write queue is full; dropped: price C", "Deferred-write queue is full; dropped: marker 4"]
+
+    def test_live_prices_of_one_ticker_share_one_place(self, deferred_queue, monkeypatch):
+        from markets import market_pulse_write
+
+        def locked():
+            raise _LOCKED
+
+        monkeypatch.setattr(market_pulse_write, "get_connection", locked)
+        monkeypatch.setattr(market_pulse_write, "_in_regular_session", lambda ticker: False)
+        for ticker, quote_time in (("QA", 100.0), ("QA", 200.0), ("QB", None)):
+            market_pulse_write.upsert_live_price(ticker, ticker, 10.0, 9.0, quote_time=quote_time)
+        assert [(i["latest_key"], i["value_time"]) for i in deferred_queue] == [("live price QA", 200.0), ("live price QB", None)]
+
 
 @pytest.mark.db
 class TestInAppNotifications:
@@ -1038,6 +1098,62 @@ class TestShortReadDiagnostics:
     def _fail_insert(self, conn):
         with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
             conn.execute("INSERT INTO t VALUES (?)", (123456,))
+
+    @pytest.mark.parametrize("fetch", [
+        lambda cursor: [cursor.fetchone() for _ in range(5000)], lambda cursor: cursor.fetchmany(5000),
+        lambda cursor: cursor.fetchall(), lambda cursor: list(cursor),
+    ], ids=["fetchone", "fetchmany", "fetchall", "iteration"])
+    def test_a_short_read_while_rows_are_fetched_is_dumped(self, file_db, monkeypatch, caplog, fetch):
+        dumped = []
+        monkeypatch.setattr(io_diagnostics, "dump_short_read", lambda statement, *args: dumped.append(statement))
+        writer = _db.get_connection()
+        reader = None
+        try:
+            writer.execute("PRAGMA wal_autocheckpoint=0").close()
+            writer.execute("CREATE TABLE big (v TEXT)")
+            writer.executemany("INSERT INTO big VALUES (?)", [("x" * 2000,)] * 4000)
+            writer.commit()
+            reader = _db.get_connection()
+            reader.execute("PRAGMA cache_size=10").close()
+            cursor = reader.execute("SELECT v FROM big")
+            os.truncate(f"{file_db}-wal", os.path.getsize(f"{file_db}-wal") // 2)
+            with caplog.at_level(logging.WARNING, logger="db.connection"), pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+                fetch(cursor)
+        finally:
+            for conn in (reader, writer):
+                if conn:
+                    conn.close()
+        assert dumped == ["SELECT v FROM big"]
+        assert sum("SQLITE_IOERR_SHORT_READ" in r.getMessage() for r in caplog.records) == 1
+
+    @pytest.mark.parametrize("end, action", [("rollback", "in rollback for"), ("close", "in rollback on close for")])
+    def test_a_short_read_while_rolling_back_is_dumped(self, monkeypatch, caplog, end, action):
+        dumped = []
+        monkeypatch.setattr(io_diagnostics, "dump_short_read", lambda statement, *args: dumped.append(statement))
+
+        class RollbackFails(sqlite3.Connection):
+            def rollback(self):
+                error = sqlite3.OperationalError("disk I/O error")
+                error.sqlite_errorname = "SQLITE_IOERR_SHORT_READ"
+                raise error
+
+        class Failing(_conn._RetryingConnection, RollbackFails):
+            pass
+
+        conn = sqlite3.connect(":memory:", factory=Failing)
+        try:
+            conn.execute("CREATE TABLE t (v INTEGER)")
+            conn.execute("INSERT INTO t VALUES (1)")
+            with caplog.at_level(logging.WARNING, logger="db.connection"):
+                if end == "close":
+                    conn.close()
+                else:
+                    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+                        conn.rollback()
+        finally:
+            sqlite3.Connection.close(conn)
+        assert len(dumped) == 1
+        assert any(action in r.getMessage() for r in caplog.records)
 
     @staticmethod
     def _lines(caplog):

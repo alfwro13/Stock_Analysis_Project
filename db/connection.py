@@ -191,6 +191,12 @@ def _describe_open_writes() -> str:
     )
 
 
+def _report_io_error(error: BaseException, action: str, statement: str) -> None:
+    if is_io_error(error):
+        logger.warning("SQLite disk I/O error (%s) in %s for %s", getattr(error, "sqlite_errorname", "no extended code"), action, _caller())
+        _dump_if_short_read(error, statement)
+
+
 def _retry_on_locked(call, *args, **kwargs):
     # A busy_timeout expiry means the write lock was contended for the full 20s already —
     # a handful of short, jittered retries recovers from bursty multi-job pileups (several
@@ -199,9 +205,7 @@ def _retry_on_locked(call, *args, **kwargs):
         try:
             return call(*args, **kwargs)
         except sqlite3.OperationalError as e:
-            if is_io_error(e):
-                logger.warning("SQLite disk I/O error (%s) in %s for %s", getattr(e, "sqlite_errorname", "no extended code"), call.__name__, _caller())
-                _dump_if_short_read(e, args[0] if args else call.__name__)
+            _report_io_error(e, call.__name__, args[0] if args else call.__name__)
             if not is_lock_error(e):
                 raise
             final = attempt == _LOCK_RETRY_ATTEMPTS
@@ -239,15 +243,48 @@ def open_with_retry(open_connection: Callable[[], sqlite3.Connection]) -> sqlite
 
 
 class _RetryingCursor(sqlite3.Cursor):
+    """A read is reported and never retried: a second try could skip or repeat rows. Each way to fetch is overridden, because the built-in ones do not call each other."""
+    _sql = ""
+
     def execute(self, sql, parameters=()):
+        self._sql = sql
         result = _retry_on_locked(super().execute, sql, parameters)
         self.connection._track_write(sql)
         return result
 
     def executemany(self, sql, seq_of_parameters):
+        self._sql = sql
         result = _retry_on_locked(super().executemany, sql, seq_of_parameters)
         self.connection._track_write(sql)
         return result
+
+    def fetchone(self):
+        try:
+            return super().fetchone()
+        except sqlite3.OperationalError as e:
+            _report_io_error(e, "fetchone", self._sql)
+            raise
+
+    def fetchmany(self, *args, **kwargs):
+        try:
+            return super().fetchmany(*args, **kwargs)
+        except sqlite3.OperationalError as e:
+            _report_io_error(e, "fetchmany", self._sql)
+            raise
+
+    def fetchall(self):
+        try:
+            return super().fetchall()
+        except sqlite3.OperationalError as e:
+            _report_io_error(e, "fetchall", self._sql)
+            raise
+
+    def __next__(self):
+        try:
+            return super().__next__()
+        except sqlite3.OperationalError as e:
+            _report_io_error(e, "row iteration", self._sql)
+            raise
 
 
 class _RetryingConnection(sqlite3.Connection):
@@ -275,6 +312,9 @@ class _RetryingConnection(sqlite3.Connection):
     def rollback(self):
         try:
             return super().rollback()
+        except sqlite3.OperationalError as e:
+            _report_io_error(e, "rollback", "rollback")
+            raise
         finally:
             self._release_write()
 
@@ -287,6 +327,7 @@ class _RetryingConnection(sqlite3.Connection):
         except sqlite3.ProgrammingError:
             pass
         except sqlite3.Error as e:
+            _report_io_error(e, "rollback on close", "rollback on close")
             logger.error(
                 "SQLite rollback on close failed, the write lock may stay held: %s; open write transactions: %s",
                 e, _describe_open_writes(),
@@ -333,27 +374,51 @@ def replaying_deferred_write() -> bool:
     return getattr(_replay, "active", False)
 
 
-def write_or_defer(description: str, write: Callable[[], None]) -> bool:
-    """Runs a self-contained write (it opens and closes its own connection); a lock or disk I/O error that survives get_connection()'s retries queues the write for a later retry instead of losing it. Other errors propagate, and so does a disk I/O error from the commit, after which the write may be stored. Returns True when written now."""
+def write_or_defer(description: str, write: Callable[[], None], latest_key: Optional[str] = None, value_time: Optional[float] = None) -> bool:
+    """Runs a self-contained write (it opens and closes its own connection); a lock or disk I/O error that survives get_connection()'s retries queues the write for a later retry instead of losing it. Other errors propagate, and so does a disk I/O error from the commit, after which the write may be stored. latest_key and value_time: see defer_write(). Returns True when written now."""
     try:
         write()
         return True
     except sqlite3.OperationalError as e:
         if not can_replay_write(e):
             raise
-        defer_write(description, write, str(e))
+        defer_write(description, write, str(e), latest_key, value_time)
         return False
 
 
-def defer_write(description: str, write: Callable[[], None], reason: str) -> None:
+def _queued_latest(key: Optional[str]) -> Optional[dict]:
+    return None if key is None else next((item for item in _deferred if item["latest_key"] == key), None)
+
+
+def _is_older(item: dict, other: dict) -> bool:
+    return item["value_time"] is not None and other["value_time"] is not None and item["value_time"] < other["value_time"]
+
+
+def defer_write(description: str, write: Callable[[], None], reason: str, latest_key: Optional[str] = None, value_time: Optional[float] = None) -> None:
+    """latest_key marks a write of a value that is soon measured again, of which only the newest matters: one per key waits, the later one unless its value_time is older, and a full queue gives up the longest-waiting one to take a write without a key."""
     now = time.monotonic()
+    entry = {
+        "description": description, "write": write, "retries": 0, "queued": now, "due": now + DB_DEFERRED_WRITE_RETRY_SECONDS[0],
+        "latest_key": latest_key, "value_time": value_time,
+    }
+    evicted = None
     with _deferred_lock:
+        waiting = _queued_latest(latest_key)
+        if waiting is not None:
+            if not _is_older(entry, waiting):
+                # A new due time would let frequent failures postpone the retry for ever.
+                waiting.update(entry, due=waiting["due"])
+            return
         full = len(_deferred) >= DB_DEFERRED_WRITE_QUEUE_MAX
+        if full and latest_key is None:
+            evicted = min((item for item in _deferred if item["latest_key"] is not None), key=lambda item: item["queued"], default=None)
+            if evicted is not None:
+                _deferred.remove(evicted)
+                full = False
         if not full:
-            _deferred.append({
-                "description": description, "write": write, "retries": 0,
-                "queued": now, "due": now + DB_DEFERRED_WRITE_RETRY_SECONDS[0],
-            })
+            _deferred.append(entry)
+    if evicted is not None:
+        logger.warning("Deferred-write queue is full; gave up %s for: %s", evicted["description"], description)
     if full:
         logger.error("Deferred-write queue is full; dropped: %s", description)
         return
@@ -378,6 +443,11 @@ def _run_due_deferred(now: Optional[float] = None) -> Optional[float]:
                 delay = DB_DEFERRED_WRITE_RETRY_SECONDS[item["retries"]]
                 item["due"] = time.monotonic() + delay
                 with _deferred_lock:
+                    newer = _queued_latest(item["latest_key"])
+                    if newer is not None and not _is_older(newer, item):
+                        continue
+                    if newer is not None:
+                        _deferred.remove(newer)
                     _deferred.append(item)
                 logger.warning("Deferred write still blocked: %s (retry %d, next in %ds)", item["description"], item["retries"], delay)
             else:

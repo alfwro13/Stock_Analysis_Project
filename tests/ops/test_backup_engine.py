@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import io
 import os
@@ -679,7 +680,7 @@ class TestRestoreBackup:
             app_tree, "backup_20200101_000004.tar.gz", [("data/restored.txt", "file", "x")], register_hash=False,
         )
         with patch("ops.backup_engine.load_config", return_value=_cfg()):
-            with pytest.raises(backup_engine.RestoreRefused, match="No SHA-256"):
+            with pytest.raises(backup_engine.RestoreRefused, match=f"No SHA-256.*{_sha(path)}"):
                 backup_engine.restore_backup(path.name)
         assert not (app_tree / "data" / "restored.txt").exists()
 
@@ -815,18 +816,112 @@ class TestRestoreBackup:
         finally:
             other.close()
         with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine.sqlite3.connect", side_effect=connect):
-            with pytest.raises(backup_engine.RestoreBusy):
+            with pytest.raises(backup_engine.DatabaseUsedElsewhere):
                 backup_engine.restore_backup(path.name)
         assert _live_marker(app_tree) == "original"
 
-    def test_a_corrupt_live_database_can_still_be_restored(self, app_tree):
+    @staticmethod
+    @contextlib.contextmanager
+    def _damaged_live_database(app_tree):
+        """Points the app's own connections at the live file too, whose first page is fine and whose other pages are not."""
+        live = app_tree / "data" / "analysis.db"
+        conn = sqlite3.connect(live)
+        conn.execute("CREATE TABLE IF NOT EXISTS backup_history (id INTEGER PRIMARY KEY, " + ", ".join(backup_engine._HISTORY_COLUMNS) + ")")
+        conn.commit()
+        pages = conn.execute("PRAGMA page_size").fetchone()[0]
+        conn.close()
+        body = live.read_bytes()
+        live.write_bytes(body[:pages] + b"\xff" * (len(body) - pages))
+        with patch("db.database.DB_PATH", live):
+            yield
+
+    def test_a_damaged_live_database_is_restored_with_the_host_copy_of_the_hash(self, app_tree):
         path = self._archive(app_tree, "backup_20200102_100007.tar.gz")
-        (app_tree / "data" / "analysis.db").write_bytes(b"not a sqlite file" * 50)
-        with patch("ops.backup_engine.load_config", return_value=_cfg()), \
-             patch("ops.backup_engine._read_backup_history", return_value=[]), \
-             patch("ops.backup_engine._recorded_sha256", return_value=None):
+        backup_engine._keep_host_hashes(path.name, _sha(path))
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), self._damaged_live_database(app_tree):
+            assert [b["hash_recorded"] for b in backup_engine.list_backups()] == [True]
+            assert backup_engine.restore_backup(path.name)["status"] == "success"
+        assert _live_marker(app_tree) == "from-archive"
+
+    def test_a_damaged_live_database_without_a_host_copy_needs_the_trust_tick(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100008.tar.gz")
+        digest = _sha(path)
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), self._damaged_live_database(app_tree):
+            assert [b["hash_recorded"] for b in backup_engine.list_backups()] == [False]
+            with pytest.raises(backup_engine.RestoreRefused, match=f"cannot be read.*{digest}"):
+                backup_engine.restore_backup(path.name)
             assert backup_engine.restore_backup(path.name, trust_unhashed=True)["status"] == "success"
         assert _live_marker(app_tree) == "from-archive"
+        assert backup_engine._host_hashes()[path.name] == digest
+
+    def test_a_host_copy_that_differs_is_a_mismatch_that_trust_cannot_override(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100009.tar.gz")
+        (app_tree / "backup_hashes.json").write_text('{"%s": "%s"}' % (path.name, "0" * 64))
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
+            with pytest.raises(backup_engine.RestoreRefused, match="does not match"):
+                backup_engine.restore_backup(path.name, trust_unhashed=True)
+            with self._damaged_live_database(app_tree), pytest.raises(backup_engine.RestoreRefused, match="does not match"):
+                backup_engine.restore_backup(path.name, trust_unhashed=True)
+
+    def test_a_locked_database_is_never_read_as_having_no_hash(self, app_tree):
+        path = self._archive(app_tree, "backup_20200102_100010.tar.gz")
+        locked = sqlite3.OperationalError("database is locked")
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine.get_connection", side_effect=locked):
+            assert backup_engine.restore_backup(path.name, trust_unhashed=True)["status"] == "error"
+        assert _live_marker(app_tree) == "original"
+
+    def test_a_lasting_disk_error_before_the_swap_refuses_and_changes_nothing(self, app_tree, monkeypatch):
+        path = self._archive(app_tree, "backup_20200102_100011.tar.gz")
+        waits = []
+        monkeypatch.setattr(backup_engine.time, "sleep", waits.append)
+        real_connect = sqlite3.connect
+
+        def connect(database, *args, **kwargs):
+            if database == app_tree / "data" / "analysis.db":
+                raise sqlite3.OperationalError("disk I/O error")
+            return real_connect(database, *args, **kwargs)
+
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), patch("ops.backup_engine.sqlite3.connect", side_effect=connect):
+            with pytest.raises(backup_engine.RestoreRefused, match="disk I/O error"):
+                backup_engine.restore_backup(path.name)
+        assert waits == [0.5, 1.0, 2.0]
+        assert _live_marker(app_tree) == "original"
+
+    def test_a_lasting_disk_error_of_the_live_database_is_no_answer_about_hashes(self, app_tree, monkeypatch):
+        path = self._archive(app_tree, "backup_20200102_100014.tar.gz")
+        waits = []
+        monkeypatch.setattr(backup_engine.time, "sleep", waits.append)
+        failing = patch("ops.backup_engine.get_connection", side_effect=sqlite3.OperationalError("disk I/O error"))
+        with patch("ops.backup_engine.load_config", return_value=_cfg()), failing:
+            assert backup_engine._database_hashes() is None
+            assert waits == [0.5, 1.0, 2.0]
+            with pytest.raises(backup_engine.RestoreRefused, match=f"cannot be read.*{_sha(path)}"):
+                backup_engine.restore_backup(path.name)
+            backup_engine._keep_host_hashes(path.name, _sha(path))
+            with pytest.raises(backup_engine.RestoreRefused, match="disk I/O error"):
+                backup_engine.restore_backup(path.name)
+        assert _live_marker(app_tree) == "original"
+
+    def test_a_locked_database_does_not_lose_the_host_copy_of_a_new_hash(self, app_tree):
+        (app_tree / "backup_hashes.json").write_text('{"kept": "%s"}' % ("b" * 64))
+        with patch("ops.backup_engine.get_connection", side_effect=sqlite3.OperationalError("database is locked")):
+            backup_engine._keep_host_hashes("backup_20200102_100015.tar.gz", "a" * 64)
+            backup_engine._keep_host_hashes("kept", "c" * 64)
+        assert backup_engine._host_hashes() == {"backup_20200102_100015.tar.gz": "a" * 64, "kept": "b" * 64}
+
+    def test_a_damaged_host_copy_is_set_aside_and_started_again(self, app_tree):
+        (app_tree / "backup_hashes.json").write_text('{"backup_2020')
+        backup_engine._keep_host_hashes("backup_20200102_100013.tar.gz", "a" * 64)
+        assert backup_engine._host_hashes()["backup_20200102_100013.tar.gz"] == "a" * 64
+        assert (app_tree / "backup_hashes.json.damaged").read_text() == '{"backup_2020'
+
+    def test_backup_keeps_a_host_copy_of_its_hash_and_of_the_recorded_ones(self, app_tree):
+        older = self._archive(app_tree, "backup_20200102_100012.tar.gz")
+        with patch("ops.backup_engine.load_config", return_value=_cfg()):
+            made = backup_engine.run_backup("manual")["filename"]
+        hashes = backup_engine._host_hashes()
+        assert hashes[older.name] == _sha(older)
+        assert hashes[made] == _sha(app_tree / "backups" / made)
 
     def test_trusted_archive_without_a_database_is_recorded_in_the_live_history(self, app_tree):
         path = _craft_archive(
@@ -1134,12 +1229,16 @@ class TestRestoreJobGuard:
         assert seen == [STATE_PAUSED]
         assert live_scheduler.state == STATE_RUNNING
 
-    def test_returns_409_when_the_database_connections_do_not_drain(self, client, step_up_headers, live_scheduler):
-        with patch("api.routes_triggers.restore_backup", side_effect=backup_engine.RestoreBusy("raw internal text")):
+    @pytest.mark.parametrize("error, message", [
+        (backup_engine.RestoreBusy, backup_engine.RESTORE_BUSY_MESSAGE),
+        (backup_engine.DatabaseUsedElsewhere, backup_engine.RESTORE_OTHER_PROCESS_MESSAGE),
+    ])
+    def test_returns_409_with_a_fixed_text_while_the_database_is_in_use(self, client, step_up_headers, live_scheduler, error, message):
+        with patch("api.routes_triggers.restore_backup", side_effect=error("raw internal text")):
             resp = self._post(client, step_up_headers)
 
         assert resp.status_code == 409
-        assert resp.json() == {"status": "busy", "message": backup_engine.RESTORE_BUSY_MESSAGE}
+        assert resp.json() == {"status": "busy", "message": message}
         assert live_scheduler.state == STATE_RUNNING
 
     def test_returns_409_while_a_restart_is_queued(self, client, step_up_headers, live_scheduler):

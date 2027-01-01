@@ -57,6 +57,20 @@ Start each action after the background notifications report that the one before 
 Once the background notifications confirm these tasks are complete, refresh your dashboard. The VaR figures are calculated last and can arrive after the final notification. The Quant Score Band, Algorithmic Breakdown, and all mathematical tags will be fully restored.
 ---
 
+## Restoring a Backup by Hand
+
+The Recovery panel (Settings → Backup & Recovery) covers partial damage while the app still runs. When `data/analysis.db` cannot be read at all, the service does not start and sign-in and the password step refuse, so restore by hand. Run the commands in the app folder, as the user the service runs as. `<archive>` is the path of a `backup_YYYYMMDD_HHMMSS.tar.gz` file in the backup folder; an NFS share is unmounted between runs, so mount it or copy the archive off it first.
+
+1. Stop the service. With socket activation, stop the socket too, or the next request starts the app again (see [deployment.md](deployment.md)): `sudo systemctl stop stock_analysis_project.socket stock_analysis_project`.
+2. Run `sha256sum <archive>` and compare it with the entry for that file name in `backup_hashes.json`. Do not use an archive whose value differs. If there is also a `backup_hashes.json.damaged`, look for the entry there too. Without an entry the archive cannot be verified, so use it only if you know where it came from.
+3. Run `tar -tzf <archive> data/analysis.db`. If it reports that the member is not found, the archive was made without the database: pick another one.
+4. Move `data/analysis.db`, `data/analysis.db-wal` and `data/analysis.db-shm` (those that exist) into a folder outside `data/` and `models/`, and do not delete them. Keep all three: `-wal` can hold committed rows that `analysis.db` lacks.
+5. Extract the archive in the app folder: `tar -xzf <archive>`. It overwrites the files it holds under `data/` and `models/` and leaves other files in place.
+6. Start the service: `sudo systemctl start stock_analysis_project.socket stock_analysis_project` (without socket activation, the service alone).
+7. At once, press **Revoke All Remote Access** in Settings → MCP Server → Remote Access. An old backup can hold grants revoked since, and they work until revoked. The in-app restore does this itself.
+
+---
+
 ## Password Reset Procedures
 
 The dashboard uses PBKDF2-SHA256 password hashing. The hash is stored as `DASHBOARD_PASSWORD_HASH` in `.env`; the plaintext `DASHBOARD_PASSWORD` key is cleared after the first password change.
