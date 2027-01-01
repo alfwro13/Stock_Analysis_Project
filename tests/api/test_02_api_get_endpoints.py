@@ -1319,8 +1319,8 @@ def test_get_forensic_scores_returns_200(client):
 
 
 @pytest.mark.api
-def test_get_forensic_scores_flags_altman_only_in_distress_zone(client):
-    """flag_altman is set below the Z' distress cutoff of 1.1, not in the grey zone above it."""
+def test_get_forensic_scores_serves_the_stored_flags(client):
+    """The flags come from the scoring run; a ticker it has not judged has null flags."""
     from db.database import get_connection
 
     conn = get_connection()
@@ -1329,15 +1329,16 @@ def test_get_forensic_scores_flags_altman_only_in_distress_zone(client):
             "INSERT OR REPLACE INTO stock_signals (ticker, altman_z_score, score_method) VALUES ('ZZALTGREY', 1.5, 'FORENSIC')"
         )
         conn.execute(
-            "INSERT OR REPLACE INTO stock_signals (ticker, altman_z_score, score_method) VALUES ('ZZALTDISTRESS', 0.9, 'FORENSIC')"
+            "INSERT OR REPLACE INTO stock_signals (ticker, altman_z_score, score_method, forensic_flags, forensic_unsuited, piotroski_checks) VALUES ('ZZALTDISTRESS', 0.9, 'FORENSIC', 'altman', 'beneish', 6)"
         )
         conn.commit()
     finally:
         conn.close()
     try:
         rows = {r["ticker"]: r for r in _json(client.get("/api/forensic-scores"))["results"]}
-        assert rows["ZZALTGREY"]["flag_altman"] is False
-        assert rows["ZZALTDISTRESS"]["flag_altman"] is True
+        assert rows["ZZALTGREY"]["flag_altman"] is None
+        assert rows["ZZALTDISTRESS"]["flag_altman"] is True and rows["ZZALTDISTRESS"]["flag_beneish"] is False
+        assert rows["ZZALTDISTRESS"]["unsuited_models"] == ["beneish"] and rows["ZZALTDISTRESS"]["piotroski_checks"] == 6
         assert rows["ZZALTDISTRESS"]["statements_source"] is None
         conn = get_connection()
         try:

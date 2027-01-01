@@ -226,10 +226,10 @@
                 <p class="settings-desc">
                     Monthly forensic accounting analysis for your portfolio and watchlist.
                     Runs two jobs on the 1st of each month: first downloads annual financial statements from Yahoo Finance (a company Yahoo has none for uses LSE Data's, while LSE Data is on),
-                    then computes <abbr title="9-point model: profitability, leverage, liquidity, efficiency. Score &lt; 4 flags decay risk.">Piotroski F-Score</abbr>,
+                    then computes <abbr title="9-point model: profitability, leverage, liquidity, efficiency. Flagged when under 4 in 9 of the computed checks pass.">Piotroski F-Score</abbr>,
                     <abbr title="Altman Z' bankruptcy model. Zones: &gt;2.6 safe, 1.1–2.6 grey, &lt;1.1 distress.">Altman Z-Score</abbr>, and
                     <abbr title="8-variable earnings manipulation model. M &gt; −1.78 flags possible manipulation.">Beneish M-Score</abbr>.
-                    Alerts are dispatched via the Notification Router when distress thresholds are breached.
+                    Each run sends at most one summary alert via the Notification Router, for companies newly flagged or still flagged on a new year's accounts.
                     Full results at the <a href="/forensic-screener" class="text-cyan">Forensic Screener tools page</a>.
                 </p>
 

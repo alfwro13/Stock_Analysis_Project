@@ -82,10 +82,10 @@ def book(fundamentals_dir):
             "trend_50d, trend_200d, rsi_14, atr_stop_loss, fifty_two_week_low, fifty_two_week_high, trailing_pe, forward_pe, "
             "peter_lynch_peg, price_to_book, price_to_sales, free_cash_flow, profit_margin, roe, revenue_growth, debt_to_equity, current_ratio, "
             "operating_cash_flow, dividend_yield, ex_dividend_date, target_price, analyst_rating, next_earnings_date, short_interest, "
-            "institutional_ownership, beta, overall_signal, composite_score, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated) "
+            "institutional_ownership, beta, overall_signal, composite_score, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, forensic_flags) "
             "VALUES (?, ?, 'Held Corp', 'Technology', 'GBp', 'United Kingdom', 'EQUITY', 120.0, 'UP', 'UP', 55.0, 95.0, 80.0, 140.0, 18.0, 15.0, "
             "1.1, 3.0, 2.5, 5e8, 0.21, 0.15, 0.08, 30.0, 1.8, 7e8, 0.03, '2026-09-01', 150.0, 'buy', ?, 0.02, 0.6, 1.1, 'BUY', 70, "
-            "8, 3.4, -2.5, ?)",
+            "8, 3.4, -2.5, ?, '')",
             (HELD, _stamp(_utc(seconds_ago=3600)), _day(-20), _stamp(_utc(days_ago=10))),
         )
         conn.execute(
@@ -300,7 +300,7 @@ class TestHeldTicker:
         assert (valuation["trailing_pe"], valuation["dividend_yield"], valuation["target_price"], valuation["ex_dividend_date"]) == (18.0, 0.03, 150.0, "2026-09-01")
         forensic = body["forensic_scores"]
         assert (forensic["piotroski_f_score"], forensic["altman_z_score"], forensic["beneish_m_score"]) == (8, 3.4, -2.5)
-        assert forensic["as_of"] is not None
+        assert forensic["as_of"] is not None and forensic["flags"] == []
         assert body["ml"]["confidence"] == 72.5 and (body["ml"]["price_q10"], body["ml"]["price_q90"]) == (100.0, 140.0)
         assert body["next_earnings"]["date"] == _day(-20)
 
@@ -639,6 +639,17 @@ class TestStaleAndMissingData:
         data = _snapshot(mcp_client)
         found = [name for name in ("missing", "expected") for line in data[name] if line.startswith("No source has a current earnings date")]
         assert found == [listed]
+
+    def test_scores_not_judged_for_flags_are_not_passed_off_as_clean(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET forensic_flags = NULL WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert "flags" not in data["data"]["forensic_scores"]
+        assert any("not a clean result" in line for line in data["expected"])
 
     def test_missing_forensic_scores_and_a_past_earnings_date_are_reported(self, mcp_client, book):
         conn = get_connection()

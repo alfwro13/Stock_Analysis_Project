@@ -2,6 +2,7 @@ from typing import Optional
 
 from config import BASE_CURRENCY, load_config
 from pages.page_helpers import _fmt_currency, _fmt_volume, _fmt_price
+from helpers.fundamentals_helpers import FORENSIC_MODELS
 
 PORTFOLIO_CORE_COLUMNS = [
     {"key": "ticker", "label": "Ticker", "pinned": True, "fmt": "text"},
@@ -140,6 +141,9 @@ OPTIONAL_COLUMNS = [
     {"key": "piotroski_f_score", "label": "Piotroski F-Score", "category": "Scores", "pages": ("portfolio",), "fmt": "int"},
     {"key": "altman_z_score", "label": "Altman Z-Score", "category": "Scores", "pages": ("portfolio",), "fmt": "ratio2"},
     {"key": "beneish_m_score", "label": "Beneish M-Score", "category": "Scores", "pages": ("portfolio",), "fmt": "ratio2"},
+    {"key": "piotroski_checks", "label": "Piotroski Checks Computed", "category": "Scores", "pages": _BOTH, "fmt": "int"},
+    {"key": "forensic_flags", "label": "Forensic Flags", "category": "Scores", "pages": _BOTH, "fmt": "text"},
+    {"key": "forensic_period_end", "label": "Forensic Fiscal Year End", "category": "Scores", "pages": _BOTH, "fmt": "date"},
     {"key": "low_target", "label": "Low Target", "category": "Targets", "pages": ("portfolio",), "fmt": "price"},
     {"key": "high_target", "label": "High Target", "category": "Targets", "pages": ("portfolio",), "fmt": "price"},
 
@@ -286,6 +290,10 @@ def build_optional_column_cells(row_dict: dict, page: str, columns: Optional[lis
             cells.append({"key": key, "deferred": True})
             continue
         raw = row_dict.get(key)
+        if key == "forensic_flags" and raw is not None:
+            unsuited = (row_dict.get("forensic_unsuited") or "").split(",")
+            empty = "Not suited" if set(FORENSIC_MODELS) <= set(unsuited) else "None"
+            raw = ", ".join(m.capitalize() for m in raw.split(",") if m) or empty
         sort, display = _format_value(raw, col["fmt"], currency, row_dict.get("reporting_currency"))
         cells.append({
             "key": key, "sort": sort, "display": display,

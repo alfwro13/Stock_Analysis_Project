@@ -2112,18 +2112,18 @@ def test_portfolio_and_watchlist_thead_th_count_matches_column_registry(client):
 
 
 @pytest.mark.pages
-def test_watchlist_page_colours_altman_z_poor_only_below_distress_cutoff(client):
-    """The Watchlist Altman cell turns metric-poor below the Z' distress cutoff (1.1), not below the old 1.81."""
+def test_watchlist_page_colours_forensic_scores_by_their_stored_flags(client):
+    """A flagged score is metric-poor, a clean one metric-excellent, and one of a model not suited to the company has no colour."""
     from db import database as _db
     from db.account_store import get_watchlist_account, add_watchlist_item
 
-    tickers = {"ZZALTGREY": 1.5, "ZZALTDISTRESS": 0.9}
+    tickers = {"ZZALTGREY": (1.5, "", ""), "ZZALTDISTRESS": (0.9, "altman", ""), "ZZALTBANK": (0.8, "", "piotroski,altman,beneish")}
     conn = _db.get_connection()
     try:
-        for t, z in tickers.items():
+        for t, (z, flags, unsuited) in tickers.items():
             conn.execute(
-                "INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type, composite_score, altman_z_score) "
-                "VALUES (?, 10.0, 'USD', 'EQUITY', 50, ?)", (t, z))
+                "INSERT OR REPLACE INTO stock_signals (ticker, current_price, currency, quote_type, composite_score, altman_z_score, "
+                "piotroski_f_score, piotroski_checks, forensic_flags, forensic_unsuited) VALUES (?, 10.0, 'USD', 'EQUITY', 50, ?, 5, 7, ?, ?)", (t, z, flags, unsuited))
         conn.commit()
     finally:
         conn.close()
@@ -2141,6 +2141,8 @@ def test_watchlist_page_colours_altman_z_poor_only_below_distress_cutoff(client)
         distress_row = body[body.index('data-ticker="ZZALTDISTRESS"'):].split('</tr>')[0]
         assert '<span class="metric-excellent">1.50</span>' in grey_row
         assert '<span class="metric-poor">0.90</span>' in distress_row
+        bank_row = body[body.index('data-ticker="ZZALTBANK"'):].split('</tr>')[0]
+        assert '<span class="">0.80</span>' in bank_row and '<span class="">5 of 7</span>' in bank_row
     finally:
         conn = _db.get_connection()
         try:

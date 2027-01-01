@@ -1995,7 +1995,7 @@ CARDS = [
         "term_key": "piotroski-f-score",
         "section_id": "forensic-screener",
         "term_title": "Piotroski F-Score",
-        "question": "What does a Piotroski F-Score below 4 suggest?",
+        "question": "What does it suggest when under 4 in 9 of the Piotroski checks pass?",
         "answer": "The company is weakening across several parts of its financial health",
         "distractors": [
             "The company is strong on most tests of profit and debt",

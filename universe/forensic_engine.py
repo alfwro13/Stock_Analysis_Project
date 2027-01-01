@@ -2,16 +2,20 @@
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 
 from config import FORENSIC_DIR
+from constants import FORENSIC_ALERT_ENGINE
 from data_sources import provenance, statements
 from data_sources.registry import ADAPTERS, market_of
 from data_sources.types import Dataset, Fetched, Market
 from db.database import get_connection
-from helpers.fundamentals_helpers import calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, with_total_revenue
+from helpers.fundamentals_helpers import (
+    ALTMAN, ALTMAN_Z_DISTRESS, BENEISH, BENEISH_M_FLAG, FORENSIC_MODELS, PIOTROSKI,
+    align_fiscal_years, calculate_altman_z_score, calculate_beneish_m_score, calculate_piotroski_f_score, forensic_flags, unsuited_forensic_models, with_total_revenue,
+)
 from data_sources.yahoo_engine import yahoo_engine
 from data_sources.yahoo_transport import yahoo_rate_limit_trips, yahoo_rate_limited
 from time_engine import parse_stored_utc
@@ -20,6 +24,9 @@ from utils import load_fundamentals_dump, normalize_currency_bucket, safe_ticker
 logger = logging.getLogger(__name__)
 
 FORENSIC_STATEMENTS_FRESH_DAYS = 30
+MISMATCHED_STATEMENTS_FRESH_DAYS = 7  # Yahoo fills the missing statement in days or weeks, and until then the previous fiscal year is scored
+_LEDGER_BASELINE = "baseline"
+_STATEMENT_PARTS = ("balance_sheet", "financials", "cashflow")
 PROVENANCE_FIELD = "forensic_scores"
 # LSE Data lists current assets and liabilities for banks and insurers, which would give them a distress-level Altman score where Yahoo gives none.
 _NO_FALLBACK_SECTOR = "financial services"
@@ -46,7 +53,21 @@ def statements_are_fresh(ticker: str, now_utc: datetime) -> bool:
         age_days = (now_utc.timestamp() - (FORENSIC_DIR / f"{safe_ticker}.json").stat().st_mtime) / 86400
     except OSError:
         return False
+    if age_days >= MISMATCHED_STATEMENTS_FRESH_DAYS and statements_mismatched(ticker):
+        return False
     return age_days < FORENSIC_STATEMENTS_FRESH_DAYS
+
+
+def statements_mismatched(ticker: str) -> bool:
+    """True when the stored Yahoo statements end in different fiscal years."""
+    if not has_yahoo_statements(ticker):
+        return False
+    try:
+        data = json.loads((FORENSIC_DIR / f"{safe_ticker_filename(ticker)}.json").read_text())
+    except ValueError as e:
+        logger.warning("[%s] Stored annual statements are unreadable: %s", ticker, e)
+        return True
+    return len({max(data[part]) for part in _STATEMENT_PARTS if data.get(part)}) > 1
 
 
 def has_yahoo_statements(ticker: str) -> bool:
@@ -125,6 +146,17 @@ def _load_statements(ticker: str) -> Tuple[Optional[dict], str]:
     return statements.load(ticker), statements.SOURCE
 
 
+def _sector_and_industry(ticker: str) -> tuple:
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT sector, industry FROM asset_profiles WHERE ticker = ?", (ticker,)).fetchone()
+        return (row["sector"], row["industry"]) if row else (None, None)
+    finally:
+        if conn:
+            conn.close()
+
+
 def _record_source(conn, ticker: str, data: dict, source: str) -> None:
     fetched = parse_stored_utc(data.get("fetched_utc"))
     newest = max(data.get("balance_sheet") or {}, default=None)
@@ -141,15 +173,18 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
     data, source = _load_statements(ticker)
     if data is None:
         return None
-    bs = _statement_frame(data, 'balance_sheet')
-    fin = _statement_frame(data, 'financials')
-    cf = _statement_frame(data, 'cashflow')
+    bs, fin, cf = align_fiscal_years(*(_statement_frame(data, part) for part in _STATEMENT_PARTS))
+    period_end = None if bs.empty else bs.columns[0].strftime("%Y-%m-%d")
 
     info = _fetch_info(ticker)
-    piotroski = calculate_piotroski_f_score(bs, fin, cf)
+    piotroski, checks = calculate_piotroski_f_score(bs, fin, cf) or (None, None)
     altman = calculate_altman_z_score(info, bs, fin)
     # LSE Data splits a UK company's costs differently from Yahoo, enough to push a clean company over the Beneish threshold.
     beneish = None if source != provenance.YAHOO and market_of(ticker) is Market.UK else calculate_beneish_m_score(bs, fin, cf)
+    sector, industry = _sector_and_industry(ticker)
+    unsuited = unsuited_forensic_models(ticker, sector or info.get("sector"), industry or info.get("industry"))
+    flags = forensic_flags(piotroski, checks, altman, beneish, unsuited)
+    values = (piotroski, altman, beneish, now_ts, checks, ",".join(flags), ",".join(unsuited), period_end)
 
     company_name = ticker
     conn = None
@@ -157,13 +192,15 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "UPDATE stock_signals SET piotroski_f_score=?, altman_z_score=?, beneish_m_score=?, forensic_last_updated=? WHERE ticker=?",
-            (piotroski, altman, beneish, now_ts, ticker),
+            "UPDATE stock_signals SET piotroski_f_score=?, altman_z_score=?, beneish_m_score=?, forensic_last_updated=?, "
+            "piotroski_checks=?, forensic_flags=?, forensic_unsuited=?, forensic_period_end=? WHERE ticker=?",
+            (*values, ticker),
         )
         if cursor.rowcount == 0:
             cursor.execute(
-                "INSERT OR IGNORE INTO stock_signals (ticker, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, score_method) VALUES (?,?,?,?,?,'FORENSIC')",
-                (ticker, piotroski, altman, beneish, now_ts),
+                "INSERT OR IGNORE INTO stock_signals (ticker, piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, "
+                "piotroski_checks, forensic_flags, forensic_unsuited, forensic_period_end, score_method) VALUES (?,?,?,?,?,?,?,?,?,'FORENSIC')",
+                (ticker, *values),
             )
         _record_source(conn, ticker, data, source)
         conn.commit()
@@ -173,5 +210,80 @@ def score_ticker(ticker: str, now_ts: str) -> Optional[dict]:
     finally:
         if conn:
             conn.close()
-    return {"company_name": company_name, "piotroski": piotroski, "altman": altman, "beneish": beneish, "source_label": ADAPTERS[source].label}
+    return {
+        "ticker": ticker, "company_name": company_name, "piotroski": piotroski, "piotroski_checks": checks, "altman": altman, "beneish": beneish,
+        "flags": flags, "unsuited": unsuited, "period_end": period_end, "source_label": ADAPTERS[source].label,
+    }
+
+
+def new_flags(results: List[dict]) -> Optional[List[dict]]:
+    """The results with at least one flag not told yet, each with `new_flags`: a model that did not flag the company before, or still does on a later fiscal year. None before the first run has recorded its flags, so the standing ones are not all sent as new."""
+    conn = None
+    try:
+        conn = get_connection()
+        told = {r["ticker"]: r["fingerprint"] for r in conn.execute("SELECT ticker, fingerprint FROM alert_state WHERE engine = ?", (FORENSIC_ALERT_ENGINE,))}
+    finally:
+        if conn:
+            conn.close()
+    if _LEDGER_BASELINE not in told:
+        return None
+    due = []
+    for result in results:
+        keys = {m: f"{result['ticker']}:{m}" for m in result["flags"]}
+        fresh = tuple(m for m, key in keys.items() if key not in told or (result["period_end"] or "") > (told[key] or ""))
+        if fresh:
+            due.append({**result, "new_flags": fresh})
+    return due
+
+
+def record_flags(results: List[dict], tracked: List[str], now_utc: datetime) -> None:
+    """Brings the alert ledger in line with a scoring run, after its alert was sent. A score that could not be computed keeps its row: missing data is no recovery."""
+    stamp, today = now_utc.strftime("%Y-%m-%d %H:%M:%S"), now_utc.strftime("%Y-%m-%d")
+    flagged, cleared = [(_LEDGER_BASELINE, None)], []
+    for result in results:
+        for model in FORENSIC_MODELS:
+            key = f"{result['ticker']}:{model}"
+            if model in result["flags"]:
+                flagged.append((key, result["period_end"] or ""))
+            elif result[model] is not None or model in result["unsuited"]:
+                cleared.append(key)
+    conn = None
+    try:
+        conn = get_connection()
+        stored = [r["ticker"] for r in conn.execute("SELECT ticker FROM alert_state WHERE engine = ? AND ticker != ?", (FORENSIC_ALERT_ENGINE, _LEDGER_BASELINE))]
+        cleared += [key for key in stored if key.rsplit(":", 1)[0] not in set(tracked)]
+        conn.executemany("DELETE FROM alert_state WHERE engine = ? AND ticker = ?", [(FORENSIC_ALERT_ENGINE, key) for key in cleared])
+        conn.executemany(
+            "INSERT INTO alert_state (engine, ticker, fingerprint, last_fired_utc, armed, fire_count, state_date) VALUES (?, ?, ?, ?, 0, 1, ?) "
+            "ON CONFLICT(engine, ticker) DO UPDATE SET fingerprint = MAX(COALESCE(fingerprint, ''), COALESCE(excluded.fingerprint, '')), state_date = excluded.state_date",
+            [(FORENSIC_ALERT_ENGINE, key, period_end, stamp, today) for key, period_end in flagged],
+        )
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+
+
+def _flag_text(result: dict, model: str) -> str:
+    if model == PIOTROSKI:
+        return f"Piotroski F-Score {result['piotroski']} of {result['piotroski_checks']} (weak: under 4 in 9 checks passed)"
+    if model == ALTMAN:
+        return f"Altman Z-Score {result['altman']:.2f} (distress zone, below {ALTMAN_Z_DISTRESS})"
+    return f"Beneish M-Score {result['beneish']:.2f} (above the {BENEISH_M_FLAG} manipulation threshold)"
+
+
+def alert_text(due: List[dict]) -> str:
+    """One message for the whole run."""
+    lines = [f"⚠️ Forensic Accounting Alert — {len(due)} {'company' if len(due) == 1 else 'companies'} newly flagged, or still flagged on a new year's accounts"]
+    for result in due:
+        source = "" if result["source_label"] == ADAPTERS[provenance.YAHOO].label else f", {result['source_label']}"
+        lines.append(f"• {result['ticker']} ({result['company_name']}), year to {result['period_end']}{source}: " + "; ".join(_flag_text(result, m) for m in result["new_flags"]))
+    models = {m for result in due for m in result["new_flags"]}
+    lines += ["", "These are statistical signals from annual accounts, not findings: read the latest annual report before acting."]
+    if BENEISH in models:
+        lines.append("Beneish: fast sales growth or an acquisition alone can raise this score.")
+    if ALTMAN in models:
+        lines.append("Altman: airlines, supermarkets and others paid before they pay suppliers often score low without being in distress.")
+    lines.append("Companies already flagged are listed in the Forensic Screener.")
+    return "\n".join(lines)
 

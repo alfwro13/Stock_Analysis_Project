@@ -165,7 +165,7 @@ class TestFreeCashFlowAboveOperatingCashFlow:
 class TestStatementsRefresh:
     BAD = {"operatingCashflow": 50.0}
 
-    def _run(self, infos, stored=(), fresh=(), nightly=(), fetch=None, trips=None, blacklist=()):
+    def _run(self, infos, stored=(), fresh=(), nightly=(), fetch=None, trips=None, blacklist=(), mismatched=(), scored=None):
         from universe import forensic_engine
         calls = []
 
@@ -177,12 +177,20 @@ class TestStatementsRefresh:
              patch.object(forensic_engine, "has_yahoo_statements", side_effect=lambda t: t in stored), \
              patch.object(forensic_engine, "statements_are_fresh", side_effect=lambda t, _n: t in fresh), \
              patch.object(forensic_engine, "fetch_statements", side_effect=_fetch), \
+             patch.object(forensic_engine, "statements_mismatched", side_effect=lambda t: t in mismatched), \
+             patch.object(forensic_engine, "score_ticker", side_effect=lambda t, _ts: scored.append(t) if scored is not None else None), \
              patch("universe.profile_engine.load_blacklist", return_value=set(blacklist)), \
              patch.object(eng, "yahoo_rate_limit_trips", side_effect=trips or (lambda: 0)), \
              patch.object(eng.time, "sleep"):
             engine.return_value.get_all_tickers.return_value = list(nightly)
             eng._refresh_statements(infos)
         return calls
+
+    def test_a_nightly_ticker_with_mismatched_statements_is_fetched_and_scored_again(self):
+        scored = []
+        infos = {"ZZHELD": _info(), "ZZHELDOK": _info(), "ZZOLD": _info()}
+        calls = self._run(infos, stored=tuple(infos), nightly=("ZZHELD", "ZZHELDOK"), mismatched=("ZZHELD",), scored=scored)
+        assert calls == ["ZZHELD", "ZZOLD"] and scored == ["ZZHELD"]
 
     def test_only_due_tickers_are_fetched(self):
         bad = _info(**self.BAD)

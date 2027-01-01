@@ -656,8 +656,17 @@ class TestChainedSectorRelativeMomentumFailure:
 
 
 class TestRunForensicScoresJobAltmanThreshold:
-    def test_alerts_only_inside_the_distress_zone(self, tmp_path):
+    @pytest.mark.restore_tables("stock_signals", "data_provenance", "alert_state")
+    def test_alerts_once_and_only_inside_the_distress_zone(self, tmp_path):
         from db.database import get_connection
+
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM alert_state WHERE engine = 'Forensic'")
+            conn.execute("INSERT INTO alert_state (engine, ticker, armed, fire_count) VALUES ('Forensic', 'baseline', 0, 1)")
+            conn.commit()
+        finally:
+            conn.close()
 
         for ticker in ("ZZALTGREY", "ZZALTDISTRESS"):
             (tmp_path / f"{ticker}.json").write_text("{}")
@@ -668,13 +677,14 @@ class TestRunForensicScoresJobAltmanThreshold:
             with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
                  patch("universe.forensic_engine.FORENSIC_DIR", tmp_path), \
                  patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
-                 patch("universe.forensic_engine.calculate_piotroski_f_score", return_value=6), \
+                 patch("universe.forensic_engine.calculate_piotroski_f_score", return_value=(6, 9)), \
                  patch("universe.forensic_engine.calculate_beneish_m_score", return_value=-2.5), \
                  patch("universe.forensic_engine.calculate_altman_z_score",
                        side_effect=lambda info, bs, fin: z_by_ticker[info["ticker"]]), \
                  patch("scheduling.scheduler_jobs.notify") as mock_notify, \
                  patch("scheduling.scheduler_jobs.record_job_run"), \
                  patch("scheduling.scheduler_jobs.log_sched_notification"):
+                scheduler_jobs.run_forensic_scores_job()
                 scheduler_jobs.run_forensic_scores_job()
         finally:
             conn = get_connection()

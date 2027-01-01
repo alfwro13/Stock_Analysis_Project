@@ -3,7 +3,7 @@ import logging
 import math
 import threading
 from datetime import date, datetime
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 try:
     import pandas as pd
@@ -227,8 +227,28 @@ def _fs(df, key: str, col: int = 0) -> Optional[float]:
         return None
 
 
-def calculate_piotroski_f_score(bs, fin, cf) -> Optional[int]:
-    """9-point Piotroski F-Score from annual financial statements (rows=metrics, cols=dates newest-first).
+def align_fiscal_years(bs, fin, cf) -> tuple:
+    """The three statements cut to the fiscal years all of them report: Yahoo can publish a new income statement weeks before the balance sheet, and the scores pair columns by position. A prior column not about a year older is dropped, so a gap is never scored as year on year."""
+    filled = [df for df in (bs, fin, cf) if not df.empty]
+    if not filled:
+        return bs, fin, cf
+    common = sorted(set.intersection(*(set(df.columns) for df in filled)), reverse=True)
+    if len(common) > 1 and not _FISCAL_YEAR_MIN_DAYS <= (common[0] - common[1]).days <= _FISCAL_YEAR_MAX_DAYS:
+        common = common[:1]
+    return tuple(df if df.empty else df[common] for df in (bs, fin, cf))
+
+
+def _same_line_both_years(df, *lines: str) -> tuple:
+    """(newest, prior) of the first line reported in both years: switching line between years compares two different things."""
+    for line in lines:
+        newest, prior = _fs(df, line), _fs(df, line, 1)
+        if newest is not None and prior is not None:
+            return newest, prior
+    return None, None
+
+
+def calculate_piotroski_f_score(bs, fin, cf) -> Optional[Tuple[int, int]]:
+    """Piotroski F-Score as (criteria passed, criteria computed of 9) from annual financial statements (rows=metrics, cols=dates newest-first).
     Returns None when fewer than 5 of the 9 criteria can be evaluated."""
     if not _PANDAS_AVAILABLE or bs is None or fin is None or cf is None:
         return None
@@ -252,8 +272,7 @@ def calculate_piotroski_f_score(bs, fin, cf) -> Optional[int]:
     ca_p    = _fs(bs, 'Current Assets', 1)  if has_prior else None
     cl_t    = _fs(bs, 'Current Liabilities')
     cl_p    = _fs(bs, 'Current Liabilities', 1) if has_prior else None
-    sh_t    = _fs(bs, 'Ordinary Shares Number') or _fs(bs, 'Share Issued')
-    sh_p    = (_fs(bs, 'Ordinary Shares Number', 1) or _fs(bs, 'Share Issued', 1)) if has_prior else None
+    sh_t, sh_p = _same_line_both_years(bs, 'Ordinary Shares Number', 'Share Issued')
 
     score = 0
     available = 0
@@ -303,11 +322,45 @@ def calculate_piotroski_f_score(bs, fin, cf) -> Optional[int]:
         if (rev_t / ta_t) > (rev_p / ta_p):
             score += 1
 
-    return score if available >= 5 else None
+    return (score, available) if available >= 5 else None
 
 
 ALTMAN_Z_SAFE = 2.6
 ALTMAN_Z_DISTRESS = 1.1
+BENEISH_M_FLAG = -1.78  # the cut-off published for the 8-variable coefficients
+PIOTROSKI, ALTMAN, BENEISH = "piotroski", "altman", "beneish"
+FORENSIC_MODELS = (PIOTROSKI, ALTMAN, BENEISH)
+_FISCAL_YEAR_MIN_DAYS, _FISCAL_YEAR_MAX_DAYS = 300, 430
+
+# Yahoo industries whose balance sheets the three models were not built for; exchanges and data providers stay scored.
+_FINANCIAL_INDUSTRY_PREFIXES = ("banks", "insurance", "asset management", "capital markets", "credit services", "mortgage finance", "financial conglomerates", "shell companies")
+# Yahoo files payment networks under Credit Services with the lenders.
+_PAYMENT_NETWORKS = {"MA", "V", "PYPL", "WU"}
+# London-listed investment companies Yahoo can file under the sector they invest in.
+_INVESTMENT_COMPANIES = {
+    "3IN.L", "BSIF.L", "DORE.L", "FSFL.L", "GRID.L", "GSF.L", "HICL.L", "INPP.L", "NESF.L", "ORIT.L", "SEIT.L", "SEQI.L", "TRIG.L", "UKW.L",
+}
+
+
+def unsuited_forensic_models(ticker: str, sector: Optional[str], industry: Optional[str]) -> tuple:
+    """The forensic models whose score says nothing about this company: all three for lenders, insurers, brokers, asset managers and investment companies, Beneish for property companies."""
+    if ticker in _INVESTMENT_COMPANIES:
+        return FORENSIC_MODELS
+    if ticker not in _PAYMENT_NETWORKS and (industry or "").lower().startswith(_FINANCIAL_INDUSTRY_PREFIXES):
+        return FORENSIC_MODELS
+    if (sector or "").lower() == "real estate":
+        return (BENEISH,)
+    return ()
+
+
+def forensic_flags(piotroski: Optional[int], piotroski_checks: Optional[int], altman: Optional[float], beneish: Optional[float], unsuited: tuple = ()) -> tuple:
+    """The models that flag the company. Piotroski is judged on the share of computed criteria passed (under 4 in 9), so missing data is not a failed check."""
+    flagged = {
+        PIOTROSKI: piotroski is not None and bool(piotroski_checks) and 9 * piotroski < 4 * piotroski_checks,
+        ALTMAN: altman is not None and altman < ALTMAN_Z_DISTRESS,
+        BENEISH: beneish is not None and beneish > BENEISH_M_FLAG,
+    }
+    return tuple(model for model in FORENSIC_MODELS if flagged[model] and model not in unsuited)
 
 
 def calculate_altman_z_score(info: dict, bs, fin) -> Optional[float]:
@@ -354,7 +407,7 @@ def calculate_altman_z_score(info: dict, bs, fin) -> Optional[float]:
 
 def calculate_beneish_m_score(bs, fin, cf) -> Optional[float]:
     """8-variable Beneish M-Score for earnings manipulation detection. Requires 2 annual periods.
-    M > -1.78 signals possible manipulation. Returns None when fewer than 4 variables can be computed."""
+    M > BENEISH_M_FLAG signals possible manipulation. Returns None when fewer than 4 variables can be computed."""
     if not _PANDAS_AVAILABLE or bs is None or fin is None or cf is None:
         return None
     if bs.empty or fin.empty or cf.empty:
@@ -370,16 +423,14 @@ def calculate_beneish_m_score(bs, fin, cf) -> Optional[float]:
     if not all([rev_t, rev_p, ta_t, ta_p]) or rev_p <= 0 or ta_p <= 0:
         return None
 
-    ar_t    = _fs(bs, 'Accounts Receivable') or _fs(bs, 'Receivables')
-    ar_p    = _fs(bs, 'Accounts Receivable', 1) or _fs(bs, 'Receivables', 1)
+    ar_t, ar_p = _same_line_both_years(bs, 'Receivables', 'Accounts Receivable')
     gp_t    = _fs(fin, 'Gross Profit')
     gp_p    = _fs(fin, 'Gross Profit', 1)
     ca_t    = _fs(bs, 'Current Assets')
     ca_p    = _fs(bs, 'Current Assets', 1)
     ppe_t   = _fs(bs, 'Net PPE')
     ppe_p   = _fs(bs, 'Net PPE', 1)
-    dep_t   = _fs(cf, 'Depreciation And Amortization') or _fs(cf, 'Depreciation Amortization Depletion')
-    dep_p   = _fs(cf, 'Depreciation And Amortization', 1) or _fs(cf, 'Depreciation Amortization Depletion', 1)
+    dep_t, dep_p = _same_line_both_years(cf, 'Depreciation And Amortization', 'Depreciation Amortization Depletion')
     sga_t   = _fs(fin, 'Selling General And Administration')
     sga_p   = _fs(fin, 'Selling General And Administration', 1)
     tl_t    = _fs(bs, 'Total Liabilities Net Minority Interest')
@@ -426,10 +477,10 @@ def calculate_beneish_m_score(bs, fin, cf) -> Optional[float]:
 
     if sga_t is not None and sga_p is not None and rev_t > 0 and rev_p > 0:
         sgai_p = sga_p / rev_p
-        total += 0.172 * ((sga_t / rev_t) / sgai_p if sgai_p > 0 else 1.0)
+        total -= 0.172 * ((sga_t / rev_t) / sgai_p if sgai_p > 0 else 1.0)
         computed += 1
     else:
-        total += 0.172
+        total -= 0.172
 
     if tl_t is not None and tl_p is not None and ta_t > 0 and ta_p > 0:
         lvgi_p = tl_p / ta_p

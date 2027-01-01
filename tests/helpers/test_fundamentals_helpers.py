@@ -17,7 +17,10 @@ from helpers.fundamentals_helpers import (
     log_price_to_book_replacements,
     dividend_yield_fraction,
     earnings_surprise,
+    align_fiscal_years,
     calculate_piotroski_f_score,
+    forensic_flags,
+    unsuited_forensic_models,
     calculate_altman_z_score,
     calculate_beneish_m_score,
     compute_quality_grade,
@@ -270,13 +273,13 @@ class TestPiotroskiFScore:
         bs, fin, cf = self._healthy()
         score = calculate_piotroski_f_score(bs, fin, cf)
         assert score is not None
-        assert score >= 5
+        assert score == (9, 9)
 
     def test_score_range_0_to_9(self):
         bs, fin, cf = self._healthy()
         score = calculate_piotroski_f_score(bs, fin, cf)
         assert score is not None
-        assert 0 <= score <= 9
+        assert 0 <= score[0] <= score[1] <= 9
 
     def test_returns_none_for_empty_dataframes(self):
         empty = pd.DataFrame()
@@ -290,7 +293,7 @@ class TestPiotroskiFScore:
         fin = _make_fin({'Net Income': 10}, {'Net Income': 8})
         cf  = _make_cf({}, {})
         result = calculate_piotroski_f_score(bs, fin, cf)
-        assert result is None or isinstance(result, int)
+        assert result is None
 
     def test_single_period_still_evaluates_available_criteria(self):
         from datetime import datetime
@@ -302,7 +305,7 @@ class TestPiotroskiFScore:
         fin = pd.DataFrame(fin_data)
         cf  = pd.DataFrame(cf_data)
         result = calculate_piotroski_f_score(bs, fin, cf)
-        assert result is None or (0 <= result <= 9)
+        assert result is None
 
 
 # ── Altman Z-Score ────────────────────────────────────────────────────────────
@@ -403,6 +406,41 @@ class TestBeneishMScore:
         m = calculate_beneish_m_score(bs, fin, cf)
         if m is not None:
             assert m == round(m, 3)
+
+    def test_rising_overheads_lower_the_score(self):
+        """The published model subtracts the SG&A index."""
+        bs, fin, cf = self._clean_company()
+        before = calculate_beneish_m_score(bs, fin, cf)
+        newest = fin.columns[0]
+        sgai = (60 / 500) / (55 / 450)
+        fin.loc["Selling General And Administration", newest] = 120
+        assert calculate_beneish_m_score(bs, fin, cf) == pytest.approx(before - 0.172 * sgai, abs=0.002)
+
+    def test_a_share_line_that_changes_between_years_is_not_read_as_a_buyback(self):
+        bs, fin, cf = self._clean_company()
+        bs = bs.astype(float)
+        newest, prior = bs.columns
+        bs.loc["Share Issued"] = {newest: 110.0, prior: 100.0}
+        expected = calculate_piotroski_f_score(bs, fin, cf)
+        bs.loc["Ordinary Shares Number"] = {newest: float("nan"), prior: 500.0}
+        assert calculate_piotroski_f_score(bs, fin, cf) == expected
+
+    def test_depreciation_uses_the_same_line_in_both_years(self):
+        bs, fin, cf = self._clean_company()
+        newest, prior = cf.columns[0], cf.columns[1]
+        cf = cf.drop(index=["Depreciation And Amortization"], errors="ignore")
+        cf.loc["Depreciation Amortization Depletion"] = {newest: 40.0, prior: 38.0}
+        expected = calculate_beneish_m_score(bs, fin, cf)
+        cf.loc["Depreciation And Amortization"] = {newest: 400.0, prior: float("nan")}
+        assert calculate_beneish_m_score(bs, fin, cf) == expected
+
+    def test_receivables_use_the_same_line_in_both_years(self):
+        bs, fin, cf = self._clean_company()
+        bs = bs.astype(float)
+        newest, prior = bs.columns
+        bs.loc["Receivables"] = {newest: 1430.0, prior: 1088.0}
+        bs.loc["Accounts Receivable"] = {newest: 0.0, prior: 1.4}
+        assert calculate_beneish_m_score(bs, fin, cf) < 0
 
 
 # ── get_earnings_days ───────────────────────────────────────────────────────
@@ -826,3 +864,42 @@ class TestWithTotalRevenue:
         out = self._fn()({"2025-12-31": {}, "2024-12-31": {}}, backup)
         assert len(calls) == 1
         assert (out["2025-12-31"]["Total Revenue"], out["2024-12-31"]["Total Revenue"]) == (300.0, 250.0)
+
+
+class TestAlignFiscalYears:
+    def _frames(self, bs_years, fin_years):
+        def frame(years):
+            return pd.DataFrame({pd.Timestamp(y): {"x": 1.0} for y in years})
+        return frame(bs_years), frame(fin_years), frame(bs_years)
+
+    def test_only_years_in_every_statement_stay(self):
+        aligned = align_fiscal_years(*self._frames(["2025-10-31", "2024-10-31"], ["2026-10-31", "2025-10-31", "2024-10-31"]))
+        assert [[str(c)[:10] for c in df.columns] for df in aligned] == [["2025-10-31", "2024-10-31"]] * 3
+
+    def test_a_gap_is_not_year_on_year(self):
+        aligned = align_fiscal_years(*self._frames(["2025-12-31", "2023-12-31"], ["2025-12-31", "2024-12-31", "2023-12-31"]))
+        assert all(len(df.columns) == 1 for df in aligned)
+
+    def test_an_empty_statement_does_not_empty_the_others(self):
+        bs, fin, _ = self._frames(["2025-12-31"], ["2025-12-31"])
+        aligned = align_fiscal_years(bs, fin, pd.DataFrame())
+        assert len(aligned[0].columns) == 1 and aligned[2].empty
+
+
+class TestForensicFlags:
+    @pytest.mark.parametrize("score, checks, flagged", [(3, 9, True), (4, 9, False), (3, 6, False), (2, 6, True), (3, 7, True), (0, 5, True)])
+    def test_piotroski_is_judged_on_the_share_of_computed_checks(self, score, checks, flagged):
+        assert forensic_flags(score, checks, None, None) == (("piotroski",) if flagged else ())
+
+    def test_thresholds_and_unsuited_models(self):
+        assert forensic_flags(None, None, 1.09, -1.77) == ("altman", "beneish")
+        assert forensic_flags(None, None, 1.1, -1.78) == ()
+        assert forensic_flags(1, 9, 0.5, 0.0, ("beneish",)) == ("piotroski", "altman")
+
+    @pytest.mark.parametrize("ticker, sector, industry, unsuited", [
+        ("ZZB", "Financial Services", "Banks - Regional", 3), ("ZZL", "Financial Services", "Credit Services", 3), ("ZZI", "Financial Services", "Insurance - Life", 3),
+        ("MA", "Financial Services", "Credit Services", 0), ("ZZX", "Financial Services", "Financial Data & Stock Exchanges", 0),
+        ("TRIG.L", "Utilities", "Utilities - Renewable", 3), ("ZZR", "Real Estate", "REIT - Industrial", 1), ("ZZT", "Technology", "Semiconductors", 0), ("ZZN", None, None, 0),
+    ])
+    def test_models_not_built_for_the_company(self, ticker, sector, industry, unsuited):
+        assert len(unsuited_forensic_models(ticker, sector, industry)) == unsuited

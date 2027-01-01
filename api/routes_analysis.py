@@ -20,7 +20,7 @@ from ai_prompts.ai_engine import AIPromptEngine
 from ai_prompts.ai_regime_engine import AIRegimePromptEngine
 from ai_prompts.ai_sentiment_engine import AISentimentPromptEngine
 from data_engine import DataEngine
-from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
+from helpers.fundamentals_helpers import ALTMAN, BENEISH, PIOTROSKI
 from macro.regime_engine import current_hmm_regime, is_current_input, macro_conditions_snapshot, regime_is_current
 from macro.vix_percentile import vix_snapshot
 from scheduling.scheduler_engine import run_manual_job
@@ -596,7 +596,8 @@ def get_forensic_scores(request: Request):
         cursor = conn.cursor()
         cursor.execute("""
             SELECT ss.ticker, ss.company_name, ss.sector,
-                   ss.piotroski_f_score, ss.altman_z_score, ss.beneish_m_score, ss.forensic_last_updated
+                   ss.piotroski_f_score, ss.altman_z_score, ss.beneish_m_score, ss.forensic_last_updated,
+                   ss.piotroski_checks, ss.forensic_flags, ss.forensic_unsuited, ss.forensic_period_end
             FROM stock_signals ss
             LEFT JOIN asset_profiles ap ON ap.ticker = ss.ticker
             WHERE (ss.score_method != 'UNIVERSE_FUNDAMENTALS' OR ss.score_method IS NULL)
@@ -611,6 +612,7 @@ def get_forensic_scores(request: Request):
             z = r['altman_z_score']
             m = r['beneish_m_score']
             t = r['ticker']
+            flags = None if r['forensic_flags'] is None else set(filter(None, r['forensic_flags'].split(',')))
             in_portfolio = t in portfolio_tickers
             in_watchlist  = t in watchlist_tickers
             source = "portfolio" if in_portfolio else ("watchlist" if in_watchlist else "other")
@@ -622,9 +624,12 @@ def get_forensic_scores(request: Request):
                 "altman_z_score":       z,
                 "beneish_m_score":      m,
                 "forensic_last_updated": time_engine.fmt_stored_utc(r['forensic_last_updated']),
-                "flag_piotroski":       f is not None and f < 4,
-                "flag_altman":          z is not None and z < ALTMAN_Z_DISTRESS,
-                "flag_beneish":         m is not None and m > -1.78,
+                "piotroski_checks":     r['piotroski_checks'],
+                "forensic_period_end":  r['forensic_period_end'],
+                "unsuited_models":      [x for x in (r['forensic_unsuited'] or '').split(',') if x],
+                "flag_piotroski":       None if flags is None else PIOTROSKI in flags,
+                "flag_altman":          None if flags is None else ALTMAN in flags,
+                "flag_beneish":         None if flags is None else BENEISH in flags,
                 "source":               source,
                 "statements_source":    ADAPTERS[other_sources[t]].label if t in other_sources else None,
             })

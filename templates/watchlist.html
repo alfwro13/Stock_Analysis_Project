@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/_macros.html" import display_price as fmt_target_price, earnings_estimate, pattern_tags %}
+{% from "partials/_macros.html" import display_price as fmt_target_price, earnings_estimate, forensic_class, pattern_tags %}
 
 {% block title %}Quantamental - Watchlist{% endblock %}
 
@@ -166,9 +166,9 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             <th data-col-key="sentiment">Sentiment</th>
             <th data-col-key="earnings">Earnings</th>
             <th data-col-key="score">Score</th>
-            <th data-col-key="piotroski"><abbr title="Piotroski F-Score (0-9): count of accounting-quality tests passed. Below 4 signals financial distress.">Piotroski</abbr></th>
+            <th data-col-key="piotroski"><abbr title="Piotroski F-Score (0-9): accounting-quality checks passed, of those that could be computed. Red when under 4 in 9 pass; uncoloured for banks, insurers and funds.">Piotroski</abbr></th>
             <th data-col-key="altman_z"><abbr title="Altman Z-Score: bankruptcy-risk model. Below {{ altman_z_distress }} signals distress risk.">Altman Z</abbr></th>
-            <th data-col-key="beneish_m"><abbr title="Beneish M-Score: earnings-manipulation likelihood. Above -1.78 signals possible manipulation.">Beneish M</abbr></th>
+            <th data-col-key="beneish_m"><abbr title="Beneish M-Score: earnings-manipulation likelihood. Red above -1.78; fast growth or an acquisition alone can cause that.">Beneish M</abbr></th>
             <th data-col-key="low_target"><abbr title="Position Targets: the buy-side alert price set on this ticker's Watchlist row (Stock Detail page).">Low Target</abbr></th>
             <th data-col-key="high_target"><abbr title="Position Targets: the sell-side alert price set on this ticker's Watchlist row (Stock Detail page).">High Target</abbr></th>
             <th data-col-key="setup_tags">Setups & Tags</th>
@@ -290,17 +290,17 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             <td data-sort="{{ item.composite_score }}" class="num-cell">{{ item.composite_score }}</td>
             <td data-sort="{{ item.piotroski_f_score if item.piotroski_f_score is not none else -999 }}" class="num-cell">
                 {% if item.piotroski_f_score is not none %}
-                    <span class="{{ 'metric-poor' if item.piotroski_f_score < 4 else 'metric-excellent' }}">{{ item.piotroski_f_score|int }}</span>
+                    <span class="{{ forensic_class(item, 'piotroski') }}">{{ item.piotroski_f_score|int }}{% if item.piotroski_checks %} of {{ item.piotroski_checks }}{% endif %}</span>
                 {% else %}N/A{% endif %}
             </td>
             <td data-sort="{{ item.altman_z_score if item.altman_z_score is not none else -999 }}" class="num-cell">
                 {% if item.altman_z_score is not none %}
-                    <span class="{{ 'metric-poor' if item.altman_z_score < altman_z_distress else 'metric-excellent' }}">{{ "{:,.2f}".format(item.altman_z_score) }}</span>
+                    <span class="{{ forensic_class(item, 'altman') }}">{{ "{:,.2f}".format(item.altman_z_score) }}</span>
                 {% else %}N/A{% endif %}
             </td>
             <td data-sort="{{ item.beneish_m_score if item.beneish_m_score is not none else -999 }}" class="num-cell">
                 {% if item.beneish_m_score is not none %}
-                    <span class="{{ 'metric-poor' if item.beneish_m_score > -1.78 else 'metric-excellent' }}">{{ "{:,.2f}".format(item.beneish_m_score) }}</span>
+                    <span class="{{ forensic_class(item, 'beneish') }}">{{ "{:,.2f}".format(item.beneish_m_score) }}</span>
                 {% else %}N/A{% endif %}
             </td>
             <td data-sort="{{ item.low_target if item.low_target is not none else -999 }}" class="num-cell">{% if item.low_target is not none %}{{ fmt_target_price(item.low_target, item.currency) }}{% else %}-{% endif %}</td>
