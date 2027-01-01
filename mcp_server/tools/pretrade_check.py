@@ -8,7 +8,7 @@ from accounts.accounts_engine import get_combined_holdings
 from config import BASE_CURRENCY
 from constants import ACCOUNT_NAME_MAX_CHARS, MCP_PRETRADE_AMOUNT_MAX
 from db.helpers import parse_utc_epoch
-from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED
+from helpers.fundamentals_helpers import REVERSE_DCF_VERDICTS, VERDICT_LOW_HURDLE, VERDICT_PERFECTION, VERDICT_STRETCHED, record_shrinking
 from markets.price_age import held_risk_note
 from pages.page_helpers import get_portfolio_heat_row
 from helpers.portfolio_service import persisted_fx_reads
@@ -17,7 +17,7 @@ from universe.reverse_dcf_engine import get_reverse_dcf_values, main_view
 from utils import clean_display_text, normalize_ticker
 from risk.xray_engine import XRayScopeUnavailable
 
-from ..envelope import FRACTION_PLACES, NIGHTLY_STALE_AFTER_SECONDS, date_epoch, envelope, rounded, split_units
+from ..envelope import FRACTION_PLACES, NIGHTLY_STALE_AFTER_SECONDS, SHRINKING_RECORD_UNITS, date_epoch, envelope, rounded, split_units
 from ..freshness import pending
 from ..scope import ACCOUNT_ALL, AccountArg, resolve_scope, trading_accounts, valid_ticker
 from ..server import READ_ONLY, can_ask_form, server
@@ -64,8 +64,8 @@ _UNITS = {
     "hypothetical_weight": "fraction of the new portfolio total (0.05 = 5%)",
     "new_portfolio_total_value": "BASE_CURRENCY: account value plus the addition",
     "suggested_reduced_value": "BASE_CURRENCY: the largest smaller addition reaching a better tier; null when none helps (for example a drawdown breach)",
-    "reverse_dcf": "context only, never part of the verdict; equity-based reverse DCF at the cost of equity: implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's growth over the last 4-5 years, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + "; long_term_verdict is the same against up to 10 years and is the main verdict where present; status ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when none is stored (buys only)",
-    "reverse_dcf_note": "on the main verdict: set only for a Stretched or Priced for Perfection verdict (the price assumes high growth) or Low Hurdle (modest growth); else null",
+    "reverse_dcf": "context only, never part of the verdict; equity-based reverse DCF at the cost of equity: implied_fcf_cagr is the yearly free-cash-flow growth over 10 years the market cap implies, a fraction (0.07 = 7%); expectation_gap is implied minus the company's growth over the last 4-5 years, in fraction points; verdict is one of " + ", ".join(REVERSE_DCF_VERDICTS) + SHRINKING_RECORD_UNITS + "; long_term_verdict is the same against up to 10 years and is the main verdict where present; status ok, negative_fcf, not_applicable, insufficient_data, fx_unavailable or out_of_range. null when none is stored (buys only)",
+    "reverse_dcf_note": "on the main verdict: set only for a Stretched or Priced for Perfection verdict (the price assumes high growth) or Low Hurdle (modest growth), or when the company's own record is shrinking and implied growth is 0 or more; else null",
     "risk_cache_date": "YYYY-MM-DD of the nightly X-ray risk cache behind the figures",
 }
 _SELL_NOTE = (
@@ -81,6 +81,9 @@ _DCF_NOTES = {
 }
 
 
+_SHRINKING_NOTE = "Reverse DCF: the company's cash flow or revenue has been shrinking, and the price needs at least an end to that; implied_fcf_cagr says how much growth it assumes. Caution, not a verdict."
+
+
 def _reverse_dcf_context(ticker: str) -> tuple:
     row = get_reverse_dcf_values([ticker]).get(ticker)
     if row is None:
@@ -88,7 +91,11 @@ def _reverse_dcf_context(ticker: str) -> tuple:
     context = {key: rounded(row[key], FRACTION_PLACES) for key in ("implied_fcf_cagr", "expectation_gap", "verdict", "status")}
     if row["long_term_verdict"] is not None:
         context["long_term_verdict"] = row["long_term_verdict"]
-    return context, _DCF_NOTES.get(main_view(row)["verdict"])
+    view = main_view(row)
+    growth = row["implied_fcf_cagr"]
+    if growth is not None and growth >= 0 and record_shrinking(growth, view["gap"]):
+        return context, _SHRINKING_NOTE
+    return context, _DCF_NOTES.get(view["verdict"])
 
 
 def _require_open_position(ticker: str, scope: str) -> None:

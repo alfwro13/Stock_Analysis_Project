@@ -18,6 +18,10 @@ pytestmark = [pytest.mark.restore_tables("stock_signals", "reverse_dcf"), pytest
 _KEYS = ("market_cap", "free_cash_flow", "operating_cash_flow")
 
 
+_STATEMENT = {"fetched_at": "2026-06-30 00:00:00", "quarter": None, "as_of": "2026-06-30",
+              "free_cash_flow": 3e8, "operating_cash_flow": 4e8, "capital_expenditure": -1e8, "stock_compensation": None}
+
+
 def _seed(ticker, reporting_currency=None, currency="GBp"):
     conn = get_connection()
     try:
@@ -56,7 +60,7 @@ def test_stock_detail_uses_both_currencies(client, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
     (tmp_path / "ZZCUR3.L.json").write_text(json.dumps({
         "marketCap": 2.5e9, "currency": "GBp", "financialCurrency": "USD",
-        "freeCashflow": 3e8, "operatingCashflow": 4e8, "totalDebt": 9e8, "totalCash": 2e8,
+        "trailingCashFlowStatement": _STATEMENT, "operatingCashflow": 4e8, "totalDebt": 9e8, "totalCash": 2e8,
     }))
     _seed("ZZCUR3.L")
 
@@ -74,7 +78,7 @@ def test_stock_detail_uses_both_currencies(client, tmp_path, monkeypatch):
 def test_stock_detail_takes_the_quote_currency_when_the_dump_names_no_reporting_currency(client, tmp_path, monkeypatch):
     """The Reverse DCF behind the columns falls back the same way, so both show the same figure alike."""
     monkeypatch.setattr(config, "FUNDAMENTALS_DIR", tmp_path)
-    (tmp_path / "ZZCUR5.L.json").write_text(json.dumps({"marketCap": 2.5e9, "currency": "GBp", "freeCashflow": 3e8, "operatingCashflow": 4e8}))
+    (tmp_path / "ZZCUR5.L.json").write_text(json.dumps({"marketCap": 2.5e9, "currency": "GBp", "trailingCashFlowStatement": _STATEMENT, "operatingCashflow": 4e8}))
     _seed("ZZCUR5.L")
 
     text = client.get("/stock/ZZCUR5.L").text

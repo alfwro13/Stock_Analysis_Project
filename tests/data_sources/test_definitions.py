@@ -99,4 +99,4 @@ class TestDocumentSaysTheSame:
 
     def test_recorded_formula_shares(self):
         rows = {row[0]: row[1] for row in table_rows("### 4.3 Yahoo's figures against Yahoo's own statements")}
-        assert rows == {BY_KEY[key].name: "formula unknown" if share is None else f"{share:.0%}" for key, share in figure_gaps.YAHOO_FORMULAS.items()}
+        assert rows == {BY_KEY[key].name: f"{share:.0%}" for key, share in figure_gaps.YAHOO_FORMULAS.items()}

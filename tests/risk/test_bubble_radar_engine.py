@@ -10,12 +10,15 @@ Covers:
 from datetime import date, datetime, timezone, timedelta
 from unittest.mock import patch, MagicMock
 
+import json
+
 import pytest
 
 from db import database as db
 from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from risk.bubble_radar_engine import (
+    _in_one_currency,
     _score_sma_ext,
     _score_rsi,
     _score_ps,
@@ -251,13 +254,9 @@ def test_bubble_radar_metrics_upsert(conn):
 
 # ── _get_fundamentals — missing row path ─────────────────────────────────────
 
-def test_get_fundamentals_returns_four_nones_when_ticker_absent(conn):
-    # Regression: early-return path previously returned 5 Nones, mismatching the
-    # 4-value unpacking at the call site; caused silent ValueError for unknown tickers.
-    result = _get_fundamentals("NOTINTABLE", conn)
-    assert result == (None, None, None, None), (
-        f"Expected (None, None, None, None), got {result}"
-    )
+def test_get_fundamentals_returns_five_nones_when_ticker_absent(conn):
+    # The early return must match the unpacking at the call site, or unknown tickers are dropped by a ValueError.
+    assert _get_fundamentals("NOTINTABLE", conn) == (None, None, None, None, None)
 
 
 def test_get_fundamentals_fcf_yield_uses_stock_signals_market_cap(conn):
@@ -269,13 +268,62 @@ def test_get_fundamentals_fcf_yield_uses_stock_signals_market_cap(conn):
     )
     conn.commit()
     try:
-        assert _get_fundamentals(ticker, conn) == (4.0, pytest.approx(1.0), 2.0, 10.0)
+        assert _get_fundamentals(ticker, conn) == (4.0, pytest.approx(1.0), 2.0, 10.0, None)
         conn.execute("UPDATE stock_signals SET market_cap = NULL WHERE ticker=?", (ticker,))
         conn.commit()
         assert _get_fundamentals(ticker, conn)[1] is None
     finally:
         conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
         conn.commit()
+
+
+@pytest.mark.restore_tables("stock_signals", "bubble_radar_metrics", "bubble_radar_history", "data_provenance")
+@pytest.mark.parametrize("quote, reporting, rates, fcf, expected_yield, expected_score", [
+    ("USD", "TWD", {"USD": 0.8, "TWD": 0.025}, 160e6, 1.0, 5),
+    ("USD", "TWD", {"USD": 0.8}, 160e6, None, 0),
+    ("GBp", "GBP", {}, 5e6, 1.0, 5),
+    ("USD", "USD", {}, 5e6, 1.0, 5),
+    ("USD", None, {}, 5e6, 1.0, 5),
+], ids=["converted", "no rate", "pence and pounds", "same currency", "no reporting currency"])
+def test_the_scan_compares_the_cash_flow_yield_in_one_currency(conn, tmp_path, monkeypatch, quote, reporting, rates, fcf, expected_yield, expected_score):
+    monkeypatch.setattr("config.FUNDAMENTALS_DIR", tmp_path)
+    (tmp_path / "ZZFXY.json").write_text(json.dumps({"quoteType": "EQUITY", "financialCurrency": reporting}))
+    conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, currency, free_cash_flow, market_cap) VALUES ('ZZFXY', ?, ?, 5e8)", (quote, fcf))
+    conn.commit()
+
+    def rate(currency):
+        assert quote != reporting and currency in ("USD", "TWD"), "a same-currency listing needs no exchange rate"
+        return rates.get(currency)
+
+    with patch("helpers.portfolio_service.get_rate_to_base", side_effect=rate), \
+         patch("risk.bubble_radar_engine._get_real_yield", return_value=2.0), patch("risk.bubble_radar_engine._is_us_ticker", return_value=False), \
+         patch("risk.bubble_radar_engine._get_spy_rsp_spread", return_value=None), patch("risk.bubble_radar_engine._backfill_outcomes"):
+        results = run_bubble_scan(["ZZFXY"])
+
+    assert results["ZZFXY"]["score"] == expected_score
+    stored = conn.execute("SELECT fcf_yield FROM bubble_radar_metrics WHERE ticker = 'ZZFXY'").fetchone()[0]
+    assert stored == (None if expected_yield is None else pytest.approx(expected_yield))
+
+
+@pytest.mark.restore_tables("stock_signals", "bubble_radar_metrics", "bubble_radar_history", "data_provenance")
+def test_an_unreadable_dump_does_not_stop_the_scan(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr("config.FUNDAMENTALS_DIR", tmp_path)
+    (tmp_path / "ZZBAD.json").write_text("{not json")
+    conn.executemany("INSERT OR REPLACE INTO stock_signals (ticker, currency, free_cash_flow, market_cap) VALUES (?, 'USD', 5e6, 5e8)", [("ZZBAD",), ("ZZGOOD",)])
+    conn.commit()
+    with patch("risk.bubble_radar_engine._get_real_yield", return_value=2.0), patch("risk.bubble_radar_engine._is_us_ticker", return_value=False), \
+         patch("risk.bubble_radar_engine._get_spy_rsp_spread", return_value=None), patch("risk.bubble_radar_engine._backfill_outcomes"):
+        assert set(run_bubble_scan(["ZZBAD", "ZZGOOD"])) == {"ZZBAD", "ZZGOOD"}
+
+
+def test_a_currency_pair_without_a_rate_is_asked_for_once_per_scan(tmp_path, monkeypatch):
+    monkeypatch.setattr("config.FUNDAMENTALS_DIR", tmp_path)
+    for ticker in ("ZZA", "ZZB"):
+        (tmp_path / f"{ticker}.json").write_text(json.dumps({"financialCurrency": "TWD"}))
+    factors = {}
+    with patch("risk.bubble_radar_engine.currency_factor", return_value=None) as factor:
+        assert [_in_one_currency(t, 5.0, "USD", factors) for t in ("ZZA", "ZZB")] == [None, None]
+    factor.assert_called_once_with("USD", "TWD")
 
 
 # ── _compute_iv_skew ─────────────────────────────────────────────────────────

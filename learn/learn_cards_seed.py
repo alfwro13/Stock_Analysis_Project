@@ -915,10 +915,10 @@ CARDS = [
         "term_key": "long-term-and-recent-verdicts",
         "section_id": "fundamentals",
         "term_title": "Long-Term and Recent Verdicts",
-        "question": "A stock's DCF Reading is Needs a recovery. What does that mean?",
-        "answer": "The long-term record supports the price, but recent growth does not",
+        "question": "A stock's DCF Reading is Needs the recent surge to last. What does that mean?",
+        "answer": "Recent growth supports the price, but the long-term record does not",
         "distractors": [
-            "Recent growth supports the price, but the long-term record does not",
+            "The long-term record supports the price, but recent growth does not",
             "Neither the long-term record nor recent growth supports the price",
             "The price already assumes that cash flow will shrink from here",
         ],
@@ -940,7 +940,7 @@ CARDS = [
         "section_id": "fundamentals",
         "term_title": "Implied Revenue Growth (Fallback)",
         "question": "When is Implied Revenue Growth shown instead of Implied FCF Growth?",
-        "answer": "When free cash flow is negative, leaving nothing positive to grow",
+        "answer": "When free cash flow is negative or missing, leaving nothing positive to grow",
         "distractors": [
             "When the company pays no dividend, leaving no payout to grow",
             "When the company is a bank, where debt is part of daily business",

@@ -4887,7 +4887,7 @@ def migrate_db(conn, cursor) -> None:
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'stock_signals_impossible_values_cleared'")
         if cursor.fetchone() is None:
-            # A 52-week low of 0 or less is no price; the cash flow rule is helpers.fundamentals_helpers.usable_ttm_fcf()'s. Rows no scan rewrites keep both.
+            # A 52-week low of 0 or less is no price, and free cash flow cannot be above operating cash flow. Rows no scan rewrites keep both.
             lows = cursor.execute("UPDATE stock_signals SET fifty_two_week_low = NULL WHERE fifty_two_week_low <= 0").rowcount
             flows = cursor.execute("UPDATE stock_signals SET free_cash_flow = NULL WHERE free_cash_flow > 0 AND free_cash_flow > operating_cash_flow").rowcount
             cursor.execute("INSERT INTO data_migrations (name) VALUES ('stock_signals_impossible_values_cleared')")
@@ -4897,6 +4897,19 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to clear impossible stock_signals values: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'stock_signals_free_cash_flow_estimates_cleared'")
+        if cursor.fetchone() is None:
+            # Yahoo's freeCashflow estimate is another figure than the statement's free cash flow the next scan stores; a row no scan rewrites would keep it for good.
+            cleared = cursor.execute("UPDATE stock_signals SET free_cash_flow = NULL WHERE free_cash_flow IS NOT NULL").rowcount
+            cursor.execute("INSERT INTO data_migrations (name) VALUES ('stock_signals_free_cash_flow_estimates_cleared')")
+            conn.commit()
+            if cleared:
+                logger.info("[MIGRATION] Cleared %d free cash flow estimate(s); the next scan stores the cash flow statement's figure.", cleared)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to clear free cash flow estimates: %s", e)
 
     try:
         cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'insider_yahoo_bought_sold_types'")

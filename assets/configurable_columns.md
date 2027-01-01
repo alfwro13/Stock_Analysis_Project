@@ -107,7 +107,7 @@ Five columns in the `Fundamentals` category, on both pages: `implied_fcf_cagr` (
 `fmt: "pct_from_fraction"`), `expectation_gap` ("Expectation Gap", signed percentage points, `fmt: "pp_from_fraction"`,
 sorted in points), `dcf_verdict` ("DCF Verdict", `fmt: "text"`), `dcf_reading` ("DCF Reading", `fmt: "text"`: the long-term and recent
 verdicts combined, set only when both have an Expectation Gap) and `implied_revenue_cagr` ("Implied Revenue Growth",
-`fmt: "pct_from_fraction"`, set only when free cash flow is negative). Values come from
+`fmt: "pct_from_fraction"`, set only when there is no positive free cash flow to start from). Values come from
 `universe.reverse_dcf_engine.get_column_values()`, one batched read of the `reverse_dcf` rows for the page's tickers, merged into each
 row dict by `pages.page_data_portfolio.enrich_signal_row()` before `build_optional_column_cells()`. The gap and verdict
 are the long-term ones where the ticker has them; otherwise they are the recent-trend ones, and the cell carries a

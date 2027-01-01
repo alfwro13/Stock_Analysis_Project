@@ -54,7 +54,7 @@ Units: a *fraction* is 0.15 for 15%; *percent* is 15 for 15%; *percent scale* is
 | `price_to_book` | Price/Book | share price / book value per share | ratio | latest quarter | negative with negative equity | `priceToBook`; as it is | `P/B`; as it is | - |
 | `price_to_sales` | Price/Sales | market cap / revenue; a lender's revenue is net of interest cost and loan loss provisions | ratio | last 12 months | empty without revenue | `priceToSalesTrailing12Months`; as it is | `P/S`; recalculated | - |
 | `market_cap` | Market Cap | share price x shares outstanding | quote currency | latest | empty when unknown | `marketCap`; as it is | `Market Cap`; as it is | `market_cap`; never |
-| `free_cash_flow` | Free Cash Flow | Yahoo's own estimate of the cash left for shareholders. **Not** operating cash flow minus capital spending (section 5) | reporting currency | last 12 months | negative when cash is used; empty when above a smaller operating cash flow | `freeCashflow`; as it is | `P/FCF`; never | - |
+| `free_cash_flow` | Free Cash Flow | operating cash flow - capital spending, from Yahoo's cash flow statement of the last 12 months (section 5) | reporting currency | last 12 months | negative when cash is used; empty for lenders, and when the statement of a property company, a utility or a company without a sector leaves out capital spending | `Free Cash Flow`; as it is | `P/FCF`; never | - |
 | `operating_cash_flow` | Operating Cash Flow | cash from operations | reporting currency | last 12 months | negative when cash is used | `operatingCashflow`; as it is | - | - |
 | `profit_margin` | Profit Margin | net income to common shareholders / revenue; for a lender, revenue net of interest cost and loan loss provisions | fraction | last 12 months | negative for a loss; Yahoo's 0 means not published | `profitMargins`; as it is | `Profit Margin`; recalculated | - |
 | `roe` | ROE | net income including minority interest / average of total equity (minority interest included) at the quarter's end and a year earlier | fraction | last 12 months | negative for a loss; empty without positive equity | `returnOnEquity`; as it is | `ROE`; recalculated | - |
@@ -85,6 +85,7 @@ Finviz's `Recom` is a mean on the 1 to 5 scale; it becomes the rating word with 
 | `trailing_eps` | EPS (TTM) | last fiscal year + this year to date - the same part of last year, each part net income / average diluted shares | quote currency | last 12 months | negative for a loss | `trailingEps`; as it is | `EPS (ttm)`; recalculated | - |
 | `forward_eps` | EPS (Fwd) | analysts' expected earnings per share | quote currency | next fiscal year | empty without an estimate | `forwardEps`; as it is | - | - |
 | `earnings_growth` | Earnings Growth | latest quarter's earnings against the same quarter a year earlier | fraction | one quarter against a year earlier | empty when either quarter is a loss | `earningsGrowth`; as it is | `EPS Q/Q`; never | - |
+| `stock_compensation` | Stock-Based Compensation | pay given in shares, which operating cash flow does not count as a cost: free cash flow is higher by this amount | reporting currency | last 12 months | empty when the statement has no such line | `Stock Based Compensation`; as it is | - | - |
 | `total_debt` | Total Debt | short-term and long-term debt, leases included | reporting currency | latest quarter | 0 without debt | `totalDebt`; as it is | - | - |
 | `total_cash` | Total Cash | cash and short-term investments | reporting currency | latest quarter | empty when unknown | `totalCash`; as it is | - | - |
 | `roa` | ROA | operating income after tax at a flat rate of about 37.5% / average total assets; not net income / assets (section 5) | fraction | last 12 months | negative for an operating loss | `returnOnAssets`; as it is | `ROA`; never | - |
@@ -267,7 +268,6 @@ Share of companies whose figure follows the formula of section 3 within 1%, on 2
 | ROE | 90% |
 | Debt/Equity | 57% |
 | Current Ratio | 80% |
-| Free Cash Flow | formula unknown |
 
 ### 4.4 The gaps measured again every week
 
@@ -283,7 +283,7 @@ The job's message turns into a warning when a figure lies further from Yahoo tha
 
 | Figure | What is known |
 |---|---|
-| Free Cash Flow (Yahoo's company file) | Yahoo's figure is its own estimate and the formula is unknown. Operating cash flow minus capital spending from Yahoo's own statements matches it for none of 29 large companies; the middle 80% lie between 0.5 and 2.8 times it. For about one company in seven it is above operating cash flow, and the app then stores nothing |
+| Free Cash Flow | Yahoo's company file also holds `freeCashflow`, an estimate with an unknown formula that the app never uses: on 600 companies the statement's figure is 1.2 times it at the median and 0.5 to 1.8 times it for the middle 80%, and 1% of them agree. Under IFRS the principal part of lease payments is not in operating cash flow, which flatters most UK and EU companies against US ones. Companies that publish accounts twice a year can have a statement one or two quarters older than their other figures |
 | ROA (Yahoo's company file) | The formula of section 3 gives 14 of 21 companies within 5%; net income / average assets gives almost none |
 | Debt/Equity, recalculated | none where minority interest was the only cause (3 companies); without the lease amount 11% and 25% low (2 companies). One company shows no debt at Finviz and a large amount at Yahoo |
 | ROE, recalculated | none for 3 companies, 0.5 points for a fourth |

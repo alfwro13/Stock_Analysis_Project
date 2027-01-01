@@ -32,7 +32,7 @@ MIN_CHANGED = 10
 WITHIN = 0.01
 PLAIN, CONVERTED, NIGHTLY, STATEMENT = "as it is", "converted", "in the Data Source Check", "annual statements"
 # Share of companies whose Yahoo figure lies within 1% of the formula in assets/figure_definitions.md, on 20 to 30 large companies; None where Yahoo's formula is unknown.
-YAHOO_FORMULAS = {"operating_cash_flow": 0.83, "profit_margin": 0.92, "roe": 0.90, "debt_to_equity": 0.57, "current_ratio": 0.80, "free_cash_flow": None}
+YAHOO_FORMULAS = {"operating_cash_flow": 0.83, "profit_margin": 0.92, "roe": 0.90, "debt_to_equity": 0.57, "current_ratio": 0.80}
 _PAIR_CHECKS = tuple(c for c in FINVIZ_FIELDS if c.tolerance is not None and c.field != "price")  # the pair's two prices are of different days
 
 
@@ -223,11 +223,6 @@ def _statement_gaps(yahoo_files: dict) -> list[Measured]:
             for (line, group), found in sorted(hits.items())]
 
 
-def _sum(items: dict, *names: str) -> Optional[float]:
-    values = [finite_number(items.get(name)) for name in names]
-    return None if None in values else sum(values)
-
-
 def _over(top: Optional[float], bottom: Optional[float]) -> Optional[float]:
     return top / bottom if top is not None and bottom else None
 
@@ -241,7 +236,6 @@ def _by_formula(balance: dict, before: dict, income: dict, cash: dict) -> dict:
     revenue = finite_number(income.get("Total Revenue"))
     return {
         "operatingCashflow": finite_number(cash.get("Operating Cash Flow")),
-        "freeCashflow": _sum(cash, "Operating Cash Flow", "Capital Expenditure"),
         "profitMargins": _over(finite_number(income.get("Net Income Common Stockholders")), revenue),
         "returnOnEquity": _over(earned, average),
         "debtToEquity": None if debt is None else debt * 100,

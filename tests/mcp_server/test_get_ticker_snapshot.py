@@ -340,8 +340,10 @@ class TestHeldTicker:
         (fundamentals_dir / f"{HELD}.json").write_text(json.dumps({
             "marketCap": 12865473536, "totalCash": 855, "totalDebt": 300, "financialCurrency": "USD", "trailingEps": 0.14,
             "exDividendDate": 1781740800, "dividendYield": 2.1, "fullTimeEmployees": 1200, "website": "https://example.com", "longName": "Example Corp Ltd", "averageVolume": 6772679,
+            "trailingCashFlowStatement": {"as_of": "2026-06-30", "free_cash_flow": 80, "operating_cash_flow": 100, "capital_expenditure": -20, "stock_compensation": 7},
         }))
         extra = _snapshot(mcp_client)["data"]["fundamentals"]["extra"]
+        assert (extra["free_cash_flow"], extra["stock_compensation"]) == (80, 7) and "cash_flow_as_of" not in extra
         assert (extra["market_cap"], extra["net_cash"], extra["financial_currency"], extra["trailing_eps"]) == (12865473536, 555, "USD", 0.14)
         assert (extra["ex_dividend_date"], extra["full_time_employees"], extra["average_volume"]) == ("2026-06-18", 1200, 6772679)
         assert "website" not in extra

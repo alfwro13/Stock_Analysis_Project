@@ -12,6 +12,7 @@ from helpers import fundamentals_helpers as fh
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from data_sources.types import Fetched
 from db.database import get_connection
+from helpers.portfolio_service import currency_factor
 from universe import reverse_dcf_engine as eng
 
 pytestmark = [pytest.mark.restore_tables("reverse_dcf"), pytest.mark.usefixtures("offline_yahoo")]
@@ -30,10 +31,15 @@ def _same_fx(_quote, _financial):
     return 1.0
 
 
-def _info(**overrides):
+def _statement(fcf):
+    return {"fetched_at": "2026-06-30 00:00:00", "quarter": None, "as_of": "2026-06-30",
+            "free_cash_flow": fcf, "operating_cash_flow": 150.0, "capital_expenditure": -50.0, "stock_compensation": None}
+
+
+def _info(fcf=100.0, **overrides):
     info = {
         "quoteType": "EQUITY", "sector": "Technology", "industry": "Software", "currency": "USD",
-        "financialCurrency": "USD", "beta": BETA, "freeCashflow": 100.0, "totalRevenue": 1000.0,
+        "financialCurrency": "USD", "beta": BETA, fh.TRAILING_CASH_FLOW_KEY: _statement(fcf), "totalRevenue": 1000.0,
         "totalDebt": 300.0, "totalCash": 100.0,
         "marketCap": fh.reverse_dcf_value(100.0, 0.07, DISCOUNT, TERMINAL),
     }
@@ -117,53 +123,56 @@ class TestInsufficientData:
         assert row["implied_fcf_cagr"] is None and row["verdict"] is None
 
     def test_missing_fcf_without_statements(self):
-        row = _evaluate(_info(freeCashflow=None))
+        row = _evaluate(_info(fcf=None))
         assert row["status"] == eng.STATUS_INSUFFICIENT
         assert row["implied_fcf_cagr"] is None
 
 
-class TestFreeCashFlowAboveOperatingCashFlow:
+class TestNoTrailingFigure:
     HISTORY = _history(fcf=[60, 70, 80], revenue=[1000, 1000, 1000], margins=[0.06, 0.07, 0.08])
 
-    @pytest.mark.parametrize("operating", [99.0, 0.0, -20.0])
-    def test_the_three_year_base_replaces_it_even_inside_the_lumpy_band(self, operating):
-        row = _evaluate(_info(operatingCashflow=operating), self.HISTORY)
+    @pytest.mark.parametrize("info", [
+        _info(fcf=None),
+        _info(fcf=None, freeCashflow=100.0),
+        {k: v for k, v in _info(freeCashflow=100.0).items() if k != fh.TRAILING_CASH_FLOW_KEY},
+    ], ids=["statement without a figure", "estimate ignored", "no statement"])
+    def test_the_three_year_base_replaces_it(self, info):
+        row = _evaluate(info, self.HISTORY)
         assert row["status"] == eng.STATUS_OK
         assert (row["fcf_base"], row["fcf_base_type"]) == (pytest.approx(70.0), "normalised_3y")
         assert row["current_margin"] == pytest.approx(0.08)
 
-    @pytest.mark.parametrize("operating", [100.0, 150.0, None])
-    def test_a_consistent_or_unknown_operating_cash_flow_keeps_the_trailing_figure(self, operating):
-        row = _evaluate(_info(operatingCashflow=operating), self.HISTORY)
+    def test_a_statement_figure_is_kept_as_the_base(self):
+        row = _evaluate(_info(), self.HISTORY)
         assert (row["fcf_base"], row["fcf_base_type"]) == (100.0, "ttm")
 
     @pytest.mark.parametrize("history", [_history(), _history(margins=[0.05, 0.06]), _history(margins=[-0.2, -0.1, 0.05])])
-    def test_without_a_three_year_base_there_is_no_verdict_and_its_own_reason(self, history):
-        row = _evaluate(_info(operatingCashflow=50.0), history, sector_margin=0.1)
+    def test_without_a_three_year_base_there_is_no_verdict(self, history):
+        row = _evaluate(_info(fcf=None), history, sector_margin=0.1)
         assert row["status"] == eng.STATUS_INSUFFICIENT
-        assert row["na_reason"] == eng.FCF_CONTRADICTED
+        assert row["na_reason"] == eng.STATUS_REASONS[eng.STATUS_INSUFFICIENT]
         assert row["verdict"] is None and row["fcf_base"] is None
 
     def test_negative_annual_margins_make_it_a_negative_cash_flow_company(self):
-        row = _evaluate(_info(operatingCashflow=-50.0), _history(margins=[-0.3, -0.2, -0.1]), sector_margin=0.1)
+        row = _evaluate(_info(fcf=None), _history(margins=[-0.3, -0.2, -0.1]), sector_margin=0.1)
         assert row["status"] == eng.STATUS_NEGATIVE_FCF
         assert row["na_reason"] == eng.STATUS_REASONS[eng.STATUS_NEGATIVE_FCF]
         assert row["current_margin"] == pytest.approx(-0.1)
 
     def test_a_negative_trailing_figure_is_kept(self):
-        row = _evaluate(_info(freeCashflow=-30.0, operatingCashflow=-50.0), sector_margin=0.1)
+        row = _evaluate(_info(fcf=-30.0), sector_margin=0.1)
         assert row["status"] == eng.STATUS_NEGATIVE_FCF and row["current_margin"] == pytest.approx(-0.03)
 
     def test_it_is_left_out_of_the_sector_median(self):
-        infos = {f"ZZM{i}": _info(freeCashflow=100.0, operatingCashflow=150.0) for i in range(5)}
-        infos["ZZMBAD"] = _info(freeCashflow=900.0, operatingCashflow=100.0)
+        infos = {f"ZZM{i}": _info() for i in range(5)}
+        infos["ZZMNONE"] = _info(fcf=None, freeCashflow=900.0)
         assert eng.sector_target_margins(infos) == {"Technology": pytest.approx(0.1)}
         del infos["ZZM0"]
         assert eng.sector_target_margins(infos) == {}
 
 
 class TestStatementsRefresh:
-    BAD = {"operatingCashflow": 50.0}
+    BAD = {"fcf": None}
 
     def _run(self, infos, stored=(), fresh=(), nightly=(), fetch=None, trips=None, blacklist=(), mismatched=(), scored=None):
         from universe import forensic_engine
@@ -202,6 +211,10 @@ class TestStatementsRefresh:
                           nightly=("ZZHELD", "ZZHELDNEW"), blacklist=("ZZBLACK",))
         assert calls == ["ZZHELDNEW", "ZZNEW", "ZZOLD"]
 
+    def test_only_a_statement_without_a_figure_asks_for_the_annual_ones(self):
+        no_statement = {k: v for k, v in _info().items() if k != fh.TRAILING_CASH_FLOW_KEY}
+        assert self._run({"ZZNOBLOCK": no_statement, "ZZNOFIGURE": _info(fcf=None)}) == ["ZZNOFIGURE"]
+
     def test_the_nightly_set_is_fetched_first(self):
         bad = _info(**self.BAD)
         assert self._run({"ZZA": bad, "ZZB": bad}, nightly=("ZZB",)) == ["ZZB", "ZZA"]
@@ -225,7 +238,7 @@ class TestCurrency:
 
         def fx(quote, financial):
             calls.append((quote, financial))
-            return eng._currency_factor(quote, financial)
+            return currency_factor(quote, financial)
 
         info = _info(currency="GBp", financialCurrency="GBP")
         row = _evaluate(info, fx=fx)
@@ -237,19 +250,19 @@ class TestCurrency:
         rates = {"GBP": 1.0, "USD": 0.8}
         info = _info(currency="GBp", financialCurrency="USD", marketCap=1000.0)
         with patch("helpers.portfolio_service.get_rate_to_base", side_effect=rates.get):
-            row = _evaluate(info, fx=eng._currency_factor)
+            row = _evaluate(info, fx=currency_factor)
         assert row["market_cap"] == pytest.approx(1250.0)
         assert row["currency"] == "USD"
 
     def test_currency_factor_none_when_a_rate_is_missing(self):
         with patch("helpers.portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0}.get):
-            assert eng._currency_factor("GBP", "USD") is None
+            assert currency_factor("GBP", "USD") is None
         with patch("helpers.portfolio_service.get_rate_to_base", side_effect={"GBP": 1.0, "USD": 0}.get):
-            assert eng._currency_factor("GBP", "USD") is None
+            assert currency_factor("GBP", "USD") is None
 
     def test_currency_factor_same_bucket_needs_no_rate(self):
         with patch("helpers.portfolio_service.get_rate_to_base", side_effect=AssertionError):
-            assert eng._currency_factor("USD", "USD") == 1.0
+            assert currency_factor("USD", "USD") == 1.0
 
     def test_fx_unavailable(self):
         row = _evaluate(_info(currency="GBp", financialCurrency="USD"), fx=lambda q, f: None)
@@ -263,7 +276,7 @@ class TestCurrency:
 class TestNegativeFcf:
     def test_normalised_base_from_statements(self):
         history = _history(margins=[0.05, 0.08, 0.10])
-        row = _evaluate(_info(freeCashflow=-30.0, marketCap=fh.reverse_dcf_value(80.0, 0.05, DISCOUNT, TERMINAL)), history)
+        row = _evaluate(_info(fcf=-30.0, marketCap=fh.reverse_dcf_value(80.0, 0.05, DISCOUNT, TERMINAL)), history)
         assert row["status"] == eng.STATUS_OK
         assert row["fcf_base_type"] == "normalised_3y"
         assert row["fcf_base"] == pytest.approx(80.0)
@@ -273,25 +286,25 @@ class TestNegativeFcf:
         history = _history(
             fcf=[6.42, 7.34, 3.85], revenue=[78.6, 82.7, 85.5], margins=[6.42 / 78.6, 7.34 / 82.7, 3.85 / 85.5]
         )
-        info = _info(freeCashflow=-1.0, totalRevenue=124.5, marketCap=1000.0)
+        info = _info(fcf=-1.0, totalRevenue=124.5, marketCap=1000.0)
         row = _evaluate(info, history)
         assert row["fcf_base_type"] == "normalised_3y"
         assert row["fcf_base"] == pytest.approx(6.42 / 78.6 * 85.5)
 
     def test_normalised_base_falls_back_to_info_revenue_without_statement_revenue(self):
         history = _history(margins=[0.05, 0.08, 0.10])
-        row = _evaluate(_info(freeCashflow=-30.0, totalRevenue=500.0), history)
+        row = _evaluate(_info(fcf=-30.0, totalRevenue=500.0), history)
         assert row["fcf_base"] == pytest.approx(40.0)
 
     def test_non_positive_statement_revenue_falls_back_to_info_revenue(self):
         history = _history(revenue=[100.0, 90.0, 0.0], margins=[0.05, 0.08, 0.10])
-        row = _evaluate(_info(freeCashflow=-30.0, totalRevenue=500.0), history)
+        row = _evaluate(_info(fcf=-30.0, totalRevenue=500.0), history)
         assert row["fcf_base"] == pytest.approx(40.0)
 
     def test_negative_fcf_falls_back_to_revenue_with_own_best_margin(self):
         market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.02, 0.10, DISCOUNT, TERMINAL)
         history = _history(margins=[-0.10, -0.05, 0.02])
-        row = _evaluate(_info(freeCashflow=-30.0, marketCap=market_cap), history, sector_margin=0.09)
+        row = _evaluate(_info(fcf=-30.0, marketCap=market_cap), history, sector_margin=0.09)
         assert row["status"] == eng.STATUS_NEGATIVE_FCF
         assert row["na_reason"] == eng.STATUS_REASONS[eng.STATUS_NEGATIVE_FCF]
         assert row["target_margin"] == 0.02 and row["target_margin_source"] == eng.TARGET_OWN
@@ -301,27 +314,27 @@ class TestNegativeFcf:
 
     def test_negative_fcf_without_statements_uses_sector_median(self):
         market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.06, 0.12, DISCOUNT, TERMINAL)
-        row = _evaluate(_info(freeCashflow=-30.0, marketCap=market_cap), sector_margin=0.06)
+        row = _evaluate(_info(fcf=-30.0, marketCap=market_cap), sector_margin=0.06)
         assert row["status"] == eng.STATUS_NEGATIVE_FCF
         assert row["target_margin"] == 0.06 and row["target_margin_source"] == eng.TARGET_SECTOR
         assert row["implied_revenue_cagr"] == pytest.approx(0.12, abs=1e-4)
 
     def test_negative_fcf_without_any_target_margin(self):
-        row = _evaluate(_info(freeCashflow=-30.0))
+        row = _evaluate(_info(fcf=-30.0))
         assert row["status"] == eng.STATUS_NEGATIVE_FCF
         assert row["target_margin"] is None and row["target_margin_source"] is None
         assert row["revenue_status"] == eng.STATUS_INSUFFICIENT
         assert row["implied_revenue_cagr"] is None
 
     def test_revenue_out_of_range(self):
-        row = _evaluate(_info(freeCashflow=-30.0, marketCap=1e15), sector_margin=0.06)
+        row = _evaluate(_info(fcf=-30.0, marketCap=1e15), sector_margin=0.06)
         assert row["revenue_status"] == eng.STATUS_OUT_OF_RANGE
         assert row["implied_revenue_cagr"] is None
 
 
 class TestSectorTargetMargins:
     def _peers(self, n, sector="Technology", margin=0.1):
-        return {f"ZZP{i}": _info(sector=sector, freeCashflow=margin * 1000 * (1 + i / 100), totalRevenue=1000.0) for i in range(n)}
+        return {f"ZZP{i}": _info(sector=sector, fcf=margin * 1000 * (1 + i / 100), totalRevenue=1000.0) for i in range(n)}
 
     def test_median_with_enough_peers(self):
         margins = eng.sector_target_margins(self._peers(5))
@@ -333,7 +346,7 @@ class TestSectorTargetMargins:
     def test_excluded_and_non_positive_ignored(self):
         infos = self._peers(4)
         infos["ETF"] = _info(quoteType="ETF")
-        infos["NEG"] = _info(freeCashflow=-1.0)
+        infos["NEG"] = _info(fcf=-1.0)
         infos["REIT"] = _info(industry="REIT - Retail")
         assert eng.sector_target_margins(infos) == {}
 
@@ -355,7 +368,7 @@ class TestLoadStatementHistory:
         }
         (tmp_path / "ZZHIST.json").write_text(json.dumps(data))
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            history = eng._history(*eng._yahoo_series("ZZHIST"))
+            history = eng._history(*eng._yahoo_series("ZZHIST", "Technology"))
         assert history["fcf"] == [10.0, 30.0]
         assert history["revenue"] == [100.0, 150.0, 200.0]
         assert history["margins"] == pytest.approx([0.1, 0.15])
@@ -371,13 +384,13 @@ class TestLoadStatementHistory:
         }
         (tmp_path / "ZZHISTREV.json").write_text(json.dumps(data))
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            history = eng._history(*eng._yahoo_series("ZZHISTREV"))
+            history = eng._history(*eng._yahoo_series("ZZHISTREV", "Technology"))
         assert history["revenue"] == [100.0, 200.0]
         assert history["margins"] == pytest.approx([0.1, 0.15])
 
     def test_missing_file_gives_empty_lists(self, tmp_path):
         with patch("universe.forensic_engine.FORENSIC_DIR", tmp_path):
-            assert eng._history(*eng._yahoo_series("ZZNONE")) == _history()
+            assert eng._history(*eng._yahoo_series("ZZNONE", "Technology")) == _history()
 
 
 class TestRiskFreeRate:
@@ -480,6 +493,16 @@ class TestRunReverseDcf:
         assert b["status"] == "not_applicable" and b["implied_fcf_cagr"] is None
         assert _stored("ZZDCFMISSING") is None
 
+    def test_a_dump_whose_statement_was_never_fetched_leaves_its_stored_row_untouched(self, dirs):
+        fundamentals, _ = dirs
+        info = _info()
+        del info[fh.TRAILING_CASH_FLOW_KEY]
+        _write_dump(fundamentals, "ZZDCFNOSTMT", info)
+        _seed_row("ZZDCFNOSTMT", status="sentinel")
+        with patch.object(eng, "_scope", return_value=["ZZDCFNOSTMT"]):
+            summary = eng.run_reverse_dcf()
+        assert (summary["stale"], summary["written"], _stored("ZZDCFNOSTMT")["status"]) == (1, 0, "sentinel")
+
     def test_stale_dump_leaves_stored_row_untouched_and_is_not_pruned(self, dirs):
         fundamentals, _ = dirs
         _write_dump(fundamentals, "ZZDCFSTALE", _info(), age_days=FUNDAMENTALS_MAX_AGE_DAYS + 5)
@@ -492,19 +515,19 @@ class TestRunReverseDcf:
 
     def test_the_full_run_uses_statements_it_has_just_fetched(self, dirs):
         fundamentals, _ = dirs
-        _write_dump(fundamentals, "ZZDCFBADFCF", _info(operatingCashflow=50.0))
+        _write_dump(fundamentals, "ZZDCFBADFCF", _info(fcf=None))
         fetched = []
         series = ({"2023-12-31": 60.0, "2024-12-31": 70.0, "2025-12-31": 80.0}, {f"{y}-12-31": 1000.0 for y in (2023, 2024, 2025)})
         with patch.object(eng, "_scope", return_value=["ZZDCFBADFCF"]), \
              patch.object(eng, "_refresh_statements", side_effect=lambda infos: fetched.extend(infos)), \
-             patch.object(eng, "_yahoo_series", side_effect=lambda t: series if fetched else ({}, {})):
+             patch.object(eng, "_yahoo_series", side_effect=lambda t, sector: series if fetched else ({}, {})):
             eng.run_reverse_dcf()
         assert fetched == ["ZZDCFBADFCF"]
         assert _stored("ZZDCFBADFCF")["fcf_base_type"] == "normalised_3y"
 
     def test_a_single_ticker_run_fetches_nothing(self, dirs):
         fundamentals, _ = dirs
-        _write_dump(fundamentals, "ZZDCFONE", _info(operatingCashflow=50.0))
+        _write_dump(fundamentals, "ZZDCFONE", _info(fcf=None))
         with patch.object(eng, "_refresh_statements") as refresh, patch.object(eng, "_scope", return_value=["ZZDCFONE"]):
             eng.run_reverse_dcf(["ZZDCFONE"])
         refresh.assert_not_called()
@@ -543,9 +566,9 @@ class TestRunReverseDcf:
     def test_sector_median_reaches_a_negative_fcf_ticker(self, dirs):
         fundamentals, _ = dirs
         for i in range(5):
-            _write_dump(fundamentals, f"ZZDCFP{i}", _info(freeCashflow=100.0 + i, marketCap=5000.0))
+            _write_dump(fundamentals, f"ZZDCFP{i}", _info(fcf=100.0 + i, marketCap=5000.0))
         market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.102, 0.10, DISCOUNT, TERMINAL)
-        _write_dump(fundamentals, "ZZDCFNEG", _info(freeCashflow=-30.0, marketCap=market_cap))
+        _write_dump(fundamentals, "ZZDCFNEG", _info(fcf=-30.0, marketCap=market_cap))
         eng.run_reverse_dcf([f"ZZDCFP{i}" for i in range(5)] + ["ZZDCFNEG"])
         row = _stored("ZZDCFNEG")
         assert row["status"] == "negative_fcf"
@@ -589,9 +612,9 @@ class TestSingleTickerSectorMedians:
     def test_given_ticker_is_scored_against_sector_peers_in_scope_but_only_it_is_written(self, dirs):
         fundamentals, _ = dirs
         for i in range(5):
-            _write_dump(fundamentals, f"ZZDCFQ{i}", _info(freeCashflow=100.0 + i, marketCap=5000.0))
+            _write_dump(fundamentals, f"ZZDCFQ{i}", _info(fcf=100.0 + i, marketCap=5000.0))
         market_cap = fh.revenue_dcf_value(1000.0, -0.03, 0.102, 0.10, DISCOUNT, TERMINAL)
-        _write_dump(fundamentals, "ZZDCFSOLO", _info(freeCashflow=-30.0, marketCap=market_cap))
+        _write_dump(fundamentals, "ZZDCFSOLO", _info(fcf=-30.0, marketCap=market_cap))
         scope = [f"ZZDCFQ{i}" for i in range(5)] + ["ZZDCFSOLO"]
         with patch.object(eng, "_scope", return_value=scope):
             summary = eng.run_reverse_dcf(["ZZDCFSOLO"])
@@ -603,7 +626,7 @@ class TestSingleTickerSectorMedians:
 
     def test_without_peers_in_scope_the_ticker_gets_no_sector_margin(self, dirs):
         fundamentals, _ = dirs
-        _write_dump(fundamentals, "ZZDCFALONE", _info(freeCashflow=-30.0, marketCap=1e9))
+        _write_dump(fundamentals, "ZZDCFALONE", _info(fcf=-30.0, marketCap=1e9))
         with patch.object(eng, "_scope", return_value=["ZZDCFALONE"]):
             eng.run_reverse_dcf(["ZZDCFALONE"])
         assert _stored("ZZDCFALONE")["target_margin_source"] != eng.TARGET_SECTOR
@@ -758,5 +781,14 @@ def test_a_disputed_cash_flow_without_a_growth_rate_still_blocks_revenue():
     fcf = {y: -30.0 if y < 2019 else 130.0 for y in years}
     data = _statements(fcf, {y: 1000.0 + 50.0 * (y - 2016) for y in years}, "USD")
     revenue = {"2025-12-31": 1450.0}
-    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 130.0}, revenue))["long_term_anchor_type"] == eng.ANCHOR_REVENUE
-    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 100.0}, revenue)) == {"long_term_na_reason": eng.LONG_TERM_SOURCES_DIFFER}
+    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 130.0}, revenue), None)["long_term_anchor_type"] == eng.ANCHOR_REVENUE
+    assert eng.long_term_view(0.05, "USD", data, ({"2025-12-31": 100.0}, revenue), None) == {"long_term_na_reason": eng.LONG_TERM_SOURCES_DIFFER}
+
+
+@pytest.mark.parametrize("sector, kept", [("Technology", True), ("Utilities", False), ("Real Estate", False), (None, False)])
+def test_years_without_their_capital_spending_are_left_out_where_it_is_large(sector, kept):
+    data = {"cashflow": {
+        "2024-12-31": {"Free Cash Flow": 50.0, "Operating Cash Flow": 50.0},
+        "2025-12-31": {"Free Cash Flow": 30.0, "Operating Cash Flow": 50.0, "Capital Expenditure": -20.0},
+    }}
+    assert eng._annual_series(data, sector)[0] == {"2025-12-31": 30.0} | ({"2024-12-31": 50.0} if kept else {})

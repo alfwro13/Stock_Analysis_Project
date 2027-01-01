@@ -463,14 +463,18 @@ def test_drip_feed_fundamentals_writes_json_for_each_ticker(tmp_path):
     with (
         patch("data_engine.FUNDAMENTALS_DIR", tmp_path), patch("config.FUNDAMENTALS_DIR", tmp_path),
         patch("data_engine.yahoo_engine.get_ticker_info", return_value=GOOD_INFO) as info,
+        patch("data_engine.yahoo_engine.get_trailing_cash_flow", return_value={"Free Cash Flow": 5.0}) as statement,
         patch("data_engine.time.sleep"),
     ):
         engine.drip_feed_fundamentals(["AAPL", "MSFT"])
         assert [c.kwargs for c in info.call_args_list] == [{"retry_rate_limit": True}] * 2
+        assert [c.kwargs for c in statement.call_args_list] == [{"retry_rate_limit": True}] * 2
 
     import json as json_module
-    assert json_module.loads((tmp_path / "AAPL.json").read_text()) == GOOD_INFO
-    assert json_module.loads((tmp_path / "MSFT.json").read_text()) == GOOD_INFO
+    for ticker in ("AAPL", "MSFT"):
+        stored = json_module.loads((tmp_path / f"{ticker}.json").read_text())
+        assert stored.pop("trailingCashFlowStatement")["free_cash_flow"] == 5.0
+        assert stored == GOOD_INFO
 
 
 def test_drip_feed_fundamentals_keeps_the_existing_dump_when_yahoo_answers_without_quote_type(tmp_path):
@@ -567,6 +571,7 @@ def test_fetch_and_save_data_writes_fundamentals_json(tmp_path):
         patch("data_engine.yahoo_engine.get_price_history", return_value={"KO": price_df}),
         patch("data_engine.yahoo_engine.get_intraday", return_value={}),
         patch("data_engine.yahoo_engine.get_ticker_info", return_value={"quoteType": "EQUITY", "sector": "Consumer Defensive"}),
+        patch("data_engine.yahoo_engine.get_trailing_cash_flow", return_value={}),
     ):
         result = engine.fetch_and_save_data("KO")
 
@@ -2450,8 +2455,7 @@ def test_fetch_single_ticker_data_joins_a_daily_fetch_already_running(tmp_path):
     try:
         with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("data_engine.INTRADAY_DIR", tmp_path), \
              patch("data_engine.get_mutual_fund_tickers", return_value=["ZZJOIN"]), \
-             patch("data_engine.save_fundamentals_dump", return_value=True), \
-             patch("data_engine.yahoo_engine.get_ticker_info", return_value={"quoteType": "EQUITY"}), \
+             patch("data_engine.fetch_dump", return_value={"quoteType": "EQUITY"}), \
              patch("data_engine.yahoo_engine.get_price_history") as daily:
             steps = fetch_single_ticker_data("ZZJOIN", waits=1)
     finally:

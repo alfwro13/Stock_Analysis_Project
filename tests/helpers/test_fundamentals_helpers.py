@@ -14,6 +14,7 @@ import pandas as pd
 from helpers.fundamentals_helpers import (
     calculate_peter_lynch_peg,
     currency_safe_price_ratios,
+    trailing_free_cash_flow,
     log_price_to_book_replacements,
     dividend_yield_fraction,
     earnings_surprise,
@@ -904,3 +905,31 @@ class TestForensicFlags:
     ])
     def test_models_not_built_for_the_company(self, ticker, sector, industry, unsuited):
         assert len(unsuited_forensic_models(ticker, sector, industry)) == unsuited
+
+
+class TestTrailingFreeCashFlow:
+    @staticmethod
+    def _info(free=80.0, operating=100.0, capex=-20.0, sector="Technology"):
+        return {"sector": sector, "freeCashflow": 999.0, "trailingCashFlowStatement": {
+            "free_cash_flow": free, "operating_cash_flow": operating, "capital_expenditure": capex}}
+
+    @pytest.mark.parametrize("figures, expected", [
+        ({}, 80.0),
+        ({"free": -50.0, "operating": -30.0}, -50.0),
+        ({"free": 80.0, "capex": None}, 80.0),
+        ({"free": 100.0, "capex": None}, 100.0),
+        ({"free": 100.0, "capex": None, "sector": "Utilities"}, None),
+        ({"free": 100.0, "capex": None, "sector": None}, None),
+        ({"free": 100.0, "capex": None, "sector": "Real Estate"}, None),
+        ({"free": 80.0, "capex": None, "sector": "Real Estate"}, 80.0),
+        ({"free": 100.0}, 100.0),
+        ({"free": None}, None),
+        ({"sector": "Financial Services"}, None),
+    ], ids=["statement", "negative", "no capex line, own figure", "no capex line, spends little",
+            "utility without its spending", "unknown sector without its spending", "property without its spending", "property with its own figure", "nothing spent", "no figure", "lender"])
+    def test_rules(self, figures, expected):
+        assert trailing_free_cash_flow(self._info(**figures)) == expected
+
+    @pytest.mark.parametrize("info", [{"freeCashflow": 150.0}, {"freeCashflow": 150.0, "trailingCashFlowStatement": None}])
+    def test_the_estimate_alone_is_never_used(self, info):
+        assert trailing_free_cash_flow(info) is None

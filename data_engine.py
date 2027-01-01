@@ -22,6 +22,7 @@ from db.helpers import average_value_traded
 from daily_history_writer import fetch_daily_history, held_back_at, history_days, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
 from data_sources.session_loss import SessionTally
+from data_sources.trailing_cash_flow import fetch_dump
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
 from markets.market_session_helpers import reported_session
 from universe import profile_engine
@@ -31,7 +32,7 @@ from quant.quant_signals import QuantEngine
 from data_sources.yahoo_transport import wait_for_yahoo_rate_limit_reset, yahoo_rate_limit_trips
 import time_engine
 
-from utils import normalize_ticker, ignored_tickers_set, is_excluded_from_yahoo_fetch, safe_ticker_filename, save_fundamentals_dump, write_parquet_atomic  # noqa: F401 — normalize_ticker re-exported for callers
+from utils import normalize_ticker, ignored_tickers_set, is_excluded_from_yahoo_fetch, safe_ticker_filename, write_parquet_atomic  # noqa: F401 — normalize_ticker re-exported for callers
 
 logger = logging.getLogger(__name__)
 
@@ -409,7 +410,7 @@ class DataEngine:
                 if not safe_ticker_filename(ticker):
                     logger.warning("Skipping fundamentals fetch for unsafe ticker %r.", ticker)
                     continue
-                if not save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker, retry_rate_limit=True)):
+                if fetch_dump(ticker, retry_rate_limit=True) is None:
                     logger.info('No usable fundamentals answer for %s; the previous dump is kept.', ticker)
 
                 if i > 0 and i % 50 == 0:
@@ -521,7 +522,7 @@ def fetch_single_ticker_data(ticker: str, waits: int = 1) -> dict:
 
     _, steps["prices"] = _keyed_outcome("daily:" + ticker, refresh_daily, waits)
     _, steps["fundamentals"] = _keyed_outcome(
-        "fundamentals:" + ticker, lambda: save_fundamentals_dump(ticker, yahoo_engine.get_ticker_info(ticker)), waits)
+        "fundamentals:" + ticker, lambda: fetch_dump(ticker), waits)
     if steps["prices"][0] != "done" and steps["intraday"][0] != "done":
         logger.warning("No price data stored for %s.", ticker)
     return steps
