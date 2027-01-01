@@ -10,12 +10,14 @@ permissions:
 
 jobs:
   test:
+    name: "Python ${{ matrix.python-version }} · part ${{ matrix.shard }} of 3"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.13", "3.14"]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -29,4 +31,4 @@ jobs:
         run: pip install --require-hashes -r requirements.lock
 
       - name: Run test suite
-        run: ./run_tests.sh
+        run: ./run_tests.sh --shard=${{ matrix.shard }}/3

@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
 
+import pytest
+
 from constants import MCP_DESCRIPTION_MAX_CHARS
 from mcp_server import transport
 from mcp_server.server import server
@@ -157,6 +159,7 @@ class TestTransport:
 
 
 class TestReadOnlyGuarantee:
+    @pytest.mark.many_connections("calls every MCP tool in one test")
     def test_every_tool_leaves_the_database_unchanged_while_changes_are_not_enabled(self, mcp_client, seeded_accounts):
         before = table_counts()
         tools = rpc(mcp_client, "tools/list").json()["result"]["tools"]

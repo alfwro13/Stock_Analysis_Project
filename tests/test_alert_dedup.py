@@ -586,6 +586,8 @@ class TestEvaluateHoldingLimitGate:
     only when the price is HOLDING_LIMIT_REFIRE_PCT beyond the last alert price. The ledger row
     carries the target in its fingerprint, so an edited target starts afresh."""
 
+    pytestmark = pytest.mark.restore_tables("holding_price_limits", "alert_state")
+
     LIMIT = 100.0
 
     def teardown_method(self):
