@@ -8,7 +8,7 @@ import pandas as pd
 
 from config import load_config
 from constants import DATA_SOURCE_BAR_OVERLAP_DAYS, DATA_SOURCE_BAR_SETTLE_MINUTES, DATA_SOURCE_NOT_LISTED_RECHECK_DAYS, DATA_SOURCE_SYMBOL_RECHECK_DAYS, DATA_SOURCE_VERIFY_BARS
-from data_sources import analyst, bar_fills, dividends, earnings, finviz, lsedata, statements, yields
+from data_sources import analyst, bar_fills, dividends, earnings, finviz, lsedata, outage, outage_fill, statements, yields
 from data_sources.registry import DAILY_BARS_ORDER, market_of
 from data_sources.splice import iso_days, yahoo_bars
 from data_sources.symbol_checks import names_agree, prices_agree, redirect_recent
@@ -119,14 +119,14 @@ def _as_of_date(page: finviz.QuotePage) -> str:
     return datetime.fromtimestamp(page.fetched_at, timezone.utc).date().isoformat()
 
 
-def _empty_counts() -> dict:
+def empty_counts() -> dict:
     return {"tickers": 0, "stored": 0, "not_listed": 0, "skipped_not_listed": 0, "skipped_redirected": 0, "unverified": 0, "failed": 0,
             "snapshots": 0, "analyst_actions": 0, "insider_transactions": 0, "earnings_events": 0, "stopped": None,
             "bar_gaps": 0, "bars_filled": 0, "bar_tickers_filled": 0, "bar_gaps_left": 0, "finviz_off": None, "calendar_dates": None, "calendar_failed": False,
             "insider_feed_rows": None, "insider_feed_new": 0, "insider_feed_failed": 0,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
             "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "uk_bars_filled": 0, "uk_bar_tickers_filled": 0, "uk_bar_gaps_left": 0, "uk_bar_gaps_waiting": 0, "uk_bars_failed": 0, "yields_stored": 0, "yields_failed": 0,
-            "estimates_stored": 0, "estimates_failed": 0}
+            "estimates_stored": 0, "estimates_failed": 0, "outage_tickers": 0, "outage_pages": 0, "outage_filled": 0, "outage_stopped": None}
 
 
 def settled_bars(bars: pd.DataFrame, exchange: str, fetched_at: float) -> pd.DataFrame:
@@ -144,26 +144,38 @@ def _lacks_newest_bar(ticker: str, bars: pd.DataFrame) -> bool:
     return stored is not None and not bars.empty and iso_days(bars)[-1] > iso_days(stored)[-1]
 
 
+def _score_in_outage(tickers: list[str]) -> None:
+    """On other nights the next evening's run scores a fill, by then usually Yahoo's own bar."""
+    if tickers and outage.current() is not None:
+        outage_fill.score(tickers)
+
+
+def fill_from_page(page: finviz.QuotePage, counts: dict) -> int:
+    from daily_history_writer import persist_fallback_bars
+
+    bars = settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at)
+    if not _lacks_newest_bar(page.ticker, bars):
+        return 0
+    try:
+        filled = persist_fallback_bars(page.ticker, SOURCE, bars, page.dividends, page.fetched_at)
+    except Exception:
+        logger.exception("Daily bars of %s could not be filled", page.ticker)
+        filled = 0
+    counts["bars_filled"] += filled
+    counts["bar_tickers_filled"] += bool(filled)
+    counts["bar_gaps_left"] += not filled
+    return filled
+
+
 def _fill_daily_bars(pages: list, counts: dict) -> None:
     """Yahoo is asked again first: its nightly download may have run before the US close, and its own bar always wins."""
-    from daily_history_writer import persist_fallback_bars
     from data_engine import DataEngine
 
     counts["bar_gaps"] = len(pages)
     if not pages:
         return
-    DataEngine.__new__(DataEngine).bulk_download_historical([page.ticker for page, _ in pages])
-    for page, bars in pages:
-        if not _lacks_newest_bar(page.ticker, bars):
-            continue
-        try:
-            filled = persist_fallback_bars(page.ticker, SOURCE, bars, page.dividends, page.fetched_at)
-        except Exception:
-            logger.exception("Daily bars of %s could not be filled", page.ticker)
-            filled = 0
-        counts["bars_filled"] += filled
-        counts["bar_tickers_filled"] += bool(filled)
-        counts["bar_gaps_left"] += not filled
+    DataEngine.__new__(DataEngine).bulk_download_historical([page.ticker for page in pages])
+    _score_in_outage([page.ticker for page in pages if fill_from_page(page, counts)])
 
 
 def _uk_bar_gaps(tickers: list[str]) -> list[str]:
@@ -214,10 +226,12 @@ def _fill_uk_daily_bars(tickers: list[str], counts: dict) -> bool:
     if not gaps:
         return True
     DataEngine.__new__(DataEngine).bulk_download_historical(gaps)
+    filled_tickers = []
     for ticker in _uk_bar_gaps(gaps):
         reason = _lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
+            _score_in_outage(filled_tickers)
             return False
         try:
             outcome, filled = _fill_uk_ticker(ticker)
@@ -226,11 +240,14 @@ def _fill_uk_daily_bars(tickers: list[str], counts: dict) -> bool:
             outcome, filled = "uk_bar_gaps_left", 0
         counts[outcome] += 1
         counts["uk_bars_filled"] += filled
+        if filled:
+            filled_tickers.append(ticker)
+    _score_in_outage(filled_tickers)
     return True
 
 
-def collect_ticker(ticker: str, counts: dict, now: datetime) -> Optional[finviz.QuotePage]:
-    """The page when it was verified and stored, else None."""
+def collect_ticker(ticker: str, counts: dict, now: datetime, events: bool = True) -> Optional[finviz.QuotePage]:
+    """The page when it was verified and stored, else None. events=False leaves out its analyst and insider rows."""
     page = finviz.quote_page(ticker)
     stamp = store.utc_stamp(now)
     if page is None:
@@ -247,7 +264,7 @@ def collect_ticker(ticker: str, counts: dict, now: datetime) -> Optional[finviz.
         logger.info("Data Source Collector: finviz page for %s not stored (%s)", ticker, status)
         return None
     new = stores.save_page(ticker, SOURCE, _as_of_date(page), stamp, page.snapshot,
-                           _analyst_rows(page), _insider_rows(page), _earnings_rows(page))
+                           _analyst_rows(page) if events else [], _insider_rows(page) if events else [], _earnings_rows(page), events_stored=events)
     counts["stored"] += 1
     counts["snapshots"] += int(new["snapshot"])
     for key in ("analyst_actions", "insider_transactions", "earnings_events"):
@@ -262,7 +279,7 @@ _LSEDATA_TEXT = {
 }
 
 
-def _finviz_unavailable() -> Optional[str]:
+def finviz_unavailable() -> Optional[str]:
     reason = finviz.ADAPTER.unavailable()
     return _FINVIZ_TEXT.get(reason, reason) if reason else None
 
@@ -274,32 +291,35 @@ def _lsedata_unavailable() -> Optional[str]:
 
 def unavailable() -> Optional[str]:
     """Why the collector cannot fetch now (finviz and LSE Data both switched off or unusable), as a fixed sentence; None when either can."""
-    finviz_reason, lsedata_reason = _finviz_unavailable(), _lsedata_unavailable()
+    finviz_reason, lsedata_reason = finviz_unavailable(), _lsedata_unavailable()
     return f"{finviz_reason}, and {lsedata_reason}" if finviz_reason and lsedata_reason else None
 
 
+def skip_reason(ticker: str, redirected: dict, now: datetime) -> Optional[str]:
+    """The counts key of why finviz is not asked for the ticker again yet, or None."""
+    if _recently_not_listed(ticker, now):
+        return "skipped_not_listed"
+    return "skipped_redirected" if redirect_recent(redirected.get(ticker), now) else None
+
+
 def _collect_pages(tickers: list[str], counts: dict) -> list:
-    """Stores every ticker's page; returns the (page, settled bars) whose newest session is missing from data/historical."""
+    """Stores every ticker's page; returns the pages whose newest settled session is missing from data/historical."""
     lacking = []
     redirected = store.redirected_symbols(SOURCE, tickers)
     for ticker in tickers:
         now = datetime.now(timezone.utc)
-        if _recently_not_listed(ticker, now):
-            counts["skipped_not_listed"] += 1
+        if skipped := skip_reason(ticker, redirected, now):
+            counts[skipped] += 1
             continue
-        if redirect_recent(redirected.get(ticker), now):
-            counts["skipped_redirected"] += 1
-            continue
-        reason = _finviz_unavailable()
+        reason = finviz_unavailable()
         if reason:
             counts["stopped"] = reason
             break
         page = collect_ticker(ticker, counts, now)
         if page is None or ticker in bar_fills.NEVER_FILLED or SOURCE not in DAILY_BARS_ORDER[market_of(ticker)]:
             continue
-        bars = settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at)
-        if _lacks_newest_bar(ticker, bars):
-            lacking.append((page, bars))
+        if _lacks_newest_bar(ticker, settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at)):
+            lacking.append(page)
     return lacking
 
 
@@ -308,7 +328,7 @@ def _collect_finviz(tickers: list[str], counts: dict) -> None:
     _fill_daily_bars(_collect_pages(tickers, counts), counts)
     if counts["stopped"]:
         return
-    reason = _finviz_unavailable()
+    reason = finviz_unavailable()
     if reason:
         counts["stopped"] = reason
         return
@@ -321,7 +341,7 @@ def _collect_finviz(tickers: list[str], counts: dict) -> None:
 def _collect_insider_feed(counts: dict) -> None:
     """The market-wide insider lists the FINVIZ_INSIDER_FEED switches ask for, into insider_transactions beside the quote pages' trades; nothing is fetched while every switch is off."""
     switches = load_config()["FINVIZ_INSIDER_FEED"]
-    if not finviz.insider_lists(switches) or _finviz_unavailable():
+    if not finviz.insider_lists(switches) or finviz_unavailable():
         return
     feed = finviz.insider_feed(switches)
     counts["insider_feed_failed"] = feed.failed
@@ -432,14 +452,14 @@ def _collect_analyst_estimates(tickers: list[str], counts: dict) -> None:
 
 
 def run_collector(tickers: Optional[list[str]] = None) -> dict:
-    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist, its earnings calendar and its market-wide insider lists, then LSE Data earnings events for the UK and US Portfolio/Watchlist, then Yahoo's analyst estimates for all of it; finviz's and LSE Data's parts are skipped while switched off and stop when a cooldown starts."""
-    counts = _empty_counts()
+    """One pass on a job thread (finviz pacing is several seconds per request): finviz quote pages for the US Portfolio/Watchlist, its earnings calendar and its market-wide insider lists, then LSE Data earnings events for the UK and US Portfolio/Watchlist, then, while a Yahoo outage is open, the extra pages of data_sources.outage_fill, else Yahoo's analyst estimates for all of it; finviz's and LSE Data's parts are skipped while switched off and stop when a cooldown starts."""
+    counts = empty_counts()
     reason = unavailable()
     if reason:
         counts["stopped"] = reason
         return counts
     counts["ran"] = True
-    finviz_reason = _finviz_unavailable()
+    finviz_reason = finviz_unavailable()
     if finviz_reason:
         counts["finviz_off"] = finviz_reason
     else:
@@ -451,7 +471,10 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
         if tickers is None:
             _collect_yields(counts)
         _collect_lsedata(lsedata_tickers() if tickers is None else tickers, counts)
-    _collect_analyst_estimates(_portfolio_watchlist(tuple(Market)) if tickers is None else tickers, counts)
+    if tickers is None and not finviz_reason:
+        outage_fill.collect(set(collector_tickers()), counts)
+    if outage.current() is None:
+        _collect_analyst_estimates(_portfolio_watchlist(tuple(Market)) if tickers is None else tickers, counts)
     return counts
 
 
@@ -519,6 +542,9 @@ def summary(counts: dict) -> str:
         if counts["lsedata_stopped"]:
             text += f", stopped early: {counts['lsedata_stopped']}"
         parts.append(text)
+    if counts["outage_tickers"]:
+        parts.append(f"Yahoo outage: {counts['outage_pages']} of {counts['outage_tickers']} extra finviz pages stored, newest daily bars filled for {counts['outage_filled']} of the most traded US tickers"
+                     + (f", stopped early: {counts['outage_stopped']}" if counts["outage_stopped"] else ""))
     if counts["estimates_stored"] or counts["estimates_failed"]:
         parts.append(f"Yahoo analyst estimates for {counts['estimates_stored']} tickers"
                      + (f" ({counts['estimates_failed']} without an answer)" if counts["estimates_failed"] else ""))

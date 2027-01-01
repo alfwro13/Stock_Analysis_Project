@@ -10,6 +10,7 @@ from constants import (
     ML_FEATURES, ML_LABEL, ML_SCORE_LOG_LONG_WINDOW, ML_SCORE_LOG_LOOKBACK_DAYS, ML_SCORE_LOG_MIN_SHARES,
     ML_SCORE_LOG_MOVE_WINDOW, ML_SCORE_TEST_DATES, RANGE_LOG_LIQUIDITY_SESSIONS, RANGE_LOG_MIN_MEDIAN_VALUE_TRADED,
 )
+from data_sources.outage import too_few_prices
 from db.database import get_connection
 from ml.ml_features import MODEL_PATH
 from notifications.notification_engine import notify
@@ -181,9 +182,10 @@ def warn_about_missing_scores() -> None:
     """Warns when the newest closed session of a market has fewer copied scores than the test needs: a night not copied within ML_SCORE_LOG_LOOKBACK_DAYS is lost for good. A market that never had enough (a small installation) gets no warning."""
     try:
         # The connection is closed before notify(), which can wait on Nextcloud Talk.
+        reason = too_few_prices()
         for exchange, day in _markets_missing_scores():
             notify(_GAP_SOURCE, "Warning",
-                   f"ML Confidence Score Test: too few {exchange} scores were copied for {day.isoformat()}. "
+                   f"ML Confidence Score Test: too few {exchange} scores were copied for {day.isoformat()}{f' ({reason})' if reason else ''}. "
                    f"Scores that were made but not copied are copied by the next Daily ML Inference within {ML_SCORE_LOG_LOOKBACK_DAYS} days; if none were made, the day is lost for the test.", level="warning")
     except Exception as e:
         logger.error("warn_about_missing_scores failed: %s", e)

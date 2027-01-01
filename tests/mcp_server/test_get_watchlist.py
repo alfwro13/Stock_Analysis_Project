@@ -514,6 +514,12 @@ class TestMissingMlConfidence:
         assert self._ml_line(data) is None
         assert sum("no ML Confidence score" in item for item in data["expected"]) == 1
 
+    def test_in_a_yahoo_outage_the_gap_is_expected_and_names_it(self, mcp_client, watchlist, monkeypatch):
+        monkeypatch.setattr("mcp_server.tools.get_watchlist.too_few_prices", lambda: "Yahoo Finance has not answered since 1 Jan")
+        data = _watchlist(mcp_client)
+        line = next(line for line in data["expected"] if "no ML Confidence score" in line)
+        assert self._ml_line(data) is None and "; Yahoo Finance has not answered since 1 Jan: " in line
+
     def test_while_ml_confidence_is_pending_the_line_is_suppressed_and_the_feature_listed(self, mcp_client, watchlist, monkeypatch):
         entry = {"feature": "ML Confidence", "reason": "new. Not a fault.", "next_update": None}
         monkeypatch.setattr("mcp_server.freshness.pending", lambda key: entry if key == "ml_confidence" else None)

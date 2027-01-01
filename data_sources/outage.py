@@ -29,6 +29,12 @@ def current() -> Optional[dict]:
         return None
 
 
+def too_few_prices() -> Optional[str]:
+    """Why a market-wide calculation has too few current prices, as a sentence part; None outside an outage."""
+    outage = current()
+    return f"Yahoo Finance has not answered since {fmt_stored_utc(outage['started_at'])}, so too few stocks have current prices" if outage else None
+
+
 def summary() -> Optional[dict]:
     """{since, text} of the open outage for the page strip and the MCP envelope."""
     outage = current()
@@ -102,10 +108,13 @@ def _check_silent(now: datetime) -> str:
 def _repair(now: datetime) -> None:
     """Marks the account histories for the next nightly rebuild once the holdings have their closes again: a rebuild before that would store the old prices as final."""
     from accounts.accounts_engine import rebuild_histories_since
+    from data_sources import bar_fills
+    from db.helpers import get_portfolio_tickers
     from markets.price_age import bars_behind
 
     for outage in store.unrepaired_outages(SOURCE):
-        waiting = bars_behind()
+        # A filled bar makes the price current, but the account values wait for Yahoo's own close.
+        waiting = set(bars_behind()) | (set(get_portfolio_tickers()) & set(bar_fills.first_open_days()))
         if waiting and now - parse_stored_utc(outage["ended_at"]) < timedelta(days=YAHOO_OUTAGE_REPAIR_WAIT_DAYS):
             logger.info("Account values since the Yahoo outage of %s wait for the closes of %d holding(s).", outage["started_at"], len(waiting))
             return

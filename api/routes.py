@@ -638,6 +638,16 @@ def api_reports_dividends(
         return _error_500(e)
 
 
+def _outage_strip() -> Optional[dict]:
+    """The page strip's {since, text}, with the limited US list stated when there is one."""
+    from data_sources import outage
+    from markets.price_age import limited_us_list
+
+    summary = outage.summary()
+    limited = limited_us_list() if summary else None
+    return {**summary, "text": f"{summary['text']} {limited}"} if limited else summary
+
+
 @api_router.get("/freshness")
 def get_data_freshness():
     """Returns model-file age and price-data age, with pre-computed CSS state classes."""
@@ -645,7 +655,6 @@ def get_data_freshness():
         FRESHNESS_MODEL_WARN_DAYS, FRESHNESS_MODEL_STALE_DAYS,
         FRESHNESS_PRICES_WARN_DAYS, FRESHNESS_PRICES_STALE_DAYS,
     )
-    from data_sources import outage
     today = time_engine.now_local().date()
 
     def _state(days_ago: int, warn: int, stale: int) -> str:
@@ -680,7 +689,7 @@ def get_data_freshness():
         "prices_date":   prices_date,
         "prices_days_ago": prices_days,
         "prices_state":  prices_state,
-        "outage":        outage.summary(),
+        "outage":        _outage_strip(),
     })
 
 

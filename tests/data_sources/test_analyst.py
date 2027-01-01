@@ -27,8 +27,8 @@ def seed_page(ticker, days_ago=0):
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at) "
-            "VALUES (?, 'finviz', ?, '{}', 'h', ?, ?)", (ticker, TODAY, stamp(days_ago), stamp(days_ago)))
+            "INSERT OR REPLACE INTO fundamentals_snapshots (ticker, source, as_of_date, payload_json, payload_hash, fetched_at, last_seen_at, events_seen_at) "
+            "VALUES (?, 'finviz', ?, '{}', 'h', ?, ?, ?)", (ticker, TODAY, stamp(days_ago), stamp(days_ago), stamp(days_ago)))
         conn.commit()
     finally:
         conn.close()

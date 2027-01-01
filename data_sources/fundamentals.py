@@ -137,7 +137,7 @@ def resolve_fundamentals(ticker: str, info: dict, quote_type: Optional[str], cur
         fillable.append("profit_margin")  # Yahoo's 0 stands for a margin it does not publish (losses many times revenue), not a real 0
     if all(_blank(field, value) for field, value in values.items()):
         fillable += WHOLE_DUMP_FIELDS
-    if fillable and finviz.SOURCE in FUNDAMENTALS_ORDER[market_of(ticker)] and finviz.stored_page_current(ticker):
+    if fillable and finviz.SOURCE in FUNDAMENTALS_ORDER[market_of(ticker)] and finviz.stored_page_current(ticker, events=False):
         snapshot = newest_snapshot(ticker, finviz.SOURCE)
         stored = _finviz_columns(ticker, snapshot["payload"], info, quote_type, currency, now.date())
         fetched_at = parse_stored_utc(snapshot["last_seen_at"]).timestamp()

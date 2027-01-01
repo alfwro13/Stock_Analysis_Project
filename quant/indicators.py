@@ -1,13 +1,16 @@
 """Pure, side-effect-free TA functions; callers must flatten yfinance MultiIndex columns before passing Series in."""
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import ta
 
-from constants import DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS, WEEK52_MIN_BARS
+from constants import DATA_SOURCE_BAR_SETTLE_MINUTES, DEAD_QUOTE_LOOKBACK_BARS, DEAD_QUOTE_MIN_BARS, WEEK52_MIN_BARS
+from data_sources import outage
+from time_engine import first_missing_session
 
 RSI_WINDOW: int = 14
 MACD_FAST: int = 12
@@ -335,9 +338,14 @@ def compute_quant_indicator_frame(df: pd.DataFrame, spy_df: Optional[pd.DataFram
     low_52w = close_safe.rolling(252, min_periods=WEEK52_MIN_BARS).min()
     range_52w = (close_safe.rolling(252, min_periods=WEEK52_MIN_BARS).max() - low_52w).replace(0, np.nan)
     if spy_df is not None:
-        # ffill: SPY's cached history can lag a ticker's freshly-fetched history by a day, and an exact-date reindex would NaN the newest row.
+        # ffill: on a New York holiday, or before its close, the last SPY bar is the right one for another market's row.
         rel_strength_5d = close.pct_change(5) - spy_df["spy_ret_5d"].reindex(df.index, method="ffill")
         rel_strength_20d = close.pct_change(20) - spy_df["spy_ret_20d"].reindex(df.index, method="ffill")
+        # One late SPY download keeps its stand-in value, since a blank would cost every ticker its ML scores that night; in an outage SPY can be days behind, so those days stay blank.
+        missing = first_missing_session("NYSE", spy_df.index[-1].date(), df.index[-1].date(), timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)) if len(df) else None
+        if missing is not None and outage.current() is not None:
+            behind = df.index >= pd.Timestamp(missing)
+            rel_strength_5d[behind] = rel_strength_20d[behind] = np.nan
     else:
         rel_strength_5d = rel_strength_20d = np.nan
     return pd.DataFrame({

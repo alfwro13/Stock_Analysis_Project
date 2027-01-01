@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 from constants import FUNDAMENTALS_MAX_AGE_DAYS
 from db.database import get_connection
 import time_engine
+from data_sources import outage
 from db.helpers import apply_report_liquidity_floor, ml_fresh_since, report_quant_fresh_since, var_fresh_since, sentiment_fresh_since
 from utils import normalize_currency_bucket, upcoming_iso_date, utc_today_iso
 from helpers.fundamentals_helpers import (
@@ -173,35 +174,38 @@ def get_sector_trends() -> List[Dict[str, Any]]:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-
-        # Uses positional grouping (GROUP BY 1, 2) to avoid SQLite 'ambiguous column'
-        # errors when grouping by our generated 'exchange' alias.
+        # Yahoo outage: an average over shares whose prices stopped on different days mixes sessions, so only an exchange's newest session counts.
         query = f"""
         WITH latest AS (
             SELECT ticker, MAX(date) AS max_date
             FROM quant_signals
             WHERE date >= ?
             GROUP BY ticker
+        ), labelled AS (
+            SELECT {exchange_label_sql('q.ticker')} AS exchange,
+                COALESCE(p.sector, s.sector, m.sector, 'Unclassified') AS sector,
+                q.ticker, q.date, q.rsi_14, q.close_price, q.sma_50, q.bullish_cross
+            FROM quant_signals q
+            INNER JOIN latest l ON q.ticker = l.ticker AND q.date = l.max_date
+            INNER JOIN market_universe m ON q.ticker = m.ticker
+            LEFT JOIN asset_profiles p ON q.ticker = p.ticker
+            LEFT JOIN stock_signals s ON q.ticker = s.ticker
+            WHERE COALESCE(p.quote_type, s.quote_type, 'EQUITY') = 'EQUITY'
+              AND q.close_price IS NOT NULL
         )
         SELECT
-            {exchange_label_sql('q.ticker')} as exchange,
-            COALESCE(p.sector, s.sector, m.sector, 'Unclassified') as sector,
-            COUNT(q.ticker) as total_stocks,
-            ROUND(AVG(q.rsi_14), 2) as avg_rsi,
-            ROUND(SUM(CASE WHEN q.close_price > q.sma_50 THEN 1 ELSE 0 END) * 100.0 / COUNT(q.ticker), 2) as pct_above_50d,
-            ROUND(SUM(CASE WHEN q.bullish_cross = 1 THEN 1 ELSE 0 END) * 100.0 /
-                  NULLIF(SUM(CASE WHEN q.bullish_cross IS NOT NULL THEN 1 ELSE 0 END), 0), 2) as pct_bullish_cross
-        FROM quant_signals q
-        INNER JOIN latest l ON q.ticker = l.ticker AND q.date = l.max_date
-        INNER JOIN market_universe m ON q.ticker = m.ticker
-        LEFT JOIN asset_profiles p ON q.ticker = p.ticker
-        LEFT JOIN stock_signals s ON q.ticker = s.ticker
-        WHERE COALESCE(p.sector, s.sector, m.sector, 'Unclassified') != 'None'
-          AND COALESCE(p.sector, s.sector, m.sector, 'Unclassified') != ''
-          AND COALESCE(p.quote_type, s.quote_type, 'EQUITY') = 'EQUITY'
-          AND q.close_price IS NOT NULL
-        GROUP BY 1, 2
-        ORDER BY 1 ASC, 4 DESC
+            exchange,
+            sector,
+            COUNT(ticker) as total_stocks,
+            ROUND(AVG(rsi_14), 2) as avg_rsi,
+            ROUND(SUM(CASE WHEN close_price > sma_50 THEN 1 ELSE 0 END) * 100.0 / COUNT(ticker), 2) as pct_above_50d,
+            ROUND(SUM(CASE WHEN bullish_cross = 1 THEN 1 ELSE 0 END) * 100.0 /
+                  NULLIF(SUM(CASE WHEN bullish_cross IS NOT NULL THEN 1 ELSE 0 END), 0), 2) as pct_bullish_cross
+        FROM labelled
+        WHERE sector NOT IN ('None', '')
+          {"AND (exchange, date) IN (SELECT n.exchange, MAX(n.date) FROM labelled n GROUP BY n.exchange)" if outage.current() else ""}
+        GROUP BY exchange, sector
+        ORDER BY exchange ASC, avg_rsi DESC
         """
         cursor.execute(query, (report_quant_fresh_since(),))
         rows = cursor.fetchall()

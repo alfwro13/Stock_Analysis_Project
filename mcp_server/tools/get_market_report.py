@@ -6,6 +6,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from constants import INSIDER_BUYING_CARD_DAYS, INSIDER_CLUSTER_DAYS, MCP_DISCOVERY_DEFAULT_ROWS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_SECTOR_TRENDS_FIRST_EXCHANGES, MCP_SECTOR_TRENDS_MIN_STOCKS
 from config import load_config
 from db.helpers import get_latest_quant_date
+from markets.price_age import limited_us_list
 from helpers.fundamentals_helpers import (
     DIVIDEND_HARVEST_DEFAULT_MIN_SCORE, DIVIDEND_HARVEST_DEFAULT_MIN_YIELD, GARP_MAX_FORWARD_PE, GARP_MAX_PEG,
     GARP_MIN_FORWARD_PE, GARP_MIN_GROWTH, GARP_MIN_MARKET_CAP, GARP_MIN_ROE, MEAN_REVERSION_DEFAULT_MAX_RSI,
@@ -214,6 +215,9 @@ def get_market_report(
         behind = freshness.sessions_behind(as_of_day) > MAX_SESSIONS_BEHIND
         behind_reason = f"Older than expected: the newest {job_label('sector_relative_momentum_job')} result is from {as_of_day.isoformat()}, more than one completed trading session behind, and a later run was due." if behind else None
         part_age = {"ages": False, "behind_reason": behind_reason}
+    elif report not in ("insider_buying", "sector_performance") and (limited := limited_us_list()):
+        behind, behind_reason = True, limited
+        part_age["behind_reason"] = limited
     if sector_behind:
         behind = True
         fault = "before the last completed US session" if total["is_final"] else "and that session's closing figures were not stored"

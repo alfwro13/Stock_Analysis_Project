@@ -124,15 +124,15 @@ def limits() -> dict:
     return load_config()["DATA_SOURCES"][SOURCE]
 
 
-def stored_page_current(ticker: str) -> bool:
-    """Whether readers of the stored page datasets (insider trades, analyst actions) should use finviz's rows for the ticker: finviz is on and its newest quote page is at most DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS old (a page fetch stores its tables, even empty ones)."""
+def stored_page_current(ticker: str, events: bool = True) -> bool:
+    """Whether readers of the stored page datasets (insider trades, analyst actions) should use finviz's rows for the ticker: finviz is on and its newest quote page is at most DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS old (a page fetch stores its tables, even empty ones). events=False is for a reader of the fundamentals snapshot only: a page fetched for an outage has no analyst and insider rows."""
     from db import data_source_stores as stores
     from db.data_sources import utc_stamp
 
     if not limits()["enabled"]:
         return False
     seen_since = utc_stamp(datetime.now(timezone.utc) - timedelta(days=DATA_SOURCE_FINVIZ_PAGE_MAX_AGE_DAYS))
-    return stores.page_seen_since(ticker, SOURCE, seen_since)
+    return stores.page_seen_since(ticker, SOURCE, seen_since, events)
 
 
 def request_interval() -> float:

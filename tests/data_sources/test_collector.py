@@ -254,7 +254,7 @@ class TestCollect:
         assert len(fake.calls) == 1 and counts["skipped_redirected"] == 0 and counts["not_listed"] == 1
 
     def test_the_summary_names_the_redirect_skips(self):
-        counts = collector._empty_counts() | {"ran": True, "skipped_redirected": 2}
+        counts = collector.empty_counts() | {"ran": True, "skipped_redirected": 2}
         assert "2 skipped (page redirected, re-checked weekly)" in collector.summary(counts)
 
     def test_a_name_mismatch_stores_nothing(self, monkeypatch, local_data):
@@ -646,7 +646,7 @@ class TestRunner:
             yield
 
     def test_the_runner_records_the_run_and_notifies(self):
-        counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 2}
+        counts = {**collector.empty_counts(), "ran": True, "tickers": 2, "stored": 2}
         sent = []
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification", side_effect=lambda t, m: sent.append((t, m))), \
@@ -656,14 +656,14 @@ class TestRunner:
         recorded.assert_called_once_with("data_source_collector_job")
 
     def test_failed_pages_are_a_warning(self):
-        counts = {**collector._empty_counts(), "ran": True, "tickers": 2, "stored": 1, "failed": 1}
+        counts = {**collector.empty_counts(), "ran": True, "tickers": 2, "stored": 1, "failed": 1}
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
         assert notify.call_args.args[0] == "Warning"
 
     def test_a_pass_that_never_started_is_a_warning(self):
-        counts = {**collector._empty_counts(), "stopped": "Finviz refused requests and is cooling down"}
+        counts = {**collector.empty_counts(), "stopped": "Finviz refused requests and is cooling down"}
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification") as notify, patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
@@ -677,7 +677,7 @@ class TestRunner:
         recorded.assert_called_once_with("data_source_collector_job")
 
     def test_the_pass_runs_in_the_collector_child(self):
-        counts = {**collector._empty_counts(), "ran": True}
+        counts = {**collector.empty_counts(), "ran": True}
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts) as child, \
              patch("scheduling.scheduler_jobs.log_sched_notification"), patch("scheduling.scheduler_jobs.record_job_run"):
             scheduler_jobs.run_data_source_collector_job()
@@ -700,7 +700,7 @@ class TestRunner:
         notify.assert_called_once_with("Error", "Data Source Collector failed: the process was killed (signal 9)")
 
     def test_a_pass_that_ran_queues_the_chained_check(self):
-        counts = {**collector._empty_counts(), "ran": True, "tickers": 1, "stored": 1}
+        counts = {**collector.empty_counts(), "ran": True, "tickers": 1, "stored": 1}
         with patch("scheduling.scheduler_jobs.run_child_job", return_value=counts), \
              patch("scheduling.scheduler_jobs.log_sched_notification"), patch("scheduling.scheduler_jobs.record_job_run"), \
              patch("scheduling.scheduler_jobs.chain_after_run") as chain:
@@ -709,7 +709,7 @@ class TestRunner:
 
     def test_the_counts_keep_their_summary_through_the_child_result_channel(self):
         import json
-        counts = {key: (3 if isinstance(value, int) and not isinstance(value, bool) else value) for key, value in collector._empty_counts().items()}
+        counts = {key: (3 if isinstance(value, int) and not isinstance(value, bool) else value) for key, value in collector.empty_counts().items()}
         counts.update(ran=True, stopped="Finviz refused requests and is cooling down", finviz_off="Finviz is switched off", calendar_dates=5, calendar_failed=True,
                       lsedata_off="LSE Data is switched off", lsedata_stopped="LSE Data refused requests")
         received = json.loads(json.dumps(counts))
@@ -862,13 +862,13 @@ class TestInsiderFeed:
 
     def test_a_trade_on_the_quote_page_and_in_the_feed_is_one_row(self, monkeypatch, local_data, insider_on, captured_clock):
         serve(monkeypatch, page("AAPL.html"))
-        collector.collect_ticker("AAPL", collector._empty_counts(), datetime.now(timezone.utc))
+        collector.collect_ticker("AAPL", collector.empty_counts(), datetime.now(timezone.utc))
         def same_trade():
             return [r for r in rows("insider_transactions") if r["insider"] == "Newstead Jennifer" and r["trade_date"] == "2026-12-01" and r["txn_type"] == "Sale"]
         assert len(same_trade()) == 1
         monkeypatch.setattr(collector, "load_config", lambda: {"FINVIZ_INSIDER_FEED": {**FEED_ON["FINVIZ_INSIDER_FEED"], "BUY": False}})
         serve(monkeypatch, SAME_TRADE_AS_AAPL_PAGE, SAME_TRADE_AS_AAPL_PAGE)
-        counts = collector._empty_counts()
+        counts = collector.empty_counts()
         collector._collect_insider_feed(counts)
         assert counts["insider_feed_rows"] == 1 and counts["insider_feed_new"] == 0
         assert len(same_trade()) == 1
@@ -876,14 +876,14 @@ class TestInsiderFeed:
     def test_finviz_off_fetches_nothing(self, monkeypatch, insider_on):
         monkeypatch.setattr(finviz, "load_config", lambda: {"DATA_SOURCES": {"finviz": {**LIMITS, "enabled": False}}})
         fake = serve(monkeypatch)
-        counts = collector._empty_counts()
+        counts = collector.empty_counts()
         collector._collect_insider_feed(counts)
         assert fake.calls == [] and counts["insider_feed_rows"] is None and feed_rows() == []
 
     def test_every_switch_off_fetches_nothing(self, monkeypatch, insider_on):
         monkeypatch.setattr(collector, "load_config", lambda: FEED_OFF)
         fake = serve(monkeypatch)
-        counts = collector._empty_counts()
+        counts = collector.empty_counts()
         collector._collect_insider_feed(counts)
         assert fake.calls == [] and counts["insider_feed_rows"] is None
         assert "market-wide insider" not in collector.summary({**counts, "ran": True, "finviz_off": None, "lsedata_off": "off"})
@@ -1039,7 +1039,7 @@ class TestLseDataSymbolVerification:
         assert calls == [] and counts["symbols_checked"] == 0 and counts["lsedata_off"] == collector._LSEDATA_TEXT["disabled"]
 
     def test_the_summary_names_the_checked_symbols_only_when_some_were_checked(self):
-        counts = collector._empty_counts() | {"ran": True, "finviz_off": "off", "lsedata_tickers": 2, "lsedata_stored": 2}
+        counts = collector.empty_counts() | {"ran": True, "finviz_off": "off", "lsedata_tickers": 2, "lsedata_stored": 2}
         assert "LSE Data symbols" not in collector.summary(counts)
         counts |= {"symbols_checked": 3, "symbols_verified": 2}
         text = collector.summary(counts)
@@ -1093,7 +1093,7 @@ def test_dividends_are_collected_for_verified_uk_tickers_and_a_failure_is_troubl
     monkeypatch.setattr(dividends, "collectable", lambda ticker: ticker.endswith(".L"))
     monkeypatch.setattr(collector, "_lsedata_unavailable", lambda: None)
     monkeypatch.setattr(dividends, "collect", lambda ticker: None if ticker == "BBB.L" else 3)
-    counts = {**collector._empty_counts(), "ran": True, "lsedata_tickers": 3, "lsedata_stored": 3}
+    counts = {**collector.empty_counts(), "ran": True, "lsedata_tickers": 3, "lsedata_stored": 3}
     collector._collect_dividends(["AAA", "AAA.L", "BBB.L"], counts)
     assert (counts["dividends_stored"], counts["dividends_failed"]) == (1, 1)
     assert collector.trouble(counts) and "dividends for 1 UK tickers (1 failed)" in collector.summary(counts)
@@ -1121,7 +1121,7 @@ def test_analyst_estimates_are_collected_for_every_portfolio_and_watchlist_share
 
 @pytest.mark.parametrize("stored, failed, expected", [(0, 3, True), (5, 1, False), (0, 0, False)])
 def test_only_a_run_without_any_analyst_estimates_is_trouble(stored, failed, expected):
-    counts = {**collector._empty_counts(), "estimates_stored": stored, "estimates_failed": failed}
+    counts = {**collector.empty_counts(), "estimates_stored": stored, "estimates_failed": failed}
     assert collector.trouble(counts) is expected
 
 

@@ -658,6 +658,11 @@ def _notify_scan_job_done(job_id: str, scan_finished: bool) -> None:
 
 
 def notify_nothing_scored(tickers: list) -> None:
+    from data_sources.outage import too_few_prices
+
+    if reason := too_few_prices():
+        log_sched_notification("Warning", f"{job_label('ml_inference_job')} finished without a score: {reason}. Scores return by themselves once Yahoo Finance is back.")
+        return
     log_sched_notification(
         "Error",
         f"{job_label('ml_inference_job')} finished without a score for any of its {len(tickers)} tickers. "

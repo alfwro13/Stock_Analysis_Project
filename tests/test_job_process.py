@@ -376,8 +376,12 @@ def test_supervise_sends_the_current_job_source_in_the_request(fast_poll):
         proc._supervise(JOB, "Test", {})
 
 
-def test_update_universe_entry_runs_the_five_steps_in_order_with_the_pool():
+def test_update_universe_entry_runs_its_steps_in_order_with_the_pool():
     order = []
+
+    def failing():
+        raise ValueError("one failed step keeps the others")
+
     engine = MagicMock()
     engine.get_universe_history_pool.side_effect = lambda: order.append("pool") or ["NVDA", "VOD.L"]
     engine.bulk_download_historical.side_effect = lambda *a, **k: order.append(("download", a, k))
@@ -390,11 +394,14 @@ def test_update_universe_entry_runs_the_five_steps_in_order_with_the_pool():
             patch("universe.universe_fundamentals_engine.refresh_due_fundamentals",
                   side_effect=lambda: order.append("fundamentals")), \
             patch("universe.reverse_dcf_engine.run_reverse_dcf",
-                  side_effect=lambda *a, **k: order.append(("reverse_dcf", a, k))):
+                  side_effect=lambda *a, **k: order.append(("reverse_dcf", a, k))), \
+            patch("ml.ml_backfill_engine.rebuild_replaced_fills", failing), \
+            patch("ml.ml_backfill_engine.add_missed_days", lambda: order.append("missed_days")), \
+            patch("ml.ml_backfill_engine.refill_relative_strength", lambda: order.append("relative_strength")):
         assert proc.child_main() == 0
 
     assert order == [
-        "pool", ("download", ([],), {"universe": ["NVDA", "VOD.L"]}), "fundamentals", ("quant", {"only": {"NVDA", "VOD.L"}}),
+        "pool", ("download", ([],), {"universe": ["NVDA", "VOD.L"]}), "missed_days", "relative_strength", "fundamentals", ("quant", {"only": {"NVDA", "VOD.L"}}),
         ("reverse_dcf", (), {}),
     ]
 

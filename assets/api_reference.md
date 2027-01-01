@@ -653,7 +653,7 @@ Returns how up-to-date the ML model file and the quant-signal daily bars are, al
 }
 ```
 
-`outage` is `null` unless a Yahoo Outage is open (`data_sources.outage.summary()`). Then it is `{"since": "<ISO UTC time of Yahoo's last success>", "text": "<sentence for the page strip>"}`. The navbar script shows `text` in a red strip when the page loads.
+`outage` is `null` unless a Yahoo Outage is open (`data_sources.outage.summary()`). Then it is `{"since": "<ISO UTC time of Yahoo's last success>", "text": "<sentence for the page strip>"}`; `text` also states how many of the scored US shares have prices from the last session, unless all have. The navbar script shows `text` in a red strip when the page loads.
 
 **State values**
 

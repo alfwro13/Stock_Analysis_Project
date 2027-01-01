@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from constants import ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_FEATURES, ML_LABEL, ML_MIN_BARS
+from data_sources import outage
 from db.helpers import get_portfolio_watchlist_tickers, ml_fresh_cutoff_date, ml_fresh_since
 from helpers.price_history_helpers import short_history_tickers
 from ml.model_compatibility_engine import load_sklearn_artifact
@@ -16,6 +17,7 @@ from ml.ml_features import (
     inference_cross_section, load_feature_stats, newest_row_per_ticker,
 )
 from notifications.notification_engine import notify
+from time_engine import ticker_exchange_from_suffix
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,16 @@ def _log_cross_section(summary: Dict[str, Any], threshold: int) -> None:
         summary['min_date'], summary['max_date'], summary['window_tickers'] - summary['usable_tickers'],
         threshold, per_date,
     )
+
+
+def _without_filled_dates(conn: Any, df: pd.DataFrame) -> pd.DataFrame:
+    """Leaves out an exchange's rows of a date on which most of them rest on fallback bars: those are its most traded shares only, and z-scores over them are not what the model was trained on."""
+    filled = {(row[0], row[1]) for row in conn.execute("SELECT ticker, bar_date FROM daily_bar_fills WHERE replaced_at IS NULL AND bar_date >= ?", (_window_start(),))}
+    if not filled or df.empty:
+        return df
+    exchange = df['ticker'].map(ticker_exchange_from_suffix)
+    is_fill = pd.Series([pair in filled for pair in zip(df['ticker'], df['date'])], index=df.index)
+    return df[is_fill.groupby([df['date'], exchange]).transform('mean') <= 0.5]
 
 
 def _window_start() -> str:
@@ -82,8 +94,10 @@ def alert_unscored_holdings(unscored: Optional[List[str]]) -> None:
         if new:
             shown = sorted(lost)[:_MAX_TICKERS_IN_WARNING]
             extra = f" (+{len(lost) - len(shown)} more)" if len(lost) > len(shown) else ""
+            outage_reason = outage.too_few_prices()
             notify(
                 _STALE_FEATURES_ENGINE, "Warning",
+                f"Daily ML Inference could not score {len(lost)} Portfolio/Watchlist ticker(s) that had a score before: {outage_reason}. Scores return by themselves once Yahoo Finance is back." if outage_reason else
                 f"Daily ML Inference could not score {len(lost)} Portfolio/Watchlist ticker(s) that had a score before: "
                 f"none of their quant feature rows from the last {ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days is on a date with a usable cross-section: "
                 f"{', '.join(shown)}{extra}. Check the Daily Quant Screener and the Quantamental Analysis Engine for these tickers.",
@@ -150,10 +164,10 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
     try:
         model = load_sklearn_artifact(MODEL_PATH, "ml_training_job", ML_LABEL)
         conn  = get_connection()
-        df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
+        df = _without_filled_dates(conn, pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),)))
 
         if df.empty:
-            logger.warning("No data with complete feature set found. Re-run backfill first.")
+            logger.warning("No ML scores: %s.", outage.too_few_prices() or "no data with a complete feature set found; re-run the backfill first")
             _clear_lapsed_scores(conn, tickers)
             return sorted(set(tickers))
 
@@ -163,14 +177,15 @@ def update_daily_ml_predictions(tickers: List[str]) -> Optional[List[str]]:
         df, summary = inference_cross_section(df, threshold)
         _log_cross_section(summary, threshold)
         if df.empty:
-            msg = (
+            outage_reason = outage.too_few_prices()
+            msg = f"No ML scores: {outage_reason}. Scoring starts again by itself once Yahoo Finance is back." if outage_reason else (
                 f"No date holds a usable cross-section for inference: no date within the last "
                 f"{ML_FEATURE_MAX_AGE_TRADING_DAYS} trading days has {threshold} tickers "
                 f"(25% of training universe {train_universe_size}). "
                 "Skipping inference — run a full quant scan first."
             )
-            logger.error(msg)
-            log_notification("Error", msg)
+            logger.log(logging.WARNING if outage_reason else logging.ERROR, "%s", msg)
+            log_notification("Warning" if outage_reason else "Error", msg)
             _clear_lapsed_scores(conn, tickers)
             return sorted(set(tickers))
 
@@ -291,7 +306,7 @@ def score_quantile_predictions(tickers: List[str]) -> None:
         q90_model = load_sklearn_artifact(QUANTILE_Q90_PATH, "ml_training_job", ML_FEATURES)
         q50_model = load_sklearn_artifact(QUANTILE_Q50_PATH, "ml_training_job", ML_FEATURES) if QUANTILE_Q50_PATH.exists() else None
         conn = get_connection()
-        df = pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),))
+        df = _without_filled_dates(conn, pd.read_sql_query(INFERENCE_WINDOW_QUERY, conn, params=(_window_start(),)))
 
         if df.empty:
             logger.warning("No data for quantile scoring. Re-run quant scan first.")

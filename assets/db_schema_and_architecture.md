@@ -699,7 +699,7 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `data_source_outages`
 * **Purpose:** One row per declared Yahoo Outage, written by the Yahoo Outage Check (`data_sources/outage.py`).
-* **Key Columns:** `source` (`yahoo`), `started_at` (UTC, the source's last success before the outage; composite PK with `source`), `declared_at` (UTC), `good_checks` (good checks in a row while open), `ended_at` (`NULL` while the outage is open), `repaired_at` (`NULL` until the account values stored meanwhile are marked for rebuild). An outage that ended without a new success can open again in the same row.
+* **Key Columns:** `source` (`yahoo`), `started_at` (UTC, the source's last success before the outage; composite PK with `source`), `declared_at` (UTC), `good_checks` (good checks in a row while open), `ended_at` (`NULL` while the outage is open), `repaired_at` (`NULL` until the account values stored meanwhile are marked for rebuild), `signals_rebuilt_at` (`NULL` until the `quant_signals` rows of its days are added). An outage that ended without a new success can open again in the same row.
 * **Writers:** `db.data_sources.declare_outage()` and `update_outage()`.
 
 #### `data_source_call_stats`
@@ -715,8 +715,8 @@ Tables added after initial schema creation. All managed via `db/schema.py:init_d
 
 #### `fundamentals_snapshots`
 * **Purpose:** Dated copies of a source's fundamentals snapshot per ticker, for point-in-time research. The Data Source Check and `data_sources.fundamentals.resolve_fundamentals()` read the newest Finviz row; never pruned.
-* **Key Columns:** `ticker`, `source`, `as_of_date` (TEXT `YYYY-MM-DD`) (PK `(ticker, source, as_of_date)`), `payload_json` (every snapshot field), `payload_hash`, `fetched_at` (TEXT UTC), `last_seen_at` (TEXT UTC).
-* **Writes:** `db.data_source_stores.save_page()` (one transaction per page, with the three tables below). A new row is written only when the payload hash differs from the newest row; otherwise `last_seen_at` moves.
+* **Key Columns:** `ticker`, `source`, `as_of_date` (TEXT `YYYY-MM-DD`) (PK `(ticker, source, as_of_date)`), `payload_json` (every snapshot field), `payload_hash`, `fetched_at` (TEXT UTC), `last_seen_at` (TEXT UTC), `events_seen_at` (TEXT UTC, nullable: when the page's analyst and insider rows were last stored too; an extra page of a Yahoo Outage leaves it as it is, so that page counts as current for fundamentals only).
+* **Writes:** `db.data_source_stores.save_page()` (one transaction per page, with the three tables below). A new row is written only when the payload hash differs from the newest row; otherwise `last_seen_at` moves, and `fetched_at` too when the page is the row's first with analyst and insider rows, so that late insider trades are told from a first answer.
 
 #### `analyst_actions`
 * **Purpose:** Analyst rating and price-target actions per ticker, from `finviz` (collector pages) and `yahoo` (Yahoo Finance `upgrades_downgrades`: up, down, init and reit rows stored as Upgrade, Downgrade, Initiated and Reiterated, maintains rows dropped; price targets only for US listings). Read by Analyst Action Alerts through `db.data_source_stores.analyst_actions()` and by the MCP `get_ticker_snapshot` tool (`data_sources.analyst.stored_actions()`); never pruned.
