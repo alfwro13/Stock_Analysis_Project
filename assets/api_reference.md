@@ -2774,7 +2774,7 @@ Returns the most recent backup run plus the list of archives currently stored at
 }
 ```
 
-Only names matching `backup_YYYYMMDD_HHMMSS.tar.gz` that are regular files (not symlinks) are listed, counted for retention or restorable, so an unfinished `.partial` archive is none of these. `hash_recorded` is `false` for an archive with no SHA-256 in `backup_history` (made before checksums were recorded, or on a rebuilt host); restoring it needs `trust_unhashed`. `last_backup` ignores `adopted` rows (see restore below).
+Only names matching `backup_YYYYMMDD_HHMMSS.tar.gz` that are regular files (not symlinks) are listed, counted for retention or restorable, so an unfinished `.partial` archive is none of these. `hash_recorded` is `false` for an archive with no SHA-256 in `backup_history` or in `backup_hashes.json` (an archive with no checksum, or one on a rebuilt host); restoring it needs `trust_unhashed`. When the live database cannot be read, the list still loads and `hash_recorded` comes from `backup_hashes.json` alone. `last_backup` ignores `adopted` rows (see restore below).
 
 ---
 
@@ -2790,6 +2790,8 @@ Extracts the named archive back into place, overwriting the live database, data 
 
 `trust_unhashed` (optional, default `false`) is the disaster-recovery override: it lets an archive with **no** recorded SHA-256 restore. It never overrides a recorded hash that does not match.
 
+The archive is checked against both records of its SHA-256, `backup_history` and `backup_hashes.json` in the app folder; when the live database cannot be read, the file alone is used. A damaged `backup_hashes.json` is renamed to `backup_hashes.json.damaged` and a new one is started. A lock error on the live database is never read as "no hash": the restore fails. The in-app restore covers partial damage while the app still runs; when the database cannot be read at all, the service does not start and sign-in and the password step refuse, so restore by hand (`system_recovery_and_architecture.md`).
+
 **Response**
 
 ```json
@@ -2798,19 +2800,20 @@ Extracts the named archive back into place, overwriting the live database, data 
 
 Verification happens before any live file changes, and every refusal returns `400` with a fixed `message`:
 - the name is not exactly `backup_YYYYMMDD_HHMMSS.tar.gz`;
-- the archive's SHA-256 does not match the one in `backup_history`;
-- no SHA-256 is recorded and `trust_unhashed` is not set;
+- the archive's SHA-256 does not match the one in `backup_history` or in `backup_hashes.json`;
+- neither record has a SHA-256 and `trust_unhashed` is not set (the message shows the file's SHA-256, and says so when the live database cannot be read);
+- the archive holds the database and the live database gives a lasting disk I/O error before the swap (retried after 0.5, 1 and 2 s);
 - a member is outside `data/` and `models/`, or is anything but a regular file or directory (links, devices);
 - `data/analysis.db` fails `PRAGMA integrity_check`.
 
-Members are extracted with `filter="data"`. `data/analysis.db-wal` and `-shm` are never extracted. The database is staged next to the live file, the live `-wal` is checkpointed into the live database, the staged copy is swapped in atomically, and the live `-wal`/`-shm` are removed. `backup_history` rows the restored database lacks are carried forward, so newer archives keep their hashes. When the archive holds the database, the staged copy also has every OAuth grant revoked, the pairing window closed and every connection request deleted before anything live changes (an older backup would otherwise bring revoked Remote Access tokens back to life); the in-memory token cache is dropped after the swap and one `mcp_audit_log` row `restore: <n> grants revoked` is written. An archive from before the OAuth tables skips this. A `trust_unhashed` restore records the archive's computed hash as a `trigger_type: "adopted"` row, so later restores verify normally. A missing archive or an extraction failure returns `500` with `status: "error"`.
+Members are extracted with `filter="data"`. `data/analysis.db-wal` and `-shm` are never extracted. The database is staged next to the live file, the live `-wal` is checkpointed into the live database, the staged copy is swapped in atomically, and the live `-wal`/`-shm` are removed. `backup_history` rows the restored database lacks are carried forward when the live history is readable; `backup_hashes.json` keeps the hashes in either case. When the archive holds the database, the staged copy also has every OAuth grant revoked, the pairing window closed and every connection request deleted before anything live changes (an older backup would otherwise bring revoked Remote Access tokens back to life); the in-memory token cache is dropped after the swap and one `mcp_audit_log` row `restore: <n> grants revoked` is written. An archive from before the OAuth tables skips this. A `trust_unhashed` restore records the archive's computed hash as a `trigger_type: "adopted"` row, so later restores verify normally. A missing archive or an extraction failure returns `500` with `status: "error"`.
 
 Scheduled job firing is paused for the whole restore and resumed afterward, whatever the outcome. If a job is already running (the Active Jobs list, or a run that has started but not yet reached it), or another restore is running, nothing is touched and the response is `409` with `status: "busy"` and a `message` naming the running job(s), the same shape as `POST /api/system/restart`: a running job holds connections to the database file being replaced and would lose its later writes. The running-jobs check and the start of the restore happen under one lock, so no job can start between them. For the whole restore every manual job trigger (`409`, see *Job already running*), `POST /api/system/restart` and `POST /api/system/force-restart` (`409`) are refused, and a scheduled firing that was already submitted is dropped with a warning in the log. Three more guards cover the work that does not go through `run_manual_job`:
 
 - **A queued restart.** `POST /api/system/restart` and `POST /api/system/force-restart` register the restart (`scheduling.scheduler_engine.claim_restart()`) under the same lock as the restore claim, and the registration lasts until the restart signals shutdown, its dependency install fails or it is postponed for a running job. While one is registered the restore answers `409` naming "Service restart", so a restart queued before the restore (including a dependency install of up to 30 minutes) cannot kill the process mid-restore. A restart requested during a restore is answered `409` (above).
 - **MCP writes.** While an MCP change, a Talk message send, a research row insert or a research ticker refresh is in progress (`scheduling.scheduler_engine.mcp_write_claim()`, checked under the same lock), the restore answers `409` naming "MCP Server write". Those MCP calls in turn refuse with "A restore is in progress; try again later." while a restore runs.
 - **State-changing requests.** For the whole restore every non-`GET` request under the Built-in Accounts routes (`/api/accounts/*`, including the Home Assistant `POST /api/accounts/refresh-now` and `POST /api/accounts/holding-price-limit`), `POST /api/watchlist/add`, `POST /api/strategy-backtester/run` and `POST /api/strategy-backtester/stamp-duty` is answered `409` with `status: "busy"` and the restore-in-progress message, before anything is written or queued (`api.deps.refuse_writes_during_restore`). A change accepted then would be written to the database about to be replaced. `GET` requests are served.
-- **Database connections.** The restore holds new connections at a gate and waits up to 30 s for the open ones (web requests, cache-refresh workers, tasks queued earlier) to close, before it extracts any file. If they stay open the response is `409` with `status: "busy"`, a fixed `message` ("the dashboard still has database connections open") and no live file changed; retry shortly. A request that opens a connection while the gate is closed waits, up to 60 s, and then fails with a fixed error. The same `409` answers when another process's activity keeps the checkpoint of the live database from completing within 20 s. See *Database File Swap Gate* in `db_schema_and_architecture.md`.
+- **Database connections.** The restore holds new connections at a gate and waits up to 30 s for the open ones (web requests, cache-refresh workers, tasks queued earlier) to close, before it extracts any file. If they stay open the response is `409` with `status: "busy"`, a fixed `message` ("the dashboard still has database connections open") and no live file changed; retry shortly. A request that opens a connection while the gate is closed waits, up to 60 s, and then fails with a fixed error. When another process's activity keeps the checkpoint of the live database from completing within 20 s, the `409` message is "Cannot restore: another program is using the database file. Close it, then try again." See *Database File Swap Gate* in `db_schema_and_architecture.md`.
 
 Restart the service after the restore as above, so in-memory caches reload.
 
@@ -3361,7 +3364,7 @@ Runs the Analyst Action Alerts job now (`analyst_alert_job`) and waits for it. T
 | `POST` | `/api/settings/test-yahoo-ipv6` | Test IPv6 connection |
 | `POST` | `/api/backup/run` | Run an Automated Backup now |
 | `GET` | `/api/backup/status` | Last backup result + stored archive list |
-| `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress or database connections stay open) |
+| `POST` | `/api/backup/restore` | Restore from a backup archive (destructive; 409 if jobs running, a restore is already running, a restart is queued, an MCP Server write is in progress, database connections stay open or another program is using the database) |
 | `GET` | `/api/settings/network-status` | Current routing health and mode |
 | `GET` | `/api/data-sources/status` | Health, limits, key state, calls of the last 24 hours and today's rows of every data source, and the status of every outside provider and connector |
 | `GET` | `/api/data-sources/{source}/stats` | Daily call counts of one data source for the past 8 days |

@@ -238,7 +238,7 @@ def upsert_live_price(ticker: str, name: str, price: Any, prev_close: Any, conn:
         if conn is not None:
             store(conn)
             return
-        write_or_defer(f"live price {ticker}", write)
+        write_or_defer(f"live price {ticker}", write, latest_key=f"live price {ticker}", value_time=quote_time)
     except Exception as e:
         logger.error("[MARKET PULSE] Failed to upsert live price for %s: %s", ticker, e)
 

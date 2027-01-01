@@ -1,6 +1,7 @@
 import contextlib
 import fcntl
 import hashlib
+import json
 import logging
 import os
 import re
@@ -10,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Optional
@@ -17,6 +19,7 @@ from urllib.parse import quote
 
 from db import mcp_oauth as db_mcp_oauth
 from config import BASE_DIR, DATA_DIR, DB_PATH, load_config
+from db.connection import is_io_error
 from db.database import DatabaseInUse, configure_live_connection, database_swap_gate, get_connection
 from notifications.notification_engine import notify
 from scheduling.scheduler_manifest import job_label
@@ -30,6 +33,8 @@ _PARTIAL_SUFFIX = ".partial"
 _WORK_PREFIX = ".backup_"
 _NFS_SERVER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*")
 _NFS_PATH_RE = re.compile(r"/[A-Za-z0-9._\-/]*")
+_HASH_FILE_NAME = "backup_hashes.json"
+_IO_RETRY_DELAYS = (0.5, 1.0, 2.0)
 _DB_MEMBER = "data/analysis.db"
 _DB_SIDECARS = ("-wal", "-shm")
 _DB_FILE_NAMES = {"analysis.db", *("analysis.db" + suffix for suffix in _DB_SIDECARS)}
@@ -45,6 +50,8 @@ _backup_lock = threading.Lock()
 # Counts the users of the NFS mount, so that a listing cannot unmount the share under a running backup.
 _mount_lock = threading.Lock()
 _mount_users = 0
+# A listing can find the host copy of the hashes damaged while a backup is writing it.
+_host_hashes_lock = threading.RLock()
 
 
 class RestoreRefused(ValueError):
@@ -54,8 +61,19 @@ class RestoreRefused(ValueError):
 RESTORE_BUSY_MESSAGE = "Cannot restore: the dashboard still has database connections open. Try again in a moment."
 
 
+RESTORE_OTHER_PROCESS_MESSAGE = "Cannot restore: another program is using the database file. Close it, then try again."
+RESTORE_DISK_ERROR_MESSAGE = (
+    "Cannot restore: the live database gives a disk I/O error, so the app cannot tell whether another program is using it. "
+    "Nothing was changed. Check the disk, then restart the service or restore by hand with the service stopped."
+)
+
+
 class RestoreBusy(RestoreRefused):
-    pass
+    client_message = RESTORE_BUSY_MESSAGE
+
+
+class DatabaseUsedElsewhere(RestoreBusy):
+    client_message = RESTORE_OTHER_PROCESS_MESSAGE
 
 
 def _exclude_db_filter(tarinfo: tarfile.TarInfo):
@@ -230,6 +248,42 @@ def _record_backup_history(**fields) -> None:
             conn.close()
 
 
+def _host_hashes() -> dict:
+    source = BASE_DIR / _HASH_FILE_NAME
+    with _host_hashes_lock:
+        try:
+            stored = json.loads(source.read_text(encoding="utf-8"))
+            if not isinstance(stored, dict):
+                raise ValueError("not a JSON object")
+            return stored
+        except FileNotFoundError:
+            return {}
+        except ValueError as e:
+            # Set aside, so that the next backup does not write over hashes that may be recorded only there.
+            os.replace(source, source.with_name(source.name + ".damaged"))
+            logger.error("The host copy of the backup hashes is damaged and was renamed to %s.damaged: %s", source.name, e)
+            return {}
+
+
+def _keep_host_hashes(filename: str, digest: str) -> None:
+    """A second record of every archive's hash, outside the database that the archives insure and outside data/ and models/, which a restore overwrites. A hash already in it is never replaced, so a changed history row shows as a mismatch."""
+    target = BASE_DIR / _HASH_FILE_NAME
+    partial = target.with_name(target.name + _PARTIAL_SUFFIX)
+    try:
+        recorded = _database_hashes() or {}
+    except Exception as e:
+        # The new archive's hash is still written: its history row may have failed to record too.
+        logger.warning("Could not read the recorded backup hashes for the host copy: %s", e)
+        recorded = {}
+    try:
+        with _host_hashes_lock:
+            hashes = {**recorded, filename: digest, **_host_hashes()}
+            partial.write_text(json.dumps(hashes, indent=1, sort_keys=True), encoding="utf-8")
+            os.replace(partial, target)
+    except Exception as e:
+        logger.warning("Could not write the host copy of the backup hashes: %s", e)
+
+
 def clean_interrupted_backup() -> None:
     """At start-up: a work folder left in the app directory means the last backup was cut off by a stop of the service, which leaves no history row or notification of its own."""
     with _backup_lock:
@@ -328,6 +382,7 @@ def _run_backup(trigger_type: str) -> dict:
                 location_type=location_type, destination=destination, components=",".join(components),
                 filename=filename, size_bytes=size_bytes, status="success", error_message=None, sha256=sha256,
             )
+            _keep_host_hashes(filename, sha256)
 
         size_mb = size_bytes / (1024 * 1024)
         msg = f"{job_label('backup_job')} completed: {filename} ({size_mb:.1f} MB) -> {destination}"
@@ -363,7 +418,7 @@ def list_backups() -> list:
         logger.warning("Could not list backups: %s", e)
         return []
     try:
-        hashed = _hashed_filenames()
+        hashed = {**(_database_hashes() or {}), **_host_hashes()}
         backups = []
         for p in _list_archives(backup_dir):
             stat = p.stat()
@@ -404,32 +459,38 @@ def get_backup_status() -> dict:
     }
 
 
-def _hashed_filenames() -> set:
-    conn = None
-    try:
-        conn = get_connection()
-        rows = conn.execute(
-            "SELECT DISTINCT filename FROM backup_history WHERE sha256 IS NOT NULL AND status = 'success'"
-        ).fetchall()
-        return {r["filename"] for r in rows}
-    finally:
-        if conn:
-            conn.close()
+def _is_damage(error: sqlite3.Error) -> bool:
+    return (getattr(error, "sqlite_errorname", None) or "").startswith(("SQLITE_NOTADB", "SQLITE_CORRUPT")) or "no such table" in str(error)
 
 
-def _recorded_sha256(filename: str) -> Optional[str]:
-    conn = None
+def _read_live_database(sql: str) -> Optional[list]:
+    """None when the live database is damaged; a disk I/O error is raised once the retries are used up, and a lock is raised at once."""
+    for delay in (*_IO_RETRY_DELAYS, None):
+        conn = None
+        try:
+            conn = get_connection()
+            return [dict(r) for r in conn.execute(sql).fetchall()]
+        except sqlite3.DatabaseError as e:
+            if _is_damage(e):
+                logger.warning("The live database is damaged; its backup history cannot be read: %s", e)
+                return None
+            if not is_io_error(e) or delay is None or getattr(e, "opening_was_retried", False):
+                raise
+        finally:
+            if conn:
+                conn.close()
+        time.sleep(delay)
+
+
+def _database_hashes() -> Optional[dict]:
+    """Filename to SHA-256; None when the live database cannot be read."""
     try:
-        conn = get_connection()
-        row = conn.execute(
-            "SELECT sha256 FROM backup_history WHERE filename = ? AND sha256 IS NOT NULL AND status = 'success' "
-            "ORDER BY id DESC LIMIT 1",
-            (filename,),
-        ).fetchone()
-        return row["sha256"] if row else None
-    finally:
-        if conn:
-            conn.close()
+        rows = _read_live_database("SELECT filename, sha256 FROM backup_history WHERE sha256 IS NOT NULL AND status = 'success' ORDER BY id")
+    except sqlite3.OperationalError as e:
+        if not is_io_error(e):
+            raise
+        return None
+    return None if rows is None else {r["filename"]: r["sha256"] for r in rows}
 
 
 def _vet_members(tar: tarfile.TarFile) -> list:
@@ -501,25 +562,31 @@ def _quiesced_database():
 
 
 def _checkpoint_live_database() -> None:
-    """The live -wal can hold committed rows the database file lacks, and the swap deletes it: fold them in first, so a swap that fails loses none. A corrupt live database is replaced as it is."""
+    """The live -wal can hold committed rows the database file lacks, and the swap deletes it: fold them in first, so a swap that fails loses none. A corrupt live database is replaced as it is. A lasting disk I/O error refuses, because this is also the only check for another process."""
     if not DB_PATH.exists():
         return
-    conn = None
-    try:
-        conn = sqlite3.connect(DB_PATH, timeout=20.0)
-        configure_live_connection(conn)
-        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
-    except sqlite3.OperationalError:
-        raise
-    except sqlite3.DatabaseError as e:
-        logger.warning("Could not checkpoint the live database before replacing it: %s", e)
-        return
-    finally:
-        if conn:
-            conn.close()
+    for delay in (*_IO_RETRY_DELAYS, None):
+        conn = None
+        try:
+            conn = sqlite3.connect(DB_PATH, timeout=20.0)
+            configure_live_connection(conn)
+            busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            break
+        except sqlite3.OperationalError as e:
+            if not is_io_error(e):
+                raise
+            if delay is None:
+                raise RestoreRefused(RESTORE_DISK_ERROR_MESSAGE) from e
+        except sqlite3.DatabaseError as e:
+            logger.warning("Could not checkpoint the live database before replacing it: %s", e)
+            return
+        finally:
+            if conn:
+                conn.close()
+        time.sleep(delay)
     if busy:
         logger.warning("Restore refused: another process is using the database.")
-        raise RestoreBusy(RESTORE_BUSY_MESSAGE)
+        raise DatabaseUsedElsewhere(RESTORE_OTHER_PROCESS_MESSAGE)
 
 
 def _swap_database(staged: Path) -> None:
@@ -532,14 +599,12 @@ def _swap_database(staged: Path) -> None:
 
 
 def _read_backup_history() -> list:
-    conn = None
     try:
-        conn = get_connection()
-        rows = conn.execute(f"SELECT {', '.join(_HISTORY_COLUMNS)} FROM backup_history ORDER BY id").fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        if conn:
-            conn.close()
+        return _read_live_database(f"SELECT {', '.join(_HISTORY_COLUMNS)} FROM backup_history ORDER BY id") or []
+    except sqlite3.OperationalError as e:
+        if not is_io_error(e):
+            raise
+        raise RestoreRefused(RESTORE_DISK_ERROR_MESSAGE) from e
 
 
 def _merge_backup_history(rows: list) -> None:
@@ -565,16 +630,22 @@ def _merge_backup_history(rows: list) -> None:
 
 
 def _verify_archive_hash(filename: str, digest: str, trust_unhashed: bool) -> bool:
-    recorded = _recorded_sha256(filename)
-    if recorded is None:
+    in_database = _database_hashes()
+    recorded = {h for h in ((in_database or {}).get(filename), _host_hashes().get(filename)) if h}
+    if not recorded:
         if not trust_unhashed:
+            if in_database is None:
+                raise RestoreRefused(
+                    "The live database cannot be read and this host has no copy of the archive's recorded SHA-256, so it cannot be verified. "
+                    f"The file's SHA-256 is {digest}. Tick 'Trust this archive' to restore it anyway."
+                )
             raise RestoreRefused(
-                "No SHA-256 is recorded for this archive, so it cannot be verified. "
+                f"No SHA-256 is recorded for this archive, so it cannot be verified. The file's SHA-256 is {digest}. "
                 "Tick 'Trust this archive' to restore it anyway."
             )
         logger.warning("Restoring %s without a recorded hash on operator override (sha256=%s)", filename, digest)
         return True
-    if recorded != digest:
+    if recorded != {digest}:
         raise RestoreRefused("The archive's SHA-256 does not match the one recorded when it was created; restore refused.")
     return False
 
@@ -632,6 +703,7 @@ def restore_backup(filename: str, trust_unhashed: bool = False) -> dict:
                     "status": "success", "error_message": None, "sha256": digest,
                 }
             _apply_archive(local_copy, adopted_row)
+            _keep_host_hashes(filename, digest)
 
         msg = f"Restore completed from {filename}. Restart the service so all in-memory caches reload the restored data."
         logger.info("Restore completed from %s", filename)
