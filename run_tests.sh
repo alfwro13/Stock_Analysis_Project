@@ -87,7 +87,7 @@ elif [[ $API_ONLY -eq 1 ]]; then
 elif [[ $FAST -eq 1 ]]; then
   PYTEST_ARGS+=(-m "db or api or config")
   echo -e "${CYAN}Running FAST tests (skipping page render tests)${RESET}"
-else
+elif [[ -z "$SHARD" ]]; then
   echo -e "${CYAN}Running FULL test suite${RESET}"
 fi
 echo ""
