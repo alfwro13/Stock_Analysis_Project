@@ -780,6 +780,22 @@ class TestBackfillEarningsDriftOutcomes:
         row = _read_all(db_path, "SELECT direction_correct_1d FROM earnings_drift_predictions WHERE id=?", row_id)[0]
         assert row["direction_correct_1d"] == 0
 
+    @pytest.mark.parametrize("closes, expected", [
+        # A 2:1 split halved the stored closes: 100 reads 50 and the 52 after the report is 104.
+        ((50.0, 50.0), (104.0, 1)),
+        # A day after the baseline fell by 48%: a price move, not another scale.
+        ((100.0, 52.0), (52.0, 0)),
+    ])
+    def test_the_outcome_is_read_on_the_baselines_scale(self, db_path, closes, expected):
+        row_id = _seed_prediction(db_path, "BFS", "2024-01-02", 100.0, 2.0, "2024-01-03")
+        for day, close in zip(("2023-12-29", "2024-01-01", "2024-01-03"), (*closes, 52.0)):
+            _seed_quant_signal_row(db_path, "BFS", day, close)
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
+            assert backfill_earnings_drift_outcomes() == 1
+        row = _read_all(db_path, "SELECT actual_price_1d, direction_correct_1d FROM earnings_drift_predictions WHERE id=?", row_id)[0]
+        assert (row["actual_price_1d"], row["direction_correct_1d"]) == expected
+
     def test_catch_up_scans_multiple_unresolved_rows_not_only_newest(self, db_path):
         past = (datetime.now(timezone.utc).date() - timedelta(days=30)).strftime("%Y-%m-%d")
         d1a = (datetime.now(timezone.utc).date() - timedelta(days=29)).strftime("%Y-%m-%d")

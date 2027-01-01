@@ -14,7 +14,7 @@ from constants import EARNINGS_DRIFT_HORIZONS
 from data_engine import load_or_fetch_daily_history
 from db.data_source_stores import earnings_event
 from db.database import get_connection, log_notification
-from db.helpers import filter_equity_tickers, get_next_earnings_dates
+from db.helpers import filter_equity_tickers, get_next_earnings_dates, outcome_close_on_logged_scale
 from time_engine import exchange_sessions, ticker_exchange_from_suffix
 from utils import trading_days_forward
 from data_sources import options, provenance
@@ -257,12 +257,8 @@ def backfill_earnings_drift_outcomes() -> int:
                     continue
                 if target_date > cutoff:
                     continue
-                future = conn.execute(
-                    """SELECT date, close_price FROM quant_signals
-                       WHERE ticker=? AND date>=? ORDER BY date ASC LIMIT 1""",
-                    (row["ticker"], target_date),
-                ).fetchone()
-                if not future or future["close_price"] is None:
+                future = outcome_close_on_logged_scale(conn, row["ticker"], pre_close, row["predicted_ts"][:10], target_date)
+                if not future:
                     continue
                 actual_price = future["close_price"]
                 actual_date = future["date"]

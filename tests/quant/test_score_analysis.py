@@ -128,6 +128,7 @@ class TestGetScoreAnalysisWithData:
             {"ticker": "MSFT", "date": "2025-01-15", "score": 40, "signal": "LOW TECHNICAL SCORE", "close_price": 300.0},
         ])
         _seed_quant_signals([
+            {"ticker": "AAPL", "date": "2025-01-01", "close_price": 150.0},
             {"ticker": "AAPL", "date": "2025-04-01", "close_price": 165.0},  # ~90 days after 2025-01-01
             {"ticker": "AAPL", "date": "2025-04-30", "close_price": 170.0},  # ~90 days after 2025-02-01
         ])
@@ -171,6 +172,15 @@ class TestGetScoreAnalysisWithData:
         aapl_jan = next(e for e in result["events"] if e["ticker"] == "AAPL" and e["date"] == "2025-01-01")
         # 2025-04-01 is within the 90-day window (±3/+7 days of 2025-04-01)
         assert aapl_jan["return_3m"] is not None
+
+    @pytest.mark.parametrize("entry_row, expected", [("2025-01-01", 10.0), ("2024-12-25", 10.0), ("2024-12-24", None)])
+    def test_a_split_does_not_change_the_return(self, entry_row, expected):
+        """After a 2:1 split the stored closes of both dates are halved, the price logged with the score is not."""
+        _seed_score_history([{"ticker": "AAPL", "date": "2025-01-01", "score": 80, "signal": "HIGH TECHNICAL SCORE", "close_price": 150.0}])
+        _seed_quant_signals([{"ticker": "AAPL", "date": entry_row, "close_price": 75.0}, {"ticker": "AAPL", "date": "2025-04-01", "close_price": 82.5}])
+        event = get_score_analysis()["events"][0]
+        assert event["return_3m"] == expected
+        assert event["close_price"] == 150.0
 
     def test_forward_return_none_when_no_price_data(self):
         self._setup()

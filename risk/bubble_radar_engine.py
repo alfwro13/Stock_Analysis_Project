@@ -11,6 +11,7 @@ from config import HISTORICAL_DIR, load_config
 from data_sources import provenance
 from data_sources.types import Dataset, Fetched
 from db.database import get_connection
+from db.helpers import outcome_close_on_logged_scale
 from helpers.macro_indicator_helpers import latest_macro_values
 
 logger = logging.getLogger(__name__)
@@ -252,12 +253,7 @@ def _backfill_outcomes(conn) -> None:
             target_date = flagged + timedelta(weeks=weeks)
             if today < target_date:
                 continue
-            q2 = conn.cursor()
-            q2.execute(
-                "SELECT close_price FROM quant_signals WHERE ticker=? AND date>=? ORDER BY date ASC LIMIT 1",
-                (row["ticker"], target_date.isoformat()),
-            )
-            price_row = q2.fetchone()
+            price_row = outcome_close_on_logged_scale(conn, row["ticker"], price_at_flag, row["flagged_date"], target_date.isoformat())
             if not price_row:
                 continue
             actual = price_row["close_price"]

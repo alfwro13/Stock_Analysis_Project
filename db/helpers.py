@@ -8,7 +8,7 @@ from statistics import median
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import LOGGED_PRICE_CLOSE_MAX_AGE_DAYS, PRICE_STEP_RATIO, NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from time_engine import now_local, parse_stored_utc, ticker_exchange_or_none, trading_days_since
 from utils import ignored_tickers_set, is_valid_ticker, price_in_major_unit
@@ -1457,6 +1457,20 @@ def get_first_close_on_or_after(conn, ticker: str, date: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
+def outcome_close_on_logged_scale(conn, ticker: str, logged_price: float, logged_date: str, target_date: str) -> Optional[dict]:
+    """First quant_signals (date, close_price) on/after target_date, with close_price on the scale of a price logged earlier: a split moves every stored close, but not that price. Without a stored close of the logged days to compare it with, the close is returned as stored."""
+    outcome = conn.execute("SELECT date, close_price FROM quant_signals WHERE ticker=? AND date>=? AND close_price > 0 ORDER BY date ASC LIMIT 1", (ticker, target_date)).fetchone()
+    if outcome is None:
+        return None
+    oldest = (datetime.strptime(logged_date, "%Y-%m-%d") - timedelta(days=LOGGED_PRICE_CLOSE_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
+    closes = [row["close_price"] for row in conn.execute(
+        "SELECT close_price FROM quant_signals WHERE ticker=? AND date BETWEEN ? AND ? AND close_price > 0 ORDER BY date DESC", (ticker, oldest, logged_date)).fetchall()]
+    # One close near the logged price is enough: a large move on the logged day leaves the day before it near.
+    if not closes or any(1 / PRICE_STEP_RATIO < close / logged_price < PRICE_STEP_RATIO for close in closes):
+        return dict(outcome)
+    return {"date": outcome["date"], "close_price": logged_price * outcome["close_price"] / closes[0]}
+
+
 def get_split_suspect_tickers(tickers: Iterable[str]) -> set:
     """Those of `tickers` whose newest scanned quant_signals row (a later ML backfill row has no split_suspect) says the daily history looks like an unadjusted reverse split (quant.indicators.looks_like_unadjusted_split); rankings and forecasts leave them out. A read failure raises."""
     wanted = sorted(set(tickers))
@@ -1603,7 +1617,7 @@ def get_unresolved_earnings_drift(cutoff: str) -> list:
     try:
         conn = get_connection()
         rows = conn.execute(
-            """SELECT id, ticker, pre_earnings_close,
+            """SELECT id, ticker, pre_earnings_close, predicted_ts,
                       predicted_pct_1d, target_date_1d, direction_correct_1d,
                       predicted_pct_5d, target_date_5d, direction_correct_5d,
                       predicted_pct_20d, target_date_20d, direction_correct_20d

@@ -68,13 +68,13 @@ def get_listing_labels(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
 
 
 def mark_quant_signals_written() -> None:
-    """Called by Repair Data, which writes quant_signals outside any scheduled job, so no job run time in a report cache key moves for it."""
+    """Called by Repair Data and the price scale repair, whose quant_signals writes move no job run time in a report cache key."""
     global _quant_signals_marked_at
     _quant_signals_marked_at = time.monotonic_ns()
 
 
 def report_data_stamp() -> tuple:
-    """Newest write time of each table the screener and reports read beside quant_signals (which has no date index, so its jobs' run times and the last Repair Data write stand in for it): a change means cached report results are out of date."""
+    """Newest write time of each table the screener and reports read beside quant_signals (which has no date index, so its jobs' run times and the last write marked by mark_quant_signals_written() stand in for it): a change means cached report results are out of date."""
     conn = None
     try:
         conn = get_connection()
