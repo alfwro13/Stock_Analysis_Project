@@ -509,10 +509,10 @@ def _mark_replaced_fills(ticker: str, answer: pd.DataFrame, fills: Dict[str, Opt
         logger.error("Daily bar fills of %s replaced by Yahoo could not be marked: %s", ticker, e)
 
 
-def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividends: List[dict], fetched_at: float) -> int:
+def persist_fallback_bars(ticker: str, source: str, bars: pd.DataFrame, dividends: List[dict], fetched_at: float, *, second_source_agreed: bool = False) -> int:
     """Fills the settled sessions after Yahoo's newest stored bar from another source's bars (not adjusted for dividends) and returns how many are new. The file keeps its modification time, the age of Yahoo's last answer, so readers still ask Yahoo for the real bars."""
     path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
-    if path is None or ticker in bar_fills.NEVER_FILLED:
+    if path is None or (ticker == bar_fills.BENCHMARK and not second_source_agreed):
         return 0
     try:
         before = os.stat(path)

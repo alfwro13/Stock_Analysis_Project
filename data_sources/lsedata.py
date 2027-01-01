@@ -333,23 +333,27 @@ class LseDataAdapter:
         if not mapped or mapped["status"] != "verified":
             return None
         today = datetime.now(timezone.utc).date()
-        params = {
-            "market": UK_MARKET, "symbol": mapped["source_symbol"], "data": "candles", "timeframe": "1d",
-            "from": start or (today - timedelta(days=DEFAULT_HISTORY_DAYS)).isoformat(), "to": end or today.isoformat(),
-            "format": "csv", "adjusted": 1,
-        }
+        frame = self._candles(UK_MARKET, mapped["source_symbol"], start or (today - timedelta(days=DEFAULT_HISTORY_DAYS)).isoformat(), end or today.isoformat())
+        if frame is not None:
+            frame.attrs["currency"] = mapped["currency"]
+        return frame
+
+    def us_daily_bars(self, symbol: str, start: str, end: str) -> Optional[pd.DataFrame]:
+        """Split-adjusted daily candles of a US symbol; the close is the last after-hours trade, so they only check another source's closes and never fill a bar. None and empty as in daily_bars()."""
+        return self._candles(US_MARKET, symbol, start, end)
+
+    def _candles(self, market: str, symbol: str, start: str, end: str) -> Optional[pd.DataFrame]:
+        params = {"market": market, "symbol": symbol, "data": "candles", "timeframe": "1d", "from": start, "to": end, "format": "csv", "adjusted": 1}
         try:
             body, _ = request("export", params, dataset=Dataset.DAILY_BARS.value, download=True)
         except LseDataError as e:
             if e.code != "data-unavailable":
-                logger.info("LSE Data daily bars for %s: %s", ticker, e)
+                logger.info("LSE Data daily bars for %s: %s", symbol, e)
                 return None
             body = ""
         except (BreakerOpenError, GateBusyError):
             return None
-        frame = _bars_frame(_csv_rows(body))
-        frame.attrs["currency"] = mapped["currency"]
-        return frame
+        return _bars_frame(_csv_rows(body))
 
     def fx_rate(self, pair: str) -> Optional[tuple]:
         """(rate, epoch of its oldest price) of a Yahoo pair from the vendor's newest one-minute prices; None when it cannot give the pair, a call failed, or a price is over DATA_SOURCE_FX_MAX_AGE_SECONDS behind the market."""

@@ -20,7 +20,7 @@
         pill.style.color        = sty.color || '';
         pill.style.borderColor  = sty.border || '';
         conf.textContent = 'confidence ' + Math.round((cur.probability || 0) * 100) + '%';
-        asOf.textContent = cur.as_of || '—';
+        asOf.textContent = (cur.as_of || '—') + (cur.price_source ? ' (SPY price from Finviz, filled during a Yahoo outage)' : '');
         banner.classList.remove('d-none');
         if (data.last_change) {
             var chg = data.last_change;

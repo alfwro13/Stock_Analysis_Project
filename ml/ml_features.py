@@ -232,12 +232,12 @@ _FEATURE_SELECT = """
 TRAINING_REQUIRED_COLS = ['mom_1m', 'mom_12m_skip1m', 'atr_pct', 'hist_vol_20', 'rel_strength_5d', 'rel_strength_20d']
 
 # Every priced row, also one with a missing feature: the label counts its bars before those are dropped (TRAINING_REQUIRED_COLS). A sentiment-only row has no close and is no bar.
-# A ticker's rows stop at its first filled daily bar (until Yahoo's bar replaced it and the rows were recomputed): the label's forward shift then finds no exit for the rows before it either.
+# A ticker's rows stop at its first filled daily bar (until Yahoo's bar replaced it and the rows were recomputed): the label's forward shift then finds no exit for the rows before it either. A filled SPY bar stops every ticker's rows, since relative strength is measured against it.
 TRAINING_HISTORY_QUERY = _FEATURE_SELECT + """
     WHERE qs.close_price IS NOT NULL
       AND NOT EXISTS (
           SELECT 1 FROM daily_bar_fills f
-          WHERE f.ticker = qs.ticker AND f.rebuilt_at IS NULL AND f.bar_date <= qs.date
+          WHERE f.ticker IN (qs.ticker, 'SPY') AND f.rebuilt_at IS NULL AND f.bar_date <= qs.date
       )
     ORDER BY qs.date ASC
 """

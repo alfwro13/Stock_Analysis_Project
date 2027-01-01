@@ -2,9 +2,12 @@
 import logging
 from datetime import datetime, timezone
 
-from constants import OUTAGE_FILL_BATCH, OUTAGE_FILL_MAX_PAGES
-from data_sources import bar_fills, finviz, outage
+import pandas as pd
+
+from constants import BENCHMARK_FILL_TOLERANCE, OUTAGE_FILL_BATCH, OUTAGE_FILL_MAX_PAGES
+from data_sources import bar_fills, finviz, lsedata, outage
 from data_sources.registry import DAILY_BARS_ORDER, market_of
+from data_sources.splice import iso_days, yahoo_bars
 from data_sources.types import Market
 from db import data_sources as store
 
@@ -20,7 +23,7 @@ def extra_tickers(done: set) -> list[str]:
         return []
     ignored = ignored_tickers_set()
     wanted = []
-    for ticker in set(get_stock_signal_tickers()) - done - bar_fills.NEVER_FILLED:
+    for ticker in set(get_stock_signal_tickers()) - done - {bar_fills.BENCHMARK}:
         if market_of(ticker) is not Market.US or is_excluded_from_yahoo_fetch(ticker, ignored):
             continue
         try:
@@ -31,6 +34,58 @@ def extra_tickers(done: set) -> list[str]:
     traded = average_value_traded(wanted)
     members = get_index_member_tickers()
     return sorted((t for t in wanted if t in traded), key=lambda t: (t not in members, -traded[t], t))[:OUTAGE_FILL_MAX_PAGES]
+
+
+def _agreed(bars: pd.DataFrame) -> pd.DataFrame:
+    """The SPY bars up to the first one whose close LSE Data lacks or contradicts."""
+    days = iso_days(bars)
+    second = lsedata.ADAPTER.us_daily_bars(bar_fills.BENCHMARK, days[0], days[-1])
+    if second is None:
+        return bars.iloc[:0]
+    closes = dict(zip(iso_days(second), second["Close"]))
+    for position, (day, close) in enumerate(zip(days, bars["Close"])):
+        other = closes.get(day)
+        if other is None or not abs(other / close - 1.0) <= BENCHMARK_FILL_TOLERANCE:
+            logger.warning("finviz's SPY close of %s is not used: LSE Data has %s, finviz %.2f.", day, "no close" if other is None else f"{other:.2f}", close)
+            return bars.iloc[:position]
+    return bars
+
+
+def fill_benchmark(counts: dict) -> None:
+    """SPY's missing sessions in a declared outage, before any ticker is scored against them, and the US regimes that rest on them. Without the second source's agreement SPY stays as it is: one wrong close would bend every ticker's relative strength."""
+    from daily_history_writer import persist_fallback_bars
+    from data_sources import collector
+    from macro.regime_engine import update_us_regimes_on_fill
+
+    ticker = bar_fills.BENCHMARK
+    if outage.current() is None or finviz.SOURCE not in DAILY_BARS_ORDER[Market.US]:
+        return
+    stored = collector._stored_history(ticker)
+    if stored is None:
+        return
+    counts["benchmark_held"] = collector.finviz_unavailable() or collector.lsedata_unavailable()
+    if counts["benchmark_held"]:
+        return
+    page = finviz.quote_page(ticker)
+    if page is None or not page.found or page.bars is None:
+        counts["benchmark_held"] = "Finviz gave no SPY page"
+        return
+    bars = collector.settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at).dropna(subset=["Close"])
+    own = yahoo_bars(stored, bar_fills.open_fills(ticker))
+    gap = bars[iso_days(bars) > iso_days(own)[-1]] if not own.empty else bars.iloc[:0]
+    if gap.empty or iso_days(gap)[-1] <= iso_days(stored)[-1]:
+        return
+    agreed = _agreed(gap)
+    if len(agreed) < len(gap):
+        counts["benchmark_held"] = "LSE Data did not confirm Finviz's price"
+    if agreed.empty:
+        return
+    bars = bars[bars.index <= agreed.index[-1]]
+    counts["benchmark_filled"] = persist_fallback_bars(ticker, finviz.SOURCE, bars, page.dividends, page.fetched_at, second_source_agreed=True)
+    if counts["benchmark_filled"]:
+        counts["hmm"] = update_us_regimes_on_fill()
+    elif not counts["benchmark_held"]:
+        counts["benchmark_held"] = "Finviz's prices do not line up with the stored ones"
 
 
 def score(tickers: list[str]) -> None:

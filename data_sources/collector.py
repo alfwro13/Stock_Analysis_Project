@@ -126,7 +126,7 @@ def empty_counts() -> dict:
             "insider_feed_rows": None, "insider_feed_new": 0, "insider_feed_failed": 0,
             "ran": False, "symbols_checked": 0, "symbols_verified": 0, "symbols_failed": 0, "lsedata_tickers": 0, "lsedata_stored": 0, "lsedata_events": 0, "lsedata_failed": 0, "lsedata_off": None, "lsedata_stopped": None,
             "statements_stored": 0, "statements_failed": 0, "dividends_stored": 0, "dividends_failed": 0, "uk_bars_filled": 0, "uk_bar_tickers_filled": 0, "uk_bar_gaps_left": 0, "uk_bar_gaps_waiting": 0, "uk_bars_failed": 0, "yields_stored": 0, "yields_failed": 0,
-            "estimates_stored": 0, "estimates_failed": 0, "outage_tickers": 0, "outage_pages": 0, "outage_filled": 0, "outage_stopped": None}
+            "estimates_stored": 0, "estimates_failed": 0, "outage_tickers": 0, "outage_pages": 0, "outage_filled": 0, "outage_stopped": None, "benchmark_filled": 0, "benchmark_held": None, "hmm": None}
 
 
 def settled_bars(bars: pd.DataFrame, exchange: str, fetched_at: float) -> pd.DataFrame:
@@ -228,7 +228,7 @@ def _fill_uk_daily_bars(tickers: list[str], counts: dict) -> bool:
     DataEngine.__new__(DataEngine).bulk_download_historical(gaps)
     filled_tickers = []
     for ticker in _uk_bar_gaps(gaps):
-        reason = _lsedata_unavailable()
+        reason = lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
             _score_in_outage(filled_tickers)
@@ -284,14 +284,14 @@ def finviz_unavailable() -> Optional[str]:
     return _FINVIZ_TEXT.get(reason, reason) if reason else None
 
 
-def _lsedata_unavailable() -> Optional[str]:
+def lsedata_unavailable() -> Optional[str]:
     reason = earnings.lsedata_unavailable()
     return _LSEDATA_TEXT.get(reason, reason) if reason else None
 
 
 def unavailable() -> Optional[str]:
     """Why the collector cannot fetch now (finviz and LSE Data both switched off or unusable), as a fixed sentence; None when either can."""
-    finviz_reason, lsedata_reason = finviz_unavailable(), _lsedata_unavailable()
+    finviz_reason, lsedata_reason = finviz_unavailable(), lsedata_unavailable()
     return f"{finviz_reason}, and {lsedata_reason}" if finviz_reason and lsedata_reason else None
 
 
@@ -316,7 +316,7 @@ def _collect_pages(tickers: list[str], counts: dict) -> list:
             counts["stopped"] = reason
             break
         page = collect_ticker(ticker, counts, now)
-        if page is None or ticker in bar_fills.NEVER_FILLED or SOURCE not in DAILY_BARS_ORDER[market_of(ticker)]:
+        if page is None or ticker == bar_fills.BENCHMARK or SOURCE not in DAILY_BARS_ORDER[market_of(ticker)]:
             continue
         if _lacks_newest_bar(ticker, settled_bars(page.bars, finviz.EXCHANGE, page.fetched_at)):
             lacking.append(page)
@@ -363,7 +363,7 @@ def _verify_lsedata_symbols(tickers: list[str], counts: dict) -> bool:
     for ticker in tickers:
         if market_of(ticker) is not Market.UK or not symbol_check_due(ticker, datetime.now(timezone.utc)):
             continue
-        reason = _lsedata_unavailable()
+        reason = lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
             return False
@@ -379,7 +379,7 @@ def _collect_lsedata(tickers: list[str], counts: dict) -> None:
         return
     counts["lsedata_tickers"] = len(tickers)
     for ticker in tickers:
-        reason = _lsedata_unavailable()
+        reason = lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
             return
@@ -402,7 +402,7 @@ def _collect_dividends(tickers: list[str], counts: dict) -> None:
     for ticker in tickers:
         if not dividends.collectable(ticker):
             continue
-        reason = _lsedata_unavailable()
+        reason = lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
             return
@@ -419,7 +419,7 @@ def _collect_statements(tickers: list[str], counts: dict) -> None:
         now = datetime.now(timezone.utc)
         if ticker in non_equity or not statements.collection_due(ticker, now):
             continue
-        reason = _lsedata_unavailable()
+        reason = lsedata_unavailable()
         if reason:
             counts["lsedata_stopped"] = reason
             return
@@ -459,12 +459,18 @@ def run_collector(tickers: Optional[list[str]] = None) -> dict:
         counts["stopped"] = reason
         return counts
     counts["ran"] = True
+    if tickers is None:
+        try:
+            outage_fill.fill_benchmark(counts)
+        except Exception:
+            logger.exception("SPY could not be filled")
+            counts["benchmark_held"] = "the fill failed, see the log"
     finviz_reason = finviz_unavailable()
     if finviz_reason:
         counts["finviz_off"] = finviz_reason
     else:
         _collect_finviz(collector_tickers() if tickers is None else [t for t in tickers if market_of(t) is Market.US], counts)
-    lsedata_reason = _lsedata_unavailable()
+    lsedata_reason = lsedata_unavailable()
     if lsedata_reason:
         counts["lsedata_off"] = lsedata_reason
     else:
@@ -545,6 +551,9 @@ def summary(counts: dict) -> str:
     if counts["outage_tickers"]:
         parts.append(f"Yahoo outage: {counts['outage_pages']} of {counts['outage_tickers']} extra finviz pages stored, newest daily bars filled for {counts['outage_filled']} of the most traded US tickers"
                      + (f", stopped early: {counts['outage_stopped']}" if counts["outage_stopped"] else ""))
+    if counts["benchmark_filled"] or counts["benchmark_held"]:
+        parts.append(f"SPY: {counts['benchmark_filled']} daily bar(s) filled from Finviz after a check against LSE Data"
+                     + (f", others left out ({counts['benchmark_held']})" if counts["benchmark_held"] else ""))
     if counts["estimates_stored"] or counts["estimates_failed"]:
         parts.append(f"Yahoo analyst estimates for {counts['estimates_stored']} tickers"
                      + (f" ({counts['estimates_failed']} without an answer)" if counts["estimates_failed"] else ""))

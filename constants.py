@@ -460,6 +460,7 @@ YAHOO_OUTAGE_CHECK_MINUTES = 15                # Yahoo Outage Check cadence
 YAHOO_OUTAGE_AFTER_HOURS = 24                  # hours without a Yahoo call that brought data before the check asks Yahoo itself
 YAHOO_OUTAGE_FAILED_CHECKS = 3                 # failed checks in a row that then declare the outage: one can fail while the server's own network starts
 YAHOO_OUTAGE_GOOD_CHECKS = 4                   # good checks in a row that end it, about an hour
+BENCHMARK_FILL_TOLERANCE = 0.01                 # finviz's SPY close is used only within this share of LSE Data's, whose US close is the last after-hours trade
 OUTAGE_FILL_MAX_PAGES = 1100                   # extra finviz quote pages a night during a declared Yahoo outage, beside the Portfolio and Watchlist ones
 OUTAGE_FILL_BATCH = 50                         # extra pages between two scorings of the filled tickers, so an interrupted night keeps what it has
 OUTAGE_CATCH_UP_MAX_BEHIND_SHARE = 0.1          # the quant_signals days of an outage count as added once at most this share of the tickers failed or still has a history that stops inside it; a few are always delisted

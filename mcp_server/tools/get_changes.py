@@ -14,6 +14,7 @@ from constants import (
     ACCOUNT_NAME_MAX_CHARS, CHANGE_HISTORY_RETENTION_DAYS, MCP_ALERT_TEXT_MAX_CHARS, MCP_ALERTS_MAX_ROWS, MCP_CHANGES_ALERT_MAX_ROWS, MCP_CHANGES_ALERT_ROW_TYPES, MCP_CHANGES_ALERT_TEXT_MAX_CHARS,
     MCP_CHANGES_BIG_MOVE_SIGMA, MCP_CHANGES_FLIPS_MAX_ROWS, MCP_CHANGES_LOG_MAX_ROWS, MCP_CHANGES_MAX_DAYS, MCP_CHANGES_NEWS_TICKERS, MCP_CHANGES_TOP_MOVERS,
 )
+from data_sources import bar_fills
 from db.account_store import get_accounts as get_db_accounts, get_transactions_since
 from db.change_history import first_change_at, get_changes_since, heat_index_scopes, history_window
 from db.helpers import (
@@ -336,6 +337,8 @@ def _regime(window: _Window, missing: list) -> dict:
         "vix": vix,
         "fear_greed": fear,
     }
+    if any(entry and bar_fills.benchmark_source(entry["last"]["date"]) for entry in (us_volatility, hmm)):
+        payload["price_note"] = "the newest US reading rests on a SPY close filled from Finviz during a Yahoo outage, checked against LSE Data"
     last_dates = [e["last"]["date"] for e in entries.values() if e]
     last_date = max(last_dates, default=None)
     return dated_part(None if last_date is None else date_epoch(last_date), payload, as_of=last_date)

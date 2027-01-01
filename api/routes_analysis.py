@@ -25,6 +25,7 @@ from macro.regime_engine import current_hmm_regime, is_current_input, macro_cond
 from macro.vix_percentile import vix_snapshot
 from scheduling.scheduler_engine import run_manual_job
 from utils import INVALID_TICKER_MESSAGE, contained_ticker_path, is_valid_ticker, normalize_ticker, sanitize_floats
+from data_sources import bar_fills
 from data_sources.yahoo_engine import yahoo_engine
 
 logger = logging.getLogger(__name__)
@@ -743,6 +744,7 @@ def get_market_regime_full(request: Request):
             "label": cur_row["price_hmm_label"],
             "probability": cur_row["price_hmm_prob"],
             "as_of": cur_row["date"],
+            "price_source": bar_fills.benchmark_source(cur_row["date"]),
         }
 
         cursor.execute("SELECT date, state, label, probability FROM price_hmm_states ORDER BY date ASC")

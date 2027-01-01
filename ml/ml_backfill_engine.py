@@ -193,17 +193,19 @@ def _log_progress(step: str, position: int, total: int) -> None:
 def rebuild_replaced_fills() -> int:
     """Recomputes the quant_signals rows that rested on filled daily bars Yahoo has since replaced, which lets ML training read them again; returns the number of tickers done. A ticker waits while SPY's history ends before its replaced bars."""
     waiting = bar_fills.awaiting_rebuild()
+    waiting.pop(bar_fills.BENCHMARK, None)  # every ticker's rows rest on it: add_missed_days()
     if not waiting:
         return 0
     spy = download_spy_benchmark()
     if spy is None:
         return 0
     spy_end = spy.index[-1].strftime("%Y-%m-%d")
+    first_spy_fill = min(bar_fills.open_fills(bar_fills.BENCHMARK), default=None)
     done = 0
     for position, (ticker, days) in enumerate(waiting.items(), start=1):
         _log_progress("Replaced daily bars", position, len(waiting))
         history = load_or_fetch_daily_history(ticker, read_only=True)
-        if history is None or history.empty or spy_end < days[-1]:
+        if history is None or history.empty or spy_end < days[-1] or (first_spy_fill is not None and days[-1] >= first_spy_fill):
             continue
         try:
             rebuild_quant_history(ticker, history, days[0], spy_df=spy)
@@ -278,9 +280,15 @@ def add_missed_days() -> int:
     newest_end = parse_stored_utc(waiting[-1]["ended_at"])
     if spy is None or first_missing_session("NYSE", spy.index[-1].date(), newest_end.date(), timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)) is not None:
         return 0
-    since = waiting[0]["started_at"][:10]
+    if bar_fills.open_fills(bar_fills.BENCHMARK):
+        logger.warning("The days of the Yahoo outage wait: Yahoo has not replaced every filled SPY bar yet, and ML training leaves out every ticker's rows from the first one on.")
+        return 0
+    spy_days = bar_fills.awaiting_rebuild().get(bar_fills.BENCHMARK, [])
+    since = min([waiting[0]["started_at"][:10], *spy_days])
+    if spy_days:
+        _blank_relative_strength(spy_days[0])
     done = seen = incomplete = 0
-    tickers = get_stock_signal_tickers()
+    tickers = sorted({*get_stock_signal_tickers(), bar_fills.BENCHMARK})
     for position, ticker in enumerate(tickers, start=1):
         _log_progress("Days of the Yahoo outage", position, len(tickers))
         history = load_or_fetch_daily_history(ticker, read_only=True)
@@ -299,10 +307,28 @@ def add_missed_days() -> int:
     if (not done or incomplete > seen * OUTAGE_CATCH_UP_MAX_BEHIND_SHARE) and now - newest_end < timedelta(days=YAHOO_OUTAGE_REPAIR_WAIT_DAYS):
         logger.warning("Days since the Yahoo outage of %s added for %s ticker(s), but %s of %s still lack some; the next nightly run tries again.", since, done, incomplete, seen)
         return done
+    from macro.regime_engine import recompute_us_regimes
+
+    recompute_us_regimes(since, max([since, *spy_days]))
+    if spy_days:
+        bar_fills.mark_rebuilt(bar_fills.BENCHMARK, spy_days)
     for ended in waiting:
         store.update_outage(ended, signals_rebuilt_at=store.utc_stamp(now))
     logger.info("Added the indicator rows of the days since the Yahoo outage of %s for %s ticker(s); %s still lack some.", since, done, incomplete)
     return done
+
+
+def _blank_relative_strength(since: str) -> None:
+    """Every row measured against a filled SPY close, before the recompute: a row it does not reach stays blank, so out of ML training, and refill_relative_strength() takes it up."""
+    conn = None
+    try:
+        conn = get_connection()
+        tickers = [row["ticker"] for row in conn.execute("SELECT DISTINCT ticker FROM quant_signals")]
+        conn.executemany("UPDATE quant_signals SET rel_strength_5d = NULL, rel_strength_20d = NULL WHERE ticker = ? AND date >= ?", [(ticker, since) for ticker in tickers])
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
 
 
 def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type: str = UNIVERSE_BACKFILL_SCAN_TYPE) -> None:

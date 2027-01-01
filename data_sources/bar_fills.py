@@ -2,14 +2,16 @@
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+import pandas as pd
+
 from data_sources import provenance
-from data_sources.splice import FilledBar
+from data_sources.splice import FilledBar, iso_days
 from data_sources.types import Dataset, Fetched
 from db.data_sources import utc_stamp
 from db.database import get_connection
 
-# The benchmark of every ticker's relative strength: one filled SPY bar would keep every ticker out of ML training.
-NEVER_FILLED = frozenset({"SPY"})
+# The base of every ticker's relative strength and of the US regimes: filled only by outage_fill.fill_benchmark(), after a second source agrees, and an open fill keeps every ticker's rows from that day on out of ML training.
+BENCHMARK = "SPY"
 
 
 def _now() -> str:
@@ -35,6 +37,40 @@ def open_fills(ticker: str) -> dict[str, Optional[float]]:
 def first_open_days() -> dict[str, str]:
     return {row["ticker"]: row["first_day"] for row in _rows(
         "SELECT ticker, MIN(bar_date) AS first_day FROM daily_bar_fills WHERE replaced_at IS NULL GROUP BY ticker")}
+
+
+def benchmark_source(day: str) -> Optional[str]:
+    """The fallback source of the SPY close that the US regimes of `day` rest on, or None for Yahoo's."""
+    rows = _rows("SELECT source FROM daily_bar_fills WHERE ticker = ? AND bar_date = ? AND rebuilt_at IS NULL", (BENCHMARK, day))
+    return rows[0]["source"] if rows else None
+
+
+def benchmark_note(day: Optional[str]) -> str:
+    """Text to put behind the date of a US regime reading: names the source of a filled SPY close, else empty."""
+    return " (SPY price filled from Finviz during a Yahoo outage)" if day and benchmark_source(day) else ""
+
+
+def with_filled_benchmark(closes: pd.Series) -> pd.Series:
+    """Yahoo's SPY closes continued with the stored filled ones, on the basis of `closes`; unchanged while no fill is open."""
+    from data_engine import load_or_fetch_daily_history
+    from data_sources import outage
+
+    fills = open_fills(BENCHMARK)
+    stored = load_or_fetch_daily_history(BENCHMARK, read_only=True) if fills else None
+    if stored is None or stored.empty:
+        return closes
+    if closes.empty:
+        return stored["Close"].dropna()
+    own = stored["Close"].dropna()
+    last, newest = closes.index[-1].strftime("%Y-%m-%d"), own.index[-1].strftime("%Y-%m-%d")
+    # While Yahoo is silent, its close of a filled day can only be a running price kept from before the outage.
+    if newest < last or (newest == last and outage.current() is None):
+        return closes
+    common = closes.index.intersection(own.index[[day not in fills for day in iso_days(own.to_frame())]])
+    if common.empty:
+        return closes
+    basis = common[-1]
+    return pd.concat([closes.loc[:basis], own[own.index > basis] * (float(closes.loc[basis]) / float(own.loc[basis]))])
 
 
 def record(ticker: str, source: str, bars: Iterable[FilledBar], fetched_at: float) -> None:
@@ -77,8 +113,12 @@ def mark_replaced(ticker: str, yahoo_closes: dict[str, float]) -> None:
 
 
 def forget(conn, ticker: str, day: str) -> None:
-    """For a filled bar the operator removed (Repair Data): Yahoo's bar for that day is dropped too, so nothing would ever close the row."""
-    conn.execute("DELETE FROM daily_bar_fills WHERE ticker = ? AND bar_date = ?", (ticker, day))
+    """For a filled bar the operator removed (Repair Data): Yahoo's bar for that day is dropped too, so nothing would ever close the row. An SPY row closes without Yahoo's close and waits for the recompute, since every ticker's rows still rest on the fill."""
+    if ticker == BENCHMARK:
+        conn.execute("UPDATE daily_bar_fills SET replaced_at = ? WHERE ticker = ? AND bar_date = ? AND replaced_at IS NULL", (_now(), ticker, day))
+        conn.execute("DELETE FROM daily_bar_fills WHERE ticker = ? AND bar_date = ? AND rebuilt_at IS NOT NULL", (ticker, day))
+    else:
+        conn.execute("DELETE FROM daily_bar_fills WHERE ticker = ? AND bar_date = ?", (ticker, day))
     provenance.forget(conn, Dataset.DAILY_BARS, f"{ticker}:{day}")
 
 
