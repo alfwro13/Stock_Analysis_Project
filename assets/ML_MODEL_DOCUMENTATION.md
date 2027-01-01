@@ -156,7 +156,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 
 `build_model_features()` winsorizes them to `FUNDAMENTAL_BOUNDS`, fills a missing value with that date's median and z-scores them. A zero or negative `trailing_pe` counts as missing, because a loss-making company is not a cheap one. Their only use is the feature drift check: training saves their statistics and inference compares against them.
 
-While Yahoo Finance's figures of a ticker are missing or over 21 days old, these columns can hold Finviz's figures recalculated to Yahoo's definitions (`assets/fundamentals_definitions.md`). The join has no date, so such a value applies to the ticker's whole history in those drift statistics. The models' predictions do not use it.
+While Yahoo Finance's figures of a ticker are missing or over 21 days old, these columns can hold Finviz's figures recalculated to Yahoo's definitions (`assets/figure_definitions.md`). The join has no date, so such a value applies to the ticker's whole history in those drift statistics. The models' predictions do not use it.
 
 ---
 

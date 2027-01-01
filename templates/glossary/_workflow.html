@@ -66,7 +66,8 @@
             <div class="term-box">
                 <span class="term-title">Weekly US Fundamentals</span>
                 <p><strong>Weekly US Fundamentals</strong> is a scheduled job (Saturday, 17:00 local time by default, only while Finviz is switched on) that stores Finviz's figures for every US stock in the universe, with Yahoo Finance's figures of the same days beside them. It also reads quarterly statements of the companies where a figure has to be recalculated: Finviz and Yahoo Finance often use different formulas under one name, for example debt with or without leases.</p>
-                <p>Yahoo Finance stays the reference. A stored figure is used only when Yahoo Finance's own figures of a stock are missing or over 21 days old, recalculated to Yahoo's definition where the two differ, and never for a stock Yahoo Finance is not asked for. It is marked with a Finviz badge on Stock Detail. The Run Now button is in Settings &rarr; Data Sources.</p>
+                <p>Yahoo Finance stays the reference. A stored figure is used only when Yahoo Finance's own figures of a stock are missing or over 21 days old, recalculated to Yahoo's definition where the two differ, and never for a stock Yahoo Finance is not asked for. It is marked with a Finviz badge on Stock Detail.</p>
+                <p>Each run ends by measuring how far the figures of Finviz and LSE Data lie from Yahoo Finance's. The notification is a warning when a figure lies further away than is known and did not at the run before. The Run Now button is in Settings &rarr; Data Sources.</p>
             </div>
 
             <div class="term-box">

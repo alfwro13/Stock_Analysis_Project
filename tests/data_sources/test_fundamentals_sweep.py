@@ -4,7 +4,7 @@ import os
 import time
 from datetime import date, datetime, timedelta, timezone
 from html import escape
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -21,11 +21,11 @@ from ops.maintenance_engine import MaintenanceEngine
 from scheduling import scheduler_jobs
 from scheduling.scheduler_manifest import weekly_us_fundamentals_scheduled
 
-pytestmark = pytest.mark.restore_tables("fundamentals_sweep", "market_universe", "data_source_call_stats", "data_source_call_log",
+pytestmark = pytest.mark.restore_tables("fundamentals_sweep", "figure_gaps", "market_universe", "data_source_call_stats", "data_source_call_log",
                                         "data_source_state", "alert_state", "system_notifications")
 
 LIMITS = {"enabled": True, "calls_per_minute": 13}
-NO_STATEMENTS = {"statements": 0, "statements_no_split": 0, "statements_failed": 0, "statements_left_out": 0}
+NO_STATEMENTS = {"statements": 0, "statements_no_split": 0, "statements_failed": 0, "statements_left_out": 0, "gaps": ANY}
 SAMPLE = {
     "Sector": "Technology", "Industry": "Consumer Electronics", "Country": "USA", "Market Cap": "5026250000000", "P/E": "36.50", "Fwd P/E": "31.20",
     "P/S": "9.10", "P/B": "48.00", "Dividend Yield": "0.33%", "EPS": "7.46", "Sales Q/Q": "11.72%", "Outstanding": "14700000000", "Inst Own": "62.10%",
@@ -484,18 +484,32 @@ class TestStatementsInTheSweep:
 
 
 class TestSummary:
-    COUNTS = {"pages": 2, "stored": 30, "paired": 4, "statements": 3, "statements_no_split": 2, "statements_failed": 1, "statements_left_out": 0, "stopped": None, "complete": True}
+    COUNTS = {"pages": 2, "stored": 30, "paired": 4, "statements": 3, "statements_no_split": 2, "statements_failed": 1, "statements_left_out": 0, "stopped": None, "complete": True,
+              "gaps": {"figures": 21, "pairs": 40, "rejected": 3, "held_out": 0, "new_over": []}}
 
     def test_a_complete_run(self):
         assert not fundamentals_sweep.trouble(self.COUNTS)
         assert fundamentals_sweep.summary(self.COUNTS) == (
             "Weekly US Fundamentals: 30 US companies stored (4 with Yahoo figures of the same days); quarterly statements read for "
-            "3 companies (2 financial ones without bank figures), 1 not readable, 0 left for a later run.")
+            "3 companies (2 financial ones without bank figures), 1 not readable, 0 left for a later run. Definitions checked for 21 figures on 40 companies; none newly further from Yahoo than recorded.")
 
     def test_nothing_stored_says_why(self):
         counts = {**self.COUNTS, "stored": 0, "stopped": "disabled", "complete": False}
         assert fundamentals_sweep.trouble(counts)
         assert fundamentals_sweep.summary(counts) == "Weekly US Fundamentals stored nothing: Finviz is switched off."
+
+    def test_a_figure_newly_further_from_yahoo_is_a_problem(self):
+        counts = {**self.COUNTS, "gaps": {**self.COUNTS["gaps"], "new_over": ["ROE (Finviz as it is, companies)"]}}
+        assert fundamentals_sweep.trouble(counts)
+        assert "further from Yahoo than recorded: ROE (Finviz as it is, companies)." in fundamentals_sweep.summary(counts)
+
+    def test_a_failed_measurement_keeps_the_stored_companies(self, monkeypatch):
+        universe("AA")
+        serve(monkeypatch, listing("AA"))
+        monkeypatch.setattr(fundamentals_sweep.figure_gaps, "measure", lambda day: 1 / 0)
+        counts = fundamentals_sweep.run_sweep()
+        assert counts["stored"] == 1 and counts["gaps"] is None and fundamentals_sweep.trouble(counts)
+        assert "could not be checked" in fundamentals_sweep.summary(counts)
 
     def test_every_statement_unreadable_is_a_problem(self):
         assert fundamentals_sweep.trouble({**self.COUNTS, "statements": 0, "statements_no_split": 0})

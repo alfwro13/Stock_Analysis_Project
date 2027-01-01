@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from config import FUNDAMENTALS_DIR
 from constants import FUNDAMENTALS_REFRESH_DAYS, FUNDAMENTALS_SWEEP_STATEMENT_COMPANIES, FUNDAMENTALS_SWEEP_STATEMENT_FRESH_DAYS
-from data_sources import finviz
+from data_sources import figure_gaps, finviz
 from data_sources.check import DISAGREE, FINVIZ_FIELDS, verdict
 from data_sources.fundamentals import yahoo_columns
 from data_sources.registry import market_of
@@ -18,7 +18,7 @@ from data_sources.yahoo_equivalents import FINANCIAL_SECTOR
 from db.data_source_stores import newest_paired_sweep_row, newest_statement_row, save_sweep_rows, save_sweep_statement
 from db.data_sources import utc_stamp
 from db.helpers import get_universe_tickers
-from utils import contained_ticker_path, fundamentals_dump_age, listing_identity
+from utils import contained_ticker_path, epoch_to_iso_date, fundamentals_dump_age, listing_identity
 
 logger = logging.getLogger(__name__)
 
@@ -51,17 +51,13 @@ def _number(value: Any) -> Optional[float]:
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
-def _iso_day(epoch: Any) -> Optional[str]:
-    return None if _number(epoch) is None else datetime.fromtimestamp(epoch, timezone.utc).date().isoformat()
-
-
 def _yahoo_figures(ticker: str, info: dict) -> dict:
     columns = yahoo_columns(ticker, info, *listing_identity(info, ticker))
     return {
         **{name: _number(columns[name]) for name in _COLUMNS},
         **{name: _number(info.get(key)) for name, key in _DUMP_NUMBERS.items()},
         **{name: info.get(name) for name in _DUMP_TEXTS},
-        **{name: _iso_day(info.get(name)) for name in ("mostRecentQuarter", "lastFiscalYearEnd")},
+        **{name: epoch_to_iso_date(info.get(name)) for name in ("mostRecentQuarter", "lastFiscalYearEnd")},
     }
 
 
@@ -157,9 +153,9 @@ def _read_statements(tickers: list[str], swept_on: str, counts: dict) -> Optiona
 
 
 def run_sweep() -> dict:
-    """Reads finviz's stock screener, stores the universe's US tickers page by page, then reads the quarterly statements that are due; returns {pages, stored, paired, statements, statements_no_split, statements_failed, statements_left_out, stopped, complete}. Job threads only: up to about 75 minutes."""
+    """Reads finviz's stock screener, stores the universe's US tickers page by page, then reads the quarterly statements that are due; returns {pages, stored, paired, statements, statements_no_split, statements_failed, statements_left_out, stopped, complete, gaps (figure_gaps.measure(), None when it failed)}. Job threads only: up to about 75 minutes."""
     counts = {"pages": 0, "stored": 0, "paired": 0, "statements": 0, "statements_no_split": 0, "statements_failed": 0, "statements_left_out": 0,
-              "stopped": finviz.ADAPTER.unavailable(), "complete": False}
+              "stopped": finviz.ADAPTER.unavailable(), "complete": False, "gaps": None}
     if counts["stopped"]:
         return counts
     universe = {t for t in get_universe_tickers(include_non_freetrade=True) if market_of(t) is Market.US}
@@ -187,12 +183,17 @@ def run_sweep() -> dict:
     if read.stopped is None:
         counts["stopped"] = _read_statements(swept, swept_on, counts)
     counts["complete"] = counts["stopped"] is None
+    try:
+        counts["gaps"] = figure_gaps.measure(swept_on)
+    except Exception as e:  # the stored companies are good without it
+        logger.exception("Measuring the figures' gaps failed: %s", e)
     logger.info("Fundamentals sweep: %(pages)d pages, %(stored)d stored, %(paired)d paired, %(statements)d companies' statements, stopped: %(stopped)s", counts)
     return counts
 
 
 def trouble(counts: dict) -> bool:
-    return not counts["complete"] or bool(counts["statements_failed"] and not counts["statements"])
+    gaps = counts["gaps"]
+    return not counts["complete"] or bool(counts["statements_failed"] and not counts["statements"]) or gaps is None or figure_gaps.trouble(gaps)
 
 
 def summary(counts: dict) -> str:
@@ -202,6 +203,7 @@ def summary(counts: dict) -> str:
     stored = (f"{counts['stored']} US companies stored ({counts['paired']} with Yahoo figures of the same days); quarterly statements read for "
               f"{counts['statements']} companies ({counts['statements_no_split']} financial ones without bank figures), "
               f"{counts['statements_failed']} not readable, {counts['statements_left_out']} left for a later run")
+    gaps = figure_gaps.summary(counts["gaps"]) if counts["gaps"] else "The figures' definitions could not be checked; the log file has the details."
     if reason:
-        return f"Weekly US Fundamentals stopped early: {reason}. {stored}."
-    return f"Weekly US Fundamentals: {stored}."
+        return f"Weekly US Fundamentals stopped early: {reason}. {stored}. {gaps}"
+    return f"Weekly US Fundamentals: {stored}. {gaps}"

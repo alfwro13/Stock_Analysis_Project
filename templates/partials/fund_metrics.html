@@ -76,7 +76,7 @@
         </div>
         <div class="data-row">
             <span class="data-label">YTD Return:</span>
-            <span class="data-value">{% if stock.ytd_return %}{{ (stock.ytd_return * 100)|round(2) }}%{% else %}N/A{% endif %}</span>
+            <span class="data-value">{% if stock.ytd_return is not none %}{{ stock.ytd_return|round(2) }}%{% else %}N/A{% endif %}</span>
         </div>
         <div class="data-row">
             <span class="data-label">Total Assets:</span>

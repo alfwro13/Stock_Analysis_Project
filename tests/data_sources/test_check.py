@@ -246,7 +246,7 @@ class TestLedger:
         counts, notify = _run()
         assert counts["opened"] == 1 and _alert_keys() == ["finviz:ZZA:price"]
         notify.assert_called_once()
-        assert notify.call_args.args[:2] == (check.NOTIFICATION_SOURCE, "Warning") and "ZZA Price" in notify.call_args.args[2]
+        assert notify.call_args.args[:2] == (check.NOTIFICATION_SOURCE, "Warning") and "ZZA Daily close" in notify.call_args.args[2]
 
     def test_open_disagreements_lists_the_open_key_with_its_newest_disagreeing_row(self, world):
         world["close"] = 120.0

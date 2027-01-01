@@ -1,4 +1,4 @@
-"""Recalculates finviz's fundamentals to Yahoo's definitions from finviz's own quarterly statements, so a figure keeps its meaning when the source changes. Definitions and measured gaps: assets/fundamentals_definitions.md."""
+"""Recalculates finviz's fundamentals to Yahoo's definitions from finviz's own quarterly statements, so a figure keeps its meaning when the source changes. Definitions and measured gaps: assets/figure_definitions.md."""
 import math
 from datetime import date
 from typing import Optional
@@ -119,18 +119,22 @@ def _sales(payload: dict) -> Optional[float]:
     return _ratio(payload.get("Market Cap"), payload.get("P/S"))
 
 
-def same_quarter(pair: dict) -> bool:
-    """Whether finviz and Yahoo reported on the same accounts when the pair was stored: book value per share and net income must agree. Only for companies reporting in dollars, since finviz converts the others."""
+def accounts_agree(pair: dict) -> Optional[bool]:
+    """Whether finviz and Yahoo reported on the same accounts when the pair was stored: book value per share and net income must agree. None when neither can be compared (a fund, blank figures, or a company not reporting in dollars, whose figures finviz converts)."""
     payload, yahoo = pair["payload"], pair["yahoo"]
     if yahoo.get("financialCurrency") != "USD":
-        return False
+        return None
     sales, margin = _sales(payload), payload.get("Profit Margin")
     checks = (
         (_ratio(payload.get("Price"), payload.get("P/B")), yahoo.get("bookValue"), SAME_QUARTER_BOOK_TOLERANCE),
         (None if sales is None or margin is None else sales * margin, yahoo.get("netIncomeToCommon"), SAME_QUARTER_INCOME_TOLERANCE),
     )
     known = [abs(ours - theirs) <= tolerance * abs(theirs) for ours, theirs, tolerance in checks if ours is not None and theirs]
-    return bool(known) and all(known)
+    return all(known) if known else None
+
+
+def same_quarter(pair: dict) -> bool:
+    return accounts_agree(pair) is True
 
 
 def _uncounted_debt(statement: dict, yahoo: Optional[dict]) -> float:

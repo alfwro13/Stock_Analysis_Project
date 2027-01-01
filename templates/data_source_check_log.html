@@ -22,7 +22,7 @@
         </div>
         <div>
             <label class="form-label small" for="dsc-field">Field</label>
-            <select id="dsc-field" class="form-select form-select-sm"><option value="">All fields</option>{% for key, label in check_fields.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+            <select id="dsc-field" class="form-select form-select-sm"><option value="">All fields</option>{% for key, label in check_fields.items() %}<option value="{{ key }}">{{ label }}{% if key == 'close' %} (London){% endif %}</option>{% endfor %}</select>
         </div>
         <div>
             <label class="form-label small" for="dsc-source">Source</label>
