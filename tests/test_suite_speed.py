@@ -10,10 +10,11 @@ ROOT = Path(__file__).parent.parent
 
 
 def test_ci_runs_every_part_on_every_python_version():
-    workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     parts = int(re.search(r"run_tests\.sh --shard=\$\{\{ matrix\.shard \}\}/(\d+)$", workflow, re.M)[1])
     listed = [int(n) for n in re.search(r"^ +shard: \[([\d, ]+)\]$", workflow, re.M)[1].split(",")]
     assert listed == list(range(1, parts + 1))
+    assert f"part ${{{{ matrix.shard }}}} of {parts}\"" in workflow
     assert "exclude:" not in workflow
 
 
