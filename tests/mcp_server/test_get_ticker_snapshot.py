@@ -651,6 +651,16 @@ class TestStaleAndMissingData:
         assert "flags" not in data["data"]["forensic_scores"]
         assert any("not a clean result" in line for line in data["expected"])
 
+    def test_a_company_of_unknown_industry_is_named_as_such_instead_of_unsuited(self, mcp_client, book):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET forensic_flags = '', forensic_unsuited = 'piotroski,altman,beneish,industry_unknown' WHERE ticker = ?", (HELD,))
+            conn.commit()
+        finally:
+            conn.close()
+        forensic = _snapshot(mcp_client)["data"]["forensic_scores"]
+        assert forensic["industry_unknown"] is True and "not_suited" not in forensic
+
     def test_missing_forensic_scores_and_a_past_earnings_date_are_reported(self, mcp_client, book):
         conn = get_connection()
         try:

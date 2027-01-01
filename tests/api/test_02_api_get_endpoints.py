@@ -1331,6 +1331,9 @@ def test_get_forensic_scores_serves_the_stored_flags(client):
         conn.execute(
             "INSERT OR REPLACE INTO stock_signals (ticker, altman_z_score, score_method, forensic_flags, forensic_unsuited, piotroski_checks) VALUES ('ZZALTDISTRESS', 0.9, 'FORENSIC', 'altman', 'beneish', 6)"
         )
+        conn.execute(
+            "INSERT OR REPLACE INTO stock_signals (ticker, altman_z_score, score_method, forensic_flags, forensic_unsuited, piotroski_checks) VALUES ('ZZALTUNKNOWN', 0.9, 'FORENSIC', '', 'piotroski,altman,beneish,industry_unknown', 6)"
+        )
         conn.commit()
     finally:
         conn.close()
@@ -1340,6 +1343,8 @@ def test_get_forensic_scores_serves_the_stored_flags(client):
         assert rows["ZZALTDISTRESS"]["flag_altman"] is True and rows["ZZALTDISTRESS"]["flag_beneish"] is False
         assert rows["ZZALTDISTRESS"]["unsuited_models"] == ["beneish"] and rows["ZZALTDISTRESS"]["piotroski_checks"] == 6
         assert rows["ZZALTDISTRESS"]["statements_source"] is None
+        assert rows["ZZALTDISTRESS"]["industry_unknown"] is False and rows["ZZALTUNKNOWN"]["industry_unknown"] is True
+        assert rows["ZZALTUNKNOWN"]["unsuited_models"] == ["piotroski", "altman", "beneish"]
         conn = get_connection()
         try:
             conn.execute("INSERT INTO data_provenance (dataset, key, field, source, fetched_at) VALUES ('statements', 'ZZALTGREY', 'forensic_scores', 'lsedata', '2026-12-12 23:30:00')")
@@ -1351,7 +1356,7 @@ def test_get_forensic_scores_serves_the_stored_flags(client):
     finally:
         conn = get_connection()
         try:
-            conn.execute("DELETE FROM stock_signals WHERE ticker IN ('ZZALTGREY', 'ZZALTDISTRESS')")
+            conn.execute("DELETE FROM stock_signals WHERE ticker IN ('ZZALTGREY', 'ZZALTDISTRESS', 'ZZALTUNKNOWN')")
             conn.execute("DELETE FROM data_provenance WHERE dataset = 'statements' AND key = 'ZZALTGREY'")
             conn.commit()
         finally:

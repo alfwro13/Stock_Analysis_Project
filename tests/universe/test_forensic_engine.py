@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from db.database import get_connection
+from helpers.fundamentals_helpers import FORENSIC_MODELS, INDUSTRY_UNKNOWN
 from universe import forensic_engine as eng
 
 pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles", "data_provenance", "alert_state"), pytest.mark.usefixtures("offline_yahoo")]
@@ -32,17 +33,17 @@ def _signals(ticker):
     conn = get_connection()
     try:
         return conn.execute(
-            "SELECT piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, company_name FROM stock_signals WHERE ticker=?",
+            "SELECT piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, company_name, forensic_flags, forensic_unsuited FROM stock_signals WHERE ticker=?",
             (ticker,),
         ).fetchone()
     finally:
         conn.close()
 
 
-def _score(ticker, ts="2026-12-04 12:00:00"):
-    with patch("universe.universe_fundamentals_engine._fetch_info", return_value={}), \
+def _score(ticker, ts="2026-12-04 12:00:00", info=None, altman=3.2):
+    with patch("universe.universe_fundamentals_engine._fetch_info", return_value={"sector": "Technology", "industry": "Semiconductors"} if info is None else info), \
          patch.object(eng, "calculate_piotroski_f_score", return_value=(7, 9)), \
-         patch.object(eng, "calculate_altman_z_score", return_value=3.2), \
+         patch.object(eng, "calculate_altman_z_score", return_value=altman), \
          patch.object(eng, "calculate_beneish_m_score", return_value=-2.5):
         return eng.score_ticker(ticker, ts)
 
@@ -62,6 +63,12 @@ class TestScoreTicker:
         row = _signals("ZZFORNEW")
         assert (row["piotroski_f_score"], row["altman_z_score"], row["beneish_m_score"]) == (7, 3.2, -2.5)
         assert row["forensic_last_updated"] == "2026-12-04 12:00:00"
+
+    def test_a_distress_score_of_a_company_without_an_industry_is_stored_unjudged(self, forensic_dir):
+        _write_statements(forensic_dir, "ZZFORUNK")
+        assert _score("ZZFORUNK", info={"sector": "Financial Services"}, altman=0.2)["flags"] == ()
+        row = _signals("ZZFORUNK")
+        assert (row["altman_z_score"], row["forensic_flags"], row["forensic_unsuited"]) == (0.2, "", "piotroski,altman,beneish,industry_unknown")
 
     def test_updates_an_existing_row_and_returns_its_company_name(self, forensic_dir):
         conn = get_connection()
@@ -326,12 +333,40 @@ class TestAlertLedger:
         assert self._run(_result("ZZA", ["altman"], "2025-12-31")) == {}
         assert self._run(_result("ZZA", ["altman"], "2026-12-31")) == {}
 
-    def test_a_cleared_flag_rearms_but_a_missing_score_does_not(self):
+    def test_a_later_clean_year_rearms_a_flag_but_a_missing_score_or_the_same_year_does_not(self):
         flagged = _result("ZZA", ["altman"])
         self._run(flagged)
         self._run(_result("ZZA", altman=None))
         assert self._run(flagged) == {}
         self._run(_result("ZZA", altman=3.0))
+        assert self._run(flagged) == {}
+        self._run(_result("ZZA", period_end="2026-12-31", altman=3.0))
+        assert self._run(_result("ZZA", ["altman"], "2027-12-31")) == {"ZZA": ("altman",)}
+
+    @pytest.mark.parametrize("told, later, tells", [("2025-12-27", "2025-12-31", False), ("2025-12-31", "2026-01-31", False), ("2025-12-31", "2026-02-01", True)])
+    def test_two_sources_dating_one_year_a_few_days_apart_tell_it_once(self, told, later, tells):
+        self._run(_result("ZZA", ["altman"], told))
+        assert self._run(_result("ZZA", ["altman"], later)) == ({"ZZA": ("altman",)} if tells else {})
+        self._run(_result("ZZA", ["altman"], told))
+        assert self._run(_result("ZZA", ["altman"], later)) == {}
+
+    def test_a_clean_reading_of_the_same_year_dated_days_later_keeps_the_flag(self):
+        self._run(_result("ZZA", ["altman"], "2025-12-27"))
+        self._run(_result("ZZA", period_end="2025-12-31"))
+        assert self._run(_result("ZZA", ["altman"], "2025-12-31")) == {}
+
+    def test_a_flag_told_without_a_year_takes_the_year_silently(self):
+        self._run(_result("ZZA", ["altman"], None))
+        self._run(_result("ZZA"))
+        assert self._run(_result("ZZA", ["altman"])) == {}
+        assert self._run(_result("ZZA", ["altman"], "2026-12-31")) == {"ZZA": ("altman",)}
+
+    def test_an_unknown_industry_keeps_the_told_flag_and_an_unsuited_model_drops_it(self):
+        flagged = _result("ZZA", ["altman"])
+        self._run(flagged)
+        self._run(_result("ZZA", period_end="2026-12-31", unsuited=(*FORENSIC_MODELS, INDUSTRY_UNKNOWN)))
+        assert self._run(flagged) == {}
+        self._run(_result("ZZA", unsuited=FORENSIC_MODELS))
         assert self._run(flagged) == {"ZZA": ("altman",)}
 
     def test_a_ticker_that_left_the_lists_is_forgotten_and_a_failed_one_is_not(self):

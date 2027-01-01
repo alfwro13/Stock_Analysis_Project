@@ -171,7 +171,7 @@ def test_build_optional_column_cells_matches_columns_for_page_order():
 
 @pytest.mark.config
 @pytest.mark.parametrize("stored, unsuited, shown", [
-    ("altman,beneish", "", "Altman, Beneish"), ("", "beneish", "None"), ("", "piotroski,altman,beneish", "Not suited"), (None, None, "N/A"),
+    ("altman,beneish", "", "Altman, Beneish"), ("", "beneish", "None"), ("", "piotroski,altman,beneish", "Not suited"), ("", "piotroski,altman,beneish,industry_unknown", "Industry unknown"), (None, None, "N/A"),
 ])
 def test_forensic_flags_cell_names_the_models(stored, unsuited, shown):
     column = [c for c in tch.OPTIONAL_COLUMNS if c["key"] == "forensic_flags"]

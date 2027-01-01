@@ -331,6 +331,8 @@ const context = {
     fetch: async () => ({json: async () => ({results: [
         row('FLAGGED', {}),
         row('UNSUITED', {unsuited_models: ['piotroski', 'altman', 'beneish'], flag_piotroski: false, flag_altman: false, flag_beneish: false}),
+        row('UNKNOWN', {unsuited_models: ['piotroski', 'altman', 'beneish'], industry_unknown: true, flag_piotroski: false, flag_altman: false, flag_beneish: false}),
+        row('UNKNOWN_EMPTY', {unsuited_models: ['piotroski', 'altman', 'beneish'], industry_unknown: true, piotroski_f_score: null, altman_z_score: null, beneish_m_score: null, flag_piotroski: false, flag_altman: false, flag_beneish: false}),
         row('UNJUDGED', {piotroski_checks: null, flag_piotroski: null, flag_altman: null, flag_beneish: null}),
         row('EMPTY', {piotroski_f_score: null, altman_z_score: null, beneish_m_score: null, flag_piotroski: false, flag_altman: false, flag_beneish: false}),
     ]})}),
@@ -339,13 +341,15 @@ load(context, process.argv.slice(1));
 (async () => {
     listeners.DOMContentLoaded();
     await settle();
-    const [flagged, unsuited, unjudged, empty] = els['forensic-tbody'].innerHTML.split('</tr>');
+    const [flagged, unsuited, unknown, unknownEmpty, unjudged, empty] = els['forensic-tbody'].innerHTML.split('</tr>');
     assert.ok(flagged.includes('bg-danger">2 of 6<') && flagged.includes('text-danger fw-semibold">0.90<'), flagged);
-    for (const html of [unsuited, unjudged]) {
+    for (const html of [unsuited, unknown, unjudged]) {
         assert.ok(html.includes('text-secondary">0.90<') && html.includes('text-secondary">-1.000<'), html);
         assert.ok(!html.includes('bg-danger') && !html.includes('text-danger'), html);
     }
     assert.ok(unsuited.includes('Not suited') && unsuited.includes('>2 of 6<'), unsuited);
+    assert.ok(unknown.includes('Industry unknown') && !unknown.includes('Not suited') && !unknown.includes('Clean'), unknown);
+    assert.ok(unknownEmpty.includes('Industry unknown') && !unknownEmpty.includes('No score'), unknownEmpty);
     assert.ok(unjudged.includes('Not judged yet') && unjudged.includes('>2<'), unjudged);
     assert.equal(empty.split('>N/A<').length - 1, 3, empty);
     assert.ok(empty.includes('No score') && !empty.includes('Clean'), empty);

@@ -40,6 +40,7 @@
 
     function flagBadges(r) {
         if (r.flag_piotroski === null) return '<span class="text-secondary small">Not judged yet</span>';
+        if (r.industry_unknown) return '<span class="text-secondary small">Industry unknown</span>';
         if ([r.piotroski_f_score, r.altman_z_score, r.beneish_m_score].every(v => v === null || v === undefined)) return '<span class="text-secondary small">No score</span>';
         const badges = [];
         if (r.flag_piotroski) badges.push('<span class="badge bg-danger me-1">F weak</span>');

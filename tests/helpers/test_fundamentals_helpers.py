@@ -899,7 +899,8 @@ class TestForensicFlags:
     @pytest.mark.parametrize("ticker, sector, industry, unsuited", [
         ("ZZB", "Financial Services", "Banks - Regional", 3), ("ZZL", "Financial Services", "Credit Services", 3), ("ZZI", "Financial Services", "Insurance - Life", 3),
         ("MA", "Financial Services", "Credit Services", 0), ("ZZX", "Financial Services", "Financial Data & Stock Exchanges", 0),
-        ("TRIG.L", "Utilities", "Utilities - Renewable", 3), ("ZZR", "Real Estate", "REIT - Industrial", 1), ("ZZT", "Technology", "Semiconductors", 0), ("ZZN", None, None, 0),
+        ("TRIG.L", "Utilities", "Utilities - Renewable", 3), ("ZZR", "Real Estate", "REIT - Industrial", 1), ("ZZT", "Technology", "Semiconductors", 0), ("XLF", "Financial", None, 4), ("ZZN", None, None, 4), ("ZZF", "Financial Services", None, 4), ("MA", "Financial Services", None, 0), ("ZZT", "Technology", None, 0),
+        ("PYPL", "Financial Services", "Credit Services", 2), ("LSEG.L", "Financial Services", "Financial Data & Stock Exchanges", 2), ("ADP", "Technology", "Software - Application", 2),
     ])
     def test_models_not_built_for_the_company(self, ticker, sector, industry, unsuited):
         assert len(unsuited_forensic_models(ticker, sector, industry)) == unsuited

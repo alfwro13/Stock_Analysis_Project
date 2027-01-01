@@ -676,7 +676,7 @@ class TestRunForensicScoresJobAltmanThreshold:
         try:
             with patch("scheduling.scheduler_jobs.DataEngine", return_value=engine), \
                  patch("universe.forensic_engine.FORENSIC_DIR", tmp_path), \
-                 patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t}), \
+                 patch("universe.universe_fundamentals_engine._fetch_info", side_effect=lambda t: {"ticker": t, "sector": "Technology", "industry": "Semiconductors"}), \
                  patch("universe.forensic_engine.calculate_piotroski_f_score", return_value=(6, 9)), \
                  patch("universe.forensic_engine.calculate_beneish_m_score", return_value=-2.5), \
                  patch("universe.forensic_engine.calculate_altman_z_score",

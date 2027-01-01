@@ -427,6 +427,17 @@ class TestForensicFlags:
         assert any("not a clean result" in line for line in self._data(mcp_client)["expected"])
         assert not any("not a clean result" in line for line in self._data(mcp_client, ticker="ZZAH").get("expected", []))
 
+    def test_a_company_without_an_industry_is_named_as_not_judged(self, mcp_client):
+        self._seed([("ZZAH", ""), ("ZZAW", "altman")])
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET forensic_unsuited = 'piotroski,altman,beneish,industry_unknown' WHERE ticker = 'ZZAH'")
+            conn.commit()
+        finally:
+            conn.close()
+        assert any("industry is missing (ZZAH)" in line for line in self._data(mcp_client)["expected"])
+        assert not any("industry is missing" in line for line in self._data(mcp_client, ticker="ZZAW").get("expected", []))
+
     def test_flags_not_judged_yet_are_expected_not_a_fault(self, mcp_client):
         self._seed([])
         answer = self._data(mcp_client)
