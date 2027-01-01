@@ -1,5 +1,5 @@
 var sbState = {
-    accountId: "all", meta: null, candidates: [], currencies: [],
+    accountId: "all", meta: null, candidates: [], currencies: [], benchmarkDuty: null, dutySaves: {},
     runId: null, result: null, pollTimer: null, historyTimer: null, prefill: null,
 };
 
@@ -312,7 +312,8 @@ function sbInit() {
     ["sb-cadence", "sb-lookback", "sb-band", "sb-max-weight", "sb-cash-reserve"].forEach(function (id) {
         sbEl(id).addEventListener("input", sbRenderExplanations);
     });
-    sbEl("sb-benchmark").addEventListener("change", sbRefreshHistoryStatus);
+    sbEl("sb-benchmark").addEventListener("change", function () { sbRefreshHistoryStatus(); sbRefreshBenchmarkDuty(); });
+    sbRefreshBenchmarkDuty();  // a reload can keep the typed benchmark
     sbEl("sb-cost-preset").addEventListener("change", sbSyncCostInputs);
     sbEl("sb-stamp-duty").addEventListener("change", sbRenderDuty);
     sbEl("sb-fx-plan").addEventListener("change", function () { sbSyncCostInputs(); sbRememberFxFee(); });

@@ -92,6 +92,7 @@ Request models in `api/routes_accounts.py`, `api/routes_pension.py`, `api/routes
 | ETF constituents | 50 | `POST /api/etf-predictors`, `PUT /api/etf-predictors/{id}`, `POST /api/etf-predictors/validate` |
 | MCP Talk message | `message` at most 32,000 characters (`MCP_TALK_MESSAGE_MAX_CHARS`; an error answer from the tool, not an HTTP status) | `send_talk_message` over `/mcp` |
 | Freetrade listing mapping | `symbol` and `ticker` at most 32 characters (`FREETRADE_SYMBOL_MAX_CHARS`); `country` two capital letters (`422`) | `POST /api/universe/freetrade-mapping` |
+| Strategy Backtester stamp duty lookup | `ticker` at most 20 characters and a valid ticker symbol (`422`) | `GET /api/strategy-backtester/stamp-duty` |
 | Strategy Backtester stamp duty answer | `ticker` 1 to 20 characters (set on the request model) and a valid ticker symbol (`422`) | `POST /api/strategy-backtester/stamp-duty` |
 | Market pulse tickers | `tickers` at most 2,000 entries (`MARKET_PULSE_MAX_TICKERS`) of at most 100 characters each (`TICKER_SEARCH_MAX_CHARS`) (`422`) | `POST /api/market-pulse` |
 | Ticker search text | `q` at most 100 characters (`TICKER_SEARCH_MAX_CHARS`, `422`) | `GET /api/ticker-search`, `GET /api/ticker-quick-search` |
@@ -6452,7 +6453,7 @@ Rate limit 10/minute. Same account-tile list and total as `GET /api/portfolio-op
 
 ### `GET /api/strategy-backtester/candidates`
 
-Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Optimizer's candidate list (held tickers with `current_weight`, then Watchlist-only tickers) plus, per candidate, `currency` (bucket: pence and pounds are `GBP`; `null` when unknown) and `history` (`standard` and `extended` coverage as `{start, end, sessions}`, `extended_usable`, and `state` of an extended download: `preparing` / `ready` / `failed` / null) and `stamp_duty` (`{charged, assumed, reason, answer}`: whether buying it is charged, whether that is an assumption, why, and the user's stored answer or null; rules in `assets/strategy_backtester.md` §3). `currencies` lists each bucket with its `held` and `watchlist` counts, most-held first. Reads caches only; never blocks on a download.
+Query param `account_id` (default `all`). Rate limit 10/minute. The Portfolio Optimizer's candidate list (held tickers with `current_weight`, then Watchlist-only tickers) plus, per candidate, `currency` (bucket: pence and pounds are `GBP`; `null` when unknown) and `history` (`standard` and `extended` coverage as `{start, end, sessions}`, `extended_usable`, and `state` of an extended download: `preparing` / `ready` / `failed` / null) and `stamp_duty` (`{charged, assumed, reason, answer}`: whether buying it is charged, whether that is an assumption, why, and the user's stored answer or null, from stored data only; rules in `assets/strategy_backtester.md` §3). `currencies` lists each bucket with its `held` and `watchlist` counts, most-held first. Reads caches only; never blocks on a download.
 
 ### `GET /api/strategy-backtester/history-status`
 
@@ -6461,6 +6462,10 @@ Query param `tickers` (comma-separated, at most 40 are read). Rate limit 30/minu
 ### `POST /api/strategy-backtester/prepare-history`
 
 Rate limit 6/minute. Body `{"tickers": ["VWRL.L", "SWDA.L"], "convert_currency": false}` (1 to 41 symbols; `convert_currency` defaults to false and, when true, also downloads the `{currency}{BASE}=X` rate history for every non-base currency among the tickers). Starts a background download of about 5 years of daily data into the separate extended cache (`data/backtest_history/`) through the shared cache-refresh coordinator. Returns `{"status": "success", "message": ..., "tickers": [...]}` immediately, or `{"status": "error", "message": ...}` when no fetchable ticker was given, too many were given, a recent attempt failed (retry back-off) or the background queue is full. Progress is visible through `history-status`.
+
+### `GET /api/strategy-backtester/stamp-duty`
+
+Query param `ticker` (required, at most 20 characters). Rate limit 30/minute. Returns `{"status": "success", "stamp_duty": {charged, assumed, reason, answer}}` for one ticker; the page uses it for a typed benchmark. Where the stored data cannot settle the duty, it may ask Yahoo for the quote type and country. An invalid ticker returns `422`. A ticker not listed in London is reported as not charged.
 
 ### `POST /api/strategy-backtester/stamp-duty`
 
@@ -6525,7 +6530,7 @@ Rate limit 60/minute; `run_id` must be 12 lowercase hex characters (otherwise 42
 }
 ```
 
-Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year, a warning naming the tickers for which stamp duty is assumed, and, for a run with config version 1, a warning that it charges no UK stamp duty or FX fee. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count); each carries `commission`, `spread`, `slippage`, `stamp_duty` and `fx_fee` amounts. Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
+Each summary's ratios are derived from the stored equity series when the run is read. `warnings` includes a short-period warning when the tested period is under a year, a warning naming the tickers for which stamp duty is assumed (the benchmark marked as such), and, for a run with config version 1, a warning that it charges no UK stamp duty or FX fee. Series are aligned to `dates`. `transactions` are capped at 500 per strategy (`transactions_total` is the full count); each carries `commission`, `spread`, `slippage`, `stamp_duty` and `fx_fee` amounts. Decision `status` is `executed`, `held` (a later decision that kept the holdings, with the reason), `superseded`, `not_executed` or `pending`. Unknown or unfinished runs return `{"status": "error", "message": "Run not found."}`; a `queued` or `running` run returns `run` with `result: null`.
 
 ### `GET /api/strategy-backtester/runs/{run_id}/allocations`
 

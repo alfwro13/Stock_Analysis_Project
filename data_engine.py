@@ -19,7 +19,7 @@ from db.database import (
     get_stock_signal_tickers,
 )
 from db.helpers import average_value_traded
-from daily_history_writer import fetch_daily_history, history_days, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
+from daily_history_writer import fetch_daily_history, held_back_at, history_days, history_exchange, persist_daily_history, prepare_daily_history, stored_days, write_daily_history
 from markets.gilt_engine import GiltDataService
 from data_sources.session_loss import SessionTally
 from data_sources.yahoo_engine import REPAIRED_DAYS_ATTR, unusable_price_rows, yahoo_engine
@@ -683,7 +683,7 @@ def fetch_and_save_single_ticker(ticker: str) -> bool:
     return DataEngine.__new__(DataEngine).fetch_and_save_data(ticker)
 
 
-def _written_before_settled_close(ticker: str, state: Optional[os.stat_result], settled_closes: Optional[dict] = None) -> bool:
+def _written_before_settled_close(ticker: str, written_at: Optional[float], settled_closes: Optional[dict] = None) -> bool:
     session = reported_session(ticker)
     if session is not None:
         settled_close = time_engine.last_reported_session_end_utc(*session)
@@ -692,7 +692,7 @@ def _written_before_settled_close(ticker: str, state: Optional[os.stat_result], 
         settled_close = (settled_closes or {}).get(exchange) or time_engine.last_settled_session_close_utc(exchange)
         if settled_closes is not None:
             settled_closes[exchange] = settled_close
-    return state is None or state.st_mtime < settled_close.timestamp()
+    return written_at is None or written_at < settled_close.timestamp()
 
 
 def daily_history_is_stale(ticker: str) -> bool:
@@ -701,10 +701,10 @@ def daily_history_is_stale(ticker: str) -> bool:
     if not safe_ticker:
         return False
     try:
-        state = os.stat(os.path.join(HISTORICAL_DIR, f"{safe_ticker}.parquet"))
+        written_at = os.stat(os.path.join(HISTORICAL_DIR, f"{safe_ticker}.parquet")).st_mtime
     except FileNotFoundError:
-        state = None
-    return _written_before_settled_close(ticker, state)
+        written_at = None
+    return _written_before_settled_close(ticker, written_at)
 
 
 def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False, settled_closes: Optional[dict] = None):
@@ -722,7 +722,9 @@ def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False, se
         state = os.stat(path)
     except FileNotFoundError:
         state = None
-    if refresh_stale and _written_before_settled_close(ticker, state, settled_closes) and not is_excluded_from_yahoo_fetch(ticker):
+    # An answer held back since the last settled close would be held back again, so a read does not ask for it once more; a scheduled download does.
+    asked_at = None if state is None else max(state.st_mtime, held_back_at(safe_ticker))
+    if refresh_stale and _written_before_settled_close(ticker, asked_at, settled_closes) and not is_excluded_from_yahoo_fetch(ticker):
         request_cache_refresh("daily:" + ticker, lambda: fetch_daily_history(ticker, force_refresh=True))
     if state is None:
         return None

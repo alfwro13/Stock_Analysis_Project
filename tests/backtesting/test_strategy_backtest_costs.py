@@ -5,11 +5,14 @@ Covers:
   • The order of evidence: the user's answer, fund, duty seen in the ledger, ISIN, company country, FTSE 100 membership
   • The ledger's one fee field holding an FX fee close to 0.5% is not read as stamp duty
   • Answers stored, changed and forgotten over the API
+  • Yahoo's quote type and country for a share with nothing stored, such as a typed benchmark
 """
 
 import pytest
 
-from backtesting.strategy_backtest_costs import stamp_duty_status
+from backtesting.strategy_backtest_costs import cost_settings, stamp_duty_status
+from backtesting.strategy_backtest_data import benchmark_bucket
+from data_sources.yahoo_engine import yahoo_engine
 from db import database as db
 from db.database import add_transaction, create_account
 
@@ -105,3 +108,58 @@ def test_an_answer_is_stored_used_first_and_can_be_forgotten(client):
 
 def test_an_invalid_ticker_is_refused(client):
     assert client.post("/api/strategy-backtester/stamp-duty", json={"ticker": "../x", "charged": True}).status_code == 422
+
+
+BENCHMARK = "ZZBENCH.L"
+
+
+@pytest.fixture
+def yahoo_profile(monkeypatch):
+    asked = []
+
+    def answer(info):
+        monkeypatch.setattr(yahoo_engine, "get_ticker_info", lambda ticker, **kwargs: asked.append(ticker) or info)
+        return asked
+
+    return answer
+
+
+@pytest.mark.parametrize("info, charged, assumed", [
+    ({"quoteType": "ETF"}, False, False),
+    ({"quoteType": "EQUITY", "country": "Ireland"}, False, False),
+    ({"quoteType": "EQUITY", "country": "United Kingdom"}, True, True),
+    (None, True, True),
+])
+def test_yahoo_settles_a_benchmark_with_nothing_stored(yahoo_profile, info, charged, assumed):
+    asked = yahoo_profile(info)
+    _seed()
+    config = cost_settings({"cost_preset": "low", "stamp_duty": True, "fx_fee_plan": "none"}, [SHARE], BENCHMARK)
+    assert asked == [BENCHMARK]
+    assert (BENCHMARK in config["stamp_duty_bps"]) is charged
+    assert config["stamp_duty_assumed_benchmark"] == (BENCHMARK if assumed else None)
+    assert config["stamp_duty_assumed"] == [SHARE]
+
+
+def test_an_answer_for_a_benchmark_is_used_without_asking_yahoo(client, yahoo_profile):
+    asked = yahoo_profile(None)
+    url = "/api/strategy-backtester/stamp-duty"
+    assert client.get(url, params={"ticker": BENCHMARK}).json()["stamp_duty"]["assumed"] is True
+    client.post(url, json={"ticker": BENCHMARK, "charged": False})
+    asked.clear()
+    assert client.get(url, params={"ticker": BENCHMARK}).json()["stamp_duty"]["reason"] == "your answer"
+    assert asked == []
+    assert client.get(url, params={"ticker": "../x"}).status_code == 422
+
+
+def test_an_ignored_ticker_is_not_looked_up_at_yahoo(monkeypatch, yahoo_profile):
+    asked = yahoo_profile({"quoteType": "ETF"})
+    monkeypatch.setattr("utils.ignored_tickers_set", lambda: {BENCHMARK})
+    assert stamp_duty_status([BENCHMARK], ask_yahoo=True)[BENCHMARK]["assumed"] is True
+    assert asked == []
+
+
+def test_the_currency_of_an_ignored_benchmark_is_not_asked_of_yahoo(yahoo_profile, monkeypatch):
+    asked = yahoo_profile({"currency": "GBP"})
+    monkeypatch.setattr("backtesting.strategy_backtest_data.is_excluded_from_yahoo_fetch", lambda ticker: True)
+    assert benchmark_bucket(BENCHMARK) is None
+    assert asked == []

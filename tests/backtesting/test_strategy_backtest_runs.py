@@ -596,12 +596,12 @@ class TestTickerCosts:
 
     def test_an_assumed_share_is_named_in_the_run_warnings(self, account, histories):
         assumed = {"charged": True, "assumed": True, "reason": "", "answer": None}
-        with patch("backtesting.strategy_backtest_costs.stamp_duty_status", side_effect=lambda ts: {t: assumed for t in ts}):
+        with patch("backtesting.strategy_backtest_costs.stamp_duty_status", side_effect=lambda ts, **kwargs: {t: assumed for t in ts}):
             run_id = _run(account, [SBT_A, SBT_B])
         out = sbq.get_run(run_id)
         assert out["run"]["config"]["stamp_duty_assumed"] == [SBT_A, SBT_B]
         assert out["run"]["config"]["stamp_duty_bps"][SBT_BENCH] == 50.0
-        assert any(SBT_A in w and "AIM" in w for w in out["result"]["warnings"])
+        assert any(SBT_A in w and f"{SBT_BENCH} (the benchmark)" in w and "AIM" in w for w in out["result"]["warnings"])
         assert out["result"]["strategies"][0]["summary"]["cost_stamp_duty"] > 0
 
 

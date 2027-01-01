@@ -1883,6 +1883,39 @@ def test_history_staleness_uses_the_reported_window_end(tmp_path, reported_sessi
     refresh.assert_called_once()
 
 
+def test_a_held_back_answer_is_not_asked_for_again_before_the_next_close(tmp_path, monkeypatch):
+    import os
+    import time
+
+    import pandas as pd
+    import daily_history_writer
+    from data_engine import daily_history_cache_revision, daily_history_is_stale
+
+    monkeypatch.setattr(daily_history_writer, "_held_back_at", {})
+    path = tmp_path / "HELD.parquet"
+    days = pd.bdate_range("2026-09-01", periods=30)
+    stored = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1000}, index=days)
+    stored.to_parquet(path)
+    written = time.time() - 7200
+    os.utime(path, (written, written))
+    answer = stored.copy()
+    answer.loc[days[:15], ["Open", "High", "Low", "Close"]] /= 40.0
+
+    with patch("data_engine.HISTORICAL_DIR", tmp_path), patch("daily_history_writer.HISTORICAL_DIR", tmp_path), \
+         patch("time_engine.last_settled_session_close_utc", return_value=_settled_close_hours_ago(1)) as settled, \
+         patch("helpers.cache_refresh_helpers.request_cache_refresh") as refresh:
+        daily_history_cache_revision("HELD", refresh_stale=True)
+        assert refresh.call_count == 1
+        assert daily_history_writer.write_daily_history(answer, str(path))["Close"].iloc[0] == 100.0
+        assert abs(os.stat(path).st_mtime - written) < 1
+        daily_history_cache_revision("HELD", refresh_stale=True)
+        assert refresh.call_count == 1
+        assert daily_history_is_stale("HELD")
+        settled.return_value = _settled_close_hours_ago(-1)
+        daily_history_cache_revision("HELD", refresh_stale=True)
+        assert refresh.call_count == 2
+
+
 def _history_file(tmp_path, age_hours, name="AAPL"):
     import os
     import time
