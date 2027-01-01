@@ -48,6 +48,11 @@ a package whose files do not match its hash is refused.
   (`fail-fast` off, so one leg failing does not hide the other). Production runs
   3.13, whose `tarfile` default extraction filter differs from 3.14's, so a
   restore-safety test could pass on 3.14 alone and fail open there.
+  Each version runs as three parallel jobs (`run_tests.sh --shard=1/3` and so
+  on), split by test file, so a run is green only when all six jobs pass. Each
+  job's summary page lists its slowest tests and files. `tests/suite_speed.py`
+  holds the split, the limit on database connections per test and the check for
+  rows a test file leaves behind.
 - **GitHub Actions:** every `uses:` in `.github/workflows/` is pinned to a commit
   SHA with the release tag in a trailing comment. `.github/dependabot.yml` has a
   `github-actions` ecosystem that proposes new SHAs weekly; review them like any

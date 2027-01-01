@@ -8,6 +8,7 @@
 #    ./run_tests.sh --fast       # skip slow page-render tests
 #    ./run_tests.sh --db-only    # database schema tests only
 #    ./run_tests.sh --api-only   # API endpoint tests only
+#    ./run_tests.sh --shard=1/3  # one of three parts, split by test file (CI runs all)
 # =============================================================================
 
 set -euo pipefail
@@ -22,12 +23,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 # ── Parse flags ───────────────────────────────────────────────────────────────
-FAST=0; DB_ONLY=0; API_ONLY=0
+FAST=0; DB_ONLY=0; API_ONLY=0; SHARD=""
 for arg in "$@"; do
   case $arg in
     --fast)    FAST=1 ;;
     --db-only) DB_ONLY=1 ;;
     --api-only) API_ONLY=1 ;;
+    --shard=?*) SHARD="${arg#--shard=}" ;;
+    *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
 
@@ -70,6 +73,10 @@ PYTEST_ARGS=(
   -p no:warnings
   $REPORT_FLAG
 )
+if [[ -n "$SHARD" ]]; then
+  PYTEST_ARGS+=("--shard=$SHARD")
+  echo -e "${CYAN}Part ${SHARD} of the suite${RESET}"
+fi
 
 if [[ $DB_ONLY -eq 1 ]]; then
   PYTEST_ARGS+=(-m db)

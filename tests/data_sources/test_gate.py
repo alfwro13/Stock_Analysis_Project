@@ -380,6 +380,8 @@ class TestStatsAndLog:
         assert time.monotonic() - start < 5
         assert gate_module._queue.qsize() == 1
         assert gate_module.dropped_records() == 4
+        gate_module._queue.get_nowait()
+        gate_module._queue.task_done()  # teardown flushes this queue and would wait out its timeout
 
     def test_call_log_prune_keeps_eight_days_and_never_prunes_stats(self, monkeypatch):
         old = (datetime.now(timezone.utc) - timedelta(days=9)).strftime("%Y-%m-%d")

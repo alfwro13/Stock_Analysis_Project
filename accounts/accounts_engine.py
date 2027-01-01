@@ -1793,23 +1793,24 @@ def _backfill_house_value_history(account_id: int, acc: dict) -> int:
     if start_date > end_date:
         return 0
 
-    written = 0
-    for date_str in pd.date_range(start_date, end_date, freq="D").strftime("%Y-%m-%d"):
-        window = series.loc[:date_str]
-        if window.empty:
-            continue
-        native = float(window.iloc[-1])
-        fx_rate = get_rate_to_base(acc["currency"])
-        if fx_rate is None:
-            continue
-        equity = native * fx_rate
+    fx_rate = get_rate_to_base(acc["currency"])
+    if fx_rate is None:
+        return 0
+    days = pd.date_range(start_date, end_date, freq="D")
+    snapshots = []
+    for date_str, native in zip(days.strftime("%Y-%m-%d"), series.asof(days)):
         # House has no real cash sub-ledger — its value is the scraped equity price alone.
-        cash = 0.0
+        equity = float(native) * fx_rate
         contributions = _net_contributions_as_of(acc, transactions, date_str)
-        upsert_value_snapshot(account_id, date_str, round(cash + equity, 2), round(cash, 2), round(equity, 2), round(contributions, 2))
-        _write_currency_breakdown(account_id, date_str, {acc["currency"]: {"native": native, "base": equity, "fx_rate": fx_rate}})
-        written += 1
-    return written
+        currencies = _currency_rows({acc["currency"]: {"native": float(native), "base": equity, "fx_rate": fx_rate}})
+        snapshots.append((date_str, round(equity, 2), 0.0, round(equity, 2), round(contributions, 2), currencies))
+    try:
+        write_value_snapshots(account_id, snapshots)
+    except Exception as e:
+        # Caught here so that resnapshot_account() still writes today's value.
+        logger.error("Past values of house account %s could not be stored: %s", account_id, e)
+        return 0
+    return len(snapshots)
 
 
 def sync_pension_opening_balance(account_id: int) -> None:

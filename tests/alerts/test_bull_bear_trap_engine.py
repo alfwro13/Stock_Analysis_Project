@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from db import database as db
 from alerts.bull_bear_trap_engine import TrapEngine, _phase_severity, _PHASE_ORDER, fill_trap_phase_actuals, phase_label
 
-pytestmark = pytest.mark.restore_tables("scheduler_run_log", "trap_phase_history")
+pytestmark = pytest.mark.restore_tables("alert_state", "scheduler_run_log", "trap_phase_history")
 
 # ── minimal config ─────────────────────────────────────────────────────────────
 

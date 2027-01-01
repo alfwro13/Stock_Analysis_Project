@@ -1,5 +1,6 @@
 import shutil
 import time
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -1275,6 +1276,35 @@ def test_backfill_house_value_history_cash_ignores_initial_cash_purchase_price_m
     from db.database import get_value_history
     history = get_value_history(aid)
     assert all(row["cash_value"] == 0.0 for row in history)
+
+
+@pytest.mark.db
+def test_house_history_of_years_is_written_over_a_few_connections():
+    from accounts.account_scraper_engine import import_price_csv
+    from db import database
+    aid = create_account("HouseYearsAcc", "GBP", account_type="House")
+    import_price_csv(aid, "date;marketPrice\n2020-03-15;300000\n")
+
+    with patch.object(database, "_open_connection", wraps=database._open_connection) as opened:
+        written = accounts_engine.backfill_value_history(aid)
+
+    assert written > 2000
+    assert opened.call_count < 20
+
+
+@pytest.mark.db
+def test_a_house_history_that_cannot_be_stored_still_leaves_todays_value(caplog):
+    from accounts.account_scraper_engine import import_price_csv
+    from db.database import get_value_history
+    aid = create_account("HouseFailedWriteAcc", "GBP", account_type="House")
+    import_price_csv(aid, "date;marketPrice\n2026-01-01;400000\n")
+
+    with patch.object(accounts_engine, "write_value_snapshots", side_effect=sqlite3.OperationalError("disk I/O error")):
+        accounts_engine.resnapshot_account(aid)
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert [(row["snapshot_date"], row["equity_value"]) for row in get_value_history(aid)] == [(today, 400000.0)]
+    assert "could not be stored: disk I/O error" in caplog.text
 
 
 @pytest.mark.db

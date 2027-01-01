@@ -2223,24 +2223,26 @@ def _run_universe_night(tmp_path, pool_size, missing, trips_per_call=0, rejected
 
 
 def test_universe_history_clean_night_counts_the_unwritten_tickers(tmp_path):
-    record = _run_universe_night(tmp_path, 200, {"U007"})
+    record = _run_universe_night(tmp_path, 100, {"U007"})
 
     record.assert_called_once()
     assert list(record.call_args.args[0]) == ["U007"]
 
 
 def test_universe_history_rejected_answer_earns_no_strike(tmp_path):
-    record = _run_universe_night(tmp_path, 600, {"U007"}, rejected={"U008", "U009.L"})
+    # Three unwritten tickers would need a pool of 300 to count as a healthy night at the real share.
+    with patch("data_engine.UNIVERSE_HISTORY_MIN_WRITTEN", 0.95):
+        record = _run_universe_night(tmp_path, 100, {"U007"}, rejected={"U008", "U009.L"})
 
     assert list(record.call_args.args[0]) == ["U007"]
 
 
 def test_universe_history_night_with_a_rate_limit_trip_counts_nothing(tmp_path):
-    assert not _run_universe_night(tmp_path, 200, {"U007"}, trips_per_call=1).called
+    assert not _run_universe_night(tmp_path, 100, {"U007"}, trips_per_call=1).called
 
 
 def test_universe_history_degraded_night_counts_nothing(tmp_path, universe_notify):
-    record = _run_universe_night(tmp_path, 200, {f"U{i:03d}" for i in range(20)})
+    record = _run_universe_night(tmp_path, 100, {f"U{i:03d}" for i in range(10)})
 
     universe_notify.assert_called_once()
     assert not record.called

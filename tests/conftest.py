@@ -46,6 +46,7 @@ import contextlib
 import itertools
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -112,6 +113,7 @@ _db_module.init_db()
 
 # ── 4. TestClient fixture ─────────────────────────────────────────────────────
 from fastapi.testclient import TestClient  # noqa: E402
+from tests import suite_speed  # noqa: E402
 
 
 class _SessionTestClient(TestClient):
@@ -140,40 +142,63 @@ def _no_upstream_lock_fetch(monkeypatch):
     monkeypatch.setattr("ops.dependency_update.incoming_lock", lambda: None)
 
 
+def pytest_addoption(parser):
+    parser.addoption("--shard", help="run one part of the suite, split by test file: PART/PARTS, such as 1/3")
+
+
+def pytest_configure(config):
+    shard = config.getoption("--shard")
+    speed = suite_speed.SuiteSpeed(suite_speed.parse_shard(shard) if shard else None)
+    speed.count_connections(_db_module)
+    config.pluginmanager.register(speed, "suite-speed")
+
+
+_fixture_db = sqlite3.connect(TEST_DB_PATH, timeout=20.0, check_same_thread=False)
+atexit.register(_fixture_db.close)
+
+# Snapshot, holdings and alert code loops over every account, so accounts left behind slow down each later test that reaches it.
+_ALWAYS_RESTORED = ("accounts",)
+
+
+def _rows(table):
+    return {r[0]: tuple(r) for r in _fixture_db.execute(f'SELECT rowid, * FROM "{table}"')}
+
+
+def _commits_by_others():
+    return _fixture_db.execute("PRAGMA data_version").fetchone()[0]
+
+
 @pytest.fixture(autouse=True)
 def _restore_marked_tables(request):
-    """A file marked `pytest.mark.restore_tables("t1", ...)` gets those tables put back after every test, so rows a test adds are removed and rows it overwrites or deletes are restored."""
+    """A file marked `pytest.mark.restore_tables("t1", ...)` gets those tables put back after every test, so rows a test adds are removed and rows it overwrites or deletes are restored. One connection serves every test, because opening one parses the whole schema."""
     marker = request.node.get_closest_marker("restore_tables")
-    if marker is None:
-        yield
-        return
-    tables = marker.args
-    conn = None
-    try:
-        conn = _db_module.get_connection()
-        before = {t: {r[0]: tuple(r) for r in conn.execute(f'SELECT rowid, * FROM "{t}"')} for t in tables}
-        columns = {t: [c[1] for c in conn.execute(f'PRAGMA table_info("{t}")')] for t in tables}
-    finally:
-        if conn:
-            conn.close()
+    version = _commits_by_others()
+    before = {t: _rows(t) for t in {*_ALWAYS_RESTORED, *(marker.args if marker else ())}}
     yield
-    conn = None
-    try:
-        conn = _db_module.get_connection()
-        for t in tables:
-            names = ", ".join(f'"{c}"' for c in columns[t])
-            marks = ", ".join("?" * (len(columns[t]) + 1))
-            after = {r[0]: tuple(r) for r in conn.execute(f'SELECT rowid, * FROM "{t}"')}
-            for rowid, row in after.items():
-                if before[t].get(rowid) != row:
-                    conn.execute(f'DELETE FROM "{t}" WHERE rowid = ?', (rowid,))
-            for rowid, row in before[t].items():
-                if after.get(rowid) != row:
-                    conn.execute(f'INSERT INTO "{t}" (rowid, {names}) VALUES ({marks})', row)
-        conn.commit()
-    finally:
-        if conn:
-            conn.close()
+    if _commits_by_others() == version:
+        return
+    with _fixture_db:
+        for t, old in before.items():
+            now = _rows(t)
+            if now == old:
+                continue
+            _fixture_db.executemany(f'DELETE FROM "{t}" WHERE rowid = ?', [(rowid,) for rowid, row in now.items() if old.get(rowid) != row])
+            names = ", ".join(f'"{c[1]}"' for c in _fixture_db.execute(f'PRAGMA table_info("{t}")'))
+            changed = [(rowid, *row[1:]) for rowid, row in old.items() if now.get(rowid) != row]
+            if changed:
+                _fixture_db.executemany(f'INSERT INTO "{t}" (rowid, {names}) VALUES ({", ".join("?" * len(changed[0]))})', changed)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _no_leftover_rows(request):
+    def counts():
+        return {t: _fixture_db.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in suite_speed.LOOPED_TABLES}
+
+    before = counts()
+    yield
+    left = suite_speed.leftover_rows(before, counts())
+    if left:
+        pytest.fail(f"{request.node.nodeid} left rows in the shared test database, which slow down later tests: {left}; add the tables to its restore_tables markers", pytrace=False)
 
 
 from curl_cffi import requests as _cffi_requests  # noqa: E402
