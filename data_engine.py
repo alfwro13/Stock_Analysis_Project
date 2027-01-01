@@ -428,7 +428,8 @@ class DataEngine:
 
     @staticmethod
     def _rebuild_outdated_rows() -> None:
-        from ml.ml_backfill_engine import rebuild_replaced_fills, rebuild_rescaled_rows
+        from ml.ml_backfill_engine import rebuild_replaced_fills
+        from ml.price_scale_repair import rebuild_rescaled_rows
 
         try:
             rebuild_replaced_fills()

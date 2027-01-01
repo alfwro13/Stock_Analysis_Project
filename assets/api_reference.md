@@ -3583,7 +3583,7 @@ Returns `{"status": "success", "result": null}` if the ticker has not been scann
 
 ### `GET /api/bubble-radar/history`
 
-Returns the last 200 flag events from `bubble_radar_history`, ordered by `flagged_date DESC`. Includes back-filled outcome fields once enough time has elapsed.
+Returns the last 200 flag events from `bubble_radar_history`, ordered by `flagged_date DESC`. Includes back-filled outcome fields once enough time has elapsed; `price_4w`, `price_8w` and `price_12w` are on the price scale of `price_at_flag`, also after a split.
 
 **Response:**
 ```json

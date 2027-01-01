@@ -2,7 +2,7 @@ import logging
 import random
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 
@@ -81,12 +81,14 @@ BACKFILL_SCAN_TYPE = 'ml_backfill'
 UNIVERSE_BACKFILL_SCAN_TYPE = 'ml_backfill_universe'
 ROUTINE_BACKFILL_SCAN_TYPE = 'ml_backfill_routine'
 
-RESCALED_CLOSE_RATIO = 70.0
-# A row rewritten on another price scale loses its other stored prices: nothing recomputes them for an old day.
-_RESCALED = f"(quant_signals.close_price > excluded.close_price * {RESCALED_CLOSE_RATIO} OR quant_signals.close_price < excluded.close_price / {RESCALED_CLOSE_RATIO})"
-_CLEARED_WHEN_RESCALED = ",\n".join(
-    f"        {column} = CASE WHEN {_RESCALED} THEN NULL ELSE {column} END" for column in ("price_q10", "price_q50", "price_q90", "quantile_scored_at"))
-_QUANT_HISTORY_UPSERT = f"""
+# A row whose close changes keeps its other stored prices at the same distance from it: nothing recomputes them for an old day.
+_CLOSE_FACTOR = "(CASE WHEN quant_signals.close_price > 0 THEN excluded.close_price / quant_signals.close_price ELSE 1.0 END)"
+_LEVELS_FOLLOWING_CLOSE = ",\n".join(
+    [f"        {column} = {column} * {_CLOSE_FACTOR}" for column in ("price_q10", "price_q50", "price_q90")]
+    # Only the newest bar carries these; an older row keeps the level the Quant Scan wrote on its own date.
+    + [f"        {column} = COALESCE(excluded.{column}, quant_signals.{column} * {_CLOSE_FACTOR})"
+       for column in ("vp_poc", "vp_val", "vp_vah", "vp_entry_zone", "vp_exit_zone")])
+QUANT_HISTORY_UPSERT = f"""
     INSERT INTO quant_signals
     (ticker, date, close_price, volume, rsi_14, macd, macd_signal,
      macd_hist, sma_50, sma_200, volume_surge, bullish_cross,
@@ -115,28 +117,25 @@ _QUANT_HISTORY_UPSERT = f"""
         rel_strength_5d  = excluded.rel_strength_5d,
         rel_strength_20d = excluded.rel_strength_20d,
         week52_pct       = excluded.week52_pct,
-        -- Only the newest bar carries these; an older row keeps the value the Quant Scan wrote on its own date.
-        vp_poc           = CASE WHEN {_RESCALED} THEN excluded.vp_poc ELSE COALESCE(excluded.vp_poc, vp_poc) END,
-        vp_val           = CASE WHEN {_RESCALED} THEN excluded.vp_val ELSE COALESCE(excluded.vp_val, vp_val) END,
-        vp_vah           = CASE WHEN {_RESCALED} THEN excluded.vp_vah ELSE COALESCE(excluded.vp_vah, vp_vah) END,
-        vp_entry_zone    = CASE WHEN {_RESCALED} THEN excluded.vp_entry_zone ELSE COALESCE(excluded.vp_entry_zone, vp_entry_zone) END,
-        vp_exit_zone     = CASE WHEN {_RESCALED} THEN excluded.vp_exit_zone ELSE COALESCE(excluded.vp_exit_zone, vp_exit_zone) END,
         kc_z_score       = COALESCE(excluded.kc_z_score, kc_z_score),
         kc_entry_signal  = COALESCE(excluded.kc_entry_signal, kc_entry_signal),
         kc_exit_signal   = COALESCE(excluded.kc_exit_signal, kc_exit_signal),
-{_CLEARED_WHEN_RESCALED}
+{_LEVELS_FOLLOWING_CLOSE}
 """
 
 
-_QUANT_FLAG_COLUMNS = frozenset({'volume_surge', 'bullish_cross'})
+QUANT_FLAG_COLUMNS = frozenset({'volume_surge', 'bullish_cross'})
+
+
+def usable_bars(df: pd.DataFrame) -> pd.DataFrame:
+    """Complete bars up to the start of a dead quote: the ones quant_history_records() computes on."""
+    df = df.dropna(subset=['Close', 'Volume', 'High', 'Low'])
+    dead_from = dead_quote_start(df)
+    return df if dead_from is None else df.iloc[:dead_from + 1]
 
 
 def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> List[Tuple]:
-    df = df.dropna(subset=['Close', 'Volume', 'High', 'Low'])
-    dead_from = dead_quote_start(df)
-    if dead_from is not None:
-        df = df.iloc[:dead_from + 1]
-
+    df = usable_bars(df)
     if len(df) < 252:
         logger.debug("Skipping %s: insufficient data (%d rows < 252).", ticker, len(df))
         return []
@@ -152,7 +151,7 @@ def quant_history_records(ticker: str, df: pd.DataFrame, spy_df: Optional[pd.Dat
                   if index == newest else dict.fromkeys(NEWEST_BAR_COLUMNS))
         records.append((
             ticker, index.strftime('%Y-%m-%d'), close, int(df.at[index, 'Volume']),
-            *(int(row[column]) if column in _QUANT_FLAG_COLUMNS else float(row[column]) for column in QUANT_HISTORY_COLUMNS),
+            *(int(row[column]) if column in QUANT_FLAG_COLUMNS else float(row[column]) for column in QUANT_HISTORY_COLUMNS),
             None if pd.isna(week52_pct) else float(week52_pct),
             *(levels[column] for column in NEWEST_BAR_COLUMNS),
         ))
@@ -167,7 +166,7 @@ def rebuild_quant_history(ticker: str, df: pd.DataFrame, from_date: str, spy_df:
     conn = None
     try:
         conn = get_connection()
-        conn.executemany(_QUANT_HISTORY_UPSERT, records)
+        conn.executemany(QUANT_HISTORY_UPSERT, records)
         # The nightly anomaly run fills only empty scores, so clearing them makes it rank the corrected bars again.
         conn.execute("UPDATE quant_signals SET anomaly_score = NULL WHERE ticker = ? AND date >= ?", (ticker, records[0][1]))
         stamp_scores_from_history(conn, ticker, records[0][1])
@@ -200,54 +199,6 @@ def rebuild_replaced_fills() -> int:
             logger.exception("Indicator rows of %s on replaced daily bars could not be recomputed", ticker)
     logger.info("Recomputed the indicator rows of %s ticker(s) whose filled daily bars Yahoo replaced.", done)
     return done
-
-
-def rebuild_rescaled_rows() -> int:
-    """Recomputes the quant_signals rows whose stored close is on another scale than the history file: Yahoo can change a ticker's quote unit, or merge its shares 70:1 or more, after the rows were stored. A ticker waits while SPY's history ends before its own. Rows older than the history file can compute stay as they are. Returns the number of tickers done."""
-    conn = None
-    try:
-        conn = get_connection()
-        jumping = [row["ticker"] for row in conn.execute(
-            """SELECT DISTINCT ticker FROM (
-                   SELECT ticker, close_price AS close, LAG(close_price) OVER (PARTITION BY ticker ORDER BY date) AS previous FROM quant_signals WHERE close_price > 0
-               ) WHERE close > previous * :jump OR close < previous / :jump""", {"jump": RESCALED_CLOSE_RATIO}).fetchall()]
-    finally:
-        if conn:
-            conn.close()
-    if not jumping:
-        return 0
-    spy = download_spy_benchmark()
-    if spy is None:
-        return 0
-    spy_end = spy.index[-1].strftime("%Y-%m-%d")
-    done = 0
-    for ticker in jumping:
-        try:
-            history = load_or_fetch_daily_history(ticker, read_only=True)
-            if history is None or history.empty or spy_end < history.index[-1].strftime("%Y-%m-%d"):
-                continue
-            computed = {record[1]: record[2] for record in quant_history_records(ticker, history, spy)}
-            off_scale = _days_off_scale(ticker, computed)
-            if off_scale:
-                rebuild_quant_history(ticker, history, off_scale[0], spy_df=spy)
-                done += 1
-        except Exception:
-            logger.exception("Indicator rows of %s on another price scale could not be recomputed", ticker)
-    if done:
-        logger.info("Recomputed the indicator rows of %s ticker(s) stored on another price scale.", done)
-    return done
-
-
-def _days_off_scale(ticker: str, computed: Dict[str, float]) -> List[str]:
-    conn = None
-    try:
-        conn = get_connection()
-        rows = conn.execute("SELECT date, close_price FROM quant_signals WHERE ticker = ? AND close_price > 0 ORDER BY date", (ticker,)).fetchall()
-    finally:
-        if conn:
-            conn.close()
-    return [row["date"] for row in rows if row["date"] in computed
-            and not 1 / RESCALED_CLOSE_RATIO < row["close_price"] / computed[row["date"]] < RESCALED_CLOSE_RATIO]
 
 
 def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type: str = UNIVERSE_BACKFILL_SCAN_TYPE) -> None:
@@ -321,7 +272,7 @@ def run_historical_backfill(tickers: Optional[List[str]] = None, list_scan_type:
                     short_history.append(ticker)
                     continue
 
-                cursor.executemany(_QUANT_HISTORY_UPSERT, records)
+                cursor.executemany(QUANT_HISTORY_UPSERT, records)
                 upserted = cursor.rowcount
                 stamp_scores_from_history(cursor, ticker, records[0][1])
                 conn.commit()

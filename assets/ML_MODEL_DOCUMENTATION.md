@@ -2,7 +2,7 @@
 
 **Project:** Stock Analysis Quantitative Trading Terminal  
 **Model File:** `models/ml_ensemble.joblib`  
-**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/ml_training_engine.py`, `ml/ml_calibration.py`, `ml/band_accuracy.py`, `ml/ml_inference_engine.py`  
+**Engines:** `ml/ml_features.py`, `ml/ml_backfill_engine.py`, `ml/price_scale_repair.py`, `ml/ml_training_engine.py`, `ml/ml_calibration.py`, `ml/band_accuracy.py`, `ml/ml_inference_engine.py`  
 **Label:** beats the median of the ticker's own exchange on that date over 10 trading days, scored through an exchange-rank Beta calibration (`constants.ML_LABEL`)  
 
 ---
@@ -85,6 +85,9 @@ A ticker's first year of bars only warms up the 12-month momentum, so two years 
 ### Filled daily bars
 When Yahoo has no daily bar for a settled US or London session, the Data Source Collector can fill it from a Finviz quote page (US) or LSE Data's daily candles (UK) (`daily_bar_fills`). Global Model Training (Walk-Forward) leaves out a ticker's rows from the first filled day on, and the 10-day labels that reach into it, until Yahoo's own bar has replaced the fill and the nightly data update has recomputed the ticker's `quant_signals` indicator rows from that day on.
 
+### Splits and quote-unit changes
+The 10-day label divides two stored closes, and the momentum inputs are ratios of closes, so rows on two price scales give a return that never happened. The nightly data update brings stored rows back onto the history file's scale (`ml.price_scale_repair.rebuild_rescaled_rows()`, rules under `quant_signals` "Price scale" in `assets/db_schema_and_architecture.md`). A look-back value that crossed such a step and cannot be computed again becomes `NULL`, so training drops a row that lacks a required input instead of learning from a false one.
+
 ### Key consistency requirement
 All data must use `auto_adjust=True` consistently across backfill, training, and inference. Using `auto_adjust=False` during backfill and `auto_adjust=True` during inference causes systematic feature distribution shift after any stock split.
 
@@ -163,6 +166,7 @@ LEFT JOIN stock_signals ss ON qs.ticker = ss.ticker
 |---|---|---|
 | `ml/ml_features.py` | — (shared) | Model/feature-stats/quantile file paths, `FEATURE_COLS`, `SECTOR_MAP`, fundamental bounds, `cross_sectional_zscore`, fundamental winsorize/impute, `build_model_features`, and the `TRAINING_HISTORY_QUERY` / `INFERENCE_WINDOW_QUERY` SQL |
 | `ml/ml_backfill_engine.py` | Historical Data Backfill & Sync | SPY benchmark, target-ticker selection, `run_historical_backfill`, `rebuild_quant_history` |
+| `ml/price_scale_repair.py` | Nightly data update (after the daily history download) | `rebuild_rescaled_rows`: stored rows follow the history file's price scale after a split or quote-unit change |
 | `ml/ml_calibration.py` | — (shared) | Exchange-rank Beta calibration: `rank_quantile`, `fit_beta`, `apply_beta`, `fit_exchange_calibrators`, `calibrate` and the `ExchangeRankBetaEnsemble` that the training engine persists |
 | `ml/ml_training_engine.py` | Global Model Training (Walk-Forward) | `train_global_ml_model` (classifier), `train_quantile_models` (Q10/Q50/Q90); each returns `False` when training did not finish |
 | `ml/band_accuracy.py` | Global Model Training (Walk-Forward) | 10-Day Price Range accuracy on the quantile models' test period (§9): `pinball_loss`, `plain_band_width`, `horizon_standard_error`, `measure_band_accuracy`, `log_band_accuracy`, `save_band_accuracy` and `latest_band_accuracy` (table `price_band_accuracy`), `band_accuracy_text` (the inside share in the training notification) |

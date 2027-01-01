@@ -46,7 +46,7 @@ def test_update_all_data_downloads_fx_pair_histories_but_keeps_them_out_of_the_o
     from data_engine import DataEngine
 
     engine = DataEngine.__new__(DataEngine)
-    with patch.object(engine, "fetch_market_baseline"), \
+    with patch.object(engine, "fetch_market_baseline"), patch.object(engine, "_rebuild_outdated_rows"), \
          patch.object(engine, "get_all_tickers", return_value=["AAPL"]), \
          patch.object(DataEngine, "in_scope_fx_pairs", return_value=["USDGBP=X"]), \
          patch.object(engine, "bulk_download_historical") as daily, \
@@ -62,7 +62,7 @@ def test_update_all_data_can_leave_the_fundamentals_drip_feed_to_the_caller():
     from data_engine import DataEngine
 
     engine = DataEngine.__new__(DataEngine)
-    with patch.object(engine, "fetch_market_baseline"), \
+    with patch.object(engine, "fetch_market_baseline"), patch.object(engine, "_rebuild_outdated_rows"), \
          patch.object(engine, "get_all_tickers", return_value=["AAPL"]), \
          patch.object(DataEngine, "in_scope_fx_pairs", return_value=[]), \
          patch.object(engine, "bulk_download_historical"), \

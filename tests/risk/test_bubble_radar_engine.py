@@ -199,6 +199,35 @@ def test_backfill_outcomes_fills_correct(conn):
     conn.commit()
 
 
+@pytest.mark.restore_tables("bubble_radar_history", "quant_signals")
+@pytest.mark.parametrize("closes_days_before_the_flag", [0, 2])
+def test_backfill_outcomes_measures_across_a_split_on_the_flags_scale(conn, closes_days_before_the_flag):
+    """A 2:1 split halved the stored closes after the flag: 200 then reads 100, and a rise to 110 is 220 on the flag's scale."""
+    flagged = datetime.now(timezone.utc) - timedelta(weeks=5)
+    conn.execute("INSERT INTO bubble_radar_history (ticker, flagged_date, flag_level, price_at_flag) VALUES ('TSTSPL', ?, 'bubble', 200.0)", (flagged.strftime("%Y-%m-%d"),))
+    for day, close in ((flagged - timedelta(days=closes_days_before_the_flag), 100.0), (flagged + timedelta(weeks=4), None), (flagged + timedelta(weeks=4, days=1), 110.0)):
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('TSTSPL', ?, ?)", (day.strftime("%Y-%m-%d"), close))
+    conn.commit()
+    _backfill_outcomes(conn)
+    conn.commit()
+    row = conn.execute("SELECT price_4w, outcome_4w FROM bubble_radar_history WHERE ticker = 'TSTSPL'").fetchone()
+    assert row["price_4w"] == pytest.approx(220.0)
+    assert row["outcome_4w"] == "incorrect"
+
+
+@pytest.mark.restore_tables("bubble_radar_history", "quant_signals")
+def test_backfill_outcomes_reads_a_move_on_the_flags_day_as_a_price_move(conn):
+    flagged = datetime.now(timezone.utc) - timedelta(weeks=5)
+    conn.execute("INSERT INTO bubble_radar_history (ticker, flagged_date, flag_level, price_at_flag) VALUES ('TSTMOV', ?, 'bubble', 100.0)", (flagged.strftime("%Y-%m-%d"),))
+    for day, close in ((flagged, 110.0), (flagged + timedelta(weeks=4), 105.0)):
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('TSTMOV', ?, ?)", (day.strftime("%Y-%m-%d"), close))
+    conn.commit()
+    _backfill_outcomes(conn)
+    conn.commit()
+    row = conn.execute("SELECT price_4w, outcome_4w FROM bubble_radar_history WHERE ticker = 'TSTMOV'").fetchone()
+    assert (row["price_4w"], row["outcome_4w"]) == (105.0, "incorrect")
+
+
 def test_bubble_radar_metrics_upsert(conn):
     ticker = "UPSTTST"
     scan_date = "2026-06-01"

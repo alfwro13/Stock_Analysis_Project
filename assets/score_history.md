@@ -113,6 +113,8 @@ return_Nm = (close_price_at_T+N − close_price_at_entry) / close_price_at_entry
 
 Returns are **price-only** (no dividends). This is a deliberate simplification — the purpose is to see whether the score relates to later returns, not to track total portfolio return.
 
+`close_price_at_entry` is the `quant_signals` close of the scoring date, or the newest one up to 7 days before it; without one there is no return. Both closes of the formula then share one price scale: a split changes the `quant_signals` closes of every date, but not the price stored with the score, which is the one the events table shows.
+
 The forward return is computed relative to **the price at the time of scoring**, not your actual purchase price. A ticker may have been scored while you didn't own it.
 
 ---

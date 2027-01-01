@@ -3,7 +3,7 @@ from typing import Optional
 
 import pandas as pd
 
-from constants import QUANT_SCORE_BANDS
+from constants import LOGGED_PRICE_CLOSE_MAX_AGE_DAYS, QUANT_SCORE_BANDS
 from db.database import get_connection, get_watchlist_tickers
 
 
@@ -104,9 +104,17 @@ def get_score_analysis(filter_name: str = "all") -> dict:
         window = s[(s.index >= lo) & (s.index <= hi)]
         return float(window.iloc[0]) if not window.empty else None
 
+    def entry_price(ticker: str, entry_date: str) -> Optional[float]:
+        """A split moves the stored closes to another scale, but not the price logged with the score, so both prices of a return are stored closes."""
+        if ticker not in price_lookup:
+            return None
+        oldest = (date.fromisoformat(entry_date) - timedelta(days=LOGGED_PRICE_CLOSE_MAX_AGE_DAYS)).isoformat()
+        window = price_lookup[ticker].loc[oldest:entry_date]
+        return float(window.iloc[-1]) if not window.empty else None
+
     enriched: list[dict] = []
     for row in rows:
-        entry = row["close_price"]
+        entry = entry_price(row["ticker"], row["date"])
         r3m = _compute_return(entry, forward_price(row["ticker"], row["date"], 90))
         r6m = _compute_return(entry, forward_price(row["ticker"], row["date"], 180))
         r12m = _compute_return(entry, forward_price(row["ticker"], row["date"], 365))
