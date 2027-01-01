@@ -6,8 +6,8 @@
 <h1 class="mb-1">&#128269; Forensic Screener</h1>
 <p class="text-muted mb-3">
     Institutional-grade accounting forensics for your portfolio and watchlist.
-    Flags structural insolvency risk (<abbr title="9-point scoring model evaluating profitability, leverage, liquidity, and operating efficiency. Score &lt; 4 signals fundamental decay.">Piotroski F-Score</abbr>),
-    bankruptcy risk (<abbr title="Altman Z' (non-manufacturer model). Zones: &gt;2.6 safe, 1.1–2.6 grey area, &lt;1.1 distress. Uses working capital, retained earnings, EBIT, and book equity.">Altman Z-Score</abbr>),
+    Flags structural insolvency risk (<abbr title="9-point scoring model evaluating profitability, leverage, liquidity, and operating efficiency. Flagged when under 4 in 9 of the computed checks pass.">Piotroski F-Score</abbr>),
+    bankruptcy risk (<abbr title="Altman Z' (non-manufacturer model), from working capital, retained earnings, EBIT and book equity. Zones: &gt;2.6 safe, 1.1–2.6 grey area, &lt;1.1 distress.">Altman Z-Score</abbr>),
     and earnings manipulation (<abbr title="8-variable Beneish M-Score. M &gt; −1.78 flags possible earnings manipulation. Requires two years of annual financial statements.">Beneish M-Score</abbr>).
     Scores are computed monthly from annual financial statements from Yahoo Finance, or from LSE Data for a company Yahoo has none for while LSE Data is on. Run the <strong>Fetch</strong> job first, then <strong>Score</strong>.
 </p>
@@ -19,7 +19,7 @@
         <div class="card h-100">
             <div class="card-body">
                 <h6 class="card-title mb-3">Step 1 — Forensic Quarterly Data Fetch</h6>
-                <p class="text-muted small mb-2">Downloads annual financial statements from Yahoo Finance for all portfolio and watchlist tickers (a company Yahoo has none for is scored from the LSE Data statements the Data Source Collector stores, while LSE Data is on). Caches results to disk; skips tickers refreshed within the last 30 days.</p>
+                <p class="text-muted small mb-2">Downloads annual financial statements from Yahoo Finance for all portfolio and watchlist tickers (a company Yahoo has none for is scored from the LSE Data statements the Data Source Collector stores, while LSE Data is on). Caches results to disk; skips tickers refreshed within the last 30 days (7 days where the statements end in different fiscal years).</p>
                 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                     <span class="text-secondary small">Last run: <strong id="fetch-last-run">{{ fetch_last_run or 'Never' }}</strong></span>
                     <button id="btn-run-fetch" class="btn btn-outline-primary btn-sm">Run Now</button>
@@ -31,7 +31,7 @@
         <div class="card h-100">
             <div class="card-body">
                 <h6 class="card-title mb-3">Step 2 — Forensic Accounting Scores</h6>
-                <p class="text-muted small mb-2">Computes Piotroski F-Score, Altman Z-Score, and Beneish M-Score from the cached statements, writes results to the database, and fires alerts for distress thresholds.</p>
+                <p class="text-muted small mb-2">Computes Piotroski F-Score, Altman Z-Score, and Beneish M-Score from the cached statements and writes the results to the database. Each run sends at most one summary alert, listing only the companies newly flagged by a model, or still flagged on a later fiscal year.</p>
                 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                     <span class="text-secondary small">Last run: <strong id="score-last-run">{{ score_last_run or 'Never' }}</strong></span>
                     <button id="btn-run-score" class="btn btn-outline-primary btn-sm">Run Now</button>
@@ -56,10 +56,11 @@
             <th>Ticker</th>
             <th>Company</th>
             <th>Sector</th>
-            <th><abbr title="Piotroski F-Score (0–9): evaluates profitability, leverage, liquidity, and operating efficiency. Score &lt; 4 flags fundamental decay.">F-Score</abbr></th>
+            <th><abbr title="Piotroski F-Score: checks passed of those computed, at most 9. Flagged when under 4 in 9 pass.">F-Score</abbr></th>
             <th><abbr title="Altman Z' Score: &gt;2.6 safe, 1.1–2.6 grey zone, &lt;1.1 distress. Predicts bankruptcy risk.">Altman Z</abbr></th>
             <th><abbr title="Beneish M-Score: M &gt; −1.78 may indicate earnings manipulation. Requires 2 years of financial statements.">Beneish M</abbr></th>
             <th>Flags</th>
+            <th><abbr title="End date of the fiscal year the scores are computed from.">Fiscal Year</abbr></th>
             <th>Last Updated</th>
         </tr>
     </thead>
@@ -82,7 +83,7 @@
 
         <div class="col-12 col-lg-4">
             <div class="card h-100 border-success">
-                <div class="card-header text-success fw-semibold">Piotroski F-Score (0–9)</div>
+                <div class="card-header text-success fw-semibold">Piotroski F-Score</div>
                 <div class="card-body">
                     <p class="small mb-2">
                         Developed by Stanford professor Joseph Piotroski in 2000, the F-Score is a 9-point checklist
@@ -97,12 +98,12 @@
                     <table class="table table-sm small mb-0">
                         <thead><tr><th>Score</th><th>Signal</th><th>Colour</th></tr></thead>
                         <tbody>
-                            <tr><td>7–9</td><td>Strong fundamentals</td><td><span class="badge bg-success">green</span></td></tr>
-                            <tr><td>4–6</td><td>Neutral / mixed</td><td><span class="badge bg-warning text-dark">amber</span></td></tr>
-                            <tr><td>0–3</td><td>Fundamental decay — flag</td><td><span class="badge bg-danger">red</span></td></tr>
+                            <tr><td>At least 7 in 9</td><td>Strong fundamentals</td><td><span class="badge bg-success">green</span></td></tr>
+                            <tr><td>In between</td><td>Neutral / mixed</td><td><span class="badge bg-warning text-dark">amber</span></td></tr>
+                            <tr><td>Under 4 in 9</td><td>Fundamental decay — flag</td><td><span class="badge bg-danger">red</span></td></tr>
                         </tbody>
                     </table>
-                    <p class="small text-muted mt-2 mb-0">N/A = insufficient annual data (ETFs, newly listed stocks, or tickers where Yahoo Finance does not provide balance sheet data).</p>
+                    <p class="small text-muted mt-2 mb-0">A score such as "3 of 6" is checks passed of checks computed, and the bands apply to that share. N/A = fewer than 5 checks could be computed (ETFs, newly listed stocks, or missing statement data).</p>
                 </div>
             </div>
         </div>
@@ -114,7 +115,7 @@
                     <p class="small mb-2">
                         Created by NYU professor Edward Altman in 1968 and refined for non-manufacturers, the Z-Score
                         predicts the probability of corporate bankruptcy within two years. The Z' (prime) formula used
-                        here applies to service companies, retailers, and financials:
+                        here applies to non-manufacturers such as service companies and retailers. It does not suit banks, insurers and other financial companies:
                     </p>
                     <p class="small mb-3 font-monospace text-muted">
                         Z' = 6.56·(Working Capital / Assets)<br>
@@ -130,7 +131,7 @@
                             <tr class="text-danger"><td>Distress</td><td>&lt; 1.1</td><td>Statistically similar to companies that filed for bankruptcy within 2 years</td></tr>
                         </tbody>
                     </table>
-                    <p class="small text-muted mt-2 mb-0">The Z&lt;1.1 flag and the monthly alert fire only in the distress zone. N/A is common for UK and German-listed stocks where book equity data is not returned by yfinance.</p>
+                    <p class="small text-muted mt-2 mb-0">The Z&lt;1.1 flag applies only in the distress zone. Airlines, supermarkets and others with negative working capital often score low without being in distress. N/A means a figure the formula needs is missing from the statements.</p>
                 </div>
             </div>
         </div>
@@ -150,10 +151,14 @@
                         <li><strong>AQI</strong> — Asset Quality Index: rising intangibles or deferred costs vs. assets.</li>
                         <li><strong>SGI</strong> — Sales Growth Index: high-growth firms face more pressure to maintain growth.</li>
                         <li><strong>DEPI</strong> — Depreciation Index: slowing depreciation rate inflates reported income.</li>
-                        <li><strong>SGAI</strong> — SG&amp;A expense Index: rising overheads relative to revenue.</li>
-                        <li><strong>LVGI</strong> — Leverage Index: increasing debt pressure.</li>
+                        <li><strong>SGAI</strong> — SG&amp;A expense Index: overheads relative to sales, year on year. Its weight is negative, so a rising ratio lowers M.</li>
+                        <li><strong>LVGI</strong> — Leverage Index: change in total liabilities relative to assets. Its weight is negative, so rising liabilities lower M.</li>
                         <li><strong>TATA</strong> — Total Accruals to Total Assets: high accruals relative to cash earnings.</li>
                     </ul>
+                    <p class="small mb-3 font-monospace text-muted">
+                        M = −4.84 + 0.920·DSRI + 0.528·GMI + 0.404·AQI + 0.892·SGI<br>
+                        &nbsp;&nbsp;&nbsp;+ 0.115·DEPI − 0.172·SGAI + 4.679·TATA − 0.327·LVGI
+                    </p>
                     <table class="table table-sm small mb-0">
                         <thead><tr><th>M-Score</th><th>Signal</th><th>Colour</th></tr></thead>
                         <tbody>
@@ -162,7 +167,7 @@
                             <tr class="text-success"><td>&lt; −2.22</td><td>Low manipulation probability</td><td><span class="badge bg-success">green</span></td></tr>
                         </tbody>
                     </table>
-                    <p class="small text-muted mt-2 mb-0">Detected ~76% of confirmed manipulators in Beneish's original research. Requires two consecutive annual reports — ETFs and newly listed companies always return N/A.</p>
+                    <p class="small text-muted mt-2 mb-0">Detected ~76% of confirmed manipulators in Beneish's original research. Requires two consecutive annual reports — ETFs and newly listed companies always return N/A. Fast sales growth or an acquisition alone can push a score above −1.78.</p>
                 </div>
             </div>
         </div>
@@ -172,16 +177,20 @@
         <div class="card-body">
             <h6 class="card-title">The Flags Column</h6>
             <p class="small mb-2">
-                A ticker shows a flag when it breaches at least one distress threshold.
+                A ticker shows a flag for each model that puts it past that model's threshold.
                 Multiple flags on the same holding are a stronger signal — a company with a low F-Score
                 <em>and</em> a high M-Score is both structurally weakening and potentially misrepresenting its finances.
             </p>
             <div class="d-flex flex-wrap gap-2">
-                <span><span class="badge bg-danger">F&lt;4</span> — Piotroski below 4: fundamental decay across multiple criteria.</span>
+                <span><span class="badge bg-danger">F weak</span> — Piotroski: under 4 in 9 of the computed checks passed.</span>
                 <span><span class="badge bg-danger">Z&lt;1.1</span> — Altman in the distress zone: financials statistically similar to companies that later went bankrupt.</span>
                 <span><span class="badge bg-warning text-dark">M&gt;-1.78</span> — Beneish above the manipulation threshold: statistical earnings quality concern.</span>
-                <span><span class="text-success">✓ Clean</span> — No thresholds breached on the current annual data.</span>
+                <span><span class="text-success">✓ Clean</span> — No computed score of a suited model is flagged.</span>
+                <span><span class="text-secondary">No score</span> — The statements lack the figures all three models need.</span>
+                <span><span class="text-secondary">Not suited</span> — None of the three models is built for this kind of company.</span>
+                <span><span class="text-secondary">Not judged yet</span> — No scoring run has judged this ticker.</span>
             </div>
+            <p class="small mt-2 mb-0">Models not suited to a company: all three for banks, insurers, asset managers, brokers, lenders (payment networks such as Visa and Mastercard are scored), financial conglomerates, shell companies and investment companies and trusts; Beneish for real estate. Exchanges and data providers are scored. A score of a model that is not suited stays visible, uncoloured and never flagged.</p>
         </div>
     </div>
 
@@ -191,10 +200,11 @@
             <ul class="small mb-0">
                 <li><strong>Annual data only.</strong> These models use annual financial statements. A company can deteriorate significantly between filings without the scores updating.</li>
                 <li><strong>Lagging signal.</strong> The models reflect what has already happened, not what will happen. A low F-Score or high M-Score does not guarantee further decline, and a high F-Score does not guarantee safety.</li>
-                <li><strong>ETFs and funds always return N/A</strong> — they publish portfolio holdings, not income statements or balance sheets in the standard form these models require.</li>
-                <li><strong>UK and European stocks (e.g. .L, .DE) often return N/A for Altman Z</strong> — Yahoo Finance does not reliably return book equity data for non-US tickers, making the Z' formula impossible to compute.</li>
+                <li><strong>ETFs and open-ended funds return N/A</strong> — they publish portfolio holdings, not income statements or balance sheets in the standard form these models require. Investment companies and trusts may show scores, but the models do not suit them.</li>
+                <li><strong>Normal business can look like a warning.</strong> Negative working capital can lower an Altman score, and fast growth or an acquisition can raise a Beneish score.</li>
+                <li><strong>UK and European stocks (e.g. .L, .DE) can return N/A for Altman Z</strong> — the statements for non-US tickers can lack a figure the Z' formula needs.</li>
                 <li><strong>Not a recommendation.</strong> These are screening signals. A manipulation flag means "investigate the annual report", not "sell immediately". Always verify against the actual filings.</li>
-                <li><strong>Update frequency.</strong> Data is refreshed monthly on the 1st. Scores only update when a new annual filing period is available from Yahoo Finance.</li>
+                <li><strong>Update frequency.</strong> Data is fetched and scored monthly on the 1st. Only fiscal years present in all three statements are scored, so a new year counts once the income statement, balance sheet and cash flow all report it. Statements that end in different years are fetched again after 7 days, also by the nightly Reverse DCF, which then scores the ticker again without an alert.</li>
             </ul>
         </div>
     </div>

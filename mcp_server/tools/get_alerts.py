@@ -13,8 +13,8 @@ from constants import (
     MCP_ALERTS_SUMMARY_ROWS, MCP_ALERTS_TICKER_SCAN_ROWS,
 )
 from db.helpers import (
-    count_alert_notifications_by_type, get_alert_notification, get_portfolio_tickers, get_recent_alert_notifications,
-    get_trap_monitor_results, parse_utc_epoch,
+    count_alert_notifications_by_type, get_alert_notification, get_forensic_flags, get_portfolio_tickers, get_recent_alert_notifications,
+    get_trap_monitor_results, get_unjudged_forensic_tickers, get_watchlist_only_tickers, parse_utc_epoch,
 )
 from db.mcp_write_log import dip_radar_start
 from scheduling.scheduler_engine import job_label, last_due_run_epoch, next_run_epoch
@@ -42,6 +42,7 @@ _UNITS = {
     "alert_id": "an id from notifications: returns only that alert, whatever days says, with a longer text limit; an unknown or non-alert id is refused. trap_monitor then keeps last_scan_at and phase_counts but no rows (with ticker, that ticker's row)",
     "ticker": "keeps notifications naming the ticker as a whole word (case-sensitive: AAPL does not match AAPLX) and its own Trap Monitor row; with alert_id the alert must name it too",
     "notifications": f"alerts from the in-app notification log (registered alert families routed in-app only; no job-status or system messages); id is the alert_id input; type is the family (Crash, Moonshot, TrapMonitor, Earnings, ...); status is the delivery flag; text is cut to a fixed length. A DipRadar alert also has ticker and monitor: started_by mcp or operator, change_id of the MCP start in Recent Changes (null for the operator's or unlogged starts); get_dip_radar shows the monitor. Without alert_id, total and type_counts (most first) count every alert in the window; with ticker, those naming it (exact below the scan cap of {MCP_ALERTS_TICKER_SCAN_ROWS} rows)",
+    "forensic_flags": "tickers the Forensic Accounting Scores flag today, by model, whenever the alert was sent: held, and watchlist for the rest; a model without tickers is left out. Signals to check, not findings; get_ticker_snapshot has the scores",
     "trap_monitor": "current phase of each ticker whose latest Market Trap & Recovery Monitor scan is in the window and in an alert phase (ACTIVE_SELLOFF, BULL_TRAP_RISK, CAPITULATION_FORMING, BEAR_TRAP_RISK), held tickers first (held true; the key is left out for the rest), each group most severe first, latest scan only; phase_counts counts every flagged ticker. Levels (bull_trap_level, bear_trap_level, capitulation_level, wyckoff_level): one left out is at its lowest (SAFE or NONE). at: only on a row over 2 minutes older than last_scan_at. ema_distance_pct: signed percent of price from the 20-day EMA; rsi 0-100",
 }
 
@@ -125,7 +126,26 @@ def _trap_monitor(since: str, missing: list, ticker: Optional[str], alert_id: Op
     return {"last_scan_at": iso_from_stored_utc(last_scan), "phase_counts": phase_counts, **_limited(rows, cap)}, last_epoch or None
 
 
-_DESCRIPTION_TEXT = "Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."
+def _forensic_flags(missing: list, ticker: Optional[str]) -> Optional[dict]:
+    flags = get_forensic_flags()
+    if flags is None:
+        missing.append(ExpectedGap(f"Forensic flags are set by the next {job_label('forensic_scores_job')} run: forensic_flags is null"))
+        return None
+    held, watched, out = set(get_portfolio_tickers()), set(get_watchlist_only_tickers()), {}
+    for group, members in (("held", held), ("watchlist", watched)):
+        models: dict = {}
+        for flagged, names in flags.items():
+            if flagged in members and (ticker is None or flagged == ticker):
+                for model in names:
+                    models.setdefault(model, []).append(flagged)
+        out[group] = models
+    unjudged = [t for t in get_unjudged_forensic_tickers() if t in held | watched and (ticker is None or t == ticker)]
+    if unjudged:
+        missing.append(ExpectedGap(f"Forensic flags of {len(unjudged)} held or watched ticker(s) are set by the next {job_label('forensic_scores_job')} run: their absence from forensic_flags is not a clean result"))
+    return out
+
+
+_DESCRIPTION_TEXT = "Recent alerts: those the dashboard raised in the last `days` days (default 7, at most 30), and the tickers the Market Trap & Recovery Monitor currently flags with their phase, and those with a forensic accounting flag. Without `ticker` the answer is a summary (capped lists, with the total and per-type count of every alert in the window) that fits the client's output limit; pass `ticker` to keep only that ticker's alerts and full rows, or `alert_id` (from a notification's id) for one alert in full. Reading only: nothing is sent or acknowledged."
 _DESCRIPTION, _INLINE_UNITS = split_units(_DESCRIPTION_TEXT, _UNITS)
 
 
@@ -136,7 +156,8 @@ def get_alerts(days: DaysArg = 7, alert_id: AlertIdArg = None, ticker: Optional[
     missing: list[str] = []
     trap, last_scan_epoch = _trap_monitor(since, missing, ticker, alert_id)
     return envelope(
-        {"days": days, "since": iso_from_stored_utc(since), "summary": ticker is None, "notifications": _notifications(since, alert_id, ticker), "trap_monitor": trap},
+        {"days": days, "since": iso_from_stored_utc(since), "summary": ticker is None, "notifications": _notifications(since, alert_id, ticker), "trap_monitor": trap,
+         **({} if alert_id is not None else {"forensic_flags": _forensic_flags(missing, ticker)})},
         as_of=last_scan_epoch, units=_INLINE_UNITS, missing=missing, stale_after_seconds=TRAP_SCAN_STALE_AFTER_SECONDS,
         job_id=TRAP_MONITOR_JOB_ID,
     )

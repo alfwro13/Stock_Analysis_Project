@@ -319,6 +319,44 @@ load(context, process.argv.slice(1));
 """
 
 
+_FORENSIC_COLOUR_SCRIPT = _S5_2_DOM_PRELUDE + r"""
+const row = (ticker, extra) => Object.assign({
+    ticker, company_name: ticker, sector: '', source: 'portfolio', unsuited_models: [],
+    piotroski_f_score: 2, piotroski_checks: 6, altman_z_score: 0.9, beneish_m_score: -1.0,
+    flag_piotroski: true, flag_altman: true, flag_beneish: true,
+}, extra);
+const context = {
+    window: {FORENSIC_CFG: {}}, alert() {}, setTimeout, console,
+    document: {getElementById: el, addEventListener(type, fn) { listeners[type] = fn; }},
+    fetch: async () => ({json: async () => ({results: [
+        row('FLAGGED', {}),
+        row('UNSUITED', {unsuited_models: ['piotroski', 'altman', 'beneish'], flag_piotroski: false, flag_altman: false, flag_beneish: false}),
+        row('UNJUDGED', {piotroski_checks: null, flag_piotroski: null, flag_altman: null, flag_beneish: null}),
+        row('EMPTY', {piotroski_f_score: null, altman_z_score: null, beneish_m_score: null, flag_piotroski: false, flag_altman: false, flag_beneish: false}),
+    ]})}),
+};
+load(context, process.argv.slice(1));
+(async () => {
+    listeners.DOMContentLoaded();
+    await settle();
+    const [flagged, unsuited, unjudged, empty] = els['forensic-tbody'].innerHTML.split('</tr>');
+    assert.ok(flagged.includes('bg-danger">2 of 6<') && flagged.includes('text-danger fw-semibold">0.90<'), flagged);
+    for (const html of [unsuited, unjudged]) {
+        assert.ok(html.includes('text-secondary">0.90<') && html.includes('text-secondary">-1.000<'), html);
+        assert.ok(!html.includes('bg-danger') && !html.includes('text-danger'), html);
+    }
+    assert.ok(unsuited.includes('Not suited') && unsuited.includes('>2 of 6<'), unsuited);
+    assert.ok(unjudged.includes('Not judged yet') && unjudged.includes('>2<'), unjudged);
+    assert.equal(empty.split('>N/A<').length - 1, 3, empty);
+    assert.ok(empty.includes('No score') && !empty.includes('Clean'), empty);
+})().catch(error => {console.error(error); process.exitCode = 1;});
+"""
+
+
+def test_forensic_screener_colours_scores_by_their_stored_flags():
+    _s5_2_run_node(_FORENSIC_COLOUR_SCRIPT, _s5_2_js('utils.js'), _s5_2_js('forensic_screener.js'))
+
+
 @pytest.mark.parametrize("script,file", [
     (_S5_2_FORENSIC_SCRIPT, 'forensic_screener.js'),
     (_S5_2_BUBBLE_SCRIPT, 'bubble_radar.js'),

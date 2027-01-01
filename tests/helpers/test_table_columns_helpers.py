@@ -170,6 +170,15 @@ def test_build_optional_column_cells_matches_columns_for_page_order():
 
 
 @pytest.mark.config
+@pytest.mark.parametrize("stored, unsuited, shown", [
+    ("altman,beneish", "", "Altman, Beneish"), ("", "beneish", "None"), ("", "piotroski,altman,beneish", "Not suited"), (None, None, "N/A"),
+])
+def test_forensic_flags_cell_names_the_models(stored, unsuited, shown):
+    column = [c for c in tch.OPTIONAL_COLUMNS if c["key"] == "forensic_flags"]
+    assert tch.build_optional_column_cells({"forensic_flags": stored, "forensic_unsuited": unsuited}, "portfolio", column)[0]["display"] == shown
+
+
+@pytest.mark.config
 @pytest.mark.parametrize("value, na_reason, note", [(None, "why not", None), (0, None, "which limit")])
 def test_sizing_cells_carry_the_reason_when_empty_and_the_note_when_filled(value, na_reason, note):
     row = {"currency": "USD", "sizing_na_reason": "why not", "sizing_note": "which limit",

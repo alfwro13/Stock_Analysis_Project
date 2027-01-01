@@ -344,7 +344,7 @@ def _load_infos(scope) -> tuple:
 
 
 def _refresh_statements(infos: dict) -> None:
-    """Fetches the annual statements the normalised base needs where the TTM free cash flow is unusable, and keeps those files fresh. Tickers of the nightly set belong to the Forensic Quarterly Data Fetch once they have a file. Stops at the first Yahoo rate limit; the rest stay due for the next run."""
+    """Fetches the annual statements the normalised base needs where the TTM free cash flow is unusable, and keeps those files fresh. Tickers of the nightly set belong to the Forensic Quarterly Data Fetch once they have a file, except while its statements end in different fiscal years; a fetched one is scored again (the alert stays in the monthly job). Stops at the first Yahoo rate limit; the rest stay due for the next run."""
     from data_engine import DataEngine
     from universe import forensic_engine
     from universe.profile_engine import load_blacklist
@@ -356,7 +356,7 @@ def _refresh_statements(infos: dict) -> None:
     for ticker, info in infos.items():
         stored = forensic_engine.has_yahoo_statements(ticker)
         contradicted = info.get("freeCashflow") is not None and fh.usable_ttm_fcf(info) is None
-        if _not_applicable(info) or not (contradicted or stored) or (stored and ticker in nightly):
+        if _not_applicable(info) or not (contradicted or stored) or (stored and ticker in nightly and not forensic_engine.statements_mismatched(ticker)):
             continue
         if ticker in blacklist or is_excluded_from_yahoo_fetch(ticker, ignored) or forensic_engine.statements_are_fresh(ticker, now_utc):
             continue
@@ -365,7 +365,10 @@ def _refresh_statements(infos: dict) -> None:
     fetched = 0
     for ticker in sorted(due, key=lambda t: (t not in nightly, t)):
         try:
-            fetched += forensic_engine.fetch_statements(ticker, now_utc)
+            if forensic_engine.fetch_statements(ticker, now_utc):
+                fetched += 1
+                if ticker in nightly:
+                    forensic_engine.score_ticker(ticker, now_utc.strftime("%Y-%m-%d %H:%M:%S"))
         except Exception as e:
             logger.warning("[%s] Annual statements fetch for the Reverse DCF failed: %s", ticker, e)
         if yahoo_rate_limit_trips() != trips:

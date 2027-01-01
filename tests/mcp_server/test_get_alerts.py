@@ -61,9 +61,9 @@ class TestGetAlerts:
         _trap("ZZAL1", "ACTIVE_SELLOFF", _ago(minutes=10))
         data = self._alerts(mcp_client)
         assert set(data) == {"as_of", "age_seconds", "market_state", "session", "freshness", "pending_features", "base_currency", "stale", "incomplete", "missing", "expected", "dip_radar", "data"}
-        assert {"days", "summary", "notifications", "trap_monitor"} <= set(tool_units(mcp_client, "get_alerts"))
+        assert {"days", "summary", "notifications", "trap_monitor", "forensic_flags"} <= set(tool_units(mcp_client, "get_alerts"))
         assert data["data"]["days"] == 7 and data["data"]["summary"] is True
-        assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor"}
+        assert set(data["data"]) == {"days", "since", "summary", "notifications", "trap_monitor", "forensic_flags"}
         assert data["as_of"] is not None and data["missing"] == []
 
     def test_notifications_are_alerts_only_newest_first_and_inside_the_window(self, mcp_client, alert_tables):
@@ -393,3 +393,42 @@ class TestGetAlerts:
         days = tools["get_alerts"]["inputSchema"]["properties"]["days"]
         assert (days["minimum"], days["maximum"], days["default"]) == (1, MCP_ALERTS_MAX_DAYS, 7)
         assert tools["get_alerts"]["annotations"]["readOnlyHint"] is True
+
+
+@pytest.mark.restore_tables("system_notifications", "trap_monitor_results", "stock_signals")
+class TestForensicFlags:
+    def _data(self, mcp_client, **arguments):
+        with patch("mcp_server.tools.get_alerts.get_portfolio_tickers", return_value=["ZZAH"]), \
+             patch("mcp_server.tools.get_alerts.get_watchlist_only_tickers", return_value=["ZZAW", "ZZAC"]):
+            return tool_data(call(mcp_client, "get_alerts", arguments))
+
+    def _seed(self, rows):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET forensic_flags = NULL")
+            conn.executemany("INSERT INTO stock_signals (ticker, forensic_flags) VALUES (?, ?)", rows)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_current_flags_are_listed_without_an_alert(self, mcp_client):
+        self._seed([("ZZAH", "altman,beneish"), ("ZZAW", "altman"), ("ZZAC", ""), ("ZZAX", "altman")])
+        assert self._data(mcp_client)["data"]["forensic_flags"] == {"held": {"altman": ["ZZAH"], "beneish": ["ZZAH"]}, "watchlist": {"altman": ["ZZAW"]}}
+        assert self._data(mcp_client, ticker="ZZAW")["data"]["forensic_flags"] == {"held": {}, "watchlist": {"altman": ["ZZAW"]}}
+
+    def test_a_ticker_scored_but_not_judged_is_not_passed_off_as_clean(self, mcp_client):
+        self._seed([("ZZAH", "altman")])
+        conn = get_connection()
+        try:
+            conn.execute("INSERT INTO stock_signals (ticker, forensic_last_updated) VALUES ('ZZAW', '2026-12-01 07:00:00')")
+            conn.commit()
+        finally:
+            conn.close()
+        assert any("not a clean result" in line for line in self._data(mcp_client)["expected"])
+        assert not any("not a clean result" in line for line in self._data(mcp_client, ticker="ZZAH").get("expected", []))
+
+    def test_flags_not_judged_yet_are_expected_not_a_fault(self, mcp_client):
+        self._seed([])
+        answer = self._data(mcp_client)
+        assert answer["data"]["forensic_flags"] is None
+        assert any("Forensic flags" in line for line in answer["expected"]) and not any("Forensic" in line for line in answer["missing"])

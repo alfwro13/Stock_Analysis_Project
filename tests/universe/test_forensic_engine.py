@@ -10,7 +10,7 @@ import pytest
 from db.database import get_connection
 from universe import forensic_engine as eng
 
-pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles", "data_provenance"), pytest.mark.usefixtures("offline_yahoo")]
+pytestmark = [pytest.mark.restore_tables("stock_signals", "asset_profiles", "data_provenance", "alert_state"), pytest.mark.usefixtures("offline_yahoo")]
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
 
@@ -41,7 +41,7 @@ def _signals(ticker):
 
 def _score(ticker, ts="2026-12-04 12:00:00"):
     with patch("universe.universe_fundamentals_engine._fetch_info", return_value={}), \
-         patch.object(eng, "calculate_piotroski_f_score", return_value=7), \
+         patch.object(eng, "calculate_piotroski_f_score", return_value=(7, 9)), \
          patch.object(eng, "calculate_altman_z_score", return_value=3.2), \
          patch.object(eng, "calculate_beneish_m_score", return_value=-2.5):
         return eng.score_ticker(ticker, ts)
@@ -55,7 +55,10 @@ class TestScoreTicker:
     def test_writes_the_three_scores_for_a_new_ticker(self, forensic_dir):
         _write_statements(forensic_dir, "ZZFORNEW")
         result = _score("ZZFORNEW")
-        assert result == {"company_name": "ZZFORNEW", "piotroski": 7, "altman": 3.2, "beneish": -2.5, "source_label": "Yahoo Finance"}
+        assert result == {
+            "ticker": "ZZFORNEW", "company_name": "ZZFORNEW", "piotroski": 7, "piotroski_checks": 9, "altman": 3.2, "beneish": -2.5,
+            "flags": (), "unsuited": (), "period_end": "2025-12-31", "source_label": "Yahoo Finance",
+        }
         row = _signals("ZZFORNEW")
         assert (row["piotroski_f_score"], row["altman_z_score"], row["beneish_m_score"]) == (7, 3.2, -2.5)
         assert row["forensic_last_updated"] == "2026-12-04 12:00:00"
@@ -265,3 +268,97 @@ class TestLoadYahooStatements:
         self._file(forensic_dir, "ZZFORLBN", {"2025-12-31": {"Operating Revenue": 7.0}})
         monkeypatch.setattr(eng, "_revenue_backup", lambda ticker: pytest.fail("backup read"))
         assert eng.load_yahoo_statements("ZZFORLBN")["financials"]["2025-12-31"]["Total Revenue"] == 7.0
+
+
+class TestMismatchedStatements:
+    def _write(self, directory, ticker, income_year, age_days):
+        path = directory / f"{ticker}.json"
+        path.write_text(json.dumps({
+            "balance_sheet": {"2025-10-31": {"Total Assets": 10.0}}, "financials": {f"{income_year}-10-31": {"Net Income": 1.0}}, "cashflow": {"2025-10-31": {}},
+        }))
+        mtime = NOW.timestamp() - age_days * 86400
+        os.utime(path, (mtime, mtime))
+
+    def test_a_mismatched_file_is_due_after_a_week(self, forensic_dir):
+        self._write(forensic_dir, "ZZFORMIS", 2026, 8)
+        self._write(forensic_dir, "ZZFORSAME", 2025, 8)
+        self._write(forensic_dir, "ZZFORMISNEW", 2026, 2)
+        assert not eng.statements_are_fresh("ZZFORMIS", NOW)
+        assert eng.statements_are_fresh("ZZFORSAME", NOW)
+        assert eng.statements_are_fresh("ZZFORMISNEW", NOW)
+
+    def test_an_unreadable_file_is_due_instead_of_stopping_the_run(self, forensic_dir):
+        path = forensic_dir / "ZZFORBAD.json"
+        path.write_text("{")
+        os.utime(path, (NOW.timestamp() - 8 * 86400,) * 2)
+        assert not eng.statements_are_fresh("ZZFORBAD", NOW)
+
+
+def _result(ticker, flags=(), period_end="2025-12-31", unsuited=(), **scores):
+    values = {"piotroski": 8, "piotroski_checks": 9, "altman": 5.0, "beneish": -3.0, **scores}
+    return {"ticker": ticker, "company_name": f"{ticker} Inc", "flags": tuple(flags), "unsuited": tuple(unsuited), "period_end": period_end, "source_label": "Yahoo Finance", **values}
+
+
+class TestAlertLedger:
+    @pytest.fixture(autouse=True)
+    def empty_ledger(self):
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM alert_state WHERE engine = 'Forensic'")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _run(self, *results, tracked=None):
+        due = eng.new_flags(list(results))
+        eng.record_flags(list(results), tracked if tracked is not None else [r["ticker"] for r in results], NOW)
+        return due if due is None else {r["ticker"]: r["new_flags"] for r in due}
+
+    def test_first_run_is_silent_and_later_ones_tell_only_what_is_new(self):
+        old = _result("ZZA", ["altman"], altman=0.5)
+        assert self._run(old) is None
+        assert self._run(old) == {}
+        assert self._run(_result("ZZA", ["altman", "beneish"], altman=0.5, beneish=0.0), _result("ZZB", ["piotroski"])) == {"ZZA": ("beneish",), "ZZB": ("piotroski",)}
+
+    def test_a_later_fiscal_year_tells_again_and_an_older_one_does_not(self):
+        self._run(_result("ZZA", ["altman"]))
+        assert self._run(_result("ZZA", ["altman"], "2026-12-31")) == {"ZZA": ("altman",)}
+        assert self._run(_result("ZZA", ["altman"], "2025-12-31")) == {}
+        assert self._run(_result("ZZA", ["altman"], "2026-12-31")) == {}
+
+    def test_a_cleared_flag_rearms_but_a_missing_score_does_not(self):
+        flagged = _result("ZZA", ["altman"])
+        self._run(flagged)
+        self._run(_result("ZZA", altman=None))
+        assert self._run(flagged) == {}
+        self._run(_result("ZZA", altman=3.0))
+        assert self._run(flagged) == {"ZZA": ("altman",)}
+
+    def test_a_ticker_that_left_the_lists_is_forgotten_and_a_failed_one_is_not(self):
+        a, b = _result("ZZA", ["altman"]), _result("ZZB", ["altman"])
+        self._run(a, b)
+        self._run(a, tracked=["ZZA", "ZZB"])
+        assert self._run(a, b) == {}
+        self._run(a, tracked=["ZZA"])
+        assert self._run(a, b) == {"ZZB": ("altman",)}
+
+    def test_the_weekly_prune_keeps_the_monthly_ledger(self):
+        from alerts.intraday_orchestrator import IntradayOrchestrator
+        flagged = _result("ZZA", ["altman"])
+        self._run(flagged)
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE alert_state SET state_date = '2020-01-01' WHERE engine = 'Forensic'")
+            conn.commit()
+            IntradayOrchestrator._prune_alert_state(None, conn)
+        finally:
+            conn.close()
+        assert self._run(flagged) == {}
+
+    def test_one_message_names_every_company_first(self):
+        text = eng.alert_text([
+            {**_result("ZZA", ["piotroski"], piotroski=2, piotroski_checks=6), "new_flags": ("piotroski",)},
+            {**_result("ZZB", ["beneish"], beneish=-1.0), "new_flags": ("beneish",)},
+        ])
+        assert "2 companies" in text and "• ZZA (ZZA Inc), year to 2025-12-31: Piotroski F-Score 2 of 6" in text
+        assert "fast sales growth" in text and "Altman" not in text

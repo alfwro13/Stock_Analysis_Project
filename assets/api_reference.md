@@ -538,7 +538,7 @@ Removes a checked historical bar when no verified correction is available, provi
 
 ### `POST /api/data/refresh-single`
 
-Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Analyst estimates (Yahoo's rating counts and quarterly EPS into `analyst_ratings` and `eps_quarters`; skipped for non-equities), Forensic Accounting Scores (fetches annual statements older than 30 days, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
+Refreshes one ticker end to end (Stock Detail **Refresh Values**). The route runs `data_engine.refresh_single_ticker(ticker)`, the one shared function for this refresh, in a request worker; unrelated event-loop requests stay free to run. Steps run in this order: Profile, Intraday prices, Daily prices, Fundamentals, Quant Scan row (so ML Confidence and Tail Risk work for a brand-new ticker), Signals, FX rate, ML Confidence, Tail Risk (VaR), Sentiment, Live quote (`market_pulse_cache`), News Feed (Yahoo articles for the ticker into `news_articles`; a ticker that is neither held nor watched is stored with `source_list` `market` and shown as General), Analyst estimates (Yahoo's rating counts and quarterly EPS into `analyst_ratings` and `eps_quarters`; skipped for non-equities), Forensic Accounting Scores (fetches annual statements older than 30 days, or 7 days when they end in different fiscal years, then scores) and Reverse DCF (this ticker's row, with sector medians over the whole scope, the same as the nightly run).
 
 Each Yahoo call runs under its on-demand refresh key (`profile:`, `intraday:1d:5m:`, `daily:`, `fundamentals:`, `news:`, `analyst_estimates:`, `forensic:`) through `helpers.cache_refresh_helpers`, so a refresh joins a fetch that is already running instead of fetching twice. `DataEngine.fetch_and_save_data`, which `POST /api/index/refresh` and the background fetch for a new account ticker also use, runs through the same keyed fetch.
 
@@ -4291,7 +4291,7 @@ HTML page. Renders the detail view for a single predictor: accuracy metrics, pre
 
 ## 23. Forensic Screener
 
-Monthly accounting forensics across portfolio and watchlist tickers. Computes Piotroski F-Score (0–9), Altman Z-Score (bankruptcy risk), and Beneish M-Score (earnings manipulation) from annual financial statements (a year in which Yahoo omits `Total Revenue` gets it from Gross Profit plus Cost Of Revenue, else Operating Revenue, else LSE Data's revenue while LSE Data is on, never for a Financial Services company). A ticker newly added to the Watchlist or first traded is scored at once without waiting for the monthly run (the forensic alert still comes only from the monthly run). Scores are stored in the `stock_signals` table and displayed at `/forensic-screener`.
+Monthly accounting forensics across portfolio and watchlist tickers. Computes Piotroski F-Score (checks passed of those computed, at most 9), Altman Z-Score (bankruptcy risk), and Beneish M-Score (earnings manipulation) from annual financial statements (a year in which Yahoo omits `Total Revenue` gets it from Gross Profit plus Cost Of Revenue, else Operating Revenue, else LSE Data's revenue while LSE Data is on, never for a Financial Services company). Only fiscal years present in all three statements are scored, and a prior year not about 12 months older is not used. A ticker newly added to the Watchlist or first traded is scored at once without waiting for the monthly run (the forensic alert still comes only from the monthly run). Scores are stored in the `stock_signals` table and displayed at `/forensic-screener`.
 
 ### `GET /api/forensic-scores`
 
@@ -4313,6 +4313,9 @@ Returns the latest forensic scores for all portfolio and watchlist tickers.
       "flag_piotroski": false,
       "flag_altman": false,
       "flag_beneish": false,
+      "piotroski_checks": 9,
+      "forensic_period_end": "2025-09-27",
+      "unsuited_models": [],
       "statements_source": null
     }
   ]
@@ -4321,13 +4324,17 @@ Returns the latest forensic scores for all portfolio and watchlist tickers.
 
 `statements_source` is `null` when the scores come from Yahoo Finance's statements, else the name of the other source (`"LSE Data (London Strategic Edge)"`): a company Yahoo has no annual statements for is scored from LSE Data's while LSE Data is on (never a Financial Services or unknown-sector company; no Beneish M-Score for UK companies). The Forensic Screener shows it as a badge beside the F-Score.
 
-Flag thresholds: `flag_piotroski` = true when score < 4; `flag_altman` = true when Z' < 1.1 (the distress zone); `flag_beneish` = true when M > −1.78.
+`piotroski_f_score` is the number of checks passed of `piotroski_checks` computed (at most 9; at least 5 are needed for a score). `forensic_period_end` is the end date (`YYYY-MM-DD`) of the fiscal year scored. `unsuited_models` lists the models (`piotroski`, `altman`, `beneish`) that are not suited to the company: all three for banks, insurers, asset managers, brokers (Capital Markets), lenders (Credit Services except payment networks such as Visa and Mastercard), mortgage finance companies, financial conglomerates, shell companies and investment companies and trusts; `beneish` for Real Estate. Exchanges and data providers are scored. A score of a model that is not suited is still returned and never flagged.
+
+Flag thresholds: `flag_piotroski` = true when fewer than 4 in 9 of the computed checks pass (9 × score < 4 × checks); `flag_altman` = true when Z' < 1.1 (the distress zone; airlines, supermarkets and others with negative working capital often score low without being in distress); `flag_beneish` = true when M > −1.78 (fast sales growth or an acquisition alone can cause it). The three flags are `null` until a scoring run has judged the ticker.
+
+Beneish M = −4.84 + 0.920 DSRI + 0.528 GMI + 0.404 AQI + 0.892 SGI + 0.115 DEPI − 0.172 SGAI + 4.679 TATA − 0.327 LVGI. DSRI takes total Receivables, else Accounts Receivable, using the same line in both years.
 
 ---
 
 ### `POST /api/forensic-scores/run-fetch`
 
-Triggers an immediate background run of the **Forensic Quarterly Data Fetch** job, which downloads annual financial statements from Yahoo Finance and caches them to `data/fundamentals/quarterly/` (LSE Data's statements for companies Yahoo has none for are fetched by the Data Source Collector instead). Incremental — skips tickers with a cache file younger than 30 days.
+Triggers an immediate background run of the **Forensic Quarterly Data Fetch** job, which downloads annual financial statements from Yahoo Finance and caches them to `data/fundamentals/quarterly/` (LSE Data's statements for companies Yahoo has none for are fetched by the Data Source Collector instead). Incremental — skips tickers with a cache file younger than 30 days (7 days when its statements end in different fiscal years).
 
 **Auth:** Required (session cookie + CSRF token).
 
@@ -4337,7 +4344,7 @@ Triggers an immediate background run of the **Forensic Quarterly Data Fetch** jo
 
 ### `POST /api/forensic-scores/run-score`
 
-Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements (Yahoo's, or LSE Data's for a company Yahoo has none for), computes all three forensic scores, writes them to `stock_signals`, and fires Nextcloud alerts for any holding breaching distress thresholds.
+Triggers an immediate background run of the **Forensic Accounting Scores** job, which loads cached annual statements (Yahoo's, or LSE Data's for a company Yahoo has none for), computes all three forensic scores, and writes them to `stock_signals`. It sends at most one **Forensic Accounting Alert** per run, listing only companies newly flagged by a model, or still flagged on a later fiscal year. The first run records the standing flags without an alert. A flag that clears re-arms, and a score that could not be computed changes nothing.
 
 **Auth:** Required (session cookie + CSRF token).
 

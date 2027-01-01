@@ -20,7 +20,7 @@ from markets import markets_engine
 from utils import cached_fundamentals_extra, contained_ticker_path, format_currency, is_missing_sector, normalize_ticker, is_daily_bar_still_forming, is_synthetic_ticker, ignored_tickers_set, safe_ticker_filename, write_parquet_atomic
 from db.database import get_connection, get_mutual_fund_tickers
 from db.helpers import get_intraday_volume_coverage, get_latest_sentiment_scores, get_latest_var, ml_fresh_since, save_intraday_volume_coverage
-from constants import ANOMALY_ALERT_MIN_PAST_DAYS, ANOMALY_ALERT_REARM_GAP, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
+from constants import ANOMALY_ALERT_MIN_PAST_DAYS, ANOMALY_ALERT_REARM_GAP, FORENSIC_ALERT_ENGINE, HOLDING_LIMIT_REARM_PCT, HOLDING_LIMIT_REFIRE_PCT, INTRADAY_VOLUME_COVERAGE_MAX_CV, INTRADAY_VOLUME_COVERAGE_MIN_SESSIONS, INTRADAY_VOLUME_COVERAGE_SESSIONS
 from accounts import accounts_engine
 from db.account_store import clear_reached_holding_price_limit, get_all_holding_price_limits, get_accounts
 from alerts import price_alert_status
@@ -687,11 +687,11 @@ class IntradayOrchestrator:
         accounts_engine.refresh_all_trading_performance_caches()
 
     def _prune_alert_state(self, conn: sqlite3.Connection) -> None:
-        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; Data Source Health episodes stay until their source succeeds; nothing is pruned while a market has no Yahoo prices, because no scan refreshes its rows then; conn is caller-scoped."""
+        """Deletes alert_state rows older than 7 days; only delisted/removed tickers accumulate; Data Source Health episodes stay until their source succeeds; the monthly Forensic ledger is kept by its own job; nothing is pruned while a market has no Yahoo prices, because no scan refreshes its rows then; conn is caller-scoped."""
         try:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days') AND engine != ? AND NOT EXISTS "
-                           "(SELECT 1 FROM alert_state WHERE engine = ? AND armed = 0 AND state_date >= date('now', '-7 days'))", (DATA_SOURCE_HEALTH_ENGINE, price_alert_status.SOURCE))
+            cursor.execute("DELETE FROM alert_state WHERE state_date < date('now', '-7 days') AND engine NOT IN (?, ?) AND NOT EXISTS "
+                           "(SELECT 1 FROM alert_state WHERE engine = ? AND armed = 0 AND state_date >= date('now', '-7 days'))", (DATA_SOURCE_HEALTH_ENGINE, FORENSIC_ALERT_ENGINE, price_alert_status.SOURCE))
             pruned = cursor.rowcount
             conn.commit()
             if pruned:

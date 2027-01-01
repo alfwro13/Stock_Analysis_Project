@@ -5,37 +5,47 @@
     let _allResults = [];
     let _activeFilter = 'portfolio';
 
-    function fmt(v, dp) {
-        if (v === null || v === undefined) return '<span class="text-secondary">N/A</span>';
-        return parseFloat(v).toFixed(dp !== undefined ? dp : 2);
+    function unsuited(r, model) {
+        return (r.unsuited_models || []).includes(model);
     }
 
-    function fscoreBadge(v) {
+    function fscoreBadge(r) {
+        const v = r.piotroski_f_score;
         if (v === null || v === undefined) return '<span class="text-secondary">N/A</span>';
         const n = parseInt(v, 10);
-        const cls = n >= 7 ? 'bg-success' : (n >= 4 ? 'bg-warning text-dark' : 'bg-danger');
-        return `<span class="badge ${cls}">${n}/9</span>`;
+        const checks = r.piotroski_checks;
+        const text = checks ? `${n} of ${parseInt(checks, 10)}` : `${n}`;
+        if (!checks || unsuited(r, 'piotroski')) return `<span class="text-secondary">${text}</span>`;
+        const cls = r.flag_piotroski ? 'bg-danger' : (9 * n >= 7 * checks ? 'bg-success' : 'bg-warning text-dark');
+        return `<span class="badge ${cls}">${text}</span>`;
     }
 
-    function altmanCell(v) {
+    function altmanCell(r) {
+        const v = r.altman_z_score;
         if (v === null || v === undefined) return '<span class="text-secondary">N/A</span>';
         const f = parseFloat(v);
-        const cls = f > 2.6 ? 'text-success' : (f > 1.1 ? 'text-warning' : 'text-danger');
+        if (r.flag_altman === null || unsuited(r, 'altman')) return `<span class="text-secondary">${f.toFixed(2)}</span>`;
+        const cls = r.flag_altman ? 'text-danger' : (f > 2.6 ? 'text-success' : 'text-warning');
         return `<span class="${cls} fw-semibold">${f.toFixed(2)}</span>`;
     }
 
-    function beneishCell(v) {
+    function beneishCell(r) {
+        const v = r.beneish_m_score;
         if (v === null || v === undefined) return '<span class="text-secondary">N/A</span>';
         const f = parseFloat(v);
-        const cls = f > -1.78 ? 'text-danger' : (f > -2.22 ? 'text-warning' : 'text-success');
+        if (r.flag_beneish === null || unsuited(r, 'beneish')) return `<span class="text-secondary">${f.toFixed(3)}</span>`;
+        const cls = r.flag_beneish ? 'text-danger' : (f > -2.22 ? 'text-warning' : 'text-success');
         return `<span class="${cls} fw-semibold">${f.toFixed(3)}</span>`;
     }
 
     function flagBadges(r) {
+        if (r.flag_piotroski === null) return '<span class="text-secondary small">Not judged yet</span>';
+        if ([r.piotroski_f_score, r.altman_z_score, r.beneish_m_score].every(v => v === null || v === undefined)) return '<span class="text-secondary small">No score</span>';
         const badges = [];
-        if (r.flag_piotroski) badges.push('<span class="badge bg-danger me-1">F&lt;4</span>');
+        if (r.flag_piotroski) badges.push('<span class="badge bg-danger me-1">F weak</span>');
         if (r.flag_altman)    badges.push('<span class="badge bg-danger me-1">Z&lt;1.1</span>');
         if (r.flag_beneish)   badges.push('<span class="badge bg-warning text-dark me-1">M&gt;-1.78</span>');
+        if (!badges.length && (r.unsuited_models || []).length === 3) return '<span class="text-secondary small">Not suited</span>';
         return badges.length ? badges.join('') : '<span class="text-success small">&#10003; Clean</span>';
     }
 
@@ -76,10 +86,11 @@
                 <td><a href="/stock/${escapeHtml(r.ticker)}" class="text-decoration-none fw-bold">${escapeHtml(r.ticker)}</a></td>
                 <td>${escapeHtml(r.company_name)}</td>
                 <td><span class="text-secondary small">${escapeHtml(r.sector)}</span></td>
-                <td>${fscoreBadge(r.piotroski_f_score)}${r.statements_source ? ` <span class="badge-source-fallback">${escapeHtml(r.statements_source)}</span>` : ''}</td>
-                <td>${altmanCell(r.altman_z_score)}</td>
-                <td>${beneishCell(r.beneish_m_score)}</td>
+                <td>${fscoreBadge(r)}${r.statements_source ? ` <span class="badge-source-fallback">${escapeHtml(r.statements_source)}</span>` : ''}</td>
+                <td>${altmanCell(r)}</td>
+                <td>${beneishCell(r)}</td>
                 <td>${flagBadges(r)}</td>
+                <td class="text-secondary small">${escapeHtml(r.forensic_period_end || '—')}</td>
                 <td class="text-secondary small">${escapeHtml(r.forensic_last_updated || '—')}</td>
             </tr>`).join('');
     }

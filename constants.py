@@ -180,6 +180,7 @@ MCP_ACCOUNT_SCOPE_MAX_CHARS = ACCOUNT_SCOPE_MAX_CHARS               # `account` 
 MCP_TICKER_MAX_CHARS        = 64               # `ticker` argument of the MCP Server tools (same bound as utils.safe_ticker_filename)
 MCP_ALERTS_MAX_DAYS         = 30               # `days` of get_alerts: system_notifications is pruned after 30 days, so a longer window adds nothing
 MCP_ALERTS_MAX_ROWS         = 50               # rows returned per source by get_alerts with a ticker or alert_id
+FORENSIC_ALERT_ENGINE       = "Forensic"       # alert_state.engine of the Forensic Accounting Alert ledger; its job is monthly, so the 7-day alert_state prune skips it
 MCP_ALERTS_SUMMARY_ROWS     = 25               # notification and Trap Monitor rows returned by get_alerts without a ticker or alert_id (the full lists overrun the client's output limit)
 MCP_DESCRIPTION_MAX_CHARS   = 4000             # MCP tool description and server instructions: some clients cut text past 4,096 characters, so a tool's units ride in its description only below this
 MCP_ALERT_TEXT_MAX_CHARS    = 500              # alert message text returned by get_alerts
@@ -475,7 +476,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.346" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.347" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert

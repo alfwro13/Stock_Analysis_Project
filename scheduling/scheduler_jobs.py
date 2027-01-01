@@ -2081,7 +2081,6 @@ def run_forensic_quarterly_fetch_job():
 
 def run_forensic_scores_job():
     # GUI name: "Forensic Accounting Scores". Canonical scheduled-job name lives in scheduling.scheduler_manifest.JOB_GRAPH.
-    from helpers.fundamentals_helpers import ALTMAN_Z_DISTRESS
     from universe import forensic_engine
     _mark_job_started(job_label("forensic_scores_job"))
     try:
@@ -2092,66 +2091,27 @@ def run_forensic_scores_job():
             log_sched_notification("Info", "Forensic Accounting Scores: no tickers found.")
             return
 
-        scored = alerts = errors = 0
-        now_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        results, errors = [], 0
+        now_utc = datetime.now(timezone.utc)
 
         for ticker in tickers:
             try:
-                result = forensic_engine.score_ticker(ticker, now_ts)
-                if result is None:
-                    continue
-                company_name = result["company_name"]
-                piotroski, altman, beneish = result["piotroski"], result["altman"], result["beneish"]
-
-                scored += 1
-
-                flag_lines = []
-                if piotroski is not None and piotroski < 4:
-                    flag_lines.append(
-                        f"  • Piotroski F-Score: {int(piotroski)}/9 — scored below 4, indicating deterioration "
-                        f"across profitability, leverage, or efficiency metrics. "
-                        f"A score under 4 historically precedes fundamental decline."
-                    )
-                if altman is not None and altman < ALTMAN_Z_DISTRESS:
-                    flag_lines.append(
-                        f"  • Altman Z-Score: {altman:.2f} — in the distress zone (< {ALTMAN_Z_DISTRESS}). "
-                        f"This bankruptcy-prediction model flags a financial profile statistically similar "
-                        f"to companies that later failed."
-                    )
-                if beneish is not None and beneish > -1.78:
-                    flag_lines.append(
-                        f"  • Beneish M-Score: {beneish:.3f} — above the −1.78 manipulation threshold. "
-                        f"The Beneish model detects statistical patterns in annual filings consistent with "
-                        f"earnings manipulation (e.g. inflated receivables, margin compression, aggressive accruals). "
-                        f"This is a statistical signal, not a confirmed finding — review the annual report."
-                    )
-
-                if flag_lines:
-                    alert_lines = [
-                        f"⚠️ Forensic Accounting Alert — {company_name} ({ticker})",
-                        f"The monthly Forensic Accounting Scores engine has flagged this holding:",
-                        "",
-                    ] + flag_lines + [
-                        "",
-                        f"Scores are derived from annual financial statements via {result['source_label']}. "
-                        f"Review the latest annual report before acting. "
-                        f"Source: Forensic Accounting Scores engine.",
-                    ]
-                    alert_msg = "\n".join(alert_lines)
-                    alert_conn = None
-                    try:
-                        alert_conn = get_connection()
-                        notify("forensic_alert", "Forensic Alert", alert_msg, conn=alert_conn)
-                    finally:
-                        if alert_conn:
-                            alert_conn.close()
-                    alerts += 1
-
+                result = forensic_engine.score_ticker(ticker, now_utc.strftime("%Y-%m-%d %H:%M:%S"))
+                if result is not None:
+                    results.append(result)
             except Exception as e:
                 log_sched_notification("Warning", f"{job_label('forensic_scores_job')} failed for {ticker}: {e}")
                 errors += 1
 
-        log_sched_notification("Success", f"Forensic Accounting Scores complete — {scored} scored, {alerts} alerts fired, {errors} errors.")
+        flagged = sum(1 for r in results if r["flags"])
+        told = ""
+        if results:
+            due = forensic_engine.new_flags(results)
+            if due:
+                notify("forensic_alert", "Forensic Alert", forensic_engine.alert_text(due))
+            forensic_engine.record_flags(results, tickers, now_utc)
+            told = " (recorded without an alert: first run)" if due is None else f", {len(due)} of them new"
+        log_sched_notification("Success", f"Forensic Accounting Scores complete — {len(results)} scored, {flagged} flagged{told}, {errors} errors.")
     except Exception as e:
         logger.error("Forensic Accounting Scores failed: %s", e)
         log_sched_notification("Error", f"Forensic Accounting Scores failed: {e}")

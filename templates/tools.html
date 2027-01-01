@@ -117,10 +117,10 @@
     <div class="guide-card">
         <h4>&#128269; Forensic Screener</h4>
         <p>Runs institutional-grade accounting forensics on your portfolio and watchlist monthly.
-            Computes <abbr title="9-point scoring model: profitability, leverage, liquidity, and operating efficiency. Score &lt; 4 flags fundamental decay.">Piotroski F-Score</abbr>,
+            Computes <abbr title="9-point scoring model: profitability, leverage, liquidity, and operating efficiency. Flagged when under 4 in 9 of the computed checks pass.">Piotroski F-Score</abbr>,
             <abbr title="Altman Z' bankruptcy prediction model. Zones: &gt;2.6 safe, 1.1–2.6 grey area, &lt;1.1 distress.">Altman Z-Score</abbr>, and
             <abbr title="8-variable earnings manipulation model. M &gt; −1.78 flags possible manipulation of reported earnings.">Beneish M-Score</abbr>
-            from annual financial statements fetched via Yahoo Finance. Fires Nextcloud alerts when holdings breach distress thresholds.</p>
+            from annual financial statements fetched via Yahoo Finance. Each run sends at most one summary alert, for companies newly flagged, or still flagged on a new year's accounts.</p>
         <div class="why-use-it">Use to catch long-term holds that are quietly decaying from the inside — structural insolvency, leverage creep, and earnings quality issues that don't show up in a price chart until it's too late.</div>
         <a href="/forensic-screener" class="guide-card-link">Launch Tool →</a>
     </div>

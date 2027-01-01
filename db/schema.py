@@ -455,7 +455,11 @@ def init_db() -> None:
                 piotroski_f_score REAL,
                 altman_z_score REAL,
                 beneish_m_score REAL,
-                forensic_last_updated TEXT
+                forensic_last_updated TEXT,
+                piotroski_checks INTEGER,
+                forensic_flags TEXT,
+                forensic_unsuited TEXT,
+                forensic_period_end TEXT
             )
         ''')
 
@@ -3107,7 +3111,8 @@ def migrate_db(conn, cursor) -> None:
         'yield_correlation': 'REAL', 'setup_tags': 'TEXT',
         'ml_confidence': 'REAL', 'score_method': 'TEXT DEFAULT "HARDCODED"',
         'piotroski_f_score': 'REAL', 'altman_z_score': 'REAL',
-        'beneish_m_score': 'REAL', 'forensic_last_updated': 'TEXT'
+        'beneish_m_score': 'REAL', 'forensic_last_updated': 'TEXT',
+        'piotroski_checks': 'INTEGER', 'forensic_flags': 'TEXT', 'forensic_unsuited': 'TEXT', 'forensic_period_end': 'TEXT'
     }
 
     for col_name, data_type in required_stock_columns.items():

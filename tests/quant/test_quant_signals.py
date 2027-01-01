@@ -220,6 +220,10 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
             (self.TICKER, '[{"symbol": "NVDA", "weight": 0.1}]', '[{"name": "Technology", "weight": 1.0}]',
              "2026-07-01 00:00:00", 7.0, 3.2, -2.1, "2026-07-01 00:00:00"),
         )
+        conn.execute(
+            "UPDATE stock_signals SET piotroski_checks = 8, forensic_flags = 'altman', forensic_unsuited = 'beneish', forensic_period_end = '2025-12-31' WHERE ticker = ?",
+            (self.TICKER,),
+        )
         conn.commit()
         conn.close()
 
@@ -228,7 +232,7 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
         conn = _db.get_connection()
         row = conn.execute(
             "SELECT company_name, top_holdings, sector_weightings, holdings_updated_at, "
-            "piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated "
+            "piotroski_f_score, altman_z_score, beneish_m_score, forensic_last_updated, piotroski_checks, forensic_flags, forensic_unsuited, forensic_period_end "
             "FROM stock_signals WHERE ticker=?",
             (self.TICKER,),
         ).fetchone()
@@ -242,6 +246,7 @@ class TestSaveToDbDoesNotWipeOtherEnginesColumns:
         assert row["altman_z_score"] == 3.2
         assert row["beneish_m_score"] == -2.1
         assert row["forensic_last_updated"] == "2026-07-01 00:00:00"
+        assert (row["piotroski_checks"], row["forensic_flags"], row["forensic_unsuited"], row["forensic_period_end"]) == (8, "altman", "beneish", "2025-12-31")
 
     @pytest.mark.parametrize("stored", ["UNIVERSE_FUNDAMENTALS", "FORENSIC", None])
     def test_the_scan_marks_its_own_score_so_the_fundamentals_sync_leaves_it_alone(self, stored):

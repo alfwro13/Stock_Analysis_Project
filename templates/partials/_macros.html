@@ -10,6 +10,10 @@
     {%- if label %} <span class="badge-source-fallback"><abbr title="Yahoo Finance has no value for this field, so it comes from {{ label }}.">{{ label }}</abbr></span>{% endif -%}
 {%- endmacro %}
 
+{% macro forensic_class(item, model) -%}
+{% if item.forensic_flags is not none and model not in (item.forensic_unsuited or '') %}{{ 'metric-poor' if model in item.forensic_flags else 'metric-excellent' }}{% endif %}
+{%- endmacro %}
+
 {% macro earnings_estimate(is_estimate) -%}
     {%- if is_estimate %} <abbr title="Yahoo Finance marks this date as an estimate, so it can still move." class="text-muted">est.</abbr>{% endif -%}
 {%- endmacro %}

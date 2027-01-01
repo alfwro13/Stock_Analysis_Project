@@ -973,6 +973,30 @@ def get_sectors(tickers: List[str]) -> dict:
             conn.close()
 
 
+def get_forensic_flags() -> Optional[dict]:
+    """{ticker: [model, ...]} of every ticker with a forensic flag (helpers.fundamentals_helpers.forensic_flags); None while no scoring run has judged any ticker."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT ticker, forensic_flags FROM stock_signals WHERE forensic_flags IS NOT NULL ORDER BY ticker").fetchall()
+        return {r["ticker"]: r["forensic_flags"].split(",") for r in rows if r["forensic_flags"]} if rows else None
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_unjudged_forensic_tickers() -> List[str]:
+    """Tickers with stored forensic scores that no scoring run has judged for flags: their forensic_flags is NULL, not clean."""
+    conn = None
+    try:
+        conn = get_connection()
+        rows = conn.execute("SELECT ticker FROM stock_signals WHERE forensic_flags IS NULL AND forensic_last_updated IS NOT NULL").fetchall()
+        return [r["ticker"] for r in rows]
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_dividend_yields(tickers: List[str]) -> dict:
     """{ticker: dividend yield as a fraction (0.0233 = 2.33%)} from stock_signals for `tickers`; a stored 0 (non-payer) is kept, tickers with no stored yield are absent; a read failure raises."""
     if not tickers:
