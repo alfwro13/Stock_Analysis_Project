@@ -6,6 +6,7 @@ from pydantic import Field
 
 from accounts.accounts_engine import native_currencies
 from constants import (
+    INSUFFICIENT_DATA,
     ML_MIN_BARS,
     WEEK52_MIN_BARS,
     MCP_WATCHLIST_DEFAULT_ROWS,
@@ -29,7 +30,7 @@ from risk.xray_engine import BENCHMARK_SYMBOL
 
 from .. import freshness
 from ..discovery import CompositeScore, list_flags
-from ..envelope import COMPOSITE_SCORE_UNITS, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
+from ..envelope import COMPOSITE_SCORE_UNITS, NO_QUANT_SCORE_REASON, EARNINGS_ESTIMATE_UNITS, ML_CONFIDENCE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, REVERSE_DCF_COLUMNS_UNITS, FRACTION_PLACES, PRICE_PLACES, SCORE_PLACES, ExpectedGap, envelope, iso_utc, rounded, split_units, without_null_keys, without_nulls
 from ..server import READ_ONLY, server
 from ..prices import cached_price, judging_time, refresh_behind_quotes, shown_times, use_live_prices
 
@@ -180,6 +181,7 @@ def get_watchlist(
     no_price = []
     no_change = []
     no_ml = []
+    no_score = []
     no_week52 = []
     for ticker in page:
         row = by_ticker.get(ticker)
@@ -201,6 +203,8 @@ def get_watchlist(
             signals_epoch = parse_utc_epoch(row["last_updated"]) or None
             epochs.append(signals_epoch)
             shown.append(signals_epoch)
+            if row["composite_score"] is None and row["overall_signal"] == INSUFFICIENT_DATA:
+                no_score.append(ticker)
             if row["ml_confidence_score"] is None:
                 no_ml.append(ticker)
             if row["week52_pct"] is None:
@@ -272,6 +276,8 @@ def get_watchlist(
                     f"so ml_confidence is null (Daily ML Inference scores a ticker only once it has {ML_MIN_BARS} daily bars, so a recent listing has none)"
                     + (f"; {no_prices or 'these have fewer stored bars'}" if gap is ExpectedGap else "") + ": " + ", ".join(group)
                 ))
+    if no_score and not targets_view:
+        missing.append(ExpectedGap(f"{len(no_score)} Watchlist ticker(s) have no Quant Score, so composite_score is null: {NO_QUANT_SCORE_REASON}: " + ", ".join(no_score)))
     if not targets_view:
         missing += freshness.missed_lines({"reverse_dcf": [(reverse_dcf.get(ticker) or {}).get("implied_fcf_cagr") for ticker in page]})
     known = [e for e in epochs if e is not None]

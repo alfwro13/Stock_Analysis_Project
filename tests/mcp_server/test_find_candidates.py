@@ -210,6 +210,15 @@ def test_a_low_or_missing_score_does_not_keep_a_ticker_out_of_the_risk_goals(mcp
     assert seed.NEW_LOW not in _tickers(mcp_client, goal="add_to_watchlist")
 
 
+def test_the_lowest_score_floor_keeps_a_ticker_without_a_score_and_ranks_it_last(mcp_client, engine, monkeypatch):
+    """The deploy cash prompt asks for every watched fund this way; a recent listing has no Quant Score yet."""
+    monkeypatch.setattr("mcp_server.tools.find_candidates._report_matches", dict)
+    seed.update_signal(seed.NEW_LOW, composite_score=None)
+    found = _tickers(mcp_client, goal="add_to_watchlist", min_composite_score=-100)
+    assert found.index(seed.NEW_BUYABLE) < found.index(seed.NEW_LOW)
+    assert seed.NEW_LOW not in _tickers(mcp_client, goal="add_to_watchlist", min_composite_score=-99)
+
+
 @pytest.mark.parametrize("goal", ["diversify", "lower_heat", "add_to_watchlist"])
 def test_ml_confidence_breaks_no_tie(mcp_client, engine, monkeypatch, goal):
     """Equal on everything the goal sorts by: the larger company comes first although the other has the higher ML confidence."""

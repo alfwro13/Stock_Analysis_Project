@@ -301,6 +301,7 @@ class TestMarketLeader:
         saved = {}
         monkeypatch.setattr(engine, "save_to_db", lambda *args, **kwargs: saved.update(tags=args[-1]))
         monkeypatch.setattr("quant.quant_signals.log_score_event", lambda *a: None)
+        monkeypatch.setattr("quant.quant_signals.NO_NEW_PRICE_MAX_SESSIONS", 100_000)
         engine.analyze_ticker("ZZLEAD")
         return saved["tags"]
 

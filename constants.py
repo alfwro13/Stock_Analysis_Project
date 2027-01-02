@@ -52,6 +52,7 @@ FUNDAMENTAL_SCORE_BANDS = (  # stocks scored on fundamentals alone, 0 to 100
 )
 FUNDAMENTAL_SCORE_MIN_INPUTS = 4  # of the six inputs; with fewer the band is INSUFFICIENT_DATA, because a missing input would read as a bad one
 INSUFFICIENT_DATA = "INSUFFICIENT DATA"
+NO_NEW_PRICE_MAX_SESSIONS = 5  # a share whose newest daily bar is more exchange sessions old gets no Quant Score
 COMPOSITE_SCORE_MAX = 100  # stock_signals.composite_score is clamped to -COMPOSITE_SCORE_MAX..+COMPOSITE_SCORE_MAX
 
 # ── Data freshness thresholds (UI staleness badge) ────────────────────────────

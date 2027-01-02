@@ -569,6 +569,17 @@ class TestMissingWeek52:
         assert HELD in line.split(": ", 1)[1].split(", ")
         assert "fewer stored bars" not in line
 
+    def test_a_ticker_without_a_quant_score_is_an_expected_line(self, mcp_client, watchlist):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET composite_score = NULL, overall_signal = 'INSUFFICIENT DATA' WHERE ticker = ?", (WATCHED,))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _watchlist(mcp_client)
+        line = next(line for line in data["expected"] if "no Quant Score" in line)
+        assert "1 Watchlist ticker(s)" in line and line.endswith(f": {WATCHED}") and "more than 5 sessions" in line
+
     def test_a_short_history_ticker_is_an_expected_line(self, mcp_client, watchlist):
         self._null_week52()
         with patch("mcp_server.tools.get_watchlist.short_history_tickers", side_effect=lambda tickers, *_: set(tickers)):

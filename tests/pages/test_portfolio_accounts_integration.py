@@ -11,7 +11,7 @@ import pytest
 from db.account_store import add_watchlist_item, get_watchlist_account
 from db.database import get_connection, create_account, add_transaction
 
-pytestmark = pytest.mark.restore_tables("watchlist_target_changes", "account_transactions", "market_pulse_cache", "stock_signals", "system_notifications")
+pytestmark = pytest.mark.restore_tables("watchlist_items", "watchlist_target_changes", "account_transactions", "market_pulse_cache", "stock_signals", "system_notifications")
 
 
 def _seed_stock_signal(ticker: str, price: float, currency: str) -> None:
@@ -743,3 +743,35 @@ def test_a_holding_without_a_stored_currency_is_valued_in_its_profile_currency_o
     assert response.status_code == 200
     assert shown in response.text and "1,600.00" not in response.text
     assert ("£8.00" in response.text) is (profile_currency == "GBp")
+
+
+@pytest.mark.pages
+@pytest.mark.usefixtures("offline_yahoo")
+def test_pages_show_dash_for_a_share_without_a_quant_score(client):
+    aid = create_account("Integ No Score", "GBP")
+    add_transaction(aid, "Buy", "2026-01-05", ticker="ZZNOSCOREH", company_name="No Score Held",
+                     currency="GBP", quantity=1, unit_price=10, exchange_rate=1.0)
+    add_watchlist_item(get_watchlist_account()["id"], "ZZNOSCOREW", "No Score Watched", None)
+    for ticker in ("ZZNOSCOREH", "ZZNOSCOREW"):
+        _seed_stock_signal(ticker, 10.0, "GBP")
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET composite_score = NULL, overall_signal = 'INSUFFICIENT DATA' "
+                         "WHERE ticker = ?", (ticker,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    # The earnings cell anchors the match: other empty columns also sort as -999.
+    earnings_then_score = re.compile(
+        r'<td data-sort="9999-12-31" class="num-cell">-</td>\s*<td data-sort="-999" class="num-cell">-</td>')
+    for url, ticker in ((f"/portfolio?account_id=acct:{aid}", "ZZNOSCOREH"), ("/watchlist", "ZZNOSCOREW")):
+        resp = client.get(url)
+        assert resp.status_code == 200
+        row = re.search(rf'<tr[^>]*data-ticker="{ticker}".*?</tr>', resp.text, re.DOTALL)
+        assert row, f"no row for {ticker} on {url}"
+        assert earnings_then_score.search(row.group(0)), url
+
+    resp = client.get("/stock/ZZNOSCOREW")
+    assert resp.status_code == 200
+    assert ">Quant Score Band</abbr>: INSUFFICIENT DATA</h2>" in resp.text

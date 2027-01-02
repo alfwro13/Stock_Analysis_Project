@@ -287,6 +287,18 @@ class TestHeldTicker:
         finally:
             conn.close()
 
+    @pytest.mark.parametrize("band, explained", [("INSUFFICIENT DATA", True), (None, False)])
+    def test_a_missing_quant_score_is_explained_only_for_insufficient_data(self, mcp_client, book, band, explained):
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE stock_signals SET overall_signal = ?, composite_score = NULL WHERE ticker = ?", (band, HELD))
+            conn.commit()
+        finally:
+            conn.close()
+        data = _snapshot(mcp_client)
+        assert data["data"]["signals"]["composite_score"] is None
+        assert any("No Quant Score" in line for line in data["expected"]) is explained
+
     def test_fundamentals_keep_roe_as_a_fraction_and_debt_to_equity_on_yahoos_scale(self, mcp_client, book):
         data = _snapshot(mcp_client)
         fundamentals = data["data"]["fundamentals"]

@@ -6,9 +6,10 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -18,7 +19,7 @@ from data_sources.fundamentals import GAP_FIELDS, WHOLE_DUMP_FIELDS
 from data_sources.types import Dataset, Fetched
 from db import database as _db
 from quant import quant_signals
-from quant.quant_signals import QuantEngine
+from quant.quant_signals import QuantEngine, last_bar_without_new_price
 
 pytestmark = pytest.mark.restore_tables("asset_profiles", "atr_stop_history", "data_provenance", "macro_calendar", "market_universe", "quant_signals", "score_history", "stock_signals")
 
@@ -446,7 +447,7 @@ class TestOverAgeFundamentalsDump:
             conn.commit()
         finally:
             conn.close()
-        index = pd.date_range("2024-01-01", periods=260, freq="B")
+        index = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=260)
         close = pd.Series(range(260), index=index) * 0.1 + 100.0
         frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
 
@@ -478,7 +479,7 @@ def test_the_scan_stores_the_earnings_date_yahoo_gives_or_null(tmp_path, days_ah
         conn.commit()
     finally:
         conn.close()
-    index = pd.date_range("2024-01-01", periods=260, freq="B")
+    index = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=260)
     close = pd.Series(range(260), index=index) * 0.1 + 100.0
     frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
 
@@ -521,7 +522,7 @@ class TestEducationalNotesEscapeExternalValues:
     def test_yahoo_currency_is_html_escaped_in_the_stop_loss_note(self):
         import numpy as np
 
-        idx = pd.date_range("2024-01-01", periods=260, freq="B")
+        idx = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=260)
         close = np.linspace(100.0, 130.0, len(idx))
         df = pd.DataFrame(
             {"Open": close * 0.99, "High": close * 1.01, "Low": close * 0.98,
@@ -618,7 +619,7 @@ class TestMissingProfileFieldsAreNull:
     def _row(self, ticker, info):
         import numpy as np
 
-        idx = pd.date_range("2024-01-01", periods=260, freq="B")
+        idx = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=260)
         close = np.linspace(100.0, 130.0, len(idx))
         df = pd.DataFrame(
             {"Open": close * 0.99, "High": close * 1.01, "Low": close * 0.98,
@@ -685,7 +686,7 @@ class TestMissingProfileFieldsAreNull:
 def _scan_args(tmp_path, bars, closes=None):
     ticker = "TST_QS_TREND"
     (tmp_path / f"{ticker}.json").write_text(json.dumps({"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}))
-    index = pd.date_range("2024-01-01", periods=bars, freq="B")
+    index = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=bars)
     close = pd.Series(range(bars), index=index) * 0.1 + 100.0 if closes is None else pd.Series(closes, index=index)
     frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
     engine = QuantEngine()
@@ -749,7 +750,7 @@ class TestScoreStampsTheScoredBarDate:
     def test_analyze_ticker_passes_the_last_bar_date_and_none_without_technical_history(self, tmp_path):
         (tmp_path / f"{self.TICKER}.json").write_text(json.dumps({"shortName": "Test Co", "currency": "USD", "quoteType": "EQUITY"}))
         for bars, has_bar_date in ((60, True), (10, False)):
-            index = pd.date_range("2024-01-01", periods=bars, freq="B")
+            index = pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=bars)
             frame = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.0, "Volume": 1_000_000.0}, index=index)
             engine = QuantEngine()
             with patch("quant.quant_signals.FUNDAMENTALS_DIR", tmp_path), patch.object(engine, "load_parquet", return_value=frame), \
@@ -781,3 +782,57 @@ def test_a_dead_quote_is_stored_as_insufficient_data_with_a_price(info, price):
         conn.close()
     assert tuple(row) == ("INSUFFICIENT DATA", pytest.approx(price), None, None)
     score_event.assert_not_called()
+
+
+def _analyze_ending(sessions_old, info=None, exchange="NYSE", outage_row=None):
+    """Runs analyze_ticker on 300 bars, the newest `sessions_old` sessions before the last closed one; (row, whether a score was logged)."""
+    import time_engine
+    ticker = "TSTSTOP"
+    last = time_engine.session_neighbours(exchange)["last_session"]
+    newest = time_engine.session_before(exchange, last, sessions_old) if sessions_old else last
+    closes = np.linspace(50.0, 80.0, 300)
+    frame = pd.DataFrame({c: closes for c in ("Open", "High", "Low", "Close")}, index=pd.bdate_range(end=newest, periods=300))
+    frame["Volume"] = 1e6
+    engine = QuantEngine()
+    with patch.object(engine, "load_parquet", side_effect=lambda name: frame.copy() if name == ticker else None), \
+         patch.object(engine, "load_fundamentals", return_value={"currency": "USD", "quoteType": "EQUITY", "shortName": "Stopped Inc", **(info or {})}), \
+         patch("quant.quant_signals.outage.current", return_value=outage_row), \
+         patch("quant.quant_signals.log_score_event") as score_event:
+        engine.analyze_ticker(ticker)
+    conn = _db.get_connection()
+    try:
+        row = dict(conn.execute("SELECT * FROM stock_signals WHERE ticker=?", (ticker,)).fetchone())
+        conn.execute("DELETE FROM stock_signals WHERE ticker=?", (ticker,))
+        conn.commit()
+    finally:
+        conn.close()
+    return row, newest, score_event.called
+
+
+def test_a_share_without_a_new_price_for_more_than_five_sessions_gets_no_score():
+    row, newest, logged = _analyze_ending(7)
+    assert (row["composite_score"], row["overall_signal"], row["rsi_14"], row["ma_50_day"]) == (None, "INSUFFICIENT DATA", None, None)
+    assert f"no new daily price since {newest.isoformat()}" in row["educational_notes"]
+    assert row["current_price"] == pytest.approx(80.0) and row["price_time"].startswith(newest.isoformat())
+    assert row["company_name"] == "Stopped Inc" and not logged
+
+
+@pytest.mark.parametrize("sessions_old, outage_row", [(0, None), (4, None), (7, {"source": "yahoo"})], ids=["today", "four sessions", "Yahoo outage"])
+def test_a_recent_bar_or_an_outage_keeps_the_score(sessions_old, outage_row):
+    row, _, logged = _analyze_ending(sessions_old, outage_row=outage_row)
+    assert row["composite_score"] is not None and row["overall_signal"] != "INSUFFICIENT DATA" and logged
+
+
+def test_a_quote_later_than_the_last_bar_is_the_price_shown():
+    now = datetime.now(timezone.utc)
+    row, _, _ = _analyze_ending(7, {"regularMarketPrice": 91.5, "regularMarketTime": now.timestamp()})
+    assert row["current_price"] == pytest.approx(91.5) and row["price_time"] == now.strftime("%Y-%m-%d %H:%M:%S") and row["composite_score"] is None
+
+
+@pytest.mark.parametrize("last_bar, stopped", [(date(2026, 12, 18), False), (date(2026, 12, 17), True)], ids=["five sessions", "six sessions"])
+def test_the_limit_counts_exchange_sessions_and_skips_holidays(last_bar, stopped):
+    """Up to the close of 28 December NYSE was shut on Christmas Day, so 18 December is five sessions back."""
+    frame = pd.DataFrame({"Close": [1.0]}, index=pd.to_datetime([last_bar]))
+    due = datetime(2026, 12, 28, 21, 0, tzinfo=timezone.utc).timestamp()
+    with patch("quant.quant_signals.due_close_epoch", return_value=due), patch("quant.quant_signals.outage.current", return_value=None):
+        assert last_bar_without_new_price("TSTSTOP", "USD", frame) == (last_bar if stopped else None)

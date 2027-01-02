@@ -32,6 +32,12 @@ from ml.etf_predictor_engine import (
 pytestmark = [pytest.mark.restore_tables("data_source_call_log", "data_source_call_stats"), pytest.mark.usefixtures("offline_yahoo")]
 
 
+@pytest.fixture(autouse=True)
+def _all_constituents_trade(monkeypatch):
+    """The price frames here carry fixed past dates, which would read as shares that stopped trading."""
+    monkeypatch.setattr("ml.etf_predictor_engine.last_bar_without_new_price", lambda *_: None)
+
+
 def _fake_datetime(fixed_utc: datetime):
     """Return a datetime subclass whose .now() always returns fixed_utc — mirrors test_time_engine.py."""
     class _Fake(datetime):
