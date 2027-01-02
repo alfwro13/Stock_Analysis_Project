@@ -1864,7 +1864,7 @@ class TestFormerlyUntrackedManualTriggers:
             seen["active"] = dict(get_active_jobs())
             seen["running"] = is_job_running("etf_predictor_41_pre_job")
             return {"status": "success", "predicted_price": 10.0, "predicted_change_pct": 1.0,
-                    "signal_source": "basket", "next_open_date": "2026-10-16", "etf_info": {"name": "TST"}}
+                    "signal_source": "basket", "next_open_date": "2026-10-16", "etf_info": {"name": "TST"}, "stored": True}
 
         with patch("ml.etf_predictor_engine.run_prediction", _fake_prediction):
             run_manual_job("etf_predictor_41_pre_job", _sched_module.run_etf_predictor_job, 41, False)
