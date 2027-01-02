@@ -885,8 +885,9 @@ def test_totals_and_holdings_list_read_each_accounts_ledger_and_prices_once(monk
                     quantity=3, unit_price=10, exchange_rate=1.0)
     transaction_reads = []
     price_reads = []
-    real_transactions, real_prices = accounts_engine.get_transactions, accounts_engine.current_price_map
-    monkeypatch.setattr(accounts_engine, "get_transactions", lambda account_id: (transaction_reads.append(account_id), real_transactions(account_id))[1])
+    real_transactions, real_prices = accounts_engine.get_transactions_by_account, accounts_engine.current_price_map
+    monkeypatch.setattr(accounts_engine, "get_transactions", lambda account_id: pytest.fail("one query reads every account's transactions"))
+    monkeypatch.setattr(accounts_engine, "get_transactions_by_account", lambda ids: (transaction_reads.extend(ids := list(ids)), real_transactions(ids))[1])
     monkeypatch.setattr(accounts_engine, "current_price_map", lambda tickers: (price_reads.append(list(tickers)), real_prices(tickers))[1])
     try:
         for read in (portfolio_metrics_engine.portfolio_totals, portfolio_metrics_engine.holdings_with_metrics_all_accounts):
@@ -1516,13 +1517,14 @@ _ACCOUNT_STORE_READERS = [
     ("accounts", "FROM accounts WHERE deleted_at", lambda aid: account_store.get_accounts(), []),
     ("account", "FROM accounts WHERE id = ?", lambda aid: account_store.get_account(aid), None),
     ("account_transactions", "FROM account_transactions WHERE account_id", lambda aid: account_store.get_transactions(aid), []),
+    ("account_transactions", "FROM account_transactions WHERE account_id IN", lambda aid: account_store.get_transactions_by_account([aid])[aid], []),
     ("account_price_history", "FROM account_price_history WHERE account_id", lambda aid: account_store.get_price_history(aid), []),
     ("account_price_history", "FROM account_price_history WHERE account_id", lambda aid: account_store.get_latest_price(aid), None),
     ("account_value_history", "FROM account_value_history WHERE account_id", lambda aid: account_store.get_value_history(aid), []),
     ("account_value_history_currency", "FROM account_value_history_currency WHERE", lambda aid: account_store.get_value_history_currency(aid), []),
     ("treasury_bills", "FROM treasury_bills WHERE", lambda aid: account_store.get_treasury_bill_by_ticker("TBILL-1"), None),
 ]
-_HOLDINGS_READERS = [r for r in _ACCOUNT_STORE_READERS if r[0] in ("accounts", "account", "account_transactions")]
+_HOLDINGS_READERS = [r for r in _ACCOUNT_STORE_READERS if r[0] in ("accounts", "account_transactions")]
 
 
 @pytest.mark.db
@@ -1608,3 +1610,50 @@ def test_refresh_portfolio_totals_reports_a_degraded_build_as_failed(monkeypatch
         assert portfolio_metrics_engine.refresh_portfolio_totals() is True
     finally:
         portfolio_metrics_engine.invalidate_portfolio_totals_cache()
+
+
+@pytest.mark.db
+def test_account_inputs_read_together_equal_those_read_one_by_one():
+    from db import database as _db
+
+    _seed_stock_signal("ZZTOGA", 12.0, "GBP")
+    _seed_stock_signal("ZZTOGB", 7.0, "GBP")
+    ids = [create_account(name, "GBP", initial_cash=500.0) for name in ("TogetherA", "TogetherB", "TogetherEmpty")]
+    try:
+        for aid, day, ticker in ((ids[0], "2026-01-06", "ZZTOGA"), (ids[0], "2026-01-05", "ZZTOGB"), (ids[1], "2026-01-05", "ZZTOGB")):
+            add_transaction(aid, "Buy", day, ticker=ticker, currency="GBP", quantity=3, unit_price=10, exchange_rate=1.0)
+        together = accounts_engine.read_account_inputs([a for a in accounts_engine.get_accounts() if a["id"] in ids])
+        for aid in ids:
+            alone = accounts_engine.AccountInputs(aid)
+            assert (together[aid].account, together[aid].transactions, together[aid].ledger, together[aid].prices) == (alone.account, alone.transactions, alone.ledger, alone.prices)
+        assert set(together[ids[1]].prices) == {"ZZTOGB"} and together[ids[2]].prices == {}
+    finally:
+        for aid in ids:
+            _db.soft_delete_account(aid)
+
+
+@pytest.mark.db
+def test_a_failed_live_price_read_still_returns_the_nightly_price(monkeypatch):
+    _seed_stock_signal("ZZFIRSTFAIL", 12.0, "GBP")
+    opened = []
+    real_connection = accounts_engine.get_connection
+
+    class _FirstQueryFails:
+        def __init__(self):
+            self.conn, self.queries, self.closed = real_connection(), 0, False
+
+        def cursor(self):
+            self.queries += 1
+            if self.queries == 1:
+                raise RuntimeError("market_pulse_cache unreadable")
+            return self.conn.cursor()
+
+        def close(self):
+            self.closed = True
+            self.conn.close()
+
+    monkeypatch.setattr(accounts_engine, "get_connection", lambda: (opened.append(_FirstQueryFails()), opened[-1])[1])
+    with track_read_failures() as failures:
+        assert accounts_engine.current_price_map(["ZZFIRSTFAIL"]) == {"ZZFIRSTFAIL": (12.0, "GBP")}
+    assert "market_pulse_cache prices" in failures
+    assert [(conn.queries, conn.closed) for conn in opened] == [(2, True)]

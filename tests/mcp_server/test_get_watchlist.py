@@ -767,3 +767,32 @@ def test_a_feature_without_data_after_a_missed_first_run_is_named(mcp_client, wa
     monkeypatch.setattr("mcp_server.freshness.missed_lines", lambda values: [f"no data: {sorted(values)}"])
     lines = [line for line in tool_data(call(mcp_client, "get_watchlist", {}))["missing"] if line.startswith("no data: ")]
     assert len(lines) == 1 and "reverse_dcf" in lines[0]
+
+
+def test_a_mixed_page_is_priced_in_one_read_like_each_ticker_alone(watchlist):
+    from markets.market_pulse import get_all_cached_pulse
+    from mcp_server.prices import cached_price, cached_prices
+
+    fetched = int(time.time()) - 30
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO market_pulse_cache (ticker, name, price, change_pts, change_pct, is_positive, last_updated) VALUES ('ZZMIXPULSE', 'W', 20.0, 0.5, 0.3, 1, ?)", (fetched,))
+        conn.execute("INSERT OR REPLACE INTO stock_signals (ticker, company_name, current_price, currency, last_updated, price_time) VALUES ('ZZMIXNIGHT', 'N', 12.0, 'GBp', '2026-01-05 18:00:00', '2026-01-05 16:35:00')")
+        conn.commit()
+        page = ["ZZMIXPULSE", "ZZMIXNIGHT", "ZZMIXNONE", "ZZMIXNIGHT"]
+        currencies = {"ZZMIXPULSE": "USD", "ZZMIXNIGHT": "GBP", "ZZMIXNONE": "GBP"}
+        now = time.time()
+        with _sessions():
+            together = cached_prices(page, currencies, get_all_cached_pulse(now), now)
+            alone = {ticker: cached_price(ticker, currencies[ticker], now) for ticker in currencies}
+    finally:
+        conn.execute("DELETE FROM market_pulse_cache WHERE ticker LIKE 'ZZMIX%'")
+        conn.execute("DELETE FROM stock_signals WHERE ticker LIKE 'ZZMIX%'")
+        conn.commit()
+        conn.close()
+
+    assert together == alone
+    assert together["ZZMIXNONE"] is None
+    assert (together["ZZMIXPULSE"][0]["source"], together["ZZMIXPULSE"][2]) == ("shared_cache", fetched)
+    night = together["ZZMIXNIGHT"][0]
+    assert (night["value"], night["currency"], night["source"], night["as_of"], night["stale"]) == (12.0, "GBp", "nightly_price", "2026-01-05T16:35:00Z", True)

@@ -4,7 +4,7 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime, timezone
 from typing import Optional
 
-from accounts.accounts_engine import current_price_map, oldest_quote_epoch, quote_epochs, tickers_needing_refresh
+from accounts.accounts_engine import current_prices_with_epochs, quote_epochs, tickers_needing_refresh
 from helpers.cache_refresh_helpers import submit_cache_refresh
 from config import load_config
 from constants import MCP_HELD_QUOTE_FLOOR_SECONDS, MCP_QUOTE_REFRESH_WAIT_SECONDS
@@ -42,41 +42,54 @@ def shown_times(*parts: Optional[dict]) -> list:
     return [datetime.strptime(part["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for part in parts if part and part["as_of"]]
 
 
-def cached_price(ticker: str, currency: Optional[str], pulse: Optional[dict] = None, now: Optional[float] = None) -> Optional[tuple]:
-    """(price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result a caller already loaded; now is the moment staleness is judged at."""
-    cached = (get_all_cached_pulse(now) if pulse is None else pulse).get(ticker)
-    if cached and cached["price"]:
-        epoch = cached["price_as_of"]
-        made = cached["quote_time"] or epoch
-        day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
-        if cached["used_fallback"]:
-            day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
-        return {
-            "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else cached["quote_source"] or "shared_cache",
-            "as_of": None if made is None else iso_utc(made), "stale": cached["is_stale"],
-            "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
-        }, _pulse_extended(cached), epoch
+def cached_price(ticker: str, currency: Optional[str], now: Optional[float] = None) -> Optional[tuple]:
+    """cached_prices() of one ticker."""
+    return cached_prices([ticker], {ticker: currency}, get_all_cached_pulse(now), now)[ticker]
 
-    priced = current_price_map([ticker]).get(ticker)
-    if priced and priced[0]:
-        epoch = oldest_quote_epoch([ticker])
-        price_currency = priced[1] or currency
-        refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
-        market_open, floor = QuoteSessionJudge([ticker]).session(ticker, price_currency)
-        day_change, day_change_pct = last_session_change(ticker, priced[0]) or (None, None)
-        return {
-            "value": rounded(priced[0], PRICE_PLACES), "currency": price_currency, "source": "nightly_price",
-            "as_of": None if epoch is None else iso_utc(epoch),
-            "stale": epoch is not None and not is_price_fresh(epoch, priced[0], refresh_rate, market_open, floor, now=now),
-            "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
-        }, None, epoch
-    return None
+
+def cached_prices(tickers: list, currencies: dict, pulse: dict, now: Optional[float] = None) -> dict:
+    """ticker -> (price part, extended-hours part, epoch the quote was fetched) from the shared caches, or None when neither holds a price. pulse is a get_all_cached_pulse() result; now is the moment staleness is judged at."""
+    nightly = [ticker for ticker in tickers if not pulse.get(ticker, {}).get("price")]
+    prices, judge = (current_prices_with_epochs(nightly), QuoteSessionJudge(nightly)) if nightly else ({}, None)
+    return {
+        ticker: _nightly_part(ticker, currencies[ticker], prices.get(ticker), judge, now) if ticker in nightly else _pulse_part(ticker, currencies[ticker], pulse[ticker])
+        for ticker in tickers
+    }
+
+
+def _pulse_part(ticker: str, currency: Optional[str], cached: dict) -> tuple:
+    epoch = cached["price_as_of"]
+    made = cached["quote_time"] or epoch
+    day_change, day_change_pct = cached["change_pts"], cached["change_pct"]
+    if cached["used_fallback"]:
+        day_change, day_change_pct = last_session_change(ticker, cached["price"]) or (None, None)
+    return {
+        "value": rounded(cached["price"], PRICE_PLACES), "currency": currency, "source": "nightly_price" if cached["used_fallback"] else cached["quote_source"] or "shared_cache",
+        "as_of": None if made is None else iso_utc(made), "stale": cached["is_stale"],
+        "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
+    }, _pulse_extended(cached), epoch
+
+
+def _nightly_part(ticker: str, currency: Optional[str], priced: Optional[tuple], judge: QuoteSessionJudge, now: Optional[float]) -> Optional[tuple]:
+    if not priced or not priced[0]:
+        return None
+    price, price_currency, epoch = priced[0], priced[1] or currency, priced[2]
+    refresh_rate = int(load_config().get("UI_PREFERENCES", {}).get("REFRESH_RATE", 60))
+    market_open, floor = judge.session(ticker, price_currency)
+    day_change, day_change_pct = last_session_change(ticker, price) or (None, None)
+    return {
+        "value": rounded(price, PRICE_PLACES), "currency": price_currency, "source": "nightly_price",
+        "as_of": None if epoch is None else iso_utc(epoch),
+        "stale": epoch is not None and not is_price_fresh(epoch, price, refresh_rate, market_open, floor, now=now),
+        "day_change": rounded(day_change, PRICE_PLACES), "day_change_pct": rounded(day_change_pct, PERCENT_PLACES),
+    }, None, epoch
 
 
 def stale_holding_tickers(rows: list, now: Optional[float] = None) -> list:
     """Sorted tickers of priced held rows whose quote is stale on the ticker's own exchange session (same judge as cached_price); mutual funds (one NAV a day) and synthetic Treasury Bill / Pension tickers are never judged. now is the moment the age is judged at."""
     market = sorted({r["ticker"] for r in rows if r["market_price"] and not r["priced_at_cost"] and not is_synthetic_ticker(r["ticker"])})
-    market = [t for t in market if t not in get_mutual_fund_tickers(market)]
+    funds = get_mutual_fund_tickers(market)
+    market = [t for t in market if t not in funds]
     if not market:
         return []
     currencies = {r["ticker"]: r["market_price_currency"] for r in rows}
