@@ -162,8 +162,15 @@ class TestAfterwards:
         with patch.object(regime_engine.yahoo_engine, "get_price_history", return_value=frames):
             return backfill.add_missed_days()
 
+    def overdue(self, monkeypatch, days):
+        monkeypatch.setattr(backfill, "YAHOO_OUTAGE_REPAIR_WAIT_DAYS", days)
+        sent = []
+        monkeypatch.setattr(backfill, "notify", lambda *args, **kwargs: sent.append(args))
+        return sent
+
     def test_everything_waits_while_yahoo_has_not_replaced_spy(self, spy, monkeypatch):
         fill()
+        self.overdue(monkeypatch, 100_000)
         assert self.catch_up(spy, monkeypatch, True) == 0 and filled_days() == GAP
         assert sql("SELECT signals_rebuilt_at FROM data_source_outages") == [(None,)]
 
@@ -224,6 +231,24 @@ class TestAfterwards:
         with pytest.raises(RuntimeError, match="no SPY history"):
             self.catch_up(spy, monkeypatch, False)
         assert bar_fills.awaiting_rebuild()["SPY"] == GAP and bar_fills.benchmark_source(GAP[0]) == "finviz"
+
+    def test_a_filled_spy_bar_yahoo_never_replaces_is_accepted_after_the_wait(self, spy, monkeypatch):
+        fill()
+        signals(("ZZA", GAP[2]))
+        sent = self.overdue(monkeypatch, 100_000)
+        assert self.catch_up(spy, monkeypatch, True) == 0 and filled_days() == GAP and sent == []
+        sql("DELETE FROM data_source_outages")
+        sent = self.overdue(monkeypatch, -100_000)
+        assert self.catch_up(spy, monkeypatch, True) == 2
+        assert filled_days() == [] and trained() == {("ZZA", GAP[2])}
+        assert [(source, kind) for source, kind, _ in sent] == [("yahoo_outage", "Info")] and GAP[0] in sent[0][2]
+        assert pd.read_parquet(spy.dir / "SPY.parquet").index[-1] == SESSIONS[-1]
+
+    def test_spy_without_any_price_for_the_outage_is_told_once(self, spy, monkeypatch):
+        sent = self.overdue(monkeypatch, -100_000)
+        assert self.catch_up(spy, monkeypatch, True) == 0
+        assert backfill.add_missed_days() == 0
+        assert [(source, kind) for source, kind, _ in sent] == [("yahoo_outage", "Warning")]
 
 
 def test_the_alert_names_the_source_of_the_price():

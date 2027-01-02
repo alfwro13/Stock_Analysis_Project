@@ -89,6 +89,15 @@ class TestCutoffCountsTradingDays:
     def test_trading_day_cutoff_date_counts_the_given_number_of_trading_days(self):
         assert db_helpers.trading_day_cutoff_date(date(2026, 11, 9), 5) == date(2026, 11, 2)
 
+    @pytest.mark.parametrize("today, days, cutoff", [
+        (date(2026, 12, 23), 3, date(2026, 12, 18)),
+        (date(2026, 12, 30), 3, date(2026, 12, 24)),
+        (date(2026, 11, 6), 5, date(2026, 10, 30)),
+    ], ids=["a Wednesday reaches Friday", "over a holiday", "a Friday reaches Friday"])
+    def test_the_session_before_closed_days_is_as_old_as_they_are(self, today, days, cutoff):
+        """The closed days after a session add no trading day to its age."""
+        assert db_helpers.trading_day_cutoff_date(today, days) == cutoff
+
     def test_ml_fresh_since_is_midnight_of_the_cutoff_date(self):
         with patch("db.helpers.datetime") as clock:
             clock.now.return_value = datetime(2026, 11, 9, 1, 30, tzinfo=timezone.utc)

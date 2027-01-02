@@ -3584,7 +3584,7 @@ Returns `{"status": "success", "result": null}` if the ticker has not been scann
 
 ### `GET /api/bubble-radar/history`
 
-Returns the last 200 flag events from `bubble_radar_history`, ordered by `flagged_date DESC`. Includes back-filled outcome fields once enough time has elapsed; `price_4w`, `price_8w` and `price_12w` are on the price scale of `price_at_flag`, also after a split.
+Returns the last 200 flag events from `bubble_radar_history`, ordered by `flagged_date DESC`. Includes back-filled outcome fields once enough time has elapsed; `price_4w`, `price_8w` and `price_12w` are on the price scale of `price_at_flag`, also after a split. `outcome_4w`/`8w`/`12w` is `"correct"`, `"incorrect"`, `"unresolvable"` (closed without a result, price `null`: a price jump in the period could not be told from a split; see `bubble_radar_history` in `assets/db_schema_and_architecture.md`) or `null` (not resolved yet).
 
 **Response:**
 ```json
@@ -6009,7 +6009,7 @@ HTML page. Summary tiles (total / per-horizon resolved+accuracy) and a per-ticke
 
 ### `GET /api/earnings-volatility/accuracy`
 
-Returns per-ticker + overall direction-match hit rates at 1/5/20 trading days for logged post-earnings drift predictions. `resolved_Nd`/pending reflect whether each horizon's target date has passed; accuracy percentages are computed over resolved rows only. Each `by_ticker` row also carries an `events` array — one entry per logged earnings event (ticker + earnings_date) — with that event's `predicted_pct_Nd` and the actual `actual_pct_Nd` derived from `actual_price_Nd`/`pre_earnings_close`, so the UI can show the exact prediction and result behind each aggregate count rather than only the rolled-up accuracy %.
+Returns per-ticker + overall direction-match hit rates at 1/5/20 trading days for logged post-earnings drift predictions. `resolved_Nd` counts the horizons that have a result (`direction_correct_Nd`); accuracy percentages are computed over those only. A horizon closed without a result, because a price jump could not be told from a split, has `actual_date_Nd` set and `direction_correct_Nd`/`actual_pct_Nd` `null`, is not counted, and shows as "n/a" in the event breakdown. Each `by_ticker` row also carries an `events` array — one entry per logged earnings event (ticker + earnings_date) — with that event's `predicted_pct_Nd` and the actual `actual_pct_Nd` derived from `actual_price_Nd`/`pre_earnings_close`, so the UI can show the exact prediction and result behind each aggregate count rather than only the rolled-up accuracy %.
 
 **Response**
 

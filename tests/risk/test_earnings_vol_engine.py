@@ -790,8 +790,10 @@ class TestBackfillEarningsDriftOutcomes:
         row_id = _seed_prediction(db_path, "BFS", "2024-01-02", 100.0, 2.0, "2024-01-03")
         for day, close in zip(("2023-12-29", "2024-01-01", "2024-01-03"), (*closes, 52.0)):
             _seed_quant_signal_row(db_path, "BFS", day, close)
+        history = pd.Series([*closes, 52.0, 52.0], index=pd.to_datetime(["2023-12-29", "2024-01-01", "2024-01-03", "2024-01-04"]))
         with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
-             patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)):
+             patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("helpers.price_history_helpers.load_daily_close", return_value=history):
             assert backfill_earnings_drift_outcomes() == 1
         row = _read_all(db_path, "SELECT actual_price_1d, direction_correct_1d FROM earnings_drift_predictions WHERE id=?", row_id)[0]
         assert (row["actual_price_1d"], row["direction_correct_1d"]) == expected
@@ -890,6 +892,20 @@ class TestGetEarningsDriftAccuracySummary:
 
         events = data["by_ticker"][0]["events"]
         assert [e["earnings_date"] for e in events] == [newer, older]
+
+
+class TestOutcomeWithoutResult:
+    def test_a_jump_no_history_explains_is_closed_once_without_a_result(self, db_path):
+        past, d1 = ((datetime.now(timezone.utc).date() - timedelta(days=n)).strftime("%Y-%m-%d") for n in (60, 50))
+        row_id = _seed_prediction(db_path, "NORES", past, 100.0, 2.0, d1)
+        _seed_quant_signal_row(db_path, "NORES", "2024-01-01", 100.0)
+        _seed_quant_signal_row(db_path, "NORES", d1, 50.0)
+        with patch("risk.earnings_vol_engine.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("db.helpers.get_connection", side_effect=lambda: _get_conn(db_path)), \
+             patch("helpers.price_history_helpers.load_daily_close", return_value=None):
+            assert [backfill_earnings_drift_outcomes() for _ in range(2)] == [1, 0]
+        row = _read_all(db_path, "SELECT * FROM earnings_drift_predictions WHERE id=?", row_id)[0]
+        assert (row["actual_price_1d"], row["direction_correct_1d"], row["actual_date_1d"]) == (None, None, d1)
 
 
 class TestGetEarningsDriftEvents:

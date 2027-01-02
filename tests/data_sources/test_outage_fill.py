@@ -14,7 +14,7 @@ from db import data_sources as store
 from db.database import get_connection
 from time_engine import exchange_sessions, first_missing_session
 
-pytestmark = pytest.mark.restore_tables("data_source_outages", "daily_bar_fills", "quant_signals", "stock_signals", "fundamentals_snapshots", "insider_transactions", "market_universe", "system_notifications")
+pytestmark = pytest.mark.restore_tables("alert_state", "data_source_outages", "daily_bar_fills", "quant_signals", "stock_signals", "fundamentals_snapshots", "insider_transactions", "market_universe", "system_notifications")
 OPEN = {"source": "yahoo", "started_at": "2026-12-07 21:00:00"}
 SETTLED = timedelta(minutes=15)
 

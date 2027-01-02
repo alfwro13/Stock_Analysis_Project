@@ -14,11 +14,11 @@ from data_sources.yahoo_engine import yahoo_engine, news_item_published_at, news
 from notifications.notification_engine import notify
 from news.news_feed_engine import fetch_articles, headline_key, mentions_ticker
 from db.database import get_connection
-from db.helpers import article_summary, get_rate_tickers, get_repeated_news_summaries, sentiment_max_age_days
+from db.helpers import article_summary, get_portfolio_watchlist_tickers, get_rate_tickers, get_repeated_news_summaries, sentiment_max_age_days
 from constants import (
     NLP_FINBERT_MAX_TOKENS, NLP_FINBERT_REVISION, NLP_TEXT_TRUNCATE_CHARS,
     NLP_NEWS_FETCH_LIMIT, NLP_CB_HEADLINE_MAX_CHARS, NLP_CB_HEADLINES_SHOWN, NLP_CB_NEWS_FETCH_LIMIT,
-    NLP_SENTIMENT_MIN_COVERAGE, NLP_FINVIZ_ROWS_SCANNED, NLP_GOOGLE_ROWS_SCANNED,
+    NLP_SENTIMENT_MAX_FAILED, NLP_SENTIMENT_MIN_COVERAGE, NLP_SENTIMENT_MIN_JUDGED, NLP_FINVIZ_ROWS_SCANNED, NLP_GOOGLE_ROWS_SCANNED,
 )
 from data_sources.providers import watch
 from utils import clean_display_text
@@ -173,17 +173,29 @@ def score_google_news(ticker: str, analyzer: Any, max_age_days: int, repeated: f
     return _mean_score(ticker, analyzer, texts)
 
 
-def _alert_if_scan_degraded(yahoo_scored: int, total: int, no_headlines: int, failed: int, from_finviz: int, from_google: int) -> None:
-    """Judges Yahoo's coverage alone, so the Finviz headlines and the Google backup never hide a broken Yahoo feed."""
+def _alert_if_scan_degraded(yahoo_answers: dict, from_finviz: int, from_google: int) -> None:
+    """Judges Yahoo's answers ({ticker: "scored", "empty" or "failed"}) alone, so the Finviz headlines and the Google backup never hide a broken Yahoo feed. Coverage is judged on the Portfolio and Watchlist, since most of the universe has no recent headline; a scan too small to judge changes nothing."""
     global _scan_degraded_alerted
-    if total and yahoo_scored / total < NLP_SENTIMENT_MIN_COVERAGE:
+    if len(yahoo_answers) < NLP_SENTIMENT_MIN_JUDGED:
+        return
+    own_tickers = get_portfolio_watchlist_tickers()
+    own = [yahoo_answers[ticker] for ticker in own_tickers if ticker in yahoo_answers]
+    all_answers = list(yahoo_answers.values())
+    coverage_judged = len(own) >= NLP_SENTIMENT_MIN_JUDGED
+    too_many_failed = all_answers.count("failed") / len(all_answers) > NLP_SENTIMENT_MAX_FAILED
+    if not coverage_judged and not too_many_failed:
+        if len(own_tickers) < NLP_SENTIMENT_MIN_JUDGED:  # only failed fetches are ever judged, and they are fine again
+            _scan_degraded_alerted = False
+        return
+    judged, scope = (all_answers, "scanned") if too_many_failed else (own, "Portfolio and Watchlist")
+    if too_many_failed or own.count("scored") / len(own) < NLP_SENTIMENT_MIN_COVERAGE:
         if not _scan_degraded_alerted:
             _scan_degraded_alerted = True
             notify(
                 "sentiment_scan_degraded", "Warning",
-                f"NLP Sentiment Scan got Yahoo headlines for only {yahoo_scored} of {total} tickers "
-                f"({no_headlines} had none within the age limit, {failed} could not be fetched or scored). "
-                f"Finviz stood in for {from_finviz} and Google News for {from_google}. Yahoo's news feed may have changed.",
+                f"NLP Sentiment Scan got Yahoo headlines for only {judged.count('scored')} of {len(judged)} {scope} tickers "
+                f"({judged.count('empty')} had none within the age limit, {judged.count('failed')} could not be fetched or scored). "
+                f"In the whole scan Finviz stood in for {from_finviz} and Google News for {from_google}. Yahoo's news feed may have changed.",
                 level="warning",
             )
     else:
@@ -239,7 +251,8 @@ def update_all_sentiment(tickers: List[str]) -> None:
 
     max_age_days = sentiment_max_age_days()
     repeated = get_repeated_news_summaries()
-    yahoo_scored = yahoo_empty = yahoo_failed = from_finviz = from_google = cleared = unavailable = 0
+    from_finviz = from_google = cleared = unavailable = 0
+    yahoo_answers: dict = {}
 
     for ticker in combined_tickers:
         try:
@@ -249,9 +262,7 @@ def update_all_sentiment(tickers: List[str]) -> None:
             except SentimentUnavailableError:
                 score, yahoo = None, "failed"
             failed = yahoo == "failed"
-            yahoo_scored += yahoo == "scored"
-            yahoo_empty += yahoo == "empty"
-            yahoo_failed += failed
+            yahoo_answers[ticker] = yahoo
 
             if score is not None and yahoo != "scored":
                 source = "Finviz"
@@ -277,15 +288,16 @@ def update_all_sentiment(tickers: List[str]) -> None:
                 logger.info("[%s] Processed Sentiment (%s): %+.3f", ticker, source, score)
 
         except Exception as e:
+            yahoo_answers.setdefault(ticker, "failed")
             logger.error("Failed to process sentiment for %s: %s", ticker, e)
         finally:
             time.sleep(random.uniform(0.5, 1.5))
 
     logger.info(
         "FinBERT NLP Analysis completed: %d scored from Yahoo, %d from Finviz alone, %d from Google News, %d without headlines, %d unavailable.",
-        yahoo_scored, from_finviz, from_google, cleared, unavailable,
+        list(yahoo_answers.values()).count("scored"), from_finviz, from_google, cleared, unavailable,
     )
-    _alert_if_scan_degraded(yahoo_scored, len(combined_tickers), yahoo_empty, yahoo_failed, from_finviz, from_google)
+    _alert_if_scan_degraded(yahoo_answers, from_finviz, from_google)
 
 
 # Triggered by run_central_bank_nlp_check() in scheduling/scheduler_jobs.py, which polls macro_calendar for same-day central bank events.

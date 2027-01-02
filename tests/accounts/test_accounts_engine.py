@@ -1279,6 +1279,28 @@ def test_backfill_house_value_history_cash_ignores_initial_cash_purchase_price_m
 
 
 @pytest.mark.db
+def test_house_abroad_is_valued_at_each_days_exchange_rate():
+    from accounts.account_scraper_engine import import_price_csv
+    from db.database import get_value_history, write_value_snapshots
+    from helpers.read_failure_helpers import note_read_failure
+    aid = create_account("HouseAbroadAcc", "EUR", account_type="House")
+    import_price_csv(aid, "date;marketPrice\n2026-01-01;100000\n")
+    write_value_snapshots(aid, [("2026-01-02", 99000.0, 0.0, 99000.0, 0.0, {"EUR": (100000.0, 99000.0, 0.99)})])
+
+    def unread(currency, day, **_):
+        note_read_failure("EUR exchange rate history")
+    with patch.object(accounts_engine, "fx_rate_on_date", unread):
+        assert accounts_engine.backfill_value_history(aid) == 0
+    assert [row["total_value"] for row in get_value_history(aid)] == [99000.0]
+
+    rates = {"2026-01-01": 0.85, "2026-01-02": None}
+    with patch.object(accounts_engine, "fx_rate_on_date", lambda currency, day, **_: rates.get(day, 0.87)):
+        accounts_engine.backfill_value_history(aid)
+    values = {row["snapshot_date"]: row["total_value"] for row in get_value_history(aid)}
+    assert values["2026-01-01"] == 85000.0 and values["2026-01-03"] == 87000.0 and "2026-01-02" not in values
+
+
+@pytest.mark.db
 def test_house_history_of_years_is_written_over_a_few_connections():
     from accounts.account_scraper_engine import import_price_csv
     from db import database

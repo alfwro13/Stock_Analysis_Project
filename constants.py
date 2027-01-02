@@ -24,6 +24,7 @@ DAILY_BAR_COLUMNS = ("Open", "High", "Low", "Close", "Volume")  # the bars prepa
 DAILY_DIVIDEND_COLUMN = "Dividends"  # Yahoo's per-share dividend on its ex-date bar (0.0 otherwise), kept next to the bars when the download carried it: its presence means Yahoo has already folded that dividend into the earlier closes
 RANGE_SCALE_CHANGE_RATIO = 1.08  # a stored close this many times above or below the close a price range was logged with means a split or unit change since; the dividends of a range's ten days stay below it
 PRICE_STEP_RATIO = 1.2  # stored closes this many times off the history file's scale show a split or unit change; ordinary dividend adjustments between two neighbouring rows, and most one-day moves, stay below it
+LOGGED_OUTCOME_MAX_WAIT_DAYS = 30  # an outcome across a price jump that the history file cannot explain by then is closed without a result
 LOGGED_PRICE_CLOSE_MAX_AGE_DAYS = 7  # a price logged on a day without a session belongs to the newest stored close at most this many days older
 DIVIDEND_ADJUST_MAX_FRACTION = 0.15  # a not-yet-booked dividend implying a larger share of the previous close is taken as a unit or currency mix-up in the fundamentals dump and left unapplied
 DIVIDEND_BOOKED_WINDOW_DAYS = 3  # calendar days either side of the dump's ex-date in which a stored dividend counts as that dividend (the dump's UTC date can sit a day off the exchange's)
@@ -473,7 +474,7 @@ OUTAGE_FILL_MAX_PAGES = 1100                   # extra finviz quote pages a nigh
 OUTAGE_FILL_BATCH = 50                         # extra pages between two scorings of the filled tickers, so an interrupted night keeps what it has
 OUTAGE_CATCH_UP_MAX_BEHIND_SHARE = 0.1          # the quant_signals days of an outage count as added once at most this share of the tickers failed or still has a history that stops inside it; a few are always delisted
 RELATIVE_STRENGTH_REFILL_DAYS = 60              # quant_signals rows this recent whose relative strength is blank get it once SPY has their session
-YAHOO_OUTAGE_REPAIR_WAIT_DAYS = 7              # after an outage, longest wait for every holding's closes before the past account values are calculated again
+YAHOO_OUTAGE_REPAIR_WAIT_DAYS = 7              # after an outage, longest wait for every holding's closes before the past account values are calculated again, and for Yahoo's own SPY bars before the filled ones are accepted
 MEMORY_SAMPLE_INTERVAL_MINUTES = 15            # Process Memory Telemetry cadence
 MEMORY_JOB_LOG_MIN_SECONDS  = 5                # a scheduled job gets a memory line when it ran at least this long
 MEMORY_JOB_LOG_MIN_DELTA_MIB = 50              # ... or when it moved the process RSS by at least this much; either also triggers a malloc_trim
@@ -491,7 +492,7 @@ ML_TRAINING_POST_LOAD_TABLE_MULTIPLE = 2.0     # available RAM after the load, a
 ML_TRAINING_SEARCH_ITERATIONS = 10             # RandomizedSearchCV draws for each classifier
 
 # ── Static asset versioning ───────────────────────────────────────────────────
-CSS_VERSION = "5.350" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
+CSS_VERSION = "5.352" # bump this whenever styles.css (or any versioned static/js/*.js file) changes to bust browser caches
 
 # ── FinBERT / NLP sentiment ────────────────────────────────────────────────────
 NLP_FINBERT_MAX_TOKENS     = 512   # HuggingFace token limit for ProsusAI/finbert
@@ -505,7 +506,9 @@ NLP_CB_HEADLINES_SHOWN     = 5     # headlines a Central Bank NLP Alert lists
 NLP_CB_HEADLINE_MAX_CHARS  = 200
 NEWS_REPEATED_SUMMARY_MIN_HEADLINES = 3  # a publisher summary shared by this many different headlines is a site-wide teaser, not a description of the article
 NLP_NEWS_MAX_AGE_DAYS      = 3     # default age limit for a headline to count; SENTIMENT_ENGINE.MAX_NEWS_AGE_DAYS overrides
-NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its tickers raises the degraded-scan alert
+NLP_SENTIMENT_MIN_COVERAGE = 0.5   # a scan scoring a smaller share of its Portfolio and Watchlist tickers from Yahoo raises the degraded-scan alert; most of the universe has no recent headline
+NLP_SENTIMENT_MAX_FAILED   = 0.25  # a larger share of all its tickers whose Yahoo headlines failed to load raises it too
+NLP_SENTIMENT_MIN_JUDGED   = 30    # fewer tickers say nothing about Yahoo's feed (a single-ticker refresh scans 7)
 
 QUANT_SCAN_MIN_BARS = 100  # daily bars a ticker needs before the Quant Scan scores it (RSI, MACD, SMA-50, 3-month momentum); signal history and hist_vol_20 follow from that row
 WEEK52_MIN_BARS = 200  # bars before sma_200 and week52_pct have a value; below it they are NULL on a scored row

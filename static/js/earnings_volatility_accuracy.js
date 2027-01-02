@@ -15,14 +15,23 @@ function _edpResultCell(directionCorrect) {
         : '<span class="text-danger">&#10007; Wrong</span>';
 }
 
+const _EDP_NO_RESULT = '<abbr title="No result: a price jump in this period could not be told from a share split.">n/a</abbr>';
+
 function _edpHorizonCells(event, horizon) {
     const predicted = event[`predicted_pct_${horizon}d`];
     const actual = event[`actual_pct_${horizon}d`];
+    const unresolvable = actual == null && event[`actual_date_${horizon}d`] != null;
     return `
         <td class="tm-th-right">${_edpSignedPct(predicted)}</td>
-        <td class="tm-th-right">${predicted != null && actual == null ? '<span class="text-muted">Pending</span>' : _edpSignedPct(actual)}</td>
-        <td class="tm-th-center">${predicted == null ? '—' : _edpResultCell(event[`direction_correct_${horizon}d`])}</td>
+        <td class="tm-th-right">${unresolvable ? _EDP_NO_RESULT : predicted != null && actual == null ? '<span class="text-muted">Pending</span>' : _edpSignedPct(actual)}</td>
+        <td class="tm-th-center">${unresolvable ? _EDP_NO_RESULT : predicted == null ? '—' : _edpResultCell(event[`direction_correct_${horizon}d`])}</td>
     `;
+}
+
+function _edpAccuracyCell(row, horizon) {
+    if (row[`resolved_${horizon}d`]) return _edpPct(row[`accuracy_${horizon}d`]);
+    const events = row.events || [];
+    return events.length && events.every(event => event[`actual_date_${horizon}d`] != null) ? _EDP_NO_RESULT : 'Pending';
 }
 
 function _edpEventsTableHtml(events) {
@@ -81,11 +90,11 @@ function _edpRenderTable(rows) {
             <td class="tm-th-left">${escapeHtml(row.company_name || '—')}</td>
             <td class="tm-th-right">${row.total ?? 0}</td>
             <td class="tm-th-right">${row.resolved_1d ?? 0}</td>
-            <td class="tm-th-right">${row.resolved_1d ? _edpPct(row.accuracy_1d) : 'Pending'}</td>
+            <td class="tm-th-right">${_edpAccuracyCell(row, 1)}</td>
             <td class="tm-th-right">${row.resolved_5d ?? 0}</td>
-            <td class="tm-th-right">${row.resolved_5d ? _edpPct(row.accuracy_5d) : 'Pending'}</td>
+            <td class="tm-th-right">${_edpAccuracyCell(row, 5)}</td>
             <td class="tm-th-right">${row.resolved_20d ?? 0}</td>
-            <td class="tm-th-right">${row.resolved_20d ? _edpPct(row.accuracy_20d) : 'Pending'}</td>
+            <td class="tm-th-right">${_edpAccuracyCell(row, 20)}</td>
         `;
 
         const detailTr = document.createElement('tr');

@@ -17,10 +17,13 @@ from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_
 from db.database import get_connection, log_notification, stamp_scores_from_history
 from db.helpers import get_stock_signal_tickers, get_universe_tickers
 from ml.anomaly_engine import forget_newest_days
+from notifications.notification_engine import notify
 from scheduling.scheduler_manifest import job_label
 from time_engine import first_missing_session, parse_stored_utc, ticker_exchange_from_suffix
 
 logger = logging.getLogger(__name__)
+
+_SPY_MISSING_ENGINE = "YahooOutageSpyMissing"
 
 # GUI name: "Historical Data Backfill & Sync". Canonical scheduled-job names live in scheduling.scheduler_manifest.JOB_GRAPH.
 
@@ -272,14 +275,22 @@ def _refill_ticker(ticker: str, days: List[str], spy: pd.DataFrame) -> int:
 
 
 def add_missed_days() -> int:
-    """After a Yahoo outage: the quant_signals rows of its days for every scored ticker, since the nightly scan writes the newest day only; returns the number of tickers. Waits while SPY's history ends before the outage did, and runs again the next night, for at most YAHOO_OUTAGE_REPAIR_WAIT_DAYS, while too many tickers failed or their history still stops inside it."""
+    """After a Yahoo outage: the quant_signals rows of its days for every scored ticker, since the nightly scan writes the newest day only; returns the number of tickers. Waits while SPY's history ends before the outage did, and runs again the next night, for at most YAHOO_OUTAGE_REPAIR_WAIT_DAYS, while too many tickers failed or their history still stops inside it. After those days a filled SPY bar Yahoo never replaced is accepted: an open one keeps every ticker's newer rows out of ML training."""
     waiting = store.outages_missing_signals(outage.SOURCE)
     if not waiting or outage.current() is not None:
         return 0
     spy = download_spy_benchmark()
     newest_end = parse_stored_utc(waiting[-1]["ended_at"])
+    overdue = datetime.now(timezone.utc) - newest_end >= timedelta(days=YAHOO_OUTAGE_REPAIR_WAIT_DAYS)
     if spy is None or first_missing_session("NYSE", spy.index[-1].date(), newest_end.date(), timedelta(minutes=DATA_SOURCE_BAR_SETTLE_MINUTES)) is not None:
+        logger.warning("The days of the Yahoo outage wait: SPY's price history ends before the outage did.")
+        if overdue:
+            _warn_spy_missing(waiting[-1]["ended_at"])
         return 0
+    if overdue and bar_fills.open_fills(bar_fills.BENCHMARK):
+        accepted = bar_fills.accept_benchmark_fills()
+        notify("yahoo_outage", "Info", f"Yahoo has not supplied SPY's price of {', '.join(accepted)} within {YAHOO_OUTAGE_REPAIR_WAIT_DAYS} days of the outage. "
+               "The Finviz price, which LSE Data confirmed within 1%, now counts as final, and ML training uses the days since then again.")
     if bar_fills.open_fills(bar_fills.BENCHMARK):
         logger.warning("The days of the Yahoo outage wait: Yahoo has not replaced every filled SPY bar yet, and ML training leaves out every ticker's rows from the first one on.")
         return 0
@@ -316,6 +327,25 @@ def add_missed_days() -> int:
         store.update_outage(ended, signals_rebuilt_at=store.utc_stamp(now))
     logger.info("Added the indicator rows of the days since the Yahoo outage of %s for %s ticker(s); %s still lack some.", since, done, incomplete)
     return done
+
+
+def _warn_spy_missing(ended_at: str) -> None:
+    """Once per outage; the row's date is renewed each night, because alert_state rows are pruned after 7 days."""
+    conn = None
+    try:
+        conn = get_connection()
+        now = datetime.now(timezone.utc)
+        warned = conn.execute("SELECT 1 FROM alert_state WHERE engine = ? AND ticker = ?", (_SPY_MISSING_ENGINE, ended_at)).fetchone()
+        conn.execute("INSERT INTO alert_state (engine, ticker, last_fired_utc, state_date) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(engine, ticker) DO UPDATE SET state_date = excluded.state_date",
+                     (_SPY_MISSING_ENGINE, ended_at, now.strftime("%Y-%m-%d %H:%M:%S"), now.date().isoformat()))
+        conn.commit()
+    finally:
+        if conn:
+            conn.close()
+    if not warned:
+        notify("yahoo_outage", "Warning", f"SPY still has no price for the last days of the Yahoo outage, {YAHOO_OUTAGE_REPAIR_WAIT_DAYS} days after it ended. "
+               "Relative strength and ML training lack those days until Yahoo supplies them.", level="warning")
 
 
 def _blank_relative_strength(since: str) -> None:

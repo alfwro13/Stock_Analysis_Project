@@ -244,7 +244,7 @@ def backfill_earnings_drift_outcomes() -> int:
         return 0
 
     conn = None
-    payloads: List[Tuple[int, int, float, str, int]] = []
+    payloads: List[Tuple[int, int, Optional[float], str, Optional[int]]] = []
     try:
         conn = get_connection()
         for row in pending:
@@ -253,7 +253,7 @@ def backfill_earnings_drift_outcomes() -> int:
                 target_date = row.get(f"target_date_{horizon}d")
                 direction_correct = row.get(f"direction_correct_{horizon}d")
                 predicted_pct = row.get(f"predicted_pct_{horizon}d")
-                if not target_date or direction_correct is not None or predicted_pct is None:
+                if not target_date or direction_correct is not None or row.get(f"actual_date_{horizon}d") or predicted_pct is None:
                     continue
                 if target_date > cutoff:
                     continue
@@ -262,6 +262,9 @@ def backfill_earnings_drift_outcomes() -> int:
                     continue
                 actual_price = future["close_price"]
                 actual_date = future["date"]
+                if actual_price is None:
+                    payloads.append((row["id"], horizon, None, actual_date, None))
+                    continue
                 dc = 1 if np.sign(predicted_pct) == np.sign(actual_price - pre_close) and actual_price != pre_close else 0
                 payloads.append((row["id"], horizon, actual_price, actual_date, dc))
     except Exception as e:

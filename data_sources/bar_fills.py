@@ -112,6 +112,20 @@ def mark_replaced(ticker: str, yahoo_closes: dict[str, float]) -> None:
             conn.close()
 
 
+def accept_benchmark_fills() -> list[str]:
+    """Closes the open SPY fills without Yahoo's close, keeping their bars, and returns their days; like replaced ones they wait for the recompute. Their provenance stays: the bar is still the fallback source's."""
+    conn = None
+    try:
+        conn = get_connection()
+        days = [row["bar_date"] for row in conn.execute("SELECT bar_date FROM daily_bar_fills WHERE ticker = ? AND replaced_at IS NULL ORDER BY bar_date", (BENCHMARK,))]
+        conn.executemany("UPDATE daily_bar_fills SET replaced_at = ? WHERE ticker = ? AND bar_date = ? AND replaced_at IS NULL", [(_now(), BENCHMARK, day) for day in days])
+        conn.commit()
+        return days
+    finally:
+        if conn:
+            conn.close()
+
+
 def forget(conn, ticker: str, day: str) -> None:
     """For a filled bar the operator removed (Repair Data): Yahoo's bar for that day is dropped too, so nothing would ever close the row. An SPY row closes without Yahoo's close and waits for the recompute, since every ticker's rows still rest on the fill."""
     if ticker == BENCHMARK:

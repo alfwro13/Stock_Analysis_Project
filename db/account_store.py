@@ -508,14 +508,17 @@ def replace_value_snapshot_currencies(account_id: int, snapshot_date: str, rows:
             conn.close()
 
 
-def write_value_snapshots(account_id: int, snapshots: list) -> None:
-    """Replaces the given past days, each (date, total, cash, equity, net contributions, {currency: (native, base, rate)}), all or none; a failure raises."""
-    if not snapshots:
+def write_value_snapshots(account_id: int, snapshots: list, *, unpriced_days: Iterable[str] = ()) -> None:
+    """Replaces the given past days, each (date, total, cash, equity, net contributions, {currency: (native, base, rate)}), and removes `unpriced_days`, all or none; a failure raises."""
+    unpriced = [(account_id, day) for day in unpriced_days]
+    if not snapshots and not unpriced:
         return
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        cursor.executemany("DELETE FROM account_value_history WHERE account_id = ? AND snapshot_date = ?", unpriced)
+        cursor.executemany("DELETE FROM account_value_history_currency WHERE account_id = ? AND snapshot_date = ?", unpriced)
         cursor.executemany(
             """INSERT INTO account_value_history
                    (account_id, snapshot_date, total_value, cash_value, equity_value, net_contributions)

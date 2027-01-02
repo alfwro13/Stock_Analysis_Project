@@ -1793,19 +1793,24 @@ def _backfill_house_value_history(account_id: int, acc: dict) -> int:
     if start_date > end_date:
         return 0
 
-    fx_rate = get_rate_to_base(acc["currency"])
-    if fx_rate is None:
-        return 0
     days = pd.date_range(start_date, end_date, freq="D")
-    snapshots = []
+    snapshots, unpriced = [], []
     for date_str, native in zip(days.strftime("%Y-%m-%d"), series.asof(days)):
+        with track_read_failures() as failures:
+            fx_rate = fx_rate_on_date(acc["currency"], date_str)
+        if failures:
+            logger.error("Past values of house account %s stay as they are: %s failed.", account_id, ", ".join(sorted(set(failures))))
+            return 0
+        if fx_rate is None:
+            unpriced.append(date_str)
+            continue
         # House has no real cash sub-ledger — its value is the scraped equity price alone.
         equity = float(native) * fx_rate
         contributions = _net_contributions_as_of(acc, transactions, date_str)
         currencies = _currency_rows({acc["currency"]: {"native": float(native), "base": equity, "fx_rate": fx_rate}})
         snapshots.append((date_str, round(equity, 2), 0.0, round(equity, 2), round(contributions, 2), currencies))
     try:
-        write_value_snapshots(account_id, snapshots)
+        write_value_snapshots(account_id, snapshots, unpriced_days=unpriced)
     except Exception as e:
         # Caught here so that resnapshot_account() still writes today's value.
         logger.error("Past values of house account %s could not be stored: %s", account_id, e)
