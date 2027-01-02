@@ -20,7 +20,7 @@ from config import BASE_CURRENCY, HISTORICAL_DIR, PORTFOLIO_PATH, load_config
 from db.helpers import get_mutual_fund_tickers, get_profile_names, parse_utc_epoch, resolve_live_price
 from db.account_store import (
     add_price_history, add_transaction, add_watchlist_item, delete_stale_holding_price_limits, delete_transaction, get_account, get_accounts,
-    get_pending_topup, get_price_as_of, get_price_history, get_transaction, get_transactions,
+    get_pending_topup, get_price_as_of, get_price_history, get_transaction, get_transactions, get_transactions_by_account,
     get_value_history, get_value_history_currency, get_watchlist_account, get_watchlist_items, register_ledger_listener, resolve_pending_topup, update_account,
     update_transaction, upsert_performance_cache, upsert_value_snapshot,
     clear_history_rebuild,
@@ -288,12 +288,13 @@ register_ledger_listener(clear_targets_of_closed_positions)
 class AccountInputs:
     """One account's row, transactions, ledger and prices, each read once; pass it as `inputs` when a computation needs several figures for the same account (LR-10: portfolio-totals read each of them four times)."""
 
-    def __init__(self, account_id: int):
+    def __init__(self, account_id: int, account: Optional[dict] = None, transactions: Optional[list] = None):
         self.account_id = account_id
-        self.account = get_account(account_id)
-        self.transactions = get_transactions(account_id) if self.account else []
+        self.account = get_account(account_id) if account is None else account
+        self.transactions = transactions if transactions is not None else get_transactions(account_id) if self.account else []
         self._ledger = None
         self._prices = None
+        self._read_together = None
 
     @property
     def ledger(self):
@@ -304,21 +305,33 @@ class AccountInputs:
     @property
     def prices(self) -> dict:
         if self._prices is None:
-            self._prices = current_price_map(list(self.ledger[0].keys()))
+            group = self._read_together or [self]
+            priced = current_price_map(sorted({ticker for inputs in group for ticker in inputs.ledger[0]}))
+            for inputs in group:
+                inputs._prices = {ticker: priced[ticker] for ticker in inputs.ledger[0] if ticker in priced}
+                inputs._read_together = None
         return self._prices
+
+
+def read_account_inputs(accounts: list) -> dict:
+    """account id -> AccountInputs of these get_accounts() rows, with one query for all transactions and one price read for all holdings."""
+    transactions = get_transactions_by_account(acc["id"] for acc in accounts)
+    inputs = {acc["id"]: AccountInputs(acc["id"], acc, transactions[acc["id"]]) for acc in accounts}
+    for entry in inputs.values():
+        entry._read_together = list(inputs.values())
+    return inputs
 
 
 def derive_account_holdings(account_id: Optional[int] = None, inputs: Optional[AccountInputs] = None) -> dict:
     """Current open holdings across one account (or all when account_id is None), keyed by ticker,
     in the portfolio.json shape (cost basis in BASE currency). `inputs` only applies to a single account."""
     if account_id is not None:
-        account_ids = [account_id]
+        sources = {account_id: inputs if inputs is not None else AccountInputs(account_id)}
     else:
-        account_ids = [acc["id"] for acc in get_accounts() if acc["account_type"] == "Trading"]
+        sources = read_account_inputs([acc for acc in get_accounts() if acc["account_type"] == "Trading"])
 
     result: dict[str, dict] = {}
-    for aid in account_ids:
-        source = inputs if inputs is not None else AccountInputs(aid)
+    for aid, source in sources.items():
         acc = source.account
         if not acc:
             continue
@@ -759,6 +772,11 @@ def current_price_map(tickers: list) -> dict:
     return {t: (price, currency) for t, (price, currency, *_) in _price_map_with_quote_epochs(tickers).items()}
 
 
+def current_prices_with_epochs(tickers: list) -> dict:
+    """current_price_map() and quote_epochs() in one read: ticker -> (price, currency, unix time it was fetched or None)."""
+    return {ticker: priced[:3] for ticker, priced in _price_map_with_quote_epochs(tickers).items()}
+
+
 def oldest_quote_epoch(tickers: list, skip_daily_priced: bool = False) -> Optional[float]:
     """Unix time of the longest-ago fetch of a price behind current_price_map() for these tickers; analytic prices (Treasury Bills, Pension) carry no quote time and are skipped. skip_daily_priced also skips mutual funds: their one NAV a day is never refreshed intraday, so their fetch time says nothing about how old the other prices are."""
     return min(_without_funds(quote_epochs(tickers), skip_daily_priced), default=None)
@@ -829,13 +847,9 @@ def _price_map_with_quote_epochs(tickers: list) -> dict:
     except Exception as e:
         logger.error("Failed to load live prices from market_pulse_cache: %s", e)
         note_read_failure("market_pulse_cache prices")
-    finally:
-        if conn:
-            conn.close()
 
-    conn = None
     try:
-        conn = get_connection()
+        conn = conn or get_connection()
         cursor = conn.cursor()
         placeholders = ",".join("?" * len(market_tickers))
         cursor.execute(

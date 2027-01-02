@@ -244,6 +244,29 @@ def get_transactions(account_id: int) -> list:
             conn.close()
 
 
+def get_transactions_by_account(account_ids: Iterable[int]) -> dict:
+    """account_id -> get_transactions() of each of these accounts, in one query; every id is a key."""
+    ids = list(account_ids)
+    found: dict = {account_id: [] for account_id in ids}
+    if not ids:
+        return found
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT * FROM account_transactions WHERE account_id IN ({','.join('?' * len(ids))}) ORDER BY txn_date, id", ids)
+        for row in cursor.fetchall():
+            found[row["account_id"]].append(dict(row))
+        return found
+    except Exception as e:
+        logger.error("Failed to get transactions for accounts %s: %s", ids, e)
+        note_read_failure("account_transactions")
+        return {account_id: [] for account_id in ids}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_transactions_since(since_date: str, txn_types: Iterable[str], limit: int) -> list:
     """Newest-first Buy/Sell/Dividend-style rows dated at or after `since_date` of the non-deleted Trading accounts; raises on a database error."""
     types = list(txn_types)

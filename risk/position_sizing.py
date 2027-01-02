@@ -205,16 +205,15 @@ class SizingAccount:
 
 def combined_exposure_warning(ticker: str, extra: float, sizing: dict) -> Optional[str]:
     """A note, never a limit, when all Trading accounts together would hold more of a ticker (or of its index group) than the cap for one account."""
-    from accounts.accounts_engine import AccountInputs, cash_balance, holdings_with_market_value
+    from accounts.accounts_engine import cash_balance, holdings_with_market_value, read_account_inputs
+    from db.account_store import get_accounts
     groups = index_fund_groups(sizing)
     group = groups.get(ticker)
     total = held = 0.0
-    scopes = _trading_account_scopes()
-    if len(scopes) < 2:
+    trading = [account for account in get_accounts() if account["account_type"] == "Trading"]
+    if len(trading) < 2:
         return None
-    for scope in scopes:
-        account_id = int(scope.split(":", 1)[1])
-        inputs = AccountInputs(account_id)
+    for account_id, inputs in read_account_inputs(trading).items():
         holdings = holdings_with_market_value(account_id, inputs, cached_rates=True)
         total += cash_balance(account_id, inputs) + sum(row["market_value"] for row in holdings)
         held += sum(row["market_value"] for row in holdings

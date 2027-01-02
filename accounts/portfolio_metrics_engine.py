@@ -6,7 +6,7 @@ from typing import Optional
 
 from accounts.accounts_engine import (
     _EPS, _fx, _gross_base, AccountInputs, account_summary, derive_account_holdings,
-    holdings_with_market_value, refresh_performance_cache, scraped_price_performance,
+    holdings_with_market_value, read_account_inputs, refresh_performance_cache, scraped_price_performance,
     total_value,
 )
 from helpers.read_failure_helpers import note_read_failure, track_read_failures
@@ -109,14 +109,13 @@ def holdings_with_metrics_all_accounts() -> dict:
     accounts produces two separate rows, matching how the Home Assistant integration surfaces
     each account as its own device."""
     accounts = _trading_accounts()
-    account_inputs: dict = {}
+    account_inputs = read_account_inputs(accounts)
     account_holdings: dict = {}
     all_tickers: set = set()
     price_map: dict = {}
     for acc in accounts:
-        inputs = AccountInputs(acc["id"])
+        inputs = account_inputs[acc["id"]]
         holdings = holdings_with_market_value(acc["id"], inputs)
-        account_inputs[acc["id"]] = inputs
         account_holdings[acc["id"]] = holdings
         all_tickers.update(h["ticker"] for h in holdings)
         price_map.update(inputs.prices)
@@ -279,7 +278,7 @@ def portfolio_totals() -> dict:
         return result
 
     account_ids = [a["id"] for a in accounts]
-    account_inputs = {aid: AccountInputs(aid) for aid in account_ids}
+    account_inputs = read_account_inputs(accounts)
     current_value = sum(total_value(aid, account_inputs[aid]) or 0.0 for aid in account_ids)
     total_investment = 0.0
     unrealized = 0.0
@@ -569,9 +568,11 @@ def other_accounts_list() -> dict:
     scraped valuation. `GET /accounts` already sources its own House/Pension tile figure the
     same way (`account_summary(id).get("equity_value")`), so this stays consistent with it."""
     accounts = []
-    for acc in _other_accounts():
+    others = _other_accounts()
+    account_inputs = read_account_inputs(others)
+    for acc in others:
         account_id = acc["id"]
-        summary = account_summary(account_id)
+        summary = account_summary(account_id, account_inputs[account_id])
         history = get_price_history(account_id)
         accounts.append({
             "account_id": account_id,

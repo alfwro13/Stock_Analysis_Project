@@ -11,7 +11,7 @@ from accounts.accounts_engine import (
     account_summary, add_watchlist_ticker, confirm_autotopup, create_transfer,
     delete_transaction_with_pair, dismiss_autotopup, export_transactions_csv,
     fx_rate_on_date, held_tickers_lightweight,
-    queue_ticker_data, reconcile_cash, refresh_performance_cache, resnapshot_account,
+    queue_ticker_data, read_account_inputs, reconcile_cash, refresh_performance_cache, resnapshot_account,
     sync_house_purchase_price, sync_pension_opening_balance,
     tickers_needing_refresh, value_history_for_chart, watchlist_summary,
 )
@@ -260,6 +260,7 @@ def api_list_accounts():
     pending_by_account: dict = {}
     for item in pending_account_actions():
         pending_by_account.setdefault(item["account_id"], []).append(item)
+    account_inputs = read_account_inputs([acc for acc in accounts if acc["account_type"] != "Watchlist"])
     for acc in accounts:
         acc["pending_actions"] = pending_by_account.get(acc["id"], [])
         if acc.get("scraper_enabled"):
@@ -268,9 +269,9 @@ def api_list_accounts():
         else:
             acc["scraper_last_status"] = None
         if acc["account_type"] in ("Pension", "House"):
-            acc["current_balance"] = account_summary(acc["id"]).get("equity_value", 0.0)
+            acc["current_balance"] = account_summary(acc["id"], account_inputs[acc["id"]]).get("equity_value", 0.0)
         elif acc["account_type"] == "Trading":
-            summary = account_summary(acc["id"])
+            summary = account_summary(acc["id"], account_inputs[acc["id"]])
             acc["holdings_count"] = summary.get("holdings_count", 0)
             acc["equity_value"] = summary.get("equity_value", 0.0)
             acc["cash_balance"] = summary.get("cash_balance", 0.0)
