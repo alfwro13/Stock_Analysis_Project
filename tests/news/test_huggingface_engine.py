@@ -433,12 +433,14 @@ class TestUpdateAllSentiment:
         conn.cursor.return_value = cursor
         return conn, cursor
 
-    def _run(self, tickers, fetch, rowcount: int = 1, google=lambda *a: None):
+    def _run(self, tickers, fetch, rowcount: int = 1, google=lambda *a: None, own=None, min_judged=1):
         conn, cursor = self._make_conn(rowcount)
         with patch("news.huggingface_engine._get_finbert_analyzer", return_value=_mock_analyzer()), \
              patch("news.huggingface_engine.fetch_and_score_news", side_effect=_as_headline_score(fetch)), \
              patch("news.huggingface_engine.score_google_news", side_effect=google), \
              patch("news.huggingface_engine.get_connection", return_value=conn), \
+             patch("news.huggingface_engine.get_portfolio_watchlist_tickers", return_value=sorted({*tickers, *MACRO_TICKERS} if own is None else own)), \
+             patch("news.huggingface_engine.NLP_SENTIMENT_MIN_JUDGED", min_judged), \
              patch("news.huggingface_engine.notify") as mock_notify, \
              patch("news.huggingface_engine.time") as mock_time:
             mock_time.sleep = MagicMock()
@@ -550,6 +552,47 @@ class TestUpdateAllSentiment:
         assert again.call_count == 1
         huggingface_engine._scan_degraded_alerted = False
 
+    def test_coverage_is_judged_on_the_portfolio_and_watchlist(self):
+        """A weekend scan of the whole universe: most of its tickers never have a recent headline."""
+        huggingface_engine._scan_degraded_alerted = False
+        own = [f"OWN{i}" for i in range(30)]
+        universe = [f"UNI{i}" for i in range(300)]
+        _, _, quiet = self._run(own + universe, lambda t, *a: 0.3 if t in own else None, own=own, min_judged=30)
+        quiet.assert_not_called()
+        _, _, degraded = self._run(own + universe, lambda t, *a: 0.3 if t in own[:14] else None, own=own, min_judged=30)
+        assert "only 14 of 30 Portfolio and Watchlist tickers" in degraded.call_args.args[2]
+        huggingface_engine._scan_degraded_alerted = False
+
+    def test_many_failed_fetches_alert_although_the_portfolio_is_covered(self):
+        huggingface_engine._scan_degraded_alerted = False
+        own = [f"OWN{i}" for i in range(30)]
+        universe = [f"UNI{i}" for i in range(30)]
+
+        def fetch(ticker, *a):
+            if ticker in universe:
+                raise SentimentUnavailableError(ticker)
+            return 0.3
+        _, _, mock_notify = self._run(own + universe, fetch, own=own, min_judged=30)
+        assert "only 36 of 66 scanned tickers" in mock_notify.call_args.args[2] and "30 could not be fetched" in mock_notify.call_args.args[2]
+        huggingface_engine._scan_degraded_alerted = False
+
+    def test_with_few_own_tickers_a_healthy_scan_rearms_the_failure_alert(self):
+        huggingface_engine._scan_degraded_alerted = False
+
+        def fail(*a):
+            raise ValueError("another answer shape")
+        sent = [self._run([f"UNI{i}" for i in range(40)], fetch, own=["OWN"], min_judged=30)[2].call_count for fetch in (fail, fail, lambda *a: 0.3, fail)]
+        assert sent == [1, 0, 0, 1]
+        huggingface_engine._scan_degraded_alerted = False
+
+    @pytest.mark.parametrize("warned", [True, False])
+    def test_a_single_ticker_refresh_neither_alerts_nor_rearms(self, warned):
+        huggingface_engine._scan_degraded_alerted = warned
+        _, _, mock_notify = self._run(["AAPL"], lambda *a: None, min_judged=30)
+        mock_notify.assert_not_called()
+        assert huggingface_engine._scan_degraded_alerted is warned
+        huggingface_engine._scan_degraded_alerted = False
+
     def test_healthy_scan_does_not_alert(self):
         huggingface_engine._scan_degraded_alerted = False
         _, _, mock_notify = self._run(["AAPL", "MSFT"], lambda *a: 0.3)
@@ -596,7 +639,7 @@ class TestGoogleBackup:
     def test_degraded_alert_still_fires_when_google_covers_every_ticker(self):
         _, _, mock_notify = self._run(_unavailable, lambda *a: 0.4)
         message = mock_notify.call_args.args[2]
-        assert "Yahoo headlines for only 0 of 7 tickers" in message
+        assert "Yahoo headlines for only 0 of 7 " in message
         assert "Finviz stood in for 0 and Google News for 7" in message
 
 
@@ -638,7 +681,7 @@ class TestFinvizBackup:
         _, _, mock_notify = self._run(lambda *a: HeadlineScore(0.3, "empty"))
         message = mock_notify.call_args.args[2]
         assert mock_notify.call_args.args[0] == "sentiment_scan_degraded"
-        assert "Yahoo headlines for only 0 of 7 tickers" in message
+        assert "Yahoo headlines for only 0 of 7 " in message
         assert "7 had none within the age limit, 0 could not be fetched" in message
         assert "Finviz stood in for 7 and Google News for 0" in message
 

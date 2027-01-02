@@ -193,6 +193,11 @@ def _repair_ticker(conn: Any, ticker: str, history: pd.DataFrame, spy: pd.DataFr
             rewritten[day] = (closes[day] / row["close_price"], _volume_factor(row["close_price"], closes[day], row["volume"], int(bars["Volume"].iat[at])))
 
     without_bar = _factors_without_bar(rows, covered, rewritten, days[-1])
+    if covered[0]["date"] in rewritten:
+        unmoved = [row["date"] for row in rows if row["date"] < days[0] and row["date"] not in without_bar]
+        if unmoved:
+            logger.warning("Price scale of %s: %s row(s) from %s to %s are older than its history file and keep their stored scale, because a price move stopped the conversion.",
+                           ticker, len(unmoved), unmoved[0], unmoved[-1])
     for row in rows:
         day = row["date"]
         if day in closes or (day not in without_bar and day not in bars_since):

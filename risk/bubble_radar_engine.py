@@ -254,7 +254,7 @@ def _backfill_outcomes(conn) -> None:
     cursor = conn.cursor()
     today = datetime.now(timezone.utc).date()
     cursor.execute(
-        "SELECT id, ticker, flagged_date, price_at_flag FROM bubble_radar_history "
+        "SELECT id, ticker, flagged_date, price_at_flag, price_4w, price_8w, price_12w, outcome_4w, outcome_8w, outcome_12w FROM bubble_radar_history "
         "WHERE (price_4w IS NULL OR price_8w IS NULL OR price_12w IS NULL)"
     )
     rows = cursor.fetchall()
@@ -265,13 +265,13 @@ def _backfill_outcomes(conn) -> None:
             continue
         for weeks, col_price, col_outcome in ((4, "price_4w", "outcome_4w"), (8, "price_8w", "outcome_8w"), (12, "price_12w", "outcome_12w")):
             target_date = flagged + timedelta(weeks=weeks)
-            if today < target_date:
+            if today < target_date or row[col_outcome]:
                 continue
             price_row = outcome_close_on_logged_scale(conn, row["ticker"], price_at_flag, row["flagged_date"], target_date.isoformat())
             if not price_row:
                 continue
             actual = price_row["close_price"]
-            outcome = "correct" if actual < price_at_flag else "incorrect"
+            outcome = "unresolvable" if actual is None else "correct" if actual < price_at_flag else "incorrect"
             conn.cursor().execute(
                 f"UPDATE bubble_radar_history SET {col_price}=?, {col_outcome}=? WHERE id=?",
                 (actual, outcome, row["id"]),

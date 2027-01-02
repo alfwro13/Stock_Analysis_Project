@@ -8,7 +8,7 @@ from statistics import median
 from typing import Dict, Iterable, List, Optional
 
 from config import load_config
-from constants import LOGGED_PRICE_CLOSE_MAX_AGE_DAYS, PRICE_STEP_RATIO, NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
+from constants import LOGGED_OUTCOME_MAX_WAIT_DAYS, LOGGED_PRICE_CLOSE_MAX_AGE_DAYS, PRICE_STEP_RATIO, NEXT_SESSION_QUOTE_GAP_SECONDS, MACRO_RELEASE_HISTORY_YEARS, MACRO_RELEASE_MIN_MOVES, MACRO_RELEASE_MIN_RESULTS, ML_FEATURE_MAX_AGE_TRADING_DAYS, REPORT_LIQUIDITY_WINDOW_ROWS, REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_DISTINCT_CLOSES, REPORT_MIN_PRICE, REPORT_QUANT_MAX_AGE_TRADING_DAYS, VAR_MAX_AGE_DAYS, NEWS_REPEATED_SUMMARY_MIN_HEADLINES, NLP_NEWS_MAX_AGE_DAYS, SCHEDULER_RUN_HISTORY_LIMIT
 from db.database import get_connection, replaying_deferred_write, write_or_defer
 from helpers.fundamentals_helpers import INDUSTRY_UNKNOWN
 from time_engine import now_local, parse_stored_utc, ticker_exchange_or_none, trading_days_since
@@ -69,7 +69,7 @@ def get_latest_sentiment_scores(tickers: list) -> dict:
 def trading_day_cutoff_date(today: _Date, max_age_trading_days: int) -> _Date:
     """Oldest date still within *max_age_trading_days* trading days of *today*."""
     day = today
-    while trading_days_since(day, today) < max_age_trading_days:
+    while trading_days_since(day - timedelta(days=1), today) <= max_age_trading_days:
         day -= timedelta(days=1)
     return day
 
@@ -1476,17 +1476,48 @@ def get_first_close_on_or_after(conn, ticker: str, date: str) -> Optional[dict]:
 
 
 def outcome_close_on_logged_scale(conn, ticker: str, logged_price: float, logged_date: str, target_date: str) -> Optional[dict]:
-    """First quant_signals (date, close_price) on/after target_date, with close_price on the scale of a price logged earlier: a split moves every stored close, but not that price. Without a stored close of the logged days to compare it with, the close is returned as stored."""
+    """First quant_signals (date, close_price) on/after target_date, with close_price on the scale of a price logged earlier: a split moves every stored close, but not that price. Without a stored close of the logged days to compare it with, the close is returned as stored. None while there is no such close, or while a price jump between the days cannot be told from a split; close_price None once that lasted LOGGED_OUTCOME_MAX_WAIT_DAYS."""
     outcome = conn.execute("SELECT date, close_price FROM quant_signals WHERE ticker=? AND date>=? AND close_price > 0 ORDER BY date ASC LIMIT 1", (ticker, target_date)).fetchone()
     if outcome is None:
         return None
     oldest = (datetime.strptime(logged_date, "%Y-%m-%d") - timedelta(days=LOGGED_PRICE_CLOSE_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
-    closes = [row["close_price"] for row in conn.execute(
-        "SELECT close_price FROM quant_signals WHERE ticker=? AND date BETWEEN ? AND ? AND close_price > 0 ORDER BY date DESC", (ticker, oldest, logged_date)).fetchall()]
-    # One close near the logged price is enough: a large move on the logged day leaves the day before it near.
-    if not closes or any(1 / PRICE_STEP_RATIO < close / logged_price < PRICE_STEP_RATIO for close in closes):
+    logged = conn.execute(
+        "SELECT date, close_price FROM quant_signals WHERE ticker=? AND date BETWEEN ? AND ? AND close_price > 0 ORDER BY date DESC", (ticker, oldest, logged_date)).fetchall()
+    if not logged:
         return dict(outcome)
-    return {"date": outcome["date"], "close_price": logged_price * outcome["close_price"] / closes[0]}
+    # One close near the logged price is enough: a large move on the logged day leaves the day before it near.
+    near = next((row for row in logged if _same_price_scale(row["close_price"], logged_price)), None)
+    if near is None:
+        return {"date": outcome["date"], "close_price": logged_price * outcome["close_price"] / logged[0]["close_price"]}
+    if _same_price_scale(outcome["close_price"], near["close_price"]):
+        return dict(outcome)
+    file_move = _settled_file_move(ticker, near["date"], outcome["date"])
+    if file_move is None:
+        waited = datetime.now(timezone.utc).date() - _Date.fromisoformat(outcome["date"])
+        return {"date": outcome["date"], "close_price": None} if waited.days > LOGGED_OUTCOME_MAX_WAIT_DAYS else None
+    if _same_price_scale(outcome["close_price"] / near["close_price"], file_move):
+        return dict(outcome)
+    return {"date": outcome["date"], "close_price": logged_price * file_move}
+
+
+def _same_price_scale(a: float, b: float) -> bool:
+    return 1 / PRICE_STEP_RATIO < a / b < PRICE_STEP_RATIO
+
+
+def _settled_file_move(ticker: str, first_day: str, last_day: str) -> Optional[float]:
+    """last close / first close in the history file, or None when it lacks one of them, or still ends on a day that jumped: Yahoo may not have adjusted the older closes for a split of that day yet."""
+    from helpers.price_history_helpers import load_daily_close
+    closes = load_daily_close(ticker, read_only=True)
+    if closes is None:
+        return None
+    by_day = dict(zip(closes.index.strftime("%Y-%m-%d"), closes.tolist()))
+    first, last = by_day.get(first_day), by_day.get(last_day)
+    if not first or not last:
+        return None
+    days = list(by_day)
+    if days[-1] == last_day and len(days) > 1 and not _same_price_scale(last, by_day[days[-2]]):
+        return None
+    return last / first
 
 
 def get_split_suspect_tickers(tickers: Iterable[str]) -> set:
@@ -1636,13 +1667,13 @@ def get_unresolved_earnings_drift(cutoff: str) -> list:
         conn = get_connection()
         rows = conn.execute(
             """SELECT id, ticker, pre_earnings_close, predicted_ts,
-                      predicted_pct_1d, target_date_1d, direction_correct_1d,
-                      predicted_pct_5d, target_date_5d, direction_correct_5d,
-                      predicted_pct_20d, target_date_20d, direction_correct_20d
+                      predicted_pct_1d, target_date_1d, actual_date_1d, direction_correct_1d,
+                      predicted_pct_5d, target_date_5d, actual_date_5d, direction_correct_5d,
+                      predicted_pct_20d, target_date_20d, actual_date_20d, direction_correct_20d
                FROM earnings_drift_predictions
-               WHERE (direction_correct_1d IS NULL AND target_date_1d <= ?)
-                  OR (direction_correct_5d IS NULL AND target_date_5d <= ?)
-                  OR (direction_correct_20d IS NULL AND target_date_20d <= ?)
+               WHERE (direction_correct_1d IS NULL AND actual_date_1d IS NULL AND target_date_1d <= ?)
+                  OR (direction_correct_5d IS NULL AND actual_date_5d IS NULL AND target_date_5d <= ?)
+                  OR (direction_correct_20d IS NULL AND actual_date_20d IS NULL AND target_date_20d <= ?)
                ORDER BY earnings_date""",
             (cutoff, cutoff, cutoff),
         ).fetchall()
@@ -1659,7 +1690,7 @@ def batch_update_earnings_drift_actuals(
     payloads: list,
 ) -> None:
     """Single-transaction update; each payload is (row_id, horizon, actual_price, actual_date,
-    direction_correct). horizon in {1, 5, 20} selects the
+    direction_correct), with price and direction None for an outcome closed without a result. horizon in {1, 5, 20} selects the
     actual_price_{h}d/actual_date_{h}d/direction_correct_{h}d column triple — byte-for-byte the
     pattern in batch_update_trap_phase_actuals."""
     if not payloads:

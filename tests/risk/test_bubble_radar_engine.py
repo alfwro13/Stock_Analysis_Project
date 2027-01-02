@@ -231,6 +231,43 @@ def test_backfill_outcomes_reads_a_move_on_the_flags_day_as_a_price_move(conn):
     assert (row["price_4w"], row["outcome_4w"]) == (105.0, "incorrect")
 
 
+@pytest.mark.restore_tables("bubble_radar_history", "quant_signals")
+@pytest.mark.parametrize("file_closes, age_days, expected", [
+    ({0: 50.0, 27: 54.0, 28: 55.0}, 1, (110.0, "incorrect")),
+    ({0: 100.0, 27: 104.0, 28: 55.0}, 1, (None, None)),
+    ({0: 100.0, 27: 104.0, 28: 55.0, 29: 56.0}, 1, (55.0, "correct")),
+    (None, 1, (None, None)),
+    (None, 40, (None, "unresolvable")),
+], ids=["file adjusted", "file ends on the jump", "a real fall", "no file", "no file for too long"])
+def test_outcome_on_the_day_of_a_split(conn, file_closes, age_days, expected):
+    """The stored close of the flag is still on the old scale (100), the outcome's is not (55)."""
+    import pandas as pd
+    flagged = datetime.now(timezone.utc) - timedelta(days=28 + age_days)
+    conn.execute("INSERT INTO bubble_radar_history (ticker, flagged_date, flag_level, price_at_flag) VALUES ('TSTDAY', ?, 'bubble', 100.0)", (flagged.strftime("%Y-%m-%d"),))
+    for days, close in ((0, 100.0), (28, 55.0)):
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('TSTDAY', ?, ?)", ((flagged + timedelta(days=days)).strftime("%Y-%m-%d"), close))
+    conn.commit()
+    closes = file_closes and pd.Series({pd.Timestamp((flagged + timedelta(days=d)).date()): c for d, c in file_closes.items()})
+    with patch("helpers.price_history_helpers.load_daily_close", return_value=closes):
+        _backfill_outcomes(conn)
+    conn.commit()
+    row = conn.execute("SELECT price_4w, outcome_4w FROM bubble_radar_history WHERE ticker = 'TSTDAY'").fetchone()
+    assert (row["price_4w"] and pytest.approx(row["price_4w"]), row["outcome_4w"]) == expected
+
+
+@pytest.mark.restore_tables("bubble_radar_history", "quant_signals")
+def test_a_stored_outcome_is_kept_while_later_ones_are_open(conn):
+    flagged = datetime.now(timezone.utc) - timedelta(days=70)
+    conn.execute("INSERT INTO bubble_radar_history (ticker, flagged_date, flag_level, price_at_flag, price_4w, outcome_4w) VALUES ('TSTKEEP', ?, 'bubble', 100.0, 70.0, 'correct')", (flagged.strftime("%Y-%m-%d"),))
+    for days, close in ((0, 100.0), (28, 70.0)):
+        conn.execute("INSERT INTO quant_signals (ticker, date, close_price) VALUES ('TSTKEEP', ?, ?)", ((flagged + timedelta(days=days)).strftime("%Y-%m-%d"), close))
+    conn.commit()
+    with patch("helpers.price_history_helpers.load_daily_close", return_value=None):
+        _backfill_outcomes(conn)
+    conn.commit()
+    assert tuple(conn.execute("SELECT price_4w, outcome_4w FROM bubble_radar_history WHERE ticker = 'TSTKEEP'").fetchone()) == (70.0, "correct")
+
+
 def test_bubble_radar_metrics_upsert(conn):
     ticker = "UPSTTST"
     scan_date = "2026-06-01"

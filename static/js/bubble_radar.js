@@ -75,6 +75,7 @@
             function outcomeCell(o) {
                 if (o === 'correct')   return `<span style="color:#4caf50;font-weight:700;">✓</span>`;
                 if (o === 'incorrect') return `<span style="color:#ff4d4d;font-weight:700;">✗</span>`;
+                if (o === 'unresolvable') return '<abbr title="No result: a price jump in this period could not be told from a share split.">n/a</abbr>';
                 return '<span style="color:#444;">—</span>';
             }
             return `<tr>

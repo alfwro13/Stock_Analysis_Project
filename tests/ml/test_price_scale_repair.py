@@ -240,6 +240,15 @@ class TestSplit:
                 expected = right[column].iloc[at]
                 assert rows[at][column] == (None if pd.isna(expected) else pytest.approx(expected)), (at, column)
 
+    def test_rows_older_than_the_file_that_stay_unconverted_are_logged(self, world, caplog):
+        """A real fall of half before the file's first bar looks like the split itself, so the conversion stops there."""
+        real = world.true.copy()
+        real.iloc[:40, [real.columns.get_loc(column) for column in PRICES]] *= 0.5
+        world.seed("ZZS", rescaled(real, slice(0, 400), 2.0))
+        with caplog.at_level(logging.WARNING, logger="ml.price_scale_repair"):
+            assert rebuild_rescaled_rows() == 1
+        assert "keep their stored scale" in caplog.text
+
     def test_a_second_run_changes_nothing(self, world):
         world.seed("ZZS", rescaled(world.true, slice(0, 380), 2.0), skip=(150,))
         assert rebuild_rescaled_rows() == 1
