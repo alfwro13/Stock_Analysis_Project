@@ -2202,6 +2202,19 @@ def init_db() -> None:
         ''')
 
         cursor.execute('''
+            CREATE TABLE IF NOT EXISTS dividend_corrections (
+                ticker          TEXT NOT NULL,
+                ex_date         TEXT NOT NULL,
+                amount          REAL NOT NULL,
+                repaired_amount REAL NOT NULL,
+                repaired_share  REAL,
+                recorded_at     TEXT NOT NULL,
+                rebuilt_at      TEXT,
+                PRIMARY KEY (ticker, ex_date)
+            )
+        ''')
+
+        cursor.execute('''
             CREATE TABLE IF NOT EXISTS earnings_events (
                 ticker          TEXT NOT NULL,
                 source          TEXT NOT NULL,

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from config import HISTORICAL_DIR
-from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN, DAILY_HISTORY_HOLD_MAX_NEW_BARS, DEAD_QUOTE_MIN_BARS
+from constants import DAILY_BAR_COLUMNS, DAILY_DIVIDEND_COLUMN, DAILY_HISTORY_HOLD_MAX_NEW_BARS, DEAD_QUOTE_MIN_BARS, PLAUSIBLE_DIVIDEND_SHARE
 from data_sources import bar_fills, recent_bars
 from data_sources.splice import AGREEING_SHARE, iso_days, scale_prices, splice
 from db.database import upsert_instrument_session
@@ -126,6 +126,14 @@ def fix_unit_flips(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
     columns = [c for c in _PRICE_COLUMNS if c in df.columns]
     fixed = df.copy()
     fixed[columns] = df[columns].to_numpy(float) / (100.0 ** shift)[:, None]
+    if DAILY_DIVIDEND_COLUMN in df.columns:
+        # A dividend can be in the rescaled bar's unit or already in the other one; only the first is an impossible share of the new price.
+        low, high = PLAUSIBLE_DIVIDEND_SHARE
+        for i in np.flatnonzero((shift != 0) & (df[DAILY_DIVIDEND_COLUMN].to_numpy(float) > 0) & (fixed["Close"].to_numpy(float) > 0)):
+            paid, price = float(df[DAILY_DIVIDEND_COLUMN].iloc[i]), float(fixed["Close"].iloc[i])
+            rescaled = paid / 100.0 ** shift[i]
+            if not low <= paid / price <= high and low <= rescaled / price <= high:
+                fixed.loc[df.index[i], DAILY_DIVIDEND_COLUMN] = rescaled
     return fixed
 
 

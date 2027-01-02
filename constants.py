@@ -21,6 +21,7 @@ IMPLIED_MOVE_REASONS = {  # earnings_volatility.implied_move_reason: why implied
 }
 
 DAILY_BAR_COLUMNS = ("Open", "High", "Low", "Close", "Volume")  # the bars prepare_daily_history() leaves in every ticker's data/historical file (plus DAILY_DIVIDEND_COLUMN when the download carried it)
+PLAUSIBLE_DIVIDEND_SHARE = (0.001, 0.1)  # of the close before the ex-date: of two amounts that differ 100-fold, the one nearer to 1% of the price is right
 DAILY_DIVIDEND_COLUMN = "Dividends"  # Yahoo's per-share dividend on its ex-date bar (0.0 otherwise), kept next to the bars when the download carried it: its presence means Yahoo has already folded that dividend into the earlier closes
 RANGE_SCALE_CHANGE_RATIO = 1.08  # a stored close this many times above or below the close a price range was logged with means a split or unit change since; the dividends of a range's ten days stay below it
 PRICE_STEP_RATIO = 1.2  # stored closes this many times off the history file's scale show a split or unit change; ordinary dividend adjustments between two neighbouring rows, and most one-day moves, stay below it

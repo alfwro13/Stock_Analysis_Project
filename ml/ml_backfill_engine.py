@@ -10,9 +10,9 @@ from constants import (
     DATA_SOURCE_BAR_SETTLE_MINUTES, OUTAGE_CATCH_UP_MAX_BEHIND_SHARE, PRICE_BEHIND_GRACE_HOURS, RELATIVE_STRENGTH_REFILL_DAYS,
     YAHOO_OUTAGE_REPAIR_WAIT_DAYS,
 )
-from data_sources import bar_fills, outage
+from data_sources import bar_fills, dividend_repair, outage
 from db import data_sources as store
-from data_engine import DataEngine, load_or_fetch_daily_history
+from data_engine import DataEngine, daily_history_written_at, load_or_fetch_daily_history
 from quant.indicators import NEWEST_BAR_COLUMNS, QUANT_HISTORY_COLUMNS, compute_newest_bar_levels, compute_quant_indicator_frame, dead_quote_start
 from db.database import get_connection, log_notification, stamp_scores_from_history
 from db.helpers import get_stock_signal_tickers, get_universe_tickers
@@ -217,6 +217,28 @@ def rebuild_replaced_fills() -> int:
         except Exception:
             logger.exception("Indicator rows of %s on replaced daily bars could not be recomputed", ticker)
     logger.info("Recomputed the indicator rows of %s ticker(s) whose filled daily bars Yahoo replaced.", done)
+    return done
+
+
+def rebuild_corrected_dividends() -> int:
+    """Recomputes the quant_signals rows from the first ex-date on which a dividend was corrected (data_sources/dividend_repair.py), once the history file holds the right adjustment; returns the number of tickers done. A ticker waits while SPY's history ends before its own."""
+    waiting = dividend_repair.awaiting_rebuild()
+    spy = download_spy_benchmark() if waiting else None
+    if spy is None:
+        return 0
+    done = 0
+    for position, (ticker, since) in enumerate(waiting.items(), start=1):
+        _log_progress("Corrected dividends", position, len(waiting))
+        try:
+            history = load_or_fetch_daily_history(ticker, read_only=True)
+            if history is None or history.empty or spy.index[-1].date() < history.index[-1].date() or not dividend_repair.reached_history(ticker, history, daily_history_written_at(ticker)):
+                continue
+            rebuild_quant_history(ticker, history, since, spy_df=spy)
+            dividend_repair.mark_rebuilt(ticker)
+            done += 1
+        except Exception:
+            logger.exception("Indicator rows of %s on a corrected dividend could not be recomputed", ticker)
+    logger.info("Recomputed the indicator rows of %s of %s ticker(s) with a corrected dividend.", done, len(waiting))
     return done
 
 

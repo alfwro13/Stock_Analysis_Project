@@ -34,6 +34,13 @@ def _pence(n, base=2300.0):
 
 
 class TestFixUnitFlips:
+    @pytest.mark.parametrize("paid, kept", [(3486.3, 34.863), (34.863, 34.863)], ids=["in the bar's unit", "already in pence"])
+    def test_a_dividend_follows_its_rescaled_bar(self, paid, kept):
+        df = pd.DataFrame({"Close": [184000.0] * 30 + [1840.0] * 30, "Dividends": 0.0}, index=pd.bdate_range("2026-01-01", periods=60))
+        df.iloc[10, 1] = paid
+        out = writer.fix_unit_flips("ZZWOOD.L", df)
+        assert out["Close"].tolist() == [1840.0] * 60 and out["Dividends"].iloc[10] == pytest.approx(kept)
+
     def test_rescales_a_flipped_run_between_two_correct_runs(self):
         df = _bars(_pence(30) + [23.3, 23.4, 23.5] + _pence(30, 2330.0))
         fixed = writer.fix_unit_flips("UIGB.L", df)

@@ -429,13 +429,17 @@ class DataEngine:
 
     @staticmethod
     def _rebuild_outdated_rows() -> None:
-        from ml.ml_backfill_engine import rebuild_replaced_fills
+        from ml.ml_backfill_engine import rebuild_corrected_dividends, rebuild_replaced_fills
         from ml.price_scale_repair import rebuild_rescaled_rows
 
         try:
             rebuild_replaced_fills()
         except Exception as e:
             logger.error("Recomputing indicator rows on replaced daily bars failed: %s", e)
+        try:
+            rebuild_corrected_dividends()
+        except Exception as e:
+            logger.error("Recomputing indicator rows on corrected dividends failed: %s", e)
         try:
             rebuild_rescaled_rows()
         except Exception as e:
@@ -697,16 +701,22 @@ def _written_before_settled_close(ticker: str, written_at: Optional[float], sett
     return written_at is None or written_at < settled_close.timestamp()
 
 
-def daily_history_is_stale(ticker: str) -> bool:
-    """A missing parquet or one written before the ticker's last settled (or Yahoo-reported) session close."""
+def daily_history_written_at(ticker: str) -> Optional[float]:
+    """Modification time of the ticker's daily parquet; None when there is none."""
     safe_ticker = safe_ticker_filename(ticker)
     if not safe_ticker:
-        return False
+        return None
     try:
-        written_at = os.stat(os.path.join(HISTORICAL_DIR, f"{safe_ticker}.parquet")).st_mtime
+        return os.stat(os.path.join(HISTORICAL_DIR, f"{safe_ticker}.parquet")).st_mtime
     except FileNotFoundError:
-        written_at = None
-    return _written_before_settled_close(ticker, written_at)
+        return None
+
+
+def daily_history_is_stale(ticker: str) -> bool:
+    """A missing parquet or one written before the ticker's last settled (or Yahoo-reported) session close."""
+    if not safe_ticker_filename(ticker):
+        return False
+    return _written_before_settled_close(ticker, daily_history_written_at(ticker))
 
 
 def daily_history_cache_revision(ticker: str, *, refresh_stale: bool = False, settled_closes: Optional[dict] = None):

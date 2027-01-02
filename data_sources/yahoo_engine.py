@@ -21,7 +21,7 @@ from curl_cffi import requests as cffi_requests
 import numpy as np
 import pandas as pd
 
-from data_sources import yahoo_account
+from data_sources import dividend_repair, yahoo_account
 from data_sources.types import Dataset
 from data_sources.yahoo_transport import (
     _RateLimitedError, last_call_failed, last_call_interrupted, note_answer, suppress_yf_delisted_noise, suppress_yf_no_fundamentals_noise, wait_for_yahoo_rate_limit_reset, yahoo_connection_boundary,
@@ -80,7 +80,11 @@ _yf_fix_unit_switch = PriceHistory._fix_unit_switch
 
 
 def _standardise_currency_noting_the_conversion(self, df, currency):
+    self._yahoo_dividends = df["Dividends"].copy() if "Dividends" in df.columns else None
+    close = df["Close"].copy()
     df, currency, self._prices_converted = _yf_standardise_currency(self, df, currency)
+    converted = (df["Close"] / close).dropna()
+    self._price_unit = float(converted.iloc[0]) if self._prices_converted and not converted.empty else 1.0
     return df, currency, self._prices_converted
 
 
@@ -133,6 +137,43 @@ def _fix_unit_switch_removing_a_jump(self, df, interval, tz_exchange):
 
 
 PriceHistory._fix_unit_switch = _fix_unit_switch_removing_a_jump
+
+_yf_fix_unexplained_level_shifts = PriceHistory._fix_unexplained_level_shifts
+
+
+def _fix_unexplained_level_shifts_keeping_the_notes(self, df, interval, tz_exchange):
+    """yfinance loads hourly bars through this same object here, and their conversion would replace what was noted about the daily ones."""
+    noted = getattr(self, "_yahoo_dividends", None), getattr(self, "_price_unit", 1.0), getattr(self, "_prices_converted", False)
+    result = _yf_fix_unexplained_level_shifts(self, df, interval, tz_exchange)
+    self._yahoo_dividends, self._price_unit, self._prices_converted = noted
+    return result
+
+
+PriceHistory._fix_unexplained_level_shifts = _fix_unexplained_level_shifts_keeping_the_notes
+
+_yf_fix_bad_div_adjust = PriceHistory._fix_bad_div_adjust
+
+
+def _fix_bad_div_adjust_keeping_yahoos_amounts(self, df, interval, prepost, currency):
+    """yfinance judges a dividend's unit by the price move of its ex-date, so an ordinary move makes it divide or multiply a right amount by 100, and the unit conversion before it leaves low-yield amounts in pence."""
+    dividends, unit = getattr(self, "_yahoo_dividends", None), getattr(self, "_price_unit", 1.0)
+    checked = interval == "1d" and dividends is not None and df is not None and "Close" in df.columns
+    # The closes as they reach the repair, so a level shift yfinance removed before it does not skew the share.
+    closes = df["Close"].copy() if checked else None
+    result = _yf_fix_bad_div_adjust(self, df, interval, prepost, currency)
+    if not checked or result is None or "Dividends" not in result.columns:
+        return result
+    try:
+        yahoo = pd.DataFrame({"Close": closes / unit, "Dividends": dividends.reindex(closes.index)})
+        fixed, corrections = dividend_repair.keep_plausible_dividends(yahoo, result, unit)
+    except Exception:
+        logger.exception("The dividends of %s could not be checked; yfinance's repair is kept.", self.ticker)
+        return result
+    dividend_repair.note(self.ticker, corrections)
+    return fixed
+
+
+PriceHistory._fix_bad_div_adjust = _fix_bad_div_adjust_keeping_yahoos_amounts
 
 
 class _RateLimitAwareLock:
@@ -605,6 +646,7 @@ class YahooEngine:
                 finally:
                     # What came in before a failure is kept.
                     if repair:
+                        dividend_repair.record_noted()
                         without_answer = self._replace_broken_repairs(frames, period, interval)
                         if rejected is not None:
                             rejected.update(without_answer)
