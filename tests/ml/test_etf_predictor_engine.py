@@ -730,7 +730,7 @@ class TestConstituentWithoutDataWarning:
         )
 
     def _daily(self, with_missing_column=True):
-        idx = pd.date_range("2026-01-01", periods=10)
+        idx = pd.date_range(end=datetime.now(timezone.utc).date(), periods=10)
         data = {t: [50.0 + i for i in range(10)] for t in ("FBAK.L", "A", "B", "C")}
         if not with_missing_column:
             data["SES.PA"] = [float("nan")] * 10

@@ -1,7 +1,7 @@
 import json
 import os
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 
 from db.database import get_connection
 from config import BASE_CURRENCY, BASE_DIR, DATA_DIR, FUNDAMENTALS_DIR, HISTORICAL_DIR, WATCHLIST_PATH
@@ -1285,6 +1285,7 @@ def init_db() -> None:
                 pct_error                  REAL,
                 direction_correct          INTEGER,
                 constituent_snapshot       TEXT,
+                wrong_base                 INTEGER NOT NULL DEFAULT 0,
                 created_at                 TEXT DEFAULT (datetime('now')),
                 UNIQUE(config_id, target_date, prediction_type)
             )
@@ -2805,6 +2806,71 @@ def _rescale_range_outcomes(cursor) -> tuple[int, bool]:
     return len(corrected), complete
 
 
+def _closes_before_dividends(bars) -> dict:
+    """{day: close as it was traded}: each dividend the history folded into the closes before its ex-day is added back."""
+    closes, dividends, factor = bars["Close"].to_numpy(float), bars["Dividends"].fillna(0).to_numpy(float) if "Dividends" in bars else [0.0] * len(bars), 1.0
+    traded = {}
+    for at in range(len(closes) - 1, -1, -1):
+        close = closes[at] / factor
+        if at + 1 < len(closes) and dividends[at + 1] > 0:
+            close += dividends[at + 1]
+            factor *= (close - dividends[at + 1]) / close
+        traded[bars.index[at].date()] = close
+    return traded
+
+
+def _check_etf_forecasts(cursor) -> tuple[int, int, bool]:
+    """Deletes the unresolved ETF forecasts for days the ETF's exchange was shut, and marks those made while it was closed that start from an older close than its last session's; returns (deleted, marked, every price history could be read). A starting price that is no earlier close of the stored history proves nothing and is left alone."""
+    import pandas as pd
+    by_ticker: dict = {}
+    for row in cursor.execute(
+            "SELECT p.id, p.run_at, p.target_date, p.last_etf_close, p.actual_open, c.etf_ticker FROM etf_predictor_predictions p "
+            "JOIN etf_predictor_configs c ON c.id = p.config_id").fetchall():
+        by_ticker.setdefault(row["etf_ticker"], []).append(row)
+    deleted, marked, complete = [], [], True
+    for ticker, rows in by_ticker.items():
+        exchange = time_engine.ticker_exchange_from_suffix(ticker)
+        kept = []
+        for row in rows:
+            if row["actual_open"] is None and not time_engine.exchange_had_session(exchange, date.fromisoformat(row["target_date"])):
+                deleted.append((row["id"],))
+            else:
+                kept.append(row)
+        path = contained_ticker_path(HISTORICAL_DIR, ticker, ".parquet")
+        if path is None or not os.path.exists(path):
+            continue
+        try:
+            bars = pd.read_parquet(path)
+            bars = bars[bars["Close"].notna()].sort_index()
+            closes = _closes_before_dividends(bars)
+        except Exception as e:
+            logger.error("[MIGRATION] ETF forecasts of %s not checked, its history cannot be read: %s", ticker, e)
+            complete = False
+            continue
+        for row in kept:
+            base = row["last_etf_close"]
+            run_at = datetime.strptime(row["run_at"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc)
+            day = time_engine.utc_to_exchange_local(run_at, exchange).date()
+            if time_engine.exchange_had_session(exchange, day):
+                if time_engine.session_open_utc(exchange, day) <= run_at < time_engine.session_close_utc(exchange, day):
+                    continue
+                last = day if run_at >= time_engine.session_close_utc(exchange, day) else time_engine.session_before(exchange, day, 1)
+            else:
+                last = time_engine.session_before(exchange, day, 1)
+            if not base or last not in closes or _same_price(base, closes[last]):
+                continue
+            earlier = [time_engine.session_before(exchange, last, back) for back in range(1, 6)]
+            if any(d in closes and _same_price(base, closes[d]) for d in earlier):
+                marked.append((row["id"],))
+    cursor.executemany("DELETE FROM etf_predictor_predictions WHERE id = ?", deleted)
+    cursor.executemany("UPDATE etf_predictor_predictions SET wrong_base = 1 WHERE id = ?", marked)
+    return len(deleted), len(marked), complete
+
+
+def _same_price(a: float, b: float) -> bool:
+    return abs(a - b) <= max(0.011, b * 0.0003)
+
+
 def _rank_anomaly_scores(cursor) -> int:
     """Replaces each stored anomaly score by the share of the ticker's earlier stored days with a lower one, NULL with too few of them; returns the rows written."""
     from helpers.percentile_helpers import expanding_percentiles
@@ -4112,6 +4178,7 @@ def migrate_db(conn, cursor) -> None:
         ('bias_corrected_change_pct', "ALTER TABLE etf_predictor_predictions ADD COLUMN bias_corrected_change_pct REAL"),
         ('blended_price', "ALTER TABLE etf_predictor_predictions ADD COLUMN blended_price REAL"),
         ('blended_change_pct', "ALTER TABLE etf_predictor_predictions ADD COLUMN blended_change_pct REAL"),
+        ('wrong_base', "ALTER TABLE etf_predictor_predictions ADD COLUMN wrong_base INTEGER NOT NULL DEFAULT 0"),
     ):
         if col not in existing_etf_prediction_columns:
             try:
@@ -5049,6 +5116,19 @@ def migrate_db(conn, cursor) -> None:
     except Exception as e:
         conn.rollback()
         logger.error("[MIGRATION ERROR] Failed to correct price range outcomes across a split: %s", e)
+
+    try:
+        cursor.execute("SELECT 1 FROM data_migrations WHERE name = 'etf_forecasts_on_session_dates'")
+        if cursor.fetchone() is None:
+            deleted, marked, complete = _check_etf_forecasts(cursor)
+            if complete:
+                cursor.execute("INSERT INTO data_migrations (name) VALUES ('etf_forecasts_on_session_dates')")
+            conn.commit()
+            if deleted or marked:
+                logger.info("[MIGRATION] ETF Price Predictor: deleted %d forecast(s) for days without a session and marked %d that started from an older close.", deleted, marked)
+    except Exception as e:
+        conn.rollback()
+        logger.error("[MIGRATION ERROR] Failed to check the stored ETF forecasts: %s", e)
 
     try:
         from db.helpers import refresh_job_average_duration

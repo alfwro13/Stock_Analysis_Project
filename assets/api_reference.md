@@ -4233,6 +4233,14 @@ Triggers a prediction run as a background task. Returns immediately; progress vi
 
 Returns 404 if not found, and 409 `busy` while the predictor's pre-open job (`etf_predictor_{id}_pre_job`) is running.
 
+How a run works (this endpoint, the scheduled jobs and the detail page share the engine):
+
+* **Dates:** sessions come from the ETF's exchange calendar. The target is today until today's session closes, else the next session.
+* **Base price (`last_etf_close`):** while the ETF trades, its live price; otherwise the close of its latest completed session, from Yahoo's daily bar, else the stored price history (if on the same price scale), else the session's last 5-minute bar. With none of these the run ends in an error and stores nothing. The engine result names the source in `base_source`; it is not stored or returned by the API.
+* **Moves:** while the ETF is closed, constituent returns and the FX change are counted from that same close.
+* **Storing:** a later next-open forecast replaces the unresolved one for the same target date, so the last one before the open counts; one made while the ETF trades is not stored. An intraday impact forecast keeps the first one of the day. Opening the detail page computes and stores a forecast the same way.
+* **Closed days:** on a day without a session of the ETF's exchange, a run of this endpoint or the scheduled jobs is skipped, with a Success notification, if a next-open forecast is stored and no constituent market has traded since it was made.
+
 Rate limit: 5/minute.
 
 ---
@@ -4266,11 +4274,13 @@ Returns prediction history and accuracy summary for a specific config.
         "actual_open": 8512.00,
         "pct_error": 0.37,
         "direction_correct": 1,
-        "signal_source": "intraday_post_close"
+        "signal_source": "intraday_post_close",
+        "wrong_base": 0
       }
     ],
     "summary": {
       "total_predictions": 45,
+      "wrong_base_count": 0,
       "resolved_count": 40,
       "direction_accuracy_pct": 62.5,
       "mae": 31.4,
@@ -4284,6 +4294,8 @@ Returns prediction history and accuracy summary for a specific config.
   "us_open_impact": { "rows": [], "summary": {} }
 }
 ```
+
+A row with `wrong_base: 1` started from an older close of the ETF than the latest completed session. It is listed in `rows`, counted in `wrong_base_count`, and left out of `total_predictions`, `resolved_count`, every accuracy figure, the bias correction and the blend weights.
 
 `bias_corrected_price`/`bias_corrected_change_pct` and `blended_price`/`blended_change_pct` are tracked alongside the standard `predicted_price` for later comparison — they don't drive any other calculation. Both are `null` until a config has at least 10 resolved predictions of that `prediction_type` to calibrate from. `POST /run` below doesn't echo these (it only returns an "initiated" ack) — they show up here and on the `/etf-predictor/{id}` detail page, which calls the prediction engine directly.
 

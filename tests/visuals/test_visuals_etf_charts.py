@@ -99,7 +99,7 @@ class TestCreateEtfPredictionChart:
         hist = _price_series(20).rename(None)
         hist.index = hist.index.tz_localize(None)
         pred = {"predicted_price": 111.5, "predicted_change_pct": 1.4,
-                "last_etf_close": 110.0}
+                "last_etf_close": 110.0, "next_open_date": "2026-12-29"}
         result = create_etf_prediction_chart("SMGB.L", "GBP", hist, pred)
         assert isinstance(result, str)
         assert "<div" in result
@@ -114,16 +114,17 @@ class TestCreateEtfPredictionChart:
         hist = _price_series(20).rename(None)
         hist.index = hist.index.tz_localize(None)
         pred = {"predicted_price": 123.456, "predicted_change_pct": 2.0,
-                "last_etf_close": 121.0}
+                "last_etf_close": 121.0, "next_open_date": "2026-12-29"}
         result = create_etf_prediction_chart("SMGB.L", "GBP", hist, pred)
         assert "123.456" in result or "123.46" in result
+        assert "2026-12-29" in result
 
     def test_ci_band_rendered_when_regression_engine_present(self):
         hist = _price_series(20).rename(None)
         hist.index = hist.index.tz_localize(None)
         pred = {
             "predicted_price": 111.5, "predicted_change_pct": 1.4,
-            "last_etf_close": 110.0,
+            "last_etf_close": 110.0, "next_open_date": "2026-12-29",
             "regression_engine": {"lower_bound": 109.0, "upper_bound": 114.0},
         }
         result = create_etf_prediction_chart("SMGB.L", "GBP", hist, pred)

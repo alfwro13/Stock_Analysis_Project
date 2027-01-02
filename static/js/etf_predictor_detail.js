@@ -54,6 +54,7 @@ function renderSummaryTiles(s, containerId) {
         { label: 'Mean Abs Error', value: maeVal, sub: 'MAE' },
         { label: 'Mean Abs % Error', value: fmt(s.mape_pct, '%'), sub: 'MAPE' },
         { label: 'Predictions', value: (s.resolved_count || 0) + ' / ' + (s.total_predictions || 0), sub: 'Resolved / Total' },
+        ...(s.wrong_base_count ? [{ label: 'Left Out', value: s.wrong_base_count, sub: 'Wrong starting price' }] : []),
         _variantTile('Bias-Corrected Dir.', s.bias_corrected),
         _variantTile('Blend Dir.', s.blended),
     ];
@@ -76,10 +77,10 @@ function renderAccuracyTable(rows, tbodyId) {
         const resolved = r.actual_open !== null;
         const correct = r.direction_correct;
         let rowColor = '';
-        if (!resolved) rowColor = 'color:#888;';
+        if (!resolved || r.wrong_base) rowColor = 'color:#888;';
         else if (correct === 1) rowColor = 'color:#4fd1a5;';
         else if (correct === 0) rowColor = 'color:#f87171;';
-        const dirIcon = !resolved ? '&#9203;' : correct === 1 ? '&#10003;' : '&#10007;';
+        const dirIcon = r.wrong_base ? '<abbr title="Wrong starting price: this forecast started from an older close of the ETF, so it is left out of the accuracy figures.">&mdash;</abbr>' : !resolved ? '&#9203;' : correct === 1 ? '&#10003;' : '&#10007;';
         return `<tr style="${rowColor}border-bottom:1px solid #2a2a2a;">
             <td style="padding:4px 8px;">${r.target_date}</td>
             <td style="text-align:right;padding:4px 8px;">${r.predicted_price != null ? r.predicted_price.toFixed(4) : '—'}</td>

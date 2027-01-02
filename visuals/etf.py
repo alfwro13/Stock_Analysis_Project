@@ -110,8 +110,7 @@ def create_etf_prediction_chart(
         )
 
     if predicted_price and etf_hist is not None and not etf_hist.empty:
-        last_date = etf_hist.index[-1]
-        next_date = last_date + pd.offsets.BDay(1)
+        next_date = pd.Timestamp(prediction["next_open_date"])
 
         if reg and reg.get("lower_bound") and reg.get("upper_bound"):
             fig.add_trace(go.Scatter(
@@ -314,8 +313,8 @@ def create_etf_overlay_chart(
     _check_end = (x_end + pd.Timedelta(hours=2)).date()
     _cur = _check_start
     while _cur <= _check_end:
-        if _cur.weekday() < 5:
-            for _exch, _is_open, _label, _color, _dash, _y, _width in _event_specs:
+        for _exch, _is_open, _label, _color, _dash, _y, _width in _event_specs:
+            if time_engine.exchange_had_session(_exch, _cur):
                 try:
                     _open_t, _close_t = time_engine.market_window_utc(_exch)
                     _t = _open_t if _is_open else _close_t
@@ -360,19 +359,9 @@ def create_etf_overlay_chart(
         if use_constituent_open:
             # Star at primary constituent exchange open (LSE ETF with US constituents case)
             _primary = constituent_exchanges[0]
-            _c_open_t, _c_close_t = time_engine.market_window_utc(_primary)
-            _now_c = datetime.now(timezone.utc)
-            _today_c = _now_c.date()
-            if _today_c.weekday() == 5:
-                _c_target = _today_c + timedelta(days=2)
-            elif _today_c.weekday() == 6:
-                _c_target = _today_c + timedelta(days=1)
-            elif _now_c < datetime.combine(_today_c, _c_close_t, tzinfo=timezone.utc):
-                _c_target = _today_c
-            elif _today_c.weekday() == 4:
-                _c_target = _today_c + timedelta(days=3)
-            else:
-                _c_target = _today_c + timedelta(days=1)
+            _c_open_t, _ = time_engine.market_window_utc(_primary)
+            _sessions = time_engine.session_neighbours(_primary)
+            _c_target = _sessions["today"] if _sessions["trading_day"] and _sessions["last_session"] != _sessions["today"] else _sessions["next_session"]
             pred_dt_utc = datetime.combine(_c_target, _c_open_t)
         else:
             # Star at ETF next open (Asia → UK, or post-close / daily-close signal)

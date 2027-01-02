@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from db.database import get_connection
@@ -182,7 +183,23 @@ def soft_delete_etf_predictor_config(config_id: int) -> bool:
             conn.close()
 
 
+def get_etf_forecast_time(config_id: int, target_date: str) -> Optional[datetime]:
+    """When the stored next-open forecast for target_date was made (naive UTC), or None."""
+    conn = None
+    try:
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT run_at FROM etf_predictor_predictions WHERE config_id = ? AND target_date = ? AND prediction_type = 'next_open'",
+            (config_id, target_date),
+        ).fetchone()
+        return datetime.strptime(row["run_at"], "%Y-%m-%d %H:%M UTC") if row else None
+    finally:
+        if conn:
+            conn.close()
+
+
 def log_etf_prediction(config_id: int, result: dict) -> None:
+    """The last next-open forecast before the open replaces earlier ones; of the intraday impact forecasts the day's first one stays."""
     conn = None
     try:
         conn = get_connection()
@@ -205,7 +222,17 @@ def log_etf_prediction(config_id: int, result: dict) -> None:
                    blended_price, blended_change_pct,
                    signal_source, data_source, fx_rate, r_squared, constituent_snapshot
                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(config_id, target_date, prediction_type) DO NOTHING""",
+               ON CONFLICT(config_id, target_date, prediction_type) DO UPDATE SET
+                   run_at = excluded.run_at, prediction_date = excluded.prediction_date,
+                   predicted_price = excluded.predicted_price, predicted_change_pct = excluded.predicted_change_pct,
+                   last_etf_close = excluded.last_etf_close,
+                   holdings_predicted_price = excluded.holdings_predicted_price,
+                   regression_predicted_price = excluded.regression_predicted_price,
+                   bias_corrected_price = excluded.bias_corrected_price, bias_corrected_change_pct = excluded.bias_corrected_change_pct,
+                   blended_price = excluded.blended_price, blended_change_pct = excluded.blended_change_pct,
+                   signal_source = excluded.signal_source, data_source = excluded.data_source, fx_rate = excluded.fx_rate,
+                   r_squared = excluded.r_squared, constituent_snapshot = excluded.constituent_snapshot, wrong_base = 0
+               WHERE prediction_type = 'next_open' AND actual_open IS NULL""",
             (
                 config_id,
                 run_at,
@@ -293,7 +320,7 @@ def get_recent_prediction_errors(config_id: int, prediction_type: str, limit: in
             """SELECT predicted_change_pct, actual_change_pct, holdings_predicted_price,
                       regression_predicted_price, last_etf_close, actual_open
                FROM etf_predictor_predictions
-               WHERE config_id = ? AND prediction_type = ? AND actual_open IS NOT NULL
+               WHERE config_id = ? AND prediction_type = ? AND actual_open IS NOT NULL AND wrong_base = 0
                ORDER BY target_date DESC LIMIT ?""",
             (config_id, prediction_type, limit)
         )
@@ -311,6 +338,8 @@ def _variant_summary(rows: list, price_col: str) -> dict:
     """Direction accuracy / MAE / MAPE for an alternate predicted-price column, derived from already-fetched rows."""
     directions, abs_errors, pct_errors = [], [], []
     for r in rows:
+        if r["wrong_base"]:
+            continue
         pred = r.get(price_col)
         actual = r.get("actual_open")
         last_close = r.get("last_etf_close")
@@ -345,12 +374,13 @@ def get_etf_accuracy(config_id: int) -> dict:
             rows = [dict(r) for r in cursor.fetchall()]
             cursor.execute(
                 """SELECT COUNT(*) as total,
+                          (SELECT COUNT(*) FROM etf_predictor_predictions WHERE config_id = ? AND prediction_type = ? AND wrong_base = 1) as wrong_base,
                           SUM(CASE WHEN actual_open IS NOT NULL THEN 1 ELSE 0 END) as resolved,
                           AVG(CASE WHEN direction_correct IS NOT NULL THEN direction_correct END) as dir_acc,
                           AVG(CASE WHEN absolute_error IS NOT NULL THEN absolute_error END) as mae,
                           AVG(CASE WHEN pct_error IS NOT NULL THEN pct_error END) as mape
-                   FROM etf_predictor_predictions WHERE config_id = ? AND prediction_type = ?""",
-                (config_id, ptype)
+                   FROM etf_predictor_predictions WHERE config_id = ? AND prediction_type = ? AND wrong_base = 0""",
+                (config_id, ptype, config_id, ptype)
             )
             agg = dict(cursor.fetchone())
 
@@ -358,7 +388,7 @@ def get_etf_accuracy(config_id: int) -> dict:
                 cursor.execute(
                     """SELECT AVG(direction_correct) FROM (
                            SELECT direction_correct FROM etf_predictor_predictions
-                           WHERE config_id = ? AND prediction_type = ? AND direction_correct IS NOT NULL
+                           WHERE config_id = ? AND prediction_type = ? AND direction_correct IS NOT NULL AND wrong_base = 0
                            ORDER BY target_date DESC LIMIT ?
                        )""",
                     (config_id, ptype, n)
@@ -370,6 +400,7 @@ def get_etf_accuracy(config_id: int) -> dict:
                 "rows": rows,
                 "summary": {
                     "total_predictions": agg["total"] or 0,
+                    "wrong_base_count": agg["wrong_base"],
                     "resolved_count": agg["resolved"] or 0,
                     "direction_accuracy_pct": round(agg["dir_acc"] * 100, 1) if agg["dir_acc"] is not None else None,
                     "mae": round(agg["mae"], 4) if agg["mae"] is not None else None,
@@ -390,7 +421,7 @@ def get_etf_accuracy(config_id: int) -> dict:
         def _empty():
             empty_variant = {"resolved_count": 0, "direction_accuracy_pct": None, "mae": None, "mape_pct": None}
             return {"rows": [], "summary": {
-                "total_predictions": 0, "resolved_count": 0,
+                "total_predictions": 0, "wrong_base_count": 0, "resolved_count": 0,
                 "direction_accuracy_pct": None, "mae": None, "mape_pct": None,
                 "last_10_direction_pct": None, "last_30_direction_pct": None,
                 "bias_corrected": empty_variant, "blended": empty_variant,
