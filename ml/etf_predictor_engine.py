@@ -16,6 +16,7 @@ from db.database import (
     log_etf_prediction,
 )
 from notifications.notification_engine import notify
+from quant.quant_signals import last_bar_without_new_price
 from helpers.price_history_helpers import load_daily_close, normalized_close
 from utils import normalize_currency_bucket
 from data_sources.yahoo_engine import yahoo_engine
@@ -388,7 +389,11 @@ def _compute_holdings_prediction(
             series = df_clean[ticker].dropna()
             if len(series) < 2:
                 continue
-            if since is None:
+            stopped_since = last_bar_without_new_price(ticker, None, series.to_frame())
+            if stopped_since is not None:
+                logger.warning("%s: no new daily price since %s (the share may have stopped trading); its move counts as zero in the prediction", ticker, stopped_since)
+                constituent_return = 0.0
+            elif since is None:
                 constituent_return = float(series.iloc[-1]) / float(series.iloc[-2]) - 1.0
             else:
                 constituent_return = _daily_return_since(series, _ticker_exchange_explicit(ticker), since)

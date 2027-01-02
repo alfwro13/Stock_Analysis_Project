@@ -287,7 +287,7 @@ window.WATCHLIST_CHANGE_PERIOD = "{{ change_period }}";
             </td>
 
             <td data-sort="{{ item.next_earnings_date or '9999-12-31' }}" class="num-cell">{% if item.next_earnings_date %}{{ item.next_earnings_date }}{{ earnings_estimate(item.next_earnings_is_estimate) }}{% else %}-{% endif %}</td>
-            <td data-sort="{{ item.composite_score }}" class="num-cell">{{ item.composite_score }}</td>
+            <td data-sort="{{ item.composite_score if item.composite_score is not none else -999 }}" class="num-cell">{{ item.composite_score if item.composite_score is not none else '-' }}</td>
             <td data-sort="{{ item.piotroski_f_score if item.piotroski_f_score is not none else -999 }}" class="num-cell">
                 {% if item.piotroski_f_score is not none %}
                     <span class="{{ forensic_class(item, 'piotroski') }}">{{ item.piotroski_f_score|int }}{% if item.piotroski_checks %} of {{ item.piotroski_checks }}{% endif %}</span>

@@ -5,6 +5,7 @@ from pydantic import Field
 
 from config import BASE_CURRENCY
 from constants import (
+    COMPOSITE_SCORE_MAX,
     MCP_CANDIDATE_DEFAULT_MIN_SCORE, MCP_CANDIDATE_EXACT_MARGIN, MCP_CANDIDATE_INVERSE_FUND_CORRELATION, MCP_CANDIDATE_MAX_VOLATILITY, MCP_CANDIDATE_MIN_MARKET_CAP_M,
     MCP_CANDIDATE_MIN_RECENT_VOLATILITY_SHARE, MCP_CANDIDATE_MIN_VOLATILITY, MCP_CANDIDATE_POOL_ROWS, MCP_DISCOVERY_DEFAULT_ROWS, REPORT_LIQUIDITY_WINDOW_ROWS,
     REPORT_MIN_AVG_VALUE_TRADED, REPORT_MIN_PRICE,
@@ -45,7 +46,7 @@ _UNITS = {
     "rankings": "with several goals: each goal's tickers, best first, up to limit each; rows then holds each ticker once",
     "goal": "add_to_watchlist: most report matches first, then composite score. diversify: lowest correlation with the whole portfolio, sector_weight only breaks exact ties. lower_heat: lowest risk_vs_portfolio (what lowers the Heat Index VaR). One sort per goal, no blended score; other ties go to the better quality grade, then the larger market cap; rows without the sort value come last",
     "scope": "new (default): neither held nor watched; watchlist: watched, not held; all: both. Held tickers are never candidates. Each row carries list. New rows follow the Settings Freetrade switch (excluded_by_freetrade_switch counts what it left out)",
-    "pool": f"diversify and lower_heat measure every ticker passing the filters and outside_limits, whatever its score. add_to_watchlist ranks the {MCP_CANDIDATE_POOL_ROWS} best by composite score, from {MCP_CANDIDATE_DEFAULT_MIN_SCORE} up unless min_composite_score is given. pool_considered counts the tickers ranked, total_matches all passing. When goals use both pools, the counts are under pools, per goal",
+    "pool": f"diversify and lower_heat measure every ticker passing the filters and outside_limits, whatever its score. add_to_watchlist ranks the {MCP_CANDIDATE_POOL_ROWS} best by composite score, from {MCP_CANDIDATE_DEFAULT_MIN_SCORE} up unless min_composite_score is given (-100 also keeps tickers without a score, ranked last). pool_considered counts the tickers ranked, total_matches all passing. When goals use both pools, the counts are under pools, per goal",
     "outside_limits": f"limits of diversify and lower_heat; a new ticker outside one is left out (counted here by its first), a watched one is kept and its row lists them. small_company: under min_market_cap_m, by default {MCP_CANDIDATE_MIN_MARKET_CAP_M:,} million {BASE_CURRENCY} (funds pass); unknown_market_cap; volatility: 2-year yearly volatility outside {MCP_CANDIDATE_MIN_VOLATILITY:.0%} to {MCP_CANDIDATE_MAX_VOLATILITY:.0%} (cash-like, or extreme or faulty prices); price_stopped_moving: 20-day volatility under {MCP_CANDIDATE_MIN_RECENT_VOLATILITY_SHARE:.0%} of the 1-year one, for example near a takeover offer; inverse_fund: a fund with a correlation under {MCP_CANDIDATE_INVERSE_FUND_CORRELATION} to the whole portfolio; not_measured: no correlation, too little history",
     "excluded_by_liquidity_floor": f"candidates left out: fewer than {REPORT_LIQUIDITY_WINDOW_ROWS} sessions on file, or over the last {REPORT_LIQUIDITY_WINDOW_ROWS} they traded under {REPORT_MIN_AVG_VALUE_TRADED:,} a day on average (major currency unit) or their price barely changed, or they cost under {REPORT_MIN_PRICE:.2f}, or their history looks like an unadjusted split; their low correlation would be an artefact",
     "corr_to_portfolio": "-1 to 1: correlation with the account's weighted portfolio, from 5-day returns in the base currency over up to 2 years; null under 250 shared returns or with no price history, never 0.0",
@@ -73,6 +74,10 @@ def _report_matches() -> dict:
     return {name: frozenset(row["ticker"] for row in loader()) for name, loader in _REPORTS.items()}
 
 
+def _score_rank(row: dict) -> float:
+    return -COMPOSITE_SCORE_MAX - 1 if row["composite_score"] is None else row["composite_score"]
+
+
 def _sort_key(goal: str, market_cap_m):
     def none_last(value):
         return value is None, 0 if value is None else value
@@ -80,7 +85,7 @@ def _sort_key(goal: str, market_cap_m):
         return lambda r: (*none_last(r["risk_vs_portfolio"]), *tie_break(r, market_cap_m))
     if goal == "diversify":
         return lambda r: (*none_last(r["corr_to_portfolio"]), *none_last(r["sector_weight"]), *tie_break(r, market_cap_m))
-    return lambda r: (-len(r["reports"]), -r["composite_score"], *tie_break(r, market_cap_m))
+    return lambda r: (-len(r["reports"]), -_score_rank(r), *tie_break(r, market_cap_m))
 
 
 def _outside_limits(row: dict, measured: Optional[dict], whole_correlation: Optional[float], market_cap_m: Optional[float], min_market_cap_m: float) -> list[str]:
@@ -151,10 +156,11 @@ def find_candidates(
             caps[row["ticker"]] = read_market_cap(row)
         return caps[row["ticker"]]
 
+    # A floor at the lowest possible score asks for every score, so a ticker without one (a recent listing) stays in.
     def matching(min_score: Optional[float], cap_floor: Optional[float]) -> tuple[list[dict], dict]:
         rows = [
             row for row in screener
-            if (min_score is None or (row.get("composite_score") is not None and row["composite_score"] >= min_score))
+            if (min_score is None or min_score <= -COMPOSITE_SCORE_MAX or (row.get("composite_score") is not None and row["composite_score"] >= min_score))
             and row.get("quote_type") in ("EQUITY", "ETF") and (asset_type is None or (asset_type == "ETF") == is_fund(row))
         ]
         kept, excluded = scoped_rows(rows, scope)
@@ -206,7 +212,7 @@ def find_candidates(
             if "add_to_watchlist" in goals:
                 floor = MCP_CANDIDATE_DEFAULT_MIN_SCORE if min_composite_score is None else min_composite_score
                 found, counts = matching(floor, min_market_cap_m)
-                best = sorted(found, key=lambda row: (-row["composite_score"], *tie_break(row, market_cap_m)))[:MCP_CANDIDATE_POOL_ROWS]
+                best = sorted(found, key=lambda row: (-_score_rank(row), *tie_break(row, market_cap_m)))[:MCP_CANDIDATE_POOL_ROWS]
                 shortlists["add_to_watchlist"] = sorted(map(evidence, best), key=_sort_key("add_to_watchlist", market_cap_m))[:limit]
                 pools["add_to_watchlist"] = {"min_composite_score": floor, "pool_considered": len(best), **counts, "total_matches": len(found), "truncated": len(found) > limit}
             correlations = candidate_correlations(scope_id, list(dict.fromkeys(row["ticker"] for rows in shortlists.values() for row in rows)))

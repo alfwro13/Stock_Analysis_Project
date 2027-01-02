@@ -669,7 +669,8 @@ class AIPromptEngine:
         current_price_str = f"{current_price:,.2f}" if current_price is not None else "N/A"
         atr_stop = stock_data.get('atr_stop_loss')
         atr_stop_str = f"{atr_stop:,.2f}" if atr_stop is not None else "N/A"
-        composite_score = stock_data.get('composite_score', 'N/A')
+        composite_score = stock_data.get('composite_score')
+        composite_score = "N/A" if composite_score is None else f"{composite_score}/100"
         overall_signal = stock_data.get('overall_signal', 'UNKNOWN')
 
         # 5. Build The Master Context Payload
@@ -707,7 +708,7 @@ ASSET DATA: {stock_data.get('company_name') or ticker} ({stock_data.get('ticker'
 Sector: {stock_data.get('sector') or 'Unknown'}
 Current Price: {current_price_str} {stock_currency}
 52-Week Range: {low_52} - {high_52}
-Quant Score Band: {overall_signal} (Score: {composite_score}/100)
+Quant Score Band: {overall_signal} (Score: {composite_score})
 ATR Stop-Loss: {atr_stop_str} {stock_currency}
 
 --- AI, RISK & SENTIMENT ---

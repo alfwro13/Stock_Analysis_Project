@@ -6,7 +6,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from accounts.accounts_engine import get_combined_holdings, native_currencies, position_target_accounts
-from constants import IMPLIED_MOVE_REASONS, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS, MCP_SNAPSHOT_EPS_QUARTERS, MCP_SNAPSHOT_EPS_SURPRISES, MCP_SNAPSHOT_EVENT_DAYS, MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
+from constants import IMPLIED_MOVE_REASONS, INSUFFICIENT_DATA, MCP_DISCOVERY_NAME_MAX_CHARS, MCP_DISCOVERY_TEXT_MAX_CHARS, MCP_NEXT_EARNINGS_GRACE_DAYS, MCP_SNAPSHOT_DETAIL_ROWS, MCP_SNAPSHOT_EPS_QUARTERS, MCP_SNAPSHOT_EPS_SURPRISES, MCP_SNAPSHOT_EVENT_DAYS, MCP_TICKER_MAX_CHARS, ML_FEATURE_MAX_AGE_TRADING_DAYS, ML_MIN_BARS, QUANT_SCAN_MIN_BARS, QUOTE_CLOSE_GRACE_SECONDS
 from data_engine import DataEngine
 from db.database import get_watchlist_tickers
 from db.account_store import get_holding_price_limits_for_ticker
@@ -26,7 +26,7 @@ from data_sources.outage import too_few_prices
 from data_sources.types import Dataset
 
 from .. import freshness, research
-from ..envelope import COMPOSITE_SCORE_UNITS, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, SHRINKING_RECORD_UNITS, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys, without_nulls
+from ..envelope import COMPOSITE_SCORE_UNITS, NO_QUANT_SCORE_REASON, DEBT_TO_EQUITY_UNITS, FRACTION_PLACES, PERCENT_PLACES, PRICE_PLACES, PROBABILITY_PLACES, RATIO_PLACES, SCORE_PLACES, SHRINKING_RECORD_UNITS, ML_CONFIDENCE_UNITS, EARNINGS_ESTIMATE_UNITS, NEXT_EARNINGS_UNITS, NIGHTLY_STALE_AFTER_SECONDS, PEG_UNITS, PRICE_DAY_CHANGE_UNITS, PRICE_VALUE_UNITS, ExpectedGap, date_epoch, dated_part, envelope, iso_from_stored_utc, iso_utc, rounded, rounded_fields, split_units, without_null_keys, without_nulls
 from ..prices import extended_part, cached_price, shown_times, use_live_prices
 from ..scope import valid_ticker
 from ..server import READ_ONLY, server
@@ -411,6 +411,8 @@ def get_ticker_snapshot(ticker: TickerArg, detail: DetailArg = None) -> dict[str
     if covered:
         tracked_since = get_tracked_since([ticker]).get(ticker)
         trap = {} if row["trap_phase"] in (None, "NEUTRAL") else {"trap_phase": row["trap_phase"], "trap_phase_as_of": iso_from_stored_utc(row["trap_scan_ts"])}
+        if row["composite_score"] is None and row["overall_signal"] == INSUFFICIENT_DATA:
+            missing.append(ExpectedGap(f"No Quant Score, so composite_score is null: {NO_QUANT_SCORE_REASON}"))
         signals = dated_part(signals_epoch, rounded_fields({"overall_signal": row["overall_signal"], "composite_score": row["composite_score"], **trap}, _PLACES))
         valuation = dated_part(signals_epoch, _valuation(row))
         fundamentals = dated_part(signals_epoch, _fundamentals(row))

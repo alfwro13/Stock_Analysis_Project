@@ -2,7 +2,7 @@ import html
 import os
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional, Tuple
 
 import numpy as np
@@ -16,20 +16,20 @@ from data_sources.types import Dataset, Fetched
 from db.database import get_connection, get_universe_tickers, log_score_event
 from helpers.fundamentals_helpers import log_price_to_book_replacements
 from markets.market_session_helpers import cached_registry_exchange_map, resolve_ticker_exchange
-from markets.price_age import bar_is_current, bar_price_time, quote_price_time
+from markets.price_age import bar_is_current, bar_price_time, due_close_epoch, quote_price_time
 from quant.indicators import dead_quote_start
 from patterns.pattern_geometry_helpers import (
     candle_body_wick_metrics, is_bullish_engulfing, is_bearish_engulfing, is_hammer, is_shooting_star,
 )
 from utils import age_bounded_info, contained_ticker_path, is_synthetic_ticker, listing_identity, listing_name, normalize_ticker
 from data_sources import outage
-from time_engine import first_missing_session
+from time_engine import first_missing_session, trading_days_since, utc_to_exchange_local
 from constants import (
     PRICE_BEHIND_GRACE_HOURS,
     DAILY_BAR_COLUMNS, QUANT_SCAN_ALWAYS_TICKERS,
     RSI_HEALTHY_MIN, RSI_HEALTHY_MAX,
     COMPOSITE_SCORE_MAX,
-    INSUFFICIENT_DATA, QUANT_SCORE_BANDS,
+    INSUFFICIENT_DATA, NO_NEW_PRICE_MAX_SESSIONS, QUANT_SCORE_BANDS,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,16 @@ def _log_partial_skip(ticker: str) -> None:
     level = logging.DEBUG if ticker in _PARTIAL_SKIP_WARNED else logging.WARNING
     _PARTIAL_SKIP_WARNED.add(ticker)
     logger.log(level, "[PARTIAL SKIP] Insufficient historical data for %s. Proceeding with fundamental analysis only.", ticker)
+
+
+def last_bar_without_new_price(ticker: str, currency: Optional[str], df: pd.DataFrame) -> Optional[date]:
+    """The day of the newest daily bar when more than NO_NEW_PRICE_MAX_SESSIONS sessions of the ticker's exchange have closed since: the share stopped trading or its history is not updated, and a score of those prices would read as today's. None otherwise, and during a declared Yahoo outage, when every history waits."""
+    if df.empty or outage.current() is not None:
+        return None
+    last_bar = df.index[-1].date()
+    exchange = resolve_ticker_exchange(ticker, currency or "", cached_registry_exchange_map())
+    newest_due = utc_to_exchange_local(datetime.fromtimestamp(due_close_epoch(exchange), timezone.utc), exchange).date()
+    return last_bar if trading_days_since(last_bar, newest_due, (exchange,)) > NO_NEW_PRICE_MAX_SESSIONS else None
 
 
 def get_candlestick_patterns(prev2: pd.Series, prev1: pd.Series, curr: pd.Series) -> List[Dict[str, Any]]:
@@ -385,6 +395,11 @@ class QuantEngine:
                 df = None
 
             quote_type, currency = listing_identity(info, ticker)
+            stopped_close = stopped_time = None
+            stopped_on = last_bar_without_new_price(ticker, currency, df) if df is not None else None
+            if stopped_on is not None:
+                stopped_close, stopped_time = float(df['Close'].iloc[-1]), bar_price_time(ticker, currency, stopped_on)
+                df = None
             is_uk_asset = bool(ticker.endswith('.L') or currency in ['GBp', 'GBP'])
             baseline_name = "FTSE_BASELINE" if is_uk_asset else "SP500_BASELINE"
             df_baseline = self.load_parquet(baseline_name)
@@ -517,14 +532,18 @@ class QuantEngine:
                             if rs_1y_return > 0.15 and current_price is not None and current_price > ma200_val:
                                 is_market_leader = True
             else:
-                _log_partial_skip(ticker)
+                if stopped_on is None:
+                    _log_partial_skip(ticker)
                 quoted = info.get('regularMarketPrice')
-                if dead_quote_close is not None:
+                quoted_at = quote_price_time(info.get('regularMarketTime'))
+                if stopped_on is not None and not (quoted and quoted_at and stopped_time and quoted_at > stopped_time):
+                    current_price, price_time = stopped_close, stopped_time
+                elif dead_quote_close is not None:
                     current_price = quoted or dead_quote_close
                 else:
                     current_price = info.get('navPrice') or quoted or info.get('previousClose')
-                if quoted and current_price == quoted:
-                    price_time = quote_price_time(info.get('regularMarketTime'))
+                if price_time is None and quoted and current_price == quoted:
+                    price_time = quoted_at
 
             is_fund = bool(quote_type in ['ETF', 'MUTUALFUND'])
 
@@ -564,7 +583,7 @@ class QuantEngine:
             next_earnings = resolve_next_earnings(ticker, info)
             earnings_estimate = next_earnings_is_estimate(next_earnings, info)
 
-            score = 0
+            score: Optional[int] = 0
             breakdown = []
             tags = []
 
@@ -680,14 +699,16 @@ class QuantEngine:
                     score -= 30
                     breakdown.append("-30: Algorithmic Bearish Divergence")
                 
+            elif stopped_on is not None:
+                breakdown.append(f"No score: no new daily price since {stopped_on.isoformat()} (the share may have stopped trading)")
             else:
-                breakdown.append("+0: Technical indicators skipped (Insufficient Historical Data)")
+                breakdown.append("No score: not enough price history for the technical indicators")
 
-            score = max(-COMPOSITE_SCORE_MAX, min(score, COMPOSITE_SCORE_MAX))
             _has_tech = df is not None and len(df) >= 21
             if not _has_tech:
-                signal = INSUFFICIENT_DATA
+                score, signal = None, INSUFFICIENT_DATA
             else:
+                score = max(-COMPOSITE_SCORE_MAX, min(score, COMPOSITE_SCORE_MAX))
                 signal = next(band for lowest, band in QUANT_SCORE_BANDS if score >= lowest)
 
             notes_html = "<strong>Algorithmic Breakdown:</strong><br><ul class='algo-breakdown-list'>"
@@ -729,7 +750,7 @@ class QuantEngine:
                    trend_50d: Optional[str], trend_200d: Optional[str], rsi: Optional[float], stop_loss: Optional[float],
                    fundamentals: Dict[str, Fetched], ytd_return: Optional[float], total_assets: Optional[float], nav_price: Optional[float],
                    next_earnings: Fetched, earnings_estimate: Optional[int], yield_correlation: Optional[float],
-                   score: int, signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None, price_time: Optional[str] = None) -> None:
+                   score: Optional[int], signal: str, notes: str, tags_json: str, bar_date: Optional[str] = None, price_time: Optional[str] = None) -> None:
         
         def _clean(v: Any) -> Any:
             if v is None: 
@@ -823,7 +844,7 @@ class QuantEngine:
                     _clean(ytd_return), _clean(total_assets), _clean(nav_price), figure("expense_ratio"),
                     figure("dividend_yield"), fundamentals["ex_dividend_date"].value, figure("target_price"), fundamentals["analyst_rating"].value, next_earnings.value, earnings_estimate,
                     figure("short_interest"), figure("institutional_ownership"), figure("beta"), _clean(yield_correlation),
-                    int(score), signal, notes, tags_json
+                    score, signal, notes, tags_json
                 )
                 
                 cursor.execute(query, values)
@@ -843,7 +864,7 @@ class QuantEngine:
                 if bar_date is not None:
                     cursor.execute(
                         "UPDATE quant_signals SET composite_score = ?, overall_signal = ? WHERE ticker = ? AND date = ?",
-                        (int(score), signal, ticker, bar_date)
+                        (score, signal, ticker, bar_date)
                     )
 
                 conn.commit()

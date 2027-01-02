@@ -27,6 +27,7 @@ def at(monkeypatch):
                 return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
         monkeypatch.setattr("time_engine.datetime", _Fake)
         monkeypatch.setattr("ml.etf_predictor_engine.datetime", _Fake)
+        monkeypatch.setattr("markets.price_age.datetime", _Fake)
     return _set
 
 
@@ -134,6 +135,18 @@ def test_constituent_without_its_last_session_is_left_out(at):
     since = datetime(2026, 12, 16, 16, 30)
     assert engine._daily_return_since(pd.Series([100.0], index=pd.to_datetime(["2026-12-15"])), "NYSE", since) is None
     assert engine._daily_return_since(pd.Series([100.0, 103.0], index=pd.to_datetime(DAYS)), "NYSE", since) == pytest.approx(0.03)
+
+
+@pytest.mark.parametrize("since", [None, datetime(2026, 12, 29, 16, 30)])
+def test_a_constituent_that_stopped_trading_counts_as_zero_and_is_named(since, caplog):
+    """Its last stored move is weeks old; the other constituents keep their own move."""
+    daily = _daily({t: [100.0, 101.0] for t in US}, ["2026-12-28", "2026-12-29"])
+    with patch.object(engine, "last_bar_without_new_price", side_effect=lambda t, *_: date(2026, 12, 16) if t == "AAA" else None), \
+         patch.object(engine, "_daily_return_since", return_value=0.01):
+        result = engine._compute_holdings_prediction(daily, [{"ticker": t, "weight": 1 / 3} for t in US], None, 50.0, None, None, since)
+    moves = {c["ticker"]: c["return_pct"] for c in result["contributions"]}
+    assert moves == {"AAA": 0.0, "BBB": 1.0, "CCC": 1.0} and result["n_holdings_used"] == 3
+    assert "AAA: no new daily price since 2026-12-16" in caplog.text
 
 
 def test_fx_move_counts_from_the_etf_close(at):

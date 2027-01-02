@@ -3415,7 +3415,7 @@ Path-parameter endpoints enforce the pattern `^[A-Z0-9.\-\^=]{1,20}$`.
 
 ### Composite score
 
-The composite score is an integer in the range `-100` to `+100` computed by the quant engine. `overall_signal` holds its Quant Score Band (`constants.QUANT_SCORE_BANDS`), which names the size of the score and is not a buy or sell signal:
+The composite score is an integer in the range `-100` to `+100` computed by the quant engine, or `null` when that engine gives no score. `overall_signal` holds its Quant Score Band (`constants.QUANT_SCORE_BANDS`), which names the size of the score and is not a buy or sell signal:
 
 | Score range | Label |
 |-------------|-------|
@@ -3424,7 +3424,7 @@ The composite score is an integer in the range `-100` to `+100` computed by the 
 | 0 – 19 | LOW TECHNICAL SCORE |
 | < 0 | NEGATIVE TECHNICAL SCORE |
 
-A ticker with too little price history reads `INSUFFICIENT DATA`. A stock scored on fundamentals alone carries a score from 0 to 100 and `STRONG FUNDAMENTALS` (70 or more), `GOOD FUNDAMENTALS` (50 or more), `MIXED FUNDAMENTALS` (30 or more), `WEAK FUNDAMENTALS` (10 or more) or `POOR FUNDAMENTALS`, or `INSUFFICIENT DATA` when fewer than 4 of the 6 inputs are known (`constants.FUNDAMENTAL_SCORE_BANDS`).
+The quant engine gives `INSUFFICIENT DATA` and a `null` score to a ticker with too little price history, a recent dead quote, or no new daily bar for more than 5 sessions of its exchange (not during a declared Yahoo outage). A stock scored on fundamentals alone carries a score from 0 to 100 and `STRONG FUNDAMENTALS` (70 or more), `GOOD FUNDAMENTALS` (50 or more), `MIXED FUNDAMENTALS` (30 or more), `WEAK FUNDAMENTALS` (10 or more) or `POOR FUNDAMENTALS`, or `INSUFFICIENT DATA` when fewer than 4 of the 6 inputs are known (`constants.FUNDAMENTAL_SCORE_BANDS`).
 
 ### ML confidence score
 

@@ -2475,7 +2475,7 @@ class TestRefreshSingleTicker:
         import numpy as np
         import pandas as pd
 
-        idx = pd.date_range("2024-01-01", periods=260, freq="B")
+        idx = pd.bdate_range(end=pd.Timestamp.now(tz="UTC").date(), periods=260)
         price = np.linspace(100.0, 130.0, 260)
         df = pd.DataFrame({"Open": price * 0.99, "High": price * 1.01, "Low": price * 0.98, "Close": price,
                            "Volume": np.full(260, 1_000_000.0)}, index=idx)

@@ -337,7 +337,7 @@ window.PORTFOLIO_VIEWS = {{ views | tojson }};
             </td>
 
             <td data-sort="{{ item.next_earnings_date or '9999-12-31' }}" class="num-cell">{% if item.next_earnings_date %}{{ item.next_earnings_date }}{{ earnings_estimate(item.next_earnings_is_estimate) }}{% else %}-{% endif %}</td>
-            <td data-sort="{{ item.composite_score }}" class="num-cell">{{ item.composite_score }}</td>
+            <td data-sort="{{ item.composite_score if item.composite_score is not none else -999 }}" class="num-cell">{{ item.composite_score if item.composite_score is not none else '-' }}</td>
             <td class="max-w-150">
                 {% for tag in item.setup_tags_list %}
                     <div class="inline-block">

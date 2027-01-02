@@ -299,7 +299,7 @@
             {% include "partials/_heat_index_red_notice.html" %}
             <div class="summary-box mb-3">
                 <div class="flex-between-center flex-wrap gap-2">
-                    <h2 class="m-0 border-none p-0"><abbr title="Names the size of the Quant Score, which sums recent price and volume checks. It showed no relation to later returns in liquid shares, so it is not a buy or sell signal.">Quant Score Band</abbr>: {{ stock.overall_signal }} ({{ stock.composite_score }})</h2>
+                    <h2 class="m-0 border-none p-0"><abbr title="Names the size of the Quant Score, which sums recent price and volume checks. It showed no relation to later returns in liquid shares, so it is not a buy or sell signal.">Quant Score Band</abbr>: {{ stock.overall_signal }}{% if stock.composite_score is not none %} ({{ stock.composite_score }}){% endif %}</h2>
                     <div class="inline-flex-gap-10">
                         <button id="refreshDataBtn" onclick="toggleRefreshDropdown(event)" class="btn-refresh {{ data_status }}" title="Data Last Updated: {{ last_updated_str }}" aria-haspopup="true" aria-expanded="false">
                             <span class="btn-icon">&#8635;</span> Refresh

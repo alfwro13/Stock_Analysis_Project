@@ -261,7 +261,7 @@ class TestWriters:
     COLUMNS = GAP_FIELDS + WHOLE_DUMP_FIELDS + ("free_cash_flow", "operating_cash_flow", "peter_lynch_peg", "currency", "quote_type", "company_name", "sector", "country")
 
     def _quant(self, info):
-        close = pd.Series(range(260), index=pd.date_range("2024-01-01", periods=260, freq="B")) * 0.1 + 100.0
+        close = pd.Series(range(260), index=pd.bdate_range(end=datetime.now(timezone.utc).date(), periods=260)) * 0.1 + 100.0
         frame = pd.DataFrame({"Open": close, "High": close + 1, "Low": close - 1, "Close": close, "Volume": 1_000_000.0})
         engine = QuantEngine()
         try:

@@ -91,6 +91,8 @@ Primary key is `(ticker, date)` — re-running the scan on the same day upserts 
 
 Only tickers with sufficient historical data (≥ 21 days of OHLCV) are logged. Tickers with `INSUFFICIENT DATA` signal are excluded, which includes a history that is a recent dead quote (`quant.indicators.dead_quote_start()`: one repeated close without a trade).
 
+A share is also `INSUFFICIENT DATA`, and logs no row, when more than 5 sessions of its exchange have closed since its newest daily bar (`constants.NO_NEW_PRICE_MAX_SESSIONS`): it may have stopped trading, and a score of those prices would read as today's. Scoring resumes with a new bar. The rule is off during a declared Yahoo outage, when every history waits.
+
 ### Forward Price Lookup (`quant_signals` table)
 
 Forward returns are computed at query time by joining `score_history` with the `quant_signals` time-series table, which holds daily close prices for every tracked ticker going back ~2 years.
