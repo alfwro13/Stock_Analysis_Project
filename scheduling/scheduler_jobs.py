@@ -1781,12 +1781,15 @@ def run_etf_predictor_job(config_id: int, fill_actuals: bool = False) -> None:
     _mark_job_started(job_name, job_id)
     log_sched_notification("Scheduler", f"Started {job_name} ({job_type})...")
     try:
-        from ml.etf_predictor_engine import fill_actuals_for_config, run_prediction
+        from db.database import get_etf_predictor_config
+        from ml.etf_predictor_engine import closed_day_run_adds_nothing, fill_actuals_for_config, run_prediction
         if fill_actuals:
             fill_actuals_for_config(config_id)
-            result = run_prediction(config_id)
-        else:
-            result = run_prediction(config_id)
+        config = get_etf_predictor_config(config_id)
+        if config is not None and closed_day_run_adds_nothing(config):
+            log_sched_notification("Success", f"{job_name}: the ETF's exchange is closed today and no constituent market has traded since the stored forecast, which stays.")
+            return
+        result = run_prediction(config_id)
         if result.get("status") != "success":
             log_sched_notification("Warning", f"{job_name}: {result.get('error', 'unknown error')}")
             return
@@ -1799,7 +1802,8 @@ def run_etf_predictor_job(config_id: int, fill_actuals: bool = False) -> None:
         sign = "+" if change >= 0 else ""
         log_sched_notification(
             "Success",
-            f"{ticker_label} Predictor — {target}: {predicted:.4f} ({sign}{change:.2f}%) | signal: {signal}",
+            f"{ticker_label} Predictor — {target}: {predicted:.4f} ({sign}{change:.2f}%) | signal: {signal}"
+            + ("" if result["stored"] else " | not stored: the ETF is trading, so the forecast made before its open stays"),
         )
     except Exception as e:
         logger.error("ETF predictor job %s failed: %s", job_id, e)

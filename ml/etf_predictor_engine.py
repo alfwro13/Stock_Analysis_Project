@@ -11,11 +11,12 @@ from db.database import (
     fill_etf_actual,
     get_etf_predictor_config,
     get_etf_predictor_configs,
+    get_etf_forecast_time,
     get_recent_prediction_errors,
     log_etf_prediction,
 )
 from notifications.notification_engine import notify
-from helpers.price_history_helpers import load_daily_close
+from helpers.price_history_helpers import load_daily_close, normalized_close
 from utils import normalize_currency_bucket
 from data_sources.yahoo_engine import yahoo_engine
 
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 _MIN_HISTORY_FOR_CALIBRATION = 10
 
 _CLOSES_DAYS = 65
+_SAME_SCALE_TOLERANCE = 0.005
 
 def _exchange_currency(exchange: str) -> str:
     info = time_engine.EXCHANGE_HOURS.get(exchange, {})
@@ -67,44 +69,96 @@ def detect_fx_pair(etf_currency: str, constituent_currencies: list) -> str | Non
 
 
 def get_next_open_date(etf_exchange: str) -> date:
-    now_utc = datetime.now(timezone.utc)
-    today = now_utc.date()
-    if today.weekday() == 5:
-        return today + timedelta(days=2)
-    if today.weekday() == 6:
-        return today + timedelta(days=1)
-    _, etf_close_utc = time_engine.market_window_utc(etf_exchange)
-    if now_utc < datetime.combine(today, etf_close_utc, tzinfo=timezone.utc):
-        return today
-    if today.weekday() == 4:
-        return today + timedelta(days=3)
-    return today + timedelta(days=1)
+    """Today while today's session has not closed, else the next session."""
+    sessions = time_engine.session_neighbours(etf_exchange)
+    if sessions["trading_day"] and sessions["last_session"] != sessions["today"]:
+        return sessions["today"]
+    return sessions["next_session"]
 
 
 def _last_trading_date_for_exchange(exchange: str) -> date:
-    now_utc = datetime.now(timezone.utc)
-    today = now_utc.date()
-    if today.weekday() == 5:
-        return today - timedelta(days=1)
-    if today.weekday() == 6:
-        return today - timedelta(days=2)
-    open_utc, _ = time_engine.market_window_utc(exchange)
-    if now_utc < datetime.combine(today, open_utc, tzinfo=timezone.utc):
-        d = today - timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= timedelta(days=1)
-        return d
-    return today
+    """The latest session that has opened, today's included."""
+    return time_engine.utc_to_exchange_local(time_engine.last_session_open_utc(exchange), exchange).date()
 
 
 def _exchange_close_utc_dt(exchange: str, ref_date: date | None = None) -> datetime:
-    _, close_utc_time = time_engine.market_window_utc(exchange)
-    return datetime.combine(ref_date or datetime.now(timezone.utc).date(), close_utc_time)
+    day = ref_date or time_engine.exchange_local_date(exchange)
+    return time_engine.session_close_utc(exchange, day).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _exchange_open_utc_dt(exchange: str, ref_date: date | None = None) -> datetime:
-    open_utc_time, _ = time_engine.market_window_utc(exchange)
-    return datetime.combine(ref_date or datetime.now(timezone.utc).date(), open_utc_time)
+    day = ref_date or time_engine.exchange_local_date(exchange)
+    return time_engine.session_open_utc(exchange, day).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _by_date(series: pd.Series) -> pd.Series:
+    daily = normalized_close(series)
+    return pd.Series(dtype=float) if daily is None else daily
+
+
+def _session_close(etf_ticker: str, exchange: str, session: date, yahoo_daily: pd.Series, intraday: dict[str, pd.DataFrame]) -> tuple[float, str] | None:
+    """(close, source) of the ETF's finished session: Yahoo's daily answer can lack the newest bars for hours after the close."""
+    day = pd.Timestamp(session)
+    daily = _by_date(yahoo_daily)
+    if day in daily.index:
+        return float(daily[day]), "yahoo_daily"
+    stored = load_daily_close(etf_ticker, read_only=True)
+    if stored is not None:
+        stored = _by_date(stored)
+        common = daily.index.intersection(stored.index)
+        same_scale = common.empty or abs(stored[common[-1]] / daily[common[-1]] - 1.0) <= _SAME_SCALE_TOLERANCE
+        if day in stored.index and same_scale:
+            return float(stored[day]), "stored_history"
+    bars = intraday.get(etf_ticker)
+    if bars is not None and not bars.empty and "Close" in bars.columns:
+        closes = bars["Close"].dropna()
+        traded = closes[(closes.index >= _exchange_open_utc_dt(exchange, session)) & (closes.index <= _exchange_close_utc_dt(exchange, session))]
+        if not traded.empty:
+            return float(traded.iloc[-1]), "intraday_bar"
+    return None
+
+
+def _daily_return_since(closes: pd.Series, exchange: str, since: datetime) -> float | None:
+    """Return of the sessions that closed after `since` (naive UTC), 0.0 when there was none; None when such a session has no bar."""
+    closes = _by_date(closes)
+    if closes.empty:
+        return None
+    newest_due = time_engine.session_neighbours(exchange)["last_session"]
+    if newest_due is not None and newest_due > closes.index[-1].date() and _exchange_close_utc_dt(exchange, newest_due) > since:
+        return None
+    before = closes[[_exchange_close_utc_dt(exchange, day.date()) <= since for day in closes.index]]
+    if before.empty:
+        return None
+    return float(closes.iloc[-1]) / float(before.iloc[-1]) - 1.0
+
+
+def _fx_level_at(fx_pair: str | None, df: pd.DataFrame, intraday: dict[str, pd.DataFrame], at: datetime) -> float | None:
+    bars = intraday.get(fx_pair) if fx_pair else None
+    if bars is not None and not bars.empty and "Close" in bars.columns:
+        earlier = bars["Close"].dropna()
+        earlier = earlier[earlier.index <= at]
+        if not earlier.empty:
+            return float(earlier.iloc[-1])
+    if fx_pair in df.columns:
+        daily = _by_date(df[fx_pair])
+        daily = daily[daily.index <= pd.Timestamp(at.date())]
+        if not daily.empty:
+            return float(daily.iloc[-1])
+    return None
+
+
+def closed_day_run_adds_nothing(config: dict) -> bool:
+    """True on a day without a session of the ETF's exchange when no constituent market has traded since the forecast already stored for the next one."""
+    exchange = time_engine.ticker_exchange_from_suffix(config["etf_ticker"])
+    if time_engine.exchange_had_session(exchange, time_engine.exchange_local_date(exchange)):
+        return False
+    stored_at = get_etf_forecast_time(config["id"], get_next_open_date(exchange).isoformat())
+    if stored_at is None:
+        return False
+    for market in _infer_constituent_exchanges([h["ticker"] for h in config["constituents"]]):
+        if _exchange_close_utc_dt(market, _last_trading_date_for_exchange(market)) > stored_at:
+            return False
+    return True
 
 
 def _filter_post_etf_close(df: pd.DataFrame, etf_exchange: str, ref_date: date | None = None) -> pd.DataFrame:
@@ -244,6 +298,7 @@ def _compute_intraday_returns(
     primary_exchange = constituent_exchanges[0] if constituent_exchanges else "NYSE"
     trading_date = ref_date or _last_trading_date_for_exchange(etf_exchange)
     etf_close = _exchange_close_utc_dt(etf_exchange, trading_date)
+    etf_trading = now_utc.replace(tzinfo=None) < etf_close
     returns: dict[str, float] = {}
     found_post = False
     found_intraday = False
@@ -270,7 +325,8 @@ def _compute_intraday_returns(
                         found_post = True
                         continue
 
-        if daily_df is not None and ticker in daily_df.columns:
+        # A closed ETF's price already holds the day's earlier moves; later ones are the bars after its close, or whole sessions (_daily_return_since).
+        if etf_trading and daily_df is not None and ticker in daily_df.columns:
             daily_series = daily_df[ticker].dropna()
             if len(daily_series) >= 2:
                 yesterday_close = float(daily_series.iloc[-1])
@@ -307,15 +363,16 @@ def _compute_holdings_prediction(
     last_etf_close: float,
     intraday_returns: dict[str, float] | None,
     fx_pair: str | None,
+    since: datetime | None = None,
+    fx_prev: float | None = None,
 ) -> dict | None:
-    """Weighted constituent returns → predicted ETF price. fx_pair column in df provides FX history."""
+    """Weighted constituent returns → predicted ETF price. With `since` (the ETF's last close, naive UTC) only later moves count, measured against the FX level fx_prev of that moment; without it (the ETF is trading) the newest daily move and the fx_pair column of df."""
     df_clean = df.dropna(how="all")
     contributions = []
     weighted_equity_change = 0.0
     used = 0
 
-    fx_prev = None
-    if fx_pair and fx_pair in df_clean.columns and len(df_clean[fx_pair].dropna()) >= 2:
+    if since is None and fx_pair and fx_pair in df_clean.columns and len(df_clean[fx_pair].dropna()) >= 2:
         fx_series = df_clean[fx_pair].dropna()
         fx_prev = float(fx_series.iloc[-2])
 
@@ -331,7 +388,13 @@ def _compute_holdings_prediction(
             series = df_clean[ticker].dropna()
             if len(series) < 2:
                 continue
-            constituent_return = float(series.iloc[-1]) / float(series.iloc[-2]) - 1.0
+            if since is None:
+                constituent_return = float(series.iloc[-1]) / float(series.iloc[-2]) - 1.0
+            else:
+                constituent_return = _daily_return_since(series, _ticker_exchange_explicit(ticker), since)
+                if constituent_return is None:
+                    logger.warning("%s: no daily bar for its last session; left out of the prediction", ticker)
+                    continue
 
         if abs(constituent_return) > 0.5:
             logger.warning("Skipping %s from prediction: implausible daily return %.1f%% (possible split mismatch)", ticker, constituent_return * 100)
@@ -372,8 +435,9 @@ def _compute_regression_prediction(
     etf_ticker: str,
     last_etf_close: float,
     constituent_tickers: list,
+    session: date | None = None,
 ) -> dict | None:
-    """OLS: etf_next_morning_return = α + β × avg_constituent_return. Returns price with 95% CI."""
+    """OLS: etf_next_morning_return = α + β × avg_constituent_return. Returns price with 95% CI. A constituent return older than `session` is already in last_etf_close and counts as 0."""
     us_tickers = [t for t in constituent_tickers if t in df.columns]
     if etf_ticker not in df.columns or len(us_tickers) < 3:
         return None
@@ -386,12 +450,15 @@ def _compute_regression_prediction(
     if etf_raw is None or etf_raw.empty:
         return None
 
-    etf_opens = etf_raw["Open"]
-    etf_closes_raw = etf_raw["Close"]
-    etf_opens.index = etf_opens.index.normalize()
-    etf_closes_raw.index = etf_closes_raw.index.normalize()
-
+    etf_opens = _by_date(etf_raw["Open"])
+    etf_closes_raw = _by_date(etf_raw["Close"])
+    etf_opens = etf_opens.reindex(etf_closes_raw.index)
     etf_next_open_ret = (etf_opens.shift(-1) / etf_closes_raw - 1.0).dropna()
+    # A missing bar would pair a close with the open of a later session.
+    sessions = time_engine.exchange_sessions(time_engine.ticker_exchange_from_suffix(etf_ticker), etf_closes_raw.index[0].date(), etf_closes_raw.index[-1].date())
+    following = dict(zip(sessions, sessions[1:]))
+    next_bar = dict(zip(etf_closes_raw.index, etf_closes_raw.index[1:]))
+    etf_next_open_ret = etf_next_open_ret[[following.get(day.date()) == next_bar[day].date() for day in etf_next_open_ret.index]]
 
     common = us_daily_ret.index.normalize().intersection(etf_next_open_ret.index.normalize())
     if len(common) < 20:
@@ -409,7 +476,7 @@ def _compute_regression_prediction(
     residuals = y - (intercept + slope * X)
     residual_std = float(np.std(residuals))
 
-    current_us_ret = float(us_daily_ret.iloc[-1]) if not us_daily_ret.empty else 0.0
+    current_us_ret = float(us_daily_ret.iloc[-1]) if not us_daily_ret.empty and (session is None or us_daily_ret.index[-1].date() >= session) else 0.0
     predicted_ret = intercept + slope * current_us_ret
     predicted_price = last_etf_close * (1.0 + predicted_ret)
     interval = 1.96 * residual_std
@@ -548,11 +615,26 @@ def run_prediction(
             df.index = df.index.normalize()
             df[etf_ticker] = close.reindex(df.index)
 
-    if etf_ticker not in df.columns or df[etf_ticker].dropna().empty:
-        return {"status": "error", "error": f"{etf_ticker} price data unavailable", "predicted_price": None}
+    intraday: dict[str, pd.DataFrame] = {}
+    try:
+        intraday = intraday_data if intraday_data is not None else _fetch_intraday_data(config)
+    except Exception as exc:
+        logger.warning("Intraday signal fetch failed for config %s, using daily closes: %s", config_id, exc)
 
-    etf_series = df[etf_ticker].dropna()
-    last_etf_close = float(etf_series.iloc[-1])
+    etf_closes = _by_date(df[etf_ticker]) if etf_ticker in df.columns else pd.Series(dtype=float)
+    opened_session = _last_trading_date_for_exchange(etf_exchange)
+    etf_trading = datetime.now(timezone.utc).replace(tzinfo=None) < _exchange_close_utc_dt(etf_exchange, opened_session)
+    last_session = time_engine.session_neighbours(etf_exchange)["last_session"]
+    if etf_trading and not etf_closes.empty and etf_closes.index[-1].date() == opened_session:
+        last_etf_close, base_source = float(etf_closes.iloc[-1]), "live_price"
+    else:
+        found = _session_close(etf_ticker, etf_exchange, last_session, etf_closes, intraday)
+        if found is None:
+            return {"status": "error", "error": f"{etf_ticker} has no close for its last session ({last_session})", "predicted_price": None}
+        last_etf_close, base_source = found
+        if base_source != "yahoo_daily":
+            logger.warning("%s: Yahoo's daily prices lack the close of %s; taken from %s", etf_ticker, last_session, base_source)
+    since = None if etf_trading else _exchange_close_utc_dt(etf_exchange, last_session)
 
     fx_rate = None
     if fx_pair:
@@ -564,23 +646,23 @@ def run_prediction(
     intraday_returns: dict[str, float] | None = None
 
     try:
-        intraday = intraday_data if intraday_data is not None else _fetch_intraday_data(config)
         intraday_returns, signal_source = _compute_intraday_returns(
             intraday, constituent_tickers,
             etf_exchange, constituent_exchanges,
-            ref_date=_last_trading_date_for_exchange(etf_exchange),
+            ref_date=opened_session,
             daily_df=df,
         )
         if not intraday_returns:
             intraday_returns = None
     except Exception as exc:
-        logger.warning("Intraday signal fetch failed for config %s, using daily closes: %s", config_id, exc)
+        logger.warning("Intraday signal failed for config %s, using daily closes: %s", config_id, exc)
 
     holdings_result = _compute_holdings_prediction(
-        df, constituents, fx_rate, last_etf_close, intraday_returns, fx_pair
+        df, constituents, fx_rate, last_etf_close, intraday_returns, fx_pair,
+        since=since, fx_prev=None if since is None else _fx_level_at(fx_pair, df, intraday, since),
     )
     data_source = "holdings" if holdings_result is not None else "regression_only"
-    regression_result = _compute_regression_prediction(df, etf_ticker, last_etf_close, constituent_tickers)
+    regression_result = _compute_regression_prediction(df, etf_ticker, last_etf_close, constituent_tickers, session=last_session)
 
     if holdings_result is not None:
         primary_price = holdings_result["predicted_price"]
@@ -632,6 +714,7 @@ def run_prediction(
         "config_id": config_id,
         "predicted_price": primary_price,
         "last_etf_close": round(last_etf_close, 2),
+        "base_source": base_source,
         "predicted_change_pct": primary_change,
         "data_source": data_source,
         "signal_source": signal_source,
@@ -654,7 +737,10 @@ def run_prediction(
         "etf_info": etf_info,
         "error": None,
     }
-    log_etf_prediction(config_id, result)
+    # While the ETF trades, the open of its target day has passed: such a forecast is shown but never stored over the one made before the open.
+    result["stored"] = prediction_type != "next_open" or not etf_trading
+    if result["stored"]:
+        log_etf_prediction(config_id, result)
     return result
 
 
@@ -766,8 +852,8 @@ def get_etf_intraday_overlay_data(
             {t: d["Close"] for t, d in (daily_dfs or {}).items() if "Close" in d.columns}
         )
 
-    etf_last_close = 0.0
-    if etf_ticker in daily_df.columns:
+    etf_last_close = (prediction or {}).get("last_etf_close") or 0.0
+    if not etf_last_close and etf_ticker in daily_df.columns:
         s = daily_df[etf_ticker].dropna()
         if not s.empty:
             etf_last_close = float(s.iloc[-1])
