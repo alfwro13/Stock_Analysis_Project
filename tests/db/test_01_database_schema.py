@@ -103,6 +103,7 @@ EXPECTED_TABLES = [
     "market_pulse_sparkline",
     "instrument_sessions",
     "daily_history_cuts",
+    "dividend_corrections",
     "learn_cards",
     "learn_term_state",
     "ticker_notes",
@@ -337,6 +338,13 @@ def test_market_pulse_sparkline_has_required_columns():
 
 
 @pytest.mark.db
+def test_dividend_corrections_has_required_columns():
+    """dividend_corrections must carry both amounts and the time the indicator rows were recomputed per ex-date."""
+    assert {"ticker", "ex_date", "amount", "repaired_amount", "repaired_share", "recorded_at", "rebuilt_at"} <= _columns("dividend_corrections")
+
+
+@pytest.mark.db
+
 def test_daily_history_cuts_has_required_columns():
     """daily_history_cuts must carry the first kept bar date, its reason and the record time per ticker."""
     assert {"ticker", "cut_before", "reason", "recorded_at"} <= _columns("daily_history_cuts")
